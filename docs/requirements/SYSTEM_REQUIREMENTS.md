@@ -667,3 +667,68 @@ The following areas require detailed design and approval before implementation:
 - Backup and recovery objectives.
 
 These details shall be finalized through subsequent Phase 1 design documents.
+
+---
+
+## 13. Additional System Requirements
+
+### 13.1 Network and Connectivity
+
+- NFR-043: The system shall document its dependency on network connectivity for operational functionality.
+- NFR-044: The system shall communicate connectivity-related failures clearly to users.
+- NFR-045: The system shall not silently lose confirmed transactions during network failures.
+- NFR-046: The initial release shall not claim full offline POS functionality unless an offline workflow is explicitly designed, implemented and tested.
+- NFR-047: The system shall support appropriate retry and recovery mechanisms for interrupted requests.
+
+### 13.2 Transaction Safety and Idempotency
+
+- NFR-048: Critical operations shall be designed to prevent unintended duplicate effects when requests are retried.
+- NFR-049: Order confirmation shall protect against duplicate order creation caused by repeated requests.
+- NFR-050: Payment operations shall protect against duplicate payment effects.
+- NFR-051: Inventory reservation operations shall preserve stock integrity during retries.
+- NFR-052: Critical transaction outcomes shall be recoverable and traceable.
+
+### 13.3 Data Privacy and Protection
+
+- NFR-053: Customer and staff information shall be accessible only to authorized users and processes.
+- NFR-054: The system shall collect only information necessary for defined functionality.
+- NFR-055: Sensitive information shall not be unnecessarily included in application logs.
+- NFR-056: Public interfaces shall not expose internal staff, financial, operational or customer information.
+- NFR-057: Data retention and deletion policies shall be defined for relevant data categories.
+- NFR-058: Financial, transaction and audit records shall follow applicable retention requirements.
+
+### 13.4 Time and Date Handling
+
+- NFR-059: The system shall use a consistent internal timestamp storage policy.
+- NFR-060: The restaurant's configured timezone shall be used for operational date and time presentation.
+- NFR-061: Reservations, business reports, register shifts and operational records shall use consistent timezone rules.
+- NFR-062: Date-range reports shall define their time boundaries consistently.
+
+### 13.5 Accessibility
+
+- NFR-063: The frontend shall aim to follow WCAG 2.2 AA accessibility guidelines where applicable.
+- NFR-064: Interfaces shall support keyboard navigation where applicable.
+- NFR-065: Important status information shall not rely solely on color.
+- NFR-066: Form fields shall have understandable labels and validation feedback.
+- NFR-067: The application shall support readable layouts across relevant screen sizes.
+
+### 13.6 Recovery and Continuity
+
+- NFR-068: The system shall support documented database backup procedures.
+- NFR-069: Database recovery procedures shall be documented and tested.
+- NFR-070: Recovery testing shall verify data integrity after restoration.
+- NFR-071: Backup retention policies shall be defined.
+- NFR-072: Recovery objectives shall be defined before production deployment.
+
+---
+
+## 14. Additional Business Rules
+
+- BR-040: Changes to confirmed orders shall follow defined amendment rules.
+- BR-041: Changes to orders already accepted by the kitchen shall be traceable.
+- BR-042: Confirmed transaction records shall not be silently overwritten.
+- BR-043: Duplicate requests shall not create unintended duplicate business transactions.
+- BR-044: Reservation allocation, walk-in allocation and table assignment shall use consistent availability rules.
+- BR-045: Completed transactions shall retain the relevant historical prices, discounts, tax calculations and other transaction details.
+- BR-046: Data retention and deletion shall not violate financial, audit or other applicable record-retention requirements.
+- BR-047: The system shall distinguish between operationally reversible actions and actions requiring corrective transactions or authorized reversal procedures.
