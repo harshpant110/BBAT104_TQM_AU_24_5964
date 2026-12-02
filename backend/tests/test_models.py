@@ -1,8 +1,6 @@
-from sqlalchemy import inspect
 
+import app.models  # noqa: F401
 from app.db.base import Base
-import app.models
-
 
 EXPECTED_TABLES = {
     "roles",

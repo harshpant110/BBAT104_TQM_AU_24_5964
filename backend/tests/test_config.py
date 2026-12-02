@@ -3,7 +3,6 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 
-
 TEST_DATABASE_URL = (
     "postgresql+psycopg://restaurant_app:test@localhost:5432/restaurant_db"
 )
