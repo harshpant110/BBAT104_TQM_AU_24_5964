@@ -1,0 +1,10 @@
+line-length = 88
+
+[lint]
+select = ["E", "F", "I"]
+
+[lint.isort]
+known-first-party = ["app"]
+
+[lint.per-file-ignores]
+"backend/alembic/versions/*.py" = ["E501"]
