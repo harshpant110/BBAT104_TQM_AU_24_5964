@@ -1,0 +1,126 @@
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.api.dependencies import get_current_user
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app
+from app.models import Permission, Role, RolePermission, User
+
+
+@pytest.fixture
+def api_context():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    db = Session(engine)
+
+    role = Role(
+        name=f"Admin_{uuid.uuid4().hex[:8]}",
+        description="Test administrator",
+        is_system=True,
+    )
+    db.add(role)
+    db.flush()
+
+    permission = Permission(
+        key="roles.read",
+        category="roles",
+        description="Read role definitions",
+    )
+    db.add(permission)
+    db.flush()
+
+    db.add(
+        RolePermission(
+            role_id=role.id,
+            permission_id=permission.id,
+        )
+    )
+
+    user = User(
+        role_id=role.id,
+        username=f"admin_{uuid.uuid4().hex[:8]}",
+        email=f"{uuid.uuid4().hex}@example.test",
+        password_hash="test-hash",
+        full_name="Test Admin",
+        is_active=True,
+        is_owner=False,
+    )
+    db.add(user)
+    db.commit()
+
+    def override_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = lambda: user
+
+    try:
+        yield TestClient(app), db, user, role
+    finally:
+        app.dependency_overrides.clear()
+        db.close()
+        engine.dispose()
+
+
+def test_roles_endpoint(api_context):
+    client, db, user, role = api_context
+    response = client.get("/api/v1/roles")
+    assert response.status_code == 200
+    assert any(item["id"] == str(role.id) for item in response.json())
+
+
+def test_role_detail_endpoint(api_context):
+    client, db, user, role = api_context
+    response = client.get(f"/api/v1/roles/{role.id}")
+    assert response.status_code == 200
+    assert response.json()["name"] == role.name
+
+
+def test_role_permissions_endpoint(api_context):
+    client, db, user, role = api_context
+    response = client.get(f"/api/v1/roles/{role.id}/permissions")
+    assert response.status_code == 200
+    assert response.json()["permissions"][0]["key"] == "roles.read"
+
+
+def test_permission_catalogue_endpoint(api_context):
+    client, db, user, role = api_context
+    response = client.get("/api/v1/permissions")
+    assert response.status_code == 200
+    assert any(item["key"] == "roles.read" for item in response.json())
+
+
+def test_missing_role_returns_404(api_context):
+    client, db, user, role = api_context
+    response = client.get(f"/api/v1/roles/{uuid.uuid4()}")
+    assert response.status_code == 404
+
+
+def test_missing_role_permissions_returns_404(api_context):
+    client, db, user, role = api_context
+    response = client.get(
+        f"/api/v1/roles/{uuid.uuid4()}/permissions"
+    )
+    assert response.status_code == 404
+
+
+def test_user_without_permission_gets_403(api_context):
+    client, db, user, role = api_context
+    assignment = db.query(RolePermission).filter_by(
+        role_id=role.id
+    ).first()
+    db.delete(assignment)
+    db.commit()
+
+    response = client.get("/api/v1/roles")
+    assert response.status_code == 403
