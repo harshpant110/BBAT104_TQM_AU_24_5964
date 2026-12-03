@@ -215,37 +215,113 @@ Project documentation is maintained in the `docs/` directory.
 
 Workflow documentation includes dine-in, QR ordering, reservations, takeaway, kitchen, billing, inventory, purchasing, expenses, authentication, reporting, notifications, backup and deployment.
 
+## Implementation Status
+
+### Day 1 — Requirements and System Design
+- Requirements, acceptance criteria, architecture, entity relationships and workflows documented.
+
+### Day 2 — Backend Foundation
+- Python environment, FastAPI, PostgreSQL, SQLAlchemy and Alembic configured.
+- Initial 19-table database schema migrated.
+- Health and database-readiness endpoints implemented.
+
+### Day 3 — Authentication and RBAC
+- Argon2id password hashing and JWT access tokens implemented.
+- Refresh-token rotation and reuse detection implemented.
+- Registration, login, refresh, logout and current-user APIs implemented.
+- Seven roles, 52 permissions and 173 role grants seeded.
+- Centralized authorization and individual GRANT/DENY overrides implemented.
+- Role-permission management and permission-change audit logging implemented.
+
+### Authentication API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /api/v1/auth/register | Customer registration |
+| POST | /api/v1/auth/login | Login |
+| POST | /api/v1/auth/refresh | Refresh session |
+| POST | /api/v1/auth/logout | Revoke session |
+| GET | /api/v1/auth/me | Current user |
+
+### RBAC API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /api/v1/roles/ | List roles |
+| GET | /api/v1/roles/{role_id} | Role details |
+| GET | /api/v1/roles/{role_id}/permissions | Role permissions |
+| PUT | /api/v1/roles/{role_id}/permissions | Replace role permissions |
+| GET | /api/v1/permissions | List permissions |
+| GET | /api/v1/users/{user_id}/permissions | User permissions |
+| PUT | /api/v1/users/{user_id}/permission-overrides | Manage overrides |
+
 ## Development Roadmap
 
-| Phase | Focus | Status |
+| Day | Focus | Status |
 |---|---|---|
 | Day 1 | Requirements and System Design | Completed |
-| Day 2 | Backend Foundation | Planned |
-| Day 3 | Restaurant Operations Backend | Planned |
-| Day 4 | Frontend Development and Integration | Planned |
-| Day 5 | Financial Management and Quality Assurance | Planned |
-| Day 6 | Deployment, Documentation and Final Validation | Planned |
-
-Development will proceed incrementally, with implementation, testing and meaningful Git commits at each milestone.
-
+| Day 2 | Backend Foundation and Database | Completed |
+| Day 3 | Authentication and RBAC | Completed |
+| Day 4 | Restaurant Operations Backend | Planned |
+| Day 5 | Frontend Development and Integration | Planned |
+| Day 6 | Financial Management, QA and Deployment | Planned |
 ## Getting Started
 
 ### Prerequisites
 
-The planned development environment requires:
-
-- Python
-- Node.js and npm
-- PostgreSQL
+- Python 3.15.2
+- PostgreSQL 18 or compatible
 - Git
-- Docker
-- Docker Compose
 
-### Development Setup
+### Backend Setup
 
-Installation and execution instructions will be added as the application components are implemented and validated.
+Run from the repository root:
 
-Refer to the project documentation for requirements, architecture and development decisions.
+1. Activate the virtual environment:
+
+```bash
+source backend/.venv/bin/activate
+```
+
+2. Install dependencies:
+
+```bash
+pip install -r backend/requirements.txt
+```
+
+3. Create `.env` if it does not exist:
+
+```bash
+cp .env.example .env
+```
+
+Configure your database connection and a unique JWT secret in `.env`. Never commit this file.
+
+4. Apply database migrations:
+
+```bash
+PYTHONPATH="$PWD/backend" alembic upgrade head
+```
+
+5. Start the API server:
+
+```bash
+PYTHONPATH="$PWD/backend" uvicorn app.main:app --reload
+```
+
+### Health Checks
+
+Keep the API server running. Open a second terminal in the repository and run:
+
+```bash
+curl -i http://127.0.0.1:8000/health
+curl -i http://127.0.0.1:8000/health/ready
+curl -i http://127.0.0.1:8000/api/v1
+```
+
+Expected: HTTP 200 responses. The readiness endpoint should report that the database is connected.
+
+Interactive API documentation: http://127.0.0.1:8000/docs
 
 ## Testing
 
