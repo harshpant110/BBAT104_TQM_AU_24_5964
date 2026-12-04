@@ -10,9 +10,7 @@ from app.api.dependencies import get_current_user
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
-from app.models.domain import (
-    AuditLog, Permission, Role, RolePermission, User
-)
+from app.models.domain import AuditLog, Permission, Role, RolePermission, User
 
 
 @pytest.fixture
@@ -56,10 +54,12 @@ def context():
         db.flush()
         permissions[key] = item
 
-    db.add(RolePermission(
-        role_id=manager_role.id,
-        permission_id=permissions["tables.read"].id,
-    ))
+    db.add(
+        RolePermission(
+            role_id=manager_role.id,
+            permission_id=permissions["tables.read"].id,
+        )
+    )
 
     actor = User(
         role_id=owner_role.id,

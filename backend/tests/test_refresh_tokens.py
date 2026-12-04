@@ -1,17 +1,16 @@
 from datetime import timedelta
-import uuid
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.db.base import Base
-from app.models.domain import RefreshToken, Role, User
 from app.core.refresh_tokens import (
     issue_refresh_token,
     revoke_refresh_token,
     rotate_refresh_token,
 )
+from app.db.base import Base
+from app.models.domain import RefreshToken, Role, User
 
 
 @pytest.fixture

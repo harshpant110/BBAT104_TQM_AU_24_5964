@@ -1,0 +1,94 @@
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.dependencies import get_current_user
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app
+from app.models.domain import (
+    DiningTable,
+    MenuCategory,
+    MenuItem,
+    Permission,
+    Role,
+    RolePermission,
+    TableSession,
+    User,
+)
+
+
+@pytest.fixture
+def order_client():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    Base.metadata.create_all(engine)
+    db = factory()
+
+    role = Role(name="Order Test Role", description="Test", is_system=True)
+    db.add(role)
+    db.flush()
+    for key in (
+        "orders.create",
+        "orders.read",
+        "orders.update",
+        "kitchen.read",
+        "kitchen.update",
+        "orders.cancel",
+    ):
+        permission = Permission(key=key, description="Test", category="orders")
+        db.add(permission)
+        db.flush()
+        db.add(RolePermission(role_id=role.id, permission_id=permission.id))
+
+    actor = User(
+        username="order_tester",
+        email="order@example.com",
+        password_hash="unused",
+        full_name="Order Tester",
+        role_id=role.id,
+        is_active=True,
+        is_owner=True,
+    )
+    category = MenuCategory(name="Order Test Menu", is_active=True)
+    db.add_all([actor, category])
+    db.flush()
+    item = MenuItem(
+        category_id=category.id,
+        name="Test Burger",
+        price=Decimal("100.00"),
+        is_active=True,
+        is_available=True,
+    )
+    table = DiningTable(
+        table_number="O-01",
+        capacity=4,
+        status="OCCUPIED",
+        is_active=True,
+    )
+    db.add_all([item, table])
+    db.flush()
+    table_session = TableSession(table_id=table.id, opened_by=actor.id, status="OPEN")
+    db.add(table_session)
+    db.commit()
+
+    def override_db():
+        with factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = lambda: actor
+    with TestClient(app) as client:
+        yield client, factory, item.id, table_session.id
+    app.dependency_overrides.clear()
+    db.close()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
