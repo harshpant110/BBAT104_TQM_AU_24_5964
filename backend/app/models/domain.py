@@ -253,13 +253,33 @@ class MenuItem(Base):
 
 class Ingredient(Base):
     __tablename__ = "ingredients"
+    __table_args__ = (
+        CheckConstraint(
+            "base_unit IN ('G', 'ML', 'PIECE')",
+            name="ck_ingredient_base_unit",
+        ),
+        CheckConstraint("reorder_level >= 0", name="ck_ingredient_reorder_level"),
+        Index(
+            "uq_ingredients_name_lower",
+            text("lower(name)"),
+            unique=True,
+        ),
+    )
 
     id: Mapped[uuid.UUID] = uuid_column()
     name: Mapped[str] = mapped_column(String(150), unique=True)
-    unit: Mapped[str] = mapped_column(String(30))
-    current_stock: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0"))
-    reorder_level: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0"))
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    category: Mapped[str | None] = mapped_column(String(60))
+    base_unit: Mapped[str] = mapped_column(String(10))
+    reorder_level: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3),
+        default=Decimal("0"),
+        server_default=text("0"),
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=text("true"),
+    )
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = updated_column()
 
@@ -273,6 +293,11 @@ class Recipe(Base):
         unique=True,
     )
     instructions: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=text("true"),
+    )
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = updated_column()
 
@@ -296,6 +321,110 @@ class RecipeIngredient(Base):
         ForeignKey("ingredients.id", ondelete="RESTRICT")
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+
+
+class InventoryStock(Base):
+    __tablename__ = "inventory_stock"
+    __table_args__ = (
+        CheckConstraint(
+            "on_hand_quantity >= 0",
+            name="ck_inventory_stock_on_hand_nonnegative",
+        ),
+        CheckConstraint(
+            "reserved_quantity >= 0",
+            name="ck_inventory_stock_reserved_nonnegative",
+        ),
+        CheckConstraint(
+            "reserved_quantity <= on_hand_quantity",
+            name="ck_inventory_stock_reserved_lte_on_hand",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_column()
+    ingredient_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingredients.id", ondelete="RESTRICT"),
+        unique=True,
+    )
+    on_hand_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3),
+        default=Decimal("0"),
+        server_default=text("0"),
+    )
+    reserved_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3),
+        default=Decimal("0"),
+        server_default=text("0"),
+    )
+    updated_at: Mapped[datetime] = updated_column()
+
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+    __table_args__ = (
+        CheckConstraint(
+            "movement_type IN "
+            "('PURCHASE_RECEIPT', 'CONSUMPTION', 'WASTAGE', 'ADJUSTMENT')",
+            name="ck_stock_movement_type",
+        ),
+        CheckConstraint("quantity != 0", name="ck_stock_movement_nonzero_quantity"),
+        CheckConstraint(
+            "(movement_type = 'PURCHASE_RECEIPT' AND quantity > 0) OR "
+            "(movement_type IN ('CONSUMPTION', 'WASTAGE') AND quantity < 0) OR "
+            "movement_type = 'ADJUSTMENT'",
+            name="ck_stock_movement_direction",
+        ),
+        Index("ix_stock_movements_ingredient_created", "ingredient_id", "created_at"),
+        Index("ix_stock_movements_reference", "reference_type", "reference_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_column()
+    ingredient_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingredients.id", ondelete="RESTRICT")
+    )
+    movement_type: Mapped[str] = mapped_column(String(30))
+    # Positive quantities increase physical stock; negative quantities decrease it.
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    reference_type: Mapped[str | None] = mapped_column(String(30))
+    reference_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created_column()
+
+
+class StockReservation(Base):
+    __tablename__ = "stock_reservations"
+    __table_args__ = (
+        UniqueConstraint(
+            "order_item_id",
+            "ingredient_id",
+            name="uq_stock_reservation_order_item_ingredient",
+        ),
+        CheckConstraint("quantity > 0", name="ck_stock_reservation_quantity"),
+        CheckConstraint(
+            "status IN ('RESERVED', 'RELEASED', 'CONSUMED')",
+            name="ck_stock_reservation_status",
+        ),
+        Index("ix_stock_reservations_order_item", "order_item_id"),
+        Index("ix_stock_reservations_ingredient_status", "ingredient_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_column()
+    order_item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("order_items.id", ondelete="RESTRICT")
+    )
+    ingredient_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingredients.id", ondelete="RESTRICT")
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 3))
+    status: Mapped[str] = mapped_column(
+        String(20),
+        default="RESERVED",
+        server_default=text("'RESERVED'"),
+    )
+    created_at: Mapped[datetime] = created_column()
+    updated_at: Mapped[datetime] = updated_column()
 
 
 class RestaurantOrder(Base):
