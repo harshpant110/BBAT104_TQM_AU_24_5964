@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.api.v1.auth import router as auth_router
 from app.api.v1.health import router as health_router
+from app.api.v1.inventory import router as inventory_router
 from app.api.v1.kitchen import router as kitchen_router
 from app.api.v1.menu import router as menu_router
 from app.api.v1.orders import router as orders_router
@@ -43,3 +44,4 @@ app.include_router(reservations_router, prefix=settings.api_v1_prefix)
 
 app.include_router(orders_router, prefix=settings.api_v1_prefix)
 app.include_router(kitchen_router, prefix=settings.api_v1_prefix)
+app.include_router(inventory_router, prefix=settings.api_v1_prefix)

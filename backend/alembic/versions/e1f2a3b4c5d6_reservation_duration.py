@@ -1,5 +1,5 @@
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "e1f2a3b4c5d6"
 down_revision = "d9e0f1a2b3c4"
@@ -10,10 +10,13 @@ depends_on = None
 def upgrade() -> None:
     op.add_column(
         "reservations",
-        sa.Column("duration_minutes", sa.Integer(), nullable=False, server_default="90"),
+        sa.Column(
+            "duration_minutes", sa.Integer(), nullable=False, server_default="90"
+        ),
     )
     op.create_check_constraint(
-        "ck_reservation_duration", "reservations",
+        "ck_reservation_duration",
+        "reservations",
         "duration_minutes BETWEEN 30 AND 240",
     )
     op.create_index(
