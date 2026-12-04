@@ -145,9 +145,7 @@ def test_admin_cannot_manage_override_without_permission():
         target = make_user(db, role_name="Waiter")
         grant_role_permission(db, target, "orders.create")
 
-        assert not can_manage_override(
-            db, admin, "orders.create", target, "GRANT"
-        )
+        assert not can_manage_override(db, admin, "orders.create", target, "GRANT")
 
 
 def test_admin_can_delegate_role_permission_to_staff():
@@ -158,9 +156,7 @@ def test_admin_can_delegate_role_permission_to_staff():
         grant_role_permission(db, admin, "users.manage_overrides")
         grant_role_permission(db, admin, "orders.create")
 
-        assert can_manage_override(
-            db, admin, "orders.create", target, "GRANT"
-        )
+        assert can_manage_override(db, admin, "orders.create", target, "GRANT")
 
 
 def test_admin_cannot_delegate_permission_they_do_not_hold():
@@ -171,9 +167,7 @@ def test_admin_cannot_delegate_permission_they_do_not_hold():
         grant_role_permission(db, admin, "users.manage_overrides")
         grant_role_permission(db, target, "reports.financial")
 
-        assert not can_manage_override(
-            db, admin, "reports.financial", target, "GRANT"
-        )
+        assert not can_manage_override(db, admin, "reports.financial", target, "GRANT")
 
 
 def test_admin_cannot_change_owner_override():
@@ -184,9 +178,7 @@ def test_admin_cannot_change_owner_override():
         grant_role_permission(db, admin, "users.manage_overrides")
         grant_role_permission(db, admin, "orders.create")
 
-        assert not can_manage_override(
-            db, admin, "orders.create", owner, "DENY"
-        )
+        assert not can_manage_override(db, admin, "orders.create", owner, "DENY")
 
 
 def test_admin_cannot_change_own_override():
@@ -195,9 +187,7 @@ def test_admin_cannot_change_own_override():
         grant_role_permission(db, admin, "users.manage_overrides")
         grant_role_permission(db, admin, "orders.create")
 
-        assert not can_manage_override(
-            db, admin, "orders.create", admin, "DENY"
-        )
+        assert not can_manage_override(db, admin, "orders.create", admin, "DENY")
 
 
 def test_owner_can_manage_staff_override():
@@ -206,9 +196,7 @@ def test_owner_can_manage_staff_override():
         target = make_user(db, role_name="Waiter")
         add_permission(db, "orders.create")
 
-        assert can_manage_override(
-            db, owner, "orders.create", target, "GRANT"
-        )
+        assert can_manage_override(db, owner, "orders.create", target, "GRANT")
 
 
 def test_owner_cannot_delegate_protected_permission():
@@ -217,9 +205,7 @@ def test_owner_cannot_delegate_protected_permission():
         target = make_user(db, role_name="Admin")
         add_permission(db, "settings.manage")
 
-        assert not can_manage_override(
-            db, owner, "settings.manage", target, "GRANT"
-        )
+        assert not can_manage_override(db, owner, "settings.manage", target, "GRANT")
 
 
 def test_invalid_override_effect_is_rejected():
@@ -228,9 +214,7 @@ def test_invalid_override_effect_is_rejected():
         target = make_user(db, role_name="Waiter")
         add_permission(db, "orders.create")
 
-        assert not can_manage_override(
-            db, owner, "orders.create", target, "INHERIT"
-        )
+        assert not can_manage_override(db, owner, "orders.create", target, "INHERIT")
 
 
 def test_fastapi_dependency_allows_authorized_user():

@@ -345,6 +345,7 @@ class OrderItem(Base):
     discount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     special_instructions: Mapped[str | None] = mapped_column(Text)
     configuration: Mapped[dict | None] = mapped_column(JSON)
+    kitchen_status: Mapped[str] = mapped_column(String(20), default="QUEUED")
 
 
 class Bill(Base):

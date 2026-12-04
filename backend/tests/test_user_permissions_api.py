@@ -54,7 +54,7 @@ def api_context():
         "settings.manage",
         "reports.financial",
         "expenses.approve",
-    ): 
+    ):
         item = Permission(
             key=key,
             category=key.split(".")[0],
@@ -121,8 +121,7 @@ def test_read_user_permissions(api_context):
     assert data["user_id"] == str(target.id)
 
     table_permission = next(
-        item for item in data["permissions"]
-        if item["key"] == "tables.read"
+        item for item in data["permissions"] if item["key"] == "tables.read"
     )
     assert table_permission["role_granted"] is False
     assert table_permission["override"] is None
@@ -133,9 +132,7 @@ def test_grant_permission_creates_override_and_audit(api_context):
     client, db, actor, target, permissions = api_context
     response = client.put(
         f"/api/v1/users/{target.id}/permission-overrides",
-        json={"changes": [
-            {"permission_key": "reports.financial", "effect": "GRANT"}
-        ]},
+        json={"changes": [{"permission_key": "reports.financial", "effect": "GRANT"}]},
     )
 
     assert response.status_code == 200
@@ -144,8 +141,7 @@ def test_grant_permission_creates_override_and_audit(api_context):
     override = db.scalar(
         select(UserPermissionOverride).where(
             UserPermissionOverride.user_id == target.id,
-            UserPermissionOverride.permission_id
-            == permissions["reports.financial"].id,
+            UserPermissionOverride.permission_id == permissions["reports.financial"].id,
         )
     )
     assert override.effect == "GRANT"
@@ -160,9 +156,7 @@ def test_deny_overrides_role_grant(api_context):
     client, db, actor, target, permissions = api_context
     response = client.put(
         f"/api/v1/users/{target.id}/permission-overrides",
-        json={"changes": [
-            {"permission_key": "tables.read", "effect": "DENY"}
-        ]},
+        json={"changes": [{"permission_key": "tables.read", "effect": "DENY"}]},
     )
 
     assert response.status_code == 200
@@ -188,9 +182,7 @@ def test_inherit_removes_existing_override(api_context):
 
     response = client.put(
         f"/api/v1/users/{target.id}/permission-overrides",
-        json={"changes": [
-            {"permission_key": "tables.read", "effect": "INHERIT"}
-        ]},
+        json={"changes": [{"permission_key": "tables.read", "effect": "INHERIT"}]},
     )
 
     assert response.status_code == 200
@@ -209,9 +201,7 @@ def test_admin_cannot_delegate_permission_outside_role(api_context):
     client, db, actor, target, permissions = api_context
     response = client.put(
         f"/api/v1/users/{target.id}/permission-overrides",
-        json={"changes": [
-            {"permission_key": "expenses.approve", "effect": "GRANT"}
-        ]},
+        json={"changes": [{"permission_key": "expenses.approve", "effect": "GRANT"}]},
     )
 
     assert response.status_code == 403
@@ -222,9 +212,7 @@ def test_protected_permission_cannot_be_overridden(api_context):
     client, db, actor, target, permissions = api_context
     response = client.put(
         f"/api/v1/users/{target.id}/permission-overrides",
-        json={"changes": [
-            {"permission_key": "settings.manage", "effect": "GRANT"}
-        ]},
+        json={"changes": [{"permission_key": "settings.manage", "effect": "GRANT"}]},
     )
 
     assert response.status_code == 403
@@ -235,9 +223,7 @@ def test_admin_cannot_change_own_overrides(api_context):
     client, db, actor, target, permissions = api_context
     response = client.put(
         f"/api/v1/users/{actor.id}/permission-overrides",
-        json={"changes": [
-            {"permission_key": "tables.read", "effect": "DENY"}
-        ]},
+        json={"changes": [{"permission_key": "tables.read", "effect": "DENY"}]},
     )
 
     assert response.status_code == 403
@@ -247,10 +233,12 @@ def test_duplicate_permission_keys_rejected(api_context):
     client, db, actor, target, permissions = api_context
     response = client.put(
         f"/api/v1/users/{target.id}/permission-overrides",
-        json={"changes": [
-            {"permission_key": "tables.read", "effect": "DENY"},
-            {"permission_key": "tables.read", "effect": "GRANT"},
-        ]},
+        json={
+            "changes": [
+                {"permission_key": "tables.read", "effect": "DENY"},
+                {"permission_key": "tables.read", "effect": "GRANT"},
+            ]
+        },
     )
 
     assert response.status_code == 422
@@ -259,7 +247,5 @@ def test_duplicate_permission_keys_rejected(api_context):
 
 def test_missing_user_returns_404(api_context):
     client, db, actor, target, permissions = api_context
-    response = client.get(
-        f"/api/v1/users/{uuid.uuid4()}/permissions"
-    )
+    response = client.get(f"/api/v1/users/{uuid.uuid4()}/permissions")
     assert response.status_code == 404

@@ -91,9 +91,7 @@ def replace_role_permissions(
 
     permissions = {}
     for key in keys:
-        permission = db.scalar(
-            select(Permission).where(Permission.key == key)
-        )
+        permission = db.scalar(select(Permission).where(Permission.key == key))
         if permission is None:
             raise HTTPException(
                 status_code=404,
@@ -125,28 +123,34 @@ def replace_role_permissions(
 
     for key in removed:
         db.delete(existing_by_key[key])
-        db.add(AuditLog(
-            actor_user_id=current_user.id,
-            action="role_permission.removed",
-            entity_type="role",
-            entity_id=str(role.id),
-            details={"role_name": role.name, "permission_key": key},
-            ip_address=client_ip,
-        ))
+        db.add(
+            AuditLog(
+                actor_user_id=current_user.id,
+                action="role_permission.removed",
+                entity_type="role",
+                entity_id=str(role.id),
+                details={"role_name": role.name, "permission_key": key},
+                ip_address=client_ip,
+            )
+        )
 
     for key in added:
-        db.add(RolePermission(
-            role_id=role.id,
-            permission_id=permissions[key].id,
-        ))
-        db.add(AuditLog(
-            actor_user_id=current_user.id,
-            action="role_permission.added",
-            entity_type="role",
-            entity_id=str(role.id),
-            details={"role_name": role.name, "permission_key": key},
-            ip_address=client_ip,
-        ))
+        db.add(
+            RolePermission(
+                role_id=role.id,
+                permission_id=permissions[key].id,
+            )
+        )
+        db.add(
+            AuditLog(
+                actor_user_id=current_user.id,
+                action="role_permission.added",
+                entity_type="role",
+                entity_id=str(role.id),
+                details={"role_name": role.name, "permission_key": key},
+                ip_address=client_ip,
+            )
+        )
 
     db.commit()
 

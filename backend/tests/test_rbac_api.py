@@ -108,17 +108,13 @@ def test_missing_role_returns_404(api_context):
 
 def test_missing_role_permissions_returns_404(api_context):
     client, db, user, role = api_context
-    response = client.get(
-        f"/api/v1/roles/{uuid.uuid4()}/permissions"
-    )
+    response = client.get(f"/api/v1/roles/{uuid.uuid4()}/permissions")
     assert response.status_code == 404
 
 
 def test_user_without_permission_gets_403(api_context):
     client, db, user, role = api_context
-    assignment = db.query(RolePermission).filter_by(
-        role_id=role.id
-    ).first()
+    assignment = db.query(RolePermission).filter_by(role_id=role.id).first()
     db.delete(assignment)
     db.commit()
 

@@ -16,18 +16,19 @@ PROTECTED_PERMISSIONS = {
 
 
 def _get_permission(db: Session, permission_key: str):
-    return db.scalar(
-        select(Permission).where(Permission.key == permission_key)
-    )
+    return db.scalar(select(Permission).where(Permission.key == permission_key))
 
 
 def _has_role_permission(db: Session, user, permission_id) -> bool:
-    return db.scalar(
-        select(RolePermission).where(
-            RolePermission.role_id == user.role_id,
-            RolePermission.permission_id == permission_id,
+    return (
+        db.scalar(
+            select(RolePermission).where(
+                RolePermission.role_id == user.role_id,
+                RolePermission.permission_id == permission_id,
+            )
         )
-    ) is not None
+        is not None
+    )
 
 
 def has_permission(db: Session, user, permission_key: str) -> bool:

@@ -75,14 +75,16 @@ def get_user_permissions(
         else:
             effective = role_granted
 
-        result.append({
-            "key": permission.key,
-            "category": permission.category,
-            "description": permission.description,
-            "role_granted": role_granted,
-            "override": override,
-            "effective": effective,
-        })
+        result.append(
+            {
+                "key": permission.key,
+                "category": permission.category,
+                "description": permission.description,
+                "role_granted": role_granted,
+                "override": override,
+                "effective": effective,
+            }
+        )
 
     return {
         "user_id": str(target.id),
@@ -129,9 +131,7 @@ def update_user_permission_overrides(
     validated = []
     for change in payload.changes:
         permission = db.scalar(
-            select(Permission).where(
-                Permission.key == change.permission_key
-            )
+            select(Permission).where(Permission.key == change.permission_key)
         )
         if permission is None:
             raise HTTPException(
@@ -151,7 +151,8 @@ def update_user_permission_overrides(
         authorization_effect = (
             existing.effect
             if change.effect == "INHERIT" and existing is not None
-            else "GRANT" if change.effect == "INHERIT"
+            else "GRANT"
+            if change.effect == "INHERIT"
             else change.effect
         )
 
@@ -190,11 +191,13 @@ def update_user_permission_overrides(
         else:
             existing.effect = new_effect
 
-        changed.append({
-            "permission_key": permission.key,
-            "previous_effect": previous_effect or "INHERIT",
-            "new_effect": new_effect,
-        })
+        changed.append(
+            {
+                "permission_key": permission.key,
+                "previous_effect": previous_effect or "INHERIT",
+                "new_effect": new_effect,
+            }
+        )
 
         db.add(
             AuditLog(
@@ -208,9 +211,7 @@ def update_user_permission_overrides(
                     "new_effect": new_effect,
                     "target_username": target.username,
                 },
-                ip_address=(
-                    request.client.host if request.client else None
-                ),
+                ip_address=(request.client.host if request.client else None),
             )
         )
 

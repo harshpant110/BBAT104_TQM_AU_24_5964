@@ -2,7 +2,6 @@
 
 from uuid import uuid4
 
-import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError

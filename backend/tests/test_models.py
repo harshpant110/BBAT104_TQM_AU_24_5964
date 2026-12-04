@@ -1,4 +1,3 @@
-
 import app.models  # noqa: F401
 from app.db.base import Base
 
@@ -37,16 +36,10 @@ def test_all_tables_have_primary_keys():
 def test_order_items_reference_orders():
     table = Base.metadata.tables["order_items"]
 
-    assert any(
-        fk.target_fullname == "orders.id"
-        for fk in table.foreign_keys
-    )
+    assert any(fk.target_fullname == "orders.id" for fk in table.foreign_keys)
 
 
 def test_payments_reference_bills():
     table = Base.metadata.tables["payments"]
 
-    assert any(
-        fk.target_fullname == "bills.id"
-        for fk in table.foreign_keys
-    )
+    assert any(fk.target_fullname == "bills.id" for fk in table.foreign_keys)

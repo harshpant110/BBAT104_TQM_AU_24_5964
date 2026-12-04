@@ -31,6 +31,7 @@ class OrderItemResponse(BaseModel):
     discount: Decimal
     special_instructions: str | None
     configuration: dict | None
+    kitchen_status: str
 
 
 class OrderResponse(BaseModel):
