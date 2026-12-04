@@ -16,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -137,9 +138,7 @@ class UserPermissionOverride(Base):
 
 class Customer(Base):
     __tablename__ = "customers"
-    __table_args__ = (
-        Index("ix_customers_phone", "phone"),
-    )
+    __table_args__ = (Index("ix_customers_phone", "phone"),)
 
     id: Mapped[uuid.UUID] = uuid_column()
     name: Mapped[str] = mapped_column(String(150))
@@ -157,9 +156,7 @@ class DiningTable(Base):
     table_number: Mapped[str] = mapped_column(String(20), unique=True)
     capacity: Mapped[int] = mapped_column(Integer)
     location: Mapped[str | None] = mapped_column(String(100))
-    status: Mapped[str] = mapped_column(
-        String(20), default="AVAILABLE"
-    )
+    status: Mapped[str] = mapped_column(String(20), default="AVAILABLE")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = created_column()
 
@@ -176,6 +173,13 @@ class TableSession(Base):
     __tablename__ = "table_sessions"
     __table_args__ = (
         Index("ix_table_sessions_table_status", "table_id", "status"),
+        Index(
+            "uq_table_sessions_one_open_per_table",
+            "table_id",
+            unique=True,
+            postgresql_where=text("status = 'OPEN'"),
+            sqlite_where=text("status = 'OPEN'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_column()
@@ -186,19 +190,19 @@ class TableSession(Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     opened_at: Mapped[datetime] = created_column()
-    closed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
-    status: Mapped[str] = mapped_column(
-        String(20), default="OPEN"
-    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), default="OPEN")
 
 
 class Reservation(Base):
     __tablename__ = "reservations"
     __table_args__ = (
         Index("ix_reservations_start_time", "start_time"),
+        Index("ix_reservations_table_start", "table_id", "start_time"),
         CheckConstraint("party_size > 0", name="ck_reservation_party_size"),
+        CheckConstraint(
+            "duration_minutes BETWEEN 30 AND 240", name="ck_reservation_duration"
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_column()
@@ -208,13 +212,10 @@ class Reservation(Base):
     table_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("dining_tables.id", ondelete="SET NULL")
     )
-    start_time: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True)
-    )
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=90)
     party_size: Mapped[int] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(
-        String(20), default="PENDING"
-    )
+    status: Mapped[str] = mapped_column(String(20), default="PENDING")
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_column()
 
@@ -245,6 +246,7 @@ class MenuItem(Base):
     description: Mapped[str | None] = mapped_column(Text)
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     is_available: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = updated_column()
 
@@ -255,12 +257,8 @@ class Ingredient(Base):
     id: Mapped[uuid.UUID] = uuid_column()
     name: Mapped[str] = mapped_column(String(150), unique=True)
     unit: Mapped[str] = mapped_column(String(30))
-    current_stock: Mapped[Decimal] = mapped_column(
-        Numeric(14, 3), default=Decimal("0")
-    )
-    reorder_level: Mapped[Decimal] = mapped_column(
-        Numeric(14, 3), default=Decimal("0")
-    )
+    current_stock: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0"))
+    reorder_level: Mapped[Decimal] = mapped_column(Numeric(14, 3), default=Decimal("0"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = updated_column()
@@ -319,9 +317,7 @@ class RestaurantOrder(Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     order_type: Mapped[str] = mapped_column(String(20))
-    status: Mapped[str] = mapped_column(
-        String(25), default="PLACED"
-    )
+    status: Mapped[str] = mapped_column(String(25), default="PLACED")
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = updated_column()
@@ -346,10 +342,9 @@ class OrderItem(Base):
     item_name: Mapped[str] = mapped_column(String(150))
     quantity: Mapped[int] = mapped_column(Integer)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
-    discount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), default=Decimal("0")
-    )
+    discount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     special_instructions: Mapped[str | None] = mapped_column(Text)
+    configuration: Mapped[dict | None] = mapped_column(JSON)
 
 
 class Bill(Base):
@@ -368,16 +363,12 @@ class Bill(Base):
         ForeignKey("orders.id", ondelete="RESTRICT")
     )
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2))
-    tax_amount: Mapped[Decimal] = mapped_column(
-        Numeric(12, 2), default=Decimal("0")
-    )
+    tax_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
     discount_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
     )
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
-    status: Mapped[str] = mapped_column(
-        String(20), default="UNPAID"
-    )
+    status: Mapped[str] = mapped_column(String(20), default="UNPAID")
     issued_at: Mapped[datetime] = created_column()
 
 
@@ -394,9 +385,7 @@ class Payment(Base):
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     method: Mapped[str] = mapped_column(String(20))
-    status: Mapped[str] = mapped_column(
-        String(20), default="RECORDED"
-    )
+    status: Mapped[str] = mapped_column(String(20), default="RECORDED")
     reference: Mapped[str | None] = mapped_column(String(150))
     received_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
@@ -467,3 +456,93 @@ class RefreshToken(Base):
         nullable=True,
     )
     created_at: Mapped[datetime] = created_column()
+
+
+class MenuItemVariant(Base):
+    __tablename__ = "menu_item_variants"
+    __table_args__ = (
+        UniqueConstraint(
+            "menu_item_id",
+            "name",
+            name="uq_menu_item_variants_item_name",
+        ),
+        CheckConstraint(
+            "price >= 0",
+            name="ck_menu_item_variant_price",
+        ),
+        Index("ix_menu_item_variants_menu_item", "menu_item_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_column()
+    menu_item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("menu_items.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True)
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = created_column()
+    updated_at: Mapped[datetime] = updated_column()
+
+
+class MenuItemAddonGroup(Base):
+    __tablename__ = "menu_item_addon_groups"
+    __table_args__ = (
+        UniqueConstraint(
+            "menu_item_id",
+            "name",
+            name="uq_menu_item_addon_groups_item_name",
+        ),
+        CheckConstraint(
+            "min_selections >= 0",
+            name="ck_menu_item_addon_group_min",
+        ),
+        CheckConstraint(
+            "max_selections >= 0",
+            name="ck_menu_item_addon_group_max",
+        ),
+        CheckConstraint(
+            "max_selections >= min_selections",
+            name="ck_menu_item_addon_group_selection_range",
+        ),
+        Index("ix_menu_item_addon_groups_menu_item", "menu_item_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_column()
+    menu_item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("menu_items.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    min_selections: Mapped[int] = mapped_column(Integer, default=0)
+    max_selections: Mapped[int] = mapped_column(Integer, default=1)
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = created_column()
+    updated_at: Mapped[datetime] = updated_column()
+
+
+class MenuItemAddon(Base):
+    __tablename__ = "menu_item_addons"
+    __table_args__ = (
+        UniqueConstraint(
+            "group_id",
+            "name",
+            name="uq_menu_item_addons_group_name",
+        ),
+        CheckConstraint(
+            "price >= 0",
+            name="ck_menu_item_addon_price",
+        ),
+        Index("ix_menu_item_addons_group", "group_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_column()
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("menu_item_addon_groups.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True)
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = created_column()
+    updated_at: Mapped[datetime] = updated_column()

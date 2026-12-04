@@ -1,0 +1,183 @@
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.dependencies import get_current_user
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app
+from app.models.domain import AuditLog, Permission, Role, RolePermission, User
+
+
+def make_client():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    Base.metadata.create_all(engine)
+    db = factory()
+    role = Role(name="Table Test Role", description="Test", is_system=True)
+    db.add(role)
+    db.flush()
+    for key in ("tables.read", "tables.manage", "tables.manage_sessions"):
+        permission = Permission(
+            key=key, description="Table test permission", category="tables"
+        )
+        db.add(permission)
+        db.flush()
+        db.add(RolePermission(role_id=role.id, permission_id=permission.id))
+    user = User(
+        username="table_tester",
+        email="table@example.com",
+        password_hash="not-used",
+        full_name="Table Tester",
+        role_id=role.id,
+        is_active=True,
+        is_owner=True,
+    )
+    db.add(user)
+    db.commit()
+
+    def override_db():
+        with factory() as session:
+            yield session
+
+    def override_user():
+        return user
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = override_user
+    return engine, db, factory, TestClient(app)
+
+
+def cleanup(engine, db, client):
+    client.close()
+    app.dependency_overrides.clear()
+    db.close()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def test_create_and_list_tables():
+    engine, db, factory, client = make_client()
+    try:
+        response = client.post(
+            "/api/v1/tables",
+            json={"table_number": "T01", "capacity": 4, "location": "Main Hall"},
+        )
+        assert response.status_code == 201
+        assert response.json()["status"] == "AVAILABLE"
+        listed = client.get("/api/v1/tables")
+        assert listed.status_code == 200 and len(listed.json()) == 1
+    finally:
+        cleanup(engine, db, client)
+
+
+def test_duplicate_table_number_case_insensitive():
+    engine, db, factory, client = make_client()
+    try:
+        assert (
+            client.post(
+                "/api/v1/tables", json={"table_number": "T02", "capacity": 2}
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/v1/tables", json={"table_number": "t02", "capacity": 4}
+            ).status_code
+            == 409
+        )
+    finally:
+        cleanup(engine, db, client)
+
+
+def test_open_and_close_table_session():
+    engine, db, factory, client = make_client()
+    try:
+        table = client.post(
+            "/api/v1/tables", json={"table_number": "T03", "capacity": 4}
+        ).json()
+        table_id = table["id"]
+        opened = client.post(f"/api/v1/tables/{table_id}/sessions")
+        assert opened.status_code == 201
+        session_id = opened.json()["id"]
+        assert client.get("/api/v1/tables").json()[0]["status"] == "OCCUPIED"
+        assert client.post(f"/api/v1/tables/{table_id}/sessions").status_code == 409
+        closed = client.post(f"/api/v1/tables/sessions/{session_id}/close")
+        assert closed.status_code == 200 and closed.json()["status"] == "CLOSED"
+        assert client.get("/api/v1/tables").json()[0]["status"] == "AVAILABLE"
+    finally:
+        cleanup(engine, db, client)
+
+
+def test_cannot_deactivate_table_with_open_session():
+    engine, db, factory, client = make_client()
+    try:
+        table = client.post(
+            "/api/v1/tables", json={"table_number": "T04", "capacity": 2}
+        ).json()
+        table_id = table["id"]
+        assert client.post(f"/api/v1/tables/{table_id}/sessions").status_code == 201
+        assert (
+            client.patch(
+                f"/api/v1/tables/{table_id}", json={"is_active": False}
+            ).status_code
+            == 409
+        )
+    finally:
+        cleanup(engine, db, client)
+
+
+def test_inactive_table_hidden_and_cannot_open_session():
+    engine, db, factory, client = make_client()
+    try:
+        table = client.post(
+            "/api/v1/tables", json={"table_number": "T05", "capacity": 2}
+        ).json()
+        table_id = table["id"]
+        assert (
+            client.patch(
+                f"/api/v1/tables/{table_id}", json={"is_active": False}
+            ).status_code
+            == 200
+        )
+        assert client.get("/api/v1/tables").json() == []
+        assert len(client.get("/api/v1/tables?include_inactive=true").json()) == 1
+        assert client.post(f"/api/v1/tables/{table_id}/sessions").status_code == 409
+    finally:
+        cleanup(engine, db, client)
+
+
+def test_invalid_capacity_rejected():
+    engine, db, factory, client = make_client()
+    try:
+        assert (
+            client.post(
+                "/api/v1/tables", json={"table_number": "T06", "capacity": 0}
+            ).status_code
+            == 422
+        )
+    finally:
+        cleanup(engine, db, client)
+
+
+def test_table_creation_audit_is_persisted():
+    engine, db, factory, client = make_client()
+    try:
+        response = client.post(
+            "/api/v1/tables", json={"table_number": "T07", "capacity": 3}
+        )
+        assert response.status_code == 201
+        with factory() as audit_db:
+            audit = audit_db.scalar(
+                select(AuditLog).where(
+                    AuditLog.entity_type == "dining_table",
+                    AuditLog.entity_id == response.json()["id"],
+                    AuditLog.action == "table.created",
+                )
+            )
+            assert audit is not None and audit.details["table_number"] == "T07"
+    finally:
+        cleanup(engine, db, client)
