@@ -86,7 +86,27 @@ def update_kitchen_item_status(
     actor: User = Depends(require_permission("kitchen.read")),
 ):
     target = payload.status
-    item = db.scalar(select(OrderItem).where(OrderItem.id == item_id).with_for_update())
+
+    order_id = db.scalar(select(OrderItem.order_id).where(OrderItem.id == item_id))
+    if order_id is None:
+        raise HTTPException(status_code=404, detail="Order item not found")
+
+    order = db.scalar(
+        select(RestaurantOrder).where(RestaurantOrder.id == order_id).with_for_update()
+    )
+    if order is None:
+        raise HTTPException(status_code=409, detail="Parent order not found")
+
+    items = list(
+        db.scalars(
+            select(OrderItem)
+            .where(OrderItem.order_id == order.id)
+            .order_by(OrderItem.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    )
+    item = next((row for row in items if row.id == item_id), None)
     if item is None:
         raise HTTPException(status_code=404, detail="Order item not found")
 
@@ -106,25 +126,12 @@ def update_kitchen_item_status(
     if not has_permission(db, actor, required):
         raise HTTPException(status_code=403, detail="Insufficient permission")
 
-    order = db.scalar(
-        select(RestaurantOrder)
-        .where(RestaurantOrder.id == item.order_id)
-        .with_for_update()
-    )
-    if order is None:
-        raise HTTPException(status_code=409, detail="Parent order not found")
-
     previous = item.kitchen_status
     if target == "CANCELLED":
         release_order_item_reservations(db, item)
     elif target == "SERVED":
         consume_order_item_reservations(db, item, actor.id)
     item.kitchen_status = target
-    items = list(
-        db.scalars(
-            select(OrderItem).where(OrderItem.order_id == order.id).with_for_update()
-        ).all()
-    )
     order.status = derive_order_status(items)
 
     db.add(
