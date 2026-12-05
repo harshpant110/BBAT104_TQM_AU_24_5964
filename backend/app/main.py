@@ -12,6 +12,7 @@ from app.api.v1.roles import router as roles_router
 from app.api.v1.tables import router as tables_router
 from app.api.v1.users import router as users_router
 from app.core.config import settings
+from app.core.errors import install_error_handling
 
 app = FastAPI(
     title=settings.app_name,
@@ -19,6 +20,8 @@ app = FastAPI(
     version=settings.app_version,
     debug=settings.debug,
 )
+
+install_error_handling(app)
 
 app.include_router(health_router)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
