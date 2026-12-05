@@ -11,11 +11,23 @@ from app.models.domain import (
     AuditLog,
     Ingredient,
     InventoryStock,
+    MenuItem,
+    Recipe,
     RecipeIngredient,
     StockMovement,
     User,
 )
-from app.schemas.inventory import IngredientCreate, IngredientResponse, IngredientUpdate
+from app.schemas.inventory import (
+    IngredientCreate,
+    IngredientResponse,
+    IngredientUpdate,
+    RecipeCreate,
+    RecipeIngredientInput,
+    RecipeIngredientQuantityUpdate,
+    RecipeIngredientResponse,
+    RecipeResponse,
+    RecipeUpdate,
+)
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
@@ -221,3 +233,306 @@ def update_ingredient(
         select(InventoryStock).where(InventoryStock.ingredient_id == ingredient.id)
     )
     return _ingredient_response(ingredient, stock)
+
+
+def _recipe_response(db: Session, recipe: Recipe) -> dict:
+    menu_item = db.get(MenuItem, recipe.menu_item_id)
+    rows = db.execute(
+        select(RecipeIngredient, Ingredient)
+        .join(Ingredient, Ingredient.id == RecipeIngredient.ingredient_id)
+        .where(RecipeIngredient.recipe_id == recipe.id)
+        .order_by(Ingredient.name)
+    ).all()
+    return {
+        "id": recipe.id,
+        "menu_item_id": recipe.menu_item_id,
+        "menu_item_name": menu_item.name if menu_item else "[deleted menu item]",
+        "instructions": recipe.instructions,
+        "is_active": recipe.is_active,
+        "ingredients": [
+            {
+                "id": line.id,
+                "ingredient_id": ingredient.id,
+                "ingredient_name": ingredient.name,
+                "base_unit": ingredient.base_unit,
+                "quantity": line.quantity,
+            }
+            for line, ingredient in rows
+        ],
+    }
+
+
+def _recipe_audit(db, actor, action, recipe, details, request):
+    db.add(
+        AuditLog(
+            actor_user_id=actor.id,
+            action=action,
+            entity_type="recipe",
+            entity_id=str(recipe.id),
+            details=details,
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+
+
+def _validate_active_recipe_ingredients(
+    db: Session, lines: list[RecipeIngredientInput]
+):
+    ids = [line.ingredient_id for line in lines]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(422, "An ingredient may appear only once in a recipe")
+    active = list(
+        db.scalars(
+            select(Ingredient).where(
+                Ingredient.id.in_(ids), Ingredient.is_active.is_(True)
+            )
+        ).all()
+    )
+    found = {item.id for item in active}
+    missing = [str(item_id) for item_id in ids if item_id not in found]
+    if missing:
+        raise HTTPException(
+            422,
+            detail={
+                "message": "Ingredients must exist and be active",
+                "ingredient_ids": missing,
+            },
+        )
+
+
+@router.get(
+    "/recipes",
+    response_model=list[RecipeResponse],
+    dependencies=[Depends(require_permission("inventory.read"))],
+)
+def list_recipes(
+    menu_item_id: UUID | None = None,
+    is_active: bool | None = None,
+    q: str | None = Query(default=None, max_length=150),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    query = select(Recipe).join(MenuItem, MenuItem.id == Recipe.menu_item_id)
+    if menu_item_id is not None:
+        query = query.where(Recipe.menu_item_id == menu_item_id)
+    if is_active is not None:
+        query = query.where(Recipe.is_active.is_(is_active))
+    if q and q.strip():
+        query = query.where(MenuItem.name.ilike(f"%{q.strip()}%"))
+    items = db.scalars(query.order_by(MenuItem.name).offset(skip).limit(limit)).all()
+    return [_recipe_response(db, item) for item in items]
+
+
+@router.post(
+    "/recipes", response_model=RecipeResponse, status_code=status.HTTP_201_CREATED
+)
+def create_recipe(
+    payload: RecipeCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("inventory.manage")),
+):
+    menu_item = db.get(MenuItem, payload.menu_item_id)
+    if menu_item is None or not menu_item.is_active:
+        raise HTTPException(404, "Active menu item not found")
+    if db.scalar(select(Recipe.id).where(Recipe.menu_item_id == menu_item.id)):
+        raise HTTPException(409, "A recipe already exists for this menu item")
+    _validate_active_recipe_ingredients(db, payload.ingredients)
+    recipe = Recipe(menu_item_id=menu_item.id, instructions=payload.instructions)
+    db.add(recipe)
+    db.flush()
+    for line in payload.ingredients:
+        db.add(
+            RecipeIngredient(
+                recipe_id=recipe.id,
+                ingredient_id=line.ingredient_id,
+                quantity=line.quantity,
+            )
+        )
+    _recipe_audit(
+        db,
+        actor,
+        "inventory.recipe.created",
+        recipe,
+        {
+            "menu_item_id": str(menu_item.id),
+            "ingredient_count": len(payload.ingredients),
+        },
+        request,
+    )
+    db.commit()
+    db.refresh(recipe)
+    return _recipe_response(db, recipe)
+
+
+@router.get(
+    "/recipes/{recipe_id}",
+    response_model=RecipeResponse,
+    dependencies=[Depends(require_permission("inventory.read"))],
+)
+def get_recipe(recipe_id: UUID, db: Session = Depends(get_db)):
+    recipe = db.get(Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(404, "Recipe not found")
+    return _recipe_response(db, recipe)
+
+
+@router.patch("/recipes/{recipe_id}", response_model=RecipeResponse)
+def update_recipe(
+    recipe_id: UUID,
+    payload: RecipeUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("inventory.manage")),
+):
+    recipe = db.get(Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(404, "Recipe not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "At least one field must be provided")
+    for key, value in changes.items():
+        setattr(recipe, key, value)
+    _recipe_audit(db, actor, "inventory.recipe.updated", recipe, changes, request)
+    db.commit()
+    db.refresh(recipe)
+    return _recipe_response(db, recipe)
+
+
+@router.post(
+    "/recipes/{recipe_id}/ingredients",
+    response_model=RecipeIngredientResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_recipe_ingredient(
+    recipe_id: UUID,
+    payload: RecipeIngredientInput,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("inventory.manage")),
+):
+    recipe = db.get(Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(404, "Recipe not found")
+    ingredient = db.get(Ingredient, payload.ingredient_id)
+    if ingredient is None or not ingredient.is_active:
+        raise HTTPException(422, "Active ingredient not found")
+    duplicate = db.scalar(
+        select(RecipeIngredient.id).where(
+            RecipeIngredient.recipe_id == recipe.id,
+            RecipeIngredient.ingredient_id == ingredient.id,
+        )
+    )
+    if duplicate:
+        raise HTTPException(409, "Ingredient already exists in this recipe")
+    line = RecipeIngredient(
+        recipe_id=recipe.id, ingredient_id=ingredient.id, quantity=payload.quantity
+    )
+    db.add(line)
+    _recipe_audit(
+        db,
+        actor,
+        "inventory.recipe.ingredient_added",
+        recipe,
+        {
+            "ingredient_id": str(ingredient.id),
+            "quantity": str(payload.quantity),
+            "base_unit": ingredient.base_unit,
+        },
+        request,
+    )
+    db.commit()
+    db.refresh(line)
+    return {
+        "id": line.id,
+        "ingredient_id": ingredient.id,
+        "ingredient_name": ingredient.name,
+        "base_unit": ingredient.base_unit,
+        "quantity": line.quantity,
+    }
+
+
+@router.patch(
+    "/recipes/{recipe_id}/ingredients/{line_id}",
+    response_model=RecipeIngredientResponse,
+)
+def update_recipe_ingredient(
+    recipe_id: UUID,
+    line_id: UUID,
+    payload: RecipeIngredientQuantityUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("inventory.manage")),
+):
+    recipe = db.get(Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(404, "Recipe not found")
+    line = db.get(RecipeIngredient, line_id)
+    if line is None or line.recipe_id != recipe.id:
+        raise HTTPException(404, "Recipe ingredient not found")
+    ingredient = db.get(Ingredient, line.ingredient_id)
+    old_quantity = line.quantity
+    line.quantity = payload.quantity
+    _recipe_audit(
+        db,
+        actor,
+        "inventory.recipe.ingredient_updated",
+        recipe,
+        {
+            "ingredient_id": str(ingredient.id),
+            "old_quantity": str(old_quantity),
+            "new_quantity": str(payload.quantity),
+            "base_unit": ingredient.base_unit,
+        },
+        request,
+    )
+    db.commit()
+    db.refresh(line)
+    return {
+        "id": line.id,
+        "ingredient_id": ingredient.id,
+        "ingredient_name": ingredient.name,
+        "base_unit": ingredient.base_unit,
+        "quantity": line.quantity,
+    }
+
+
+@router.delete(
+    "/recipes/{recipe_id}/ingredients/{line_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_recipe_ingredient(
+    recipe_id: UUID,
+    line_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("inventory.manage")),
+):
+    recipe = db.get(Recipe, recipe_id)
+    if recipe is None:
+        raise HTTPException(404, "Recipe not found")
+    line = db.get(RecipeIngredient, line_id)
+    if line is None or line.recipe_id != recipe.id:
+        raise HTTPException(404, "Recipe ingredient not found")
+    ingredient_id = line.ingredient_id
+    remaining_line = db.scalar(
+        select(RecipeIngredient.id).where(
+            RecipeIngredient.recipe_id == recipe.id,
+            RecipeIngredient.id != line.id,
+        ).limit(1)
+    )
+    if recipe.is_active and remaining_line is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Deactivate the recipe before removing its final ingredient",
+        )
+    db.delete(line)
+    _recipe_audit(
+        db,
+        actor,
+        "inventory.recipe.ingredient_removed",
+        recipe,
+        {"ingredient_id": str(ingredient_id)},
+        request,
+    )
+    db.commit()
