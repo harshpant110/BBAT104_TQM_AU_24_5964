@@ -288,3 +288,28 @@ def test_kitchen_cancellation_releases_reservation_once(order_client):
         )
         assert stock.reserved_quantity == Decimal("0.000")
         assert reservation.status == "RELEASED"
+
+
+def test_order_list_pagination(order_client):
+    client, factory, item_id, _ = order_client
+
+    created_ids = []
+    for _ in range(2):
+        response = client.post(
+            "/api/v1/orders",
+            json={
+                "order_type": "TAKEAWAY",
+                "items": [{"menu_item_id": str(item_id), "quantity": 1}],
+            },
+        )
+        assert response.status_code == 201, response.text
+        created_ids.append(response.json()["id"])
+
+    first = client.get("/api/v1/orders?skip=0&limit=1")
+    second = client.get("/api/v1/orders?skip=1&limit=1")
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert len(first.json()) == len(second.json()) == 1
+    assert first.json()[0]["id"] != second.json()[0]["id"]
+    assert {first.json()[0]["id"], second.json()[0]["id"]} == set(created_ids)

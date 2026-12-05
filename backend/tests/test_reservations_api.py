@@ -134,3 +134,43 @@ def test_unknown_status_filter_is_rejected():
         assert client.get("/api/v1/reservations?status=UNKNOWN").status_code == 422
     finally:
         cleanup(engine, db, client)
+
+
+def test_reservation_list_pagination():
+    engine, db, client = setup_client()
+    try:
+        base_time = datetime.now(timezone.utc) + timedelta(days=2)
+
+        first_created = client.post(
+            "/api/v1/reservations",
+            json=payload(
+                start_time=base_time.isoformat(),
+                phone="9876543210",
+                email="first-pagination@example.com",
+            ),
+        )
+        second_created = client.post(
+            "/api/v1/reservations",
+            json=payload(
+                start_time=(base_time + timedelta(hours=2)).isoformat(),
+                phone="9876543211",
+                email="second-pagination@example.com",
+            ),
+        )
+
+        assert first_created.status_code == 201, first_created.text
+        assert second_created.status_code == 201, second_created.text
+
+        first = client.get("/api/v1/reservations?skip=0&limit=1")
+        second = client.get("/api/v1/reservations?skip=1&limit=1")
+
+        assert first.status_code == 200, first.text
+        assert second.status_code == 200, second.text
+        assert len(first.json()) == len(second.json()) == 1
+        assert first.json()[0]["id"] != second.json()[0]["id"]
+        assert {
+            first.json()[0]["id"],
+            second.json()[0]["id"],
+        } == {first_created.json()["id"], second_created.json()["id"]}
+    finally:
+        cleanup(engine, db, client)

@@ -1,4 +1,6 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.auth import router as auth_router
 from app.api.v1.health import router as health_router
@@ -12,6 +14,26 @@ from app.api.v1.roles import router as roles_router
 from app.api.v1.tables import router as tables_router
 from app.api.v1.users import router as users_router
 from app.core.config import settings
+from app.core.errors import install_error_handling
+
+
+def install_security_middleware(app: FastAPI, config) -> None:
+    """Install explicit CORS and production host validation."""
+    if config.environment == "production":
+        app.add_middleware(
+            TrustedHostMiddleware,
+            allowed_hosts=config.trusted_hosts,
+        )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.cors_allowed_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
+
 
 app = FastAPI(
     title=settings.app_name,
@@ -19,6 +41,9 @@ app = FastAPI(
     version=settings.app_version,
     debug=settings.debug,
 )
+
+install_error_handling(app)
+install_security_middleware(app, settings)
 
 app.include_router(health_router)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)

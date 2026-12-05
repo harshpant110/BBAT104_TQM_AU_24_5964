@@ -28,10 +28,45 @@ class Settings(BaseSettings):
     jwt_secret_key: SecretStr = Field(min_length=32)
     access_token_expire_minutes: int = Field(default=15, gt=0, le=60)
 
+    cors_allowed_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
+    )
+    trusted_hosts: list[str] = Field(default_factory=list)
+
     @model_validator(mode="after")
     def validate_production_settings(self):
-        if self.environment == "production" and self.debug:
-            raise ValueError("Debug mode must be disabled in production.")
+        if self.environment == "production":
+            if self.debug:
+                raise ValueError("Debug mode must be disabled in production.")
+
+            if "cors_allowed_origins" not in self.model_fields_set:
+                raise ValueError(
+                    "At least one CORS origin must be explicitly configured "
+                    "in production."
+                )
+
+            if not self.cors_allowed_origins:
+                raise ValueError(
+                    "At least one CORS origin must be explicitly configured "
+                    "in production."
+                )
+
+            if "*" in self.cors_allowed_origins:
+                raise ValueError("Wildcard CORS origins are not allowed in production.")
+
+            if "trusted_hosts" not in self.model_fields_set or not self.trusted_hosts:
+                raise ValueError(
+                    "Trusted hosts must be explicitly configured in production."
+                )
+
+            if "*" in self.trusted_hosts:
+                raise ValueError(
+                    "Wildcard trusted hosts are not allowed in production."
+                )
+
         return self
 
 
