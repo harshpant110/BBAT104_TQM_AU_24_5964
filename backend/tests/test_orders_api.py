@@ -163,3 +163,128 @@ def test_invalid_order_type_is_rejected(order_client):
         },
     )
     assert response.status_code == 422
+
+
+def test_order_reserves_recipe_stock_atomically(order_client):
+    from uuid import UUID
+
+    from app.models.domain import InventoryStock, StockReservation
+
+    client, factory, item_id, _ = order_client
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [{"menu_item_id": str(item_id), "quantity": 2}],
+        },
+    )
+    assert response.status_code == 201, response.text
+    order_item_id = UUID(response.json()["items"][0]["id"])
+    with factory() as db:
+        reservation = db.scalar(
+            select(StockReservation).where(
+                StockReservation.order_item_id == order_item_id
+            )
+        )
+        stock = db.scalar(select(InventoryStock))
+        assert reservation is not None and reservation.status == "RESERVED"
+        assert reservation.quantity == Decimal("200.000")
+        assert stock.on_hand_quantity == Decimal("10000.000")
+        assert stock.reserved_quantity == Decimal("200.000")
+
+
+def test_order_rejected_when_recipe_missing(order_client):
+    from app.models.domain import Recipe
+
+    client, factory, item_id, _ = order_client
+    with factory() as db:
+        recipe = db.scalar(select(Recipe).where(Recipe.menu_item_id == item_id))
+        db.delete(recipe)
+        db.commit()
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [{"menu_item_id": str(item_id), "quantity": 1}],
+        },
+    )
+    assert response.status_code == 409
+    assert "recipe" in response.text.lower()
+
+
+def test_order_rejected_when_available_stock_is_insufficient(order_client):
+    from app.models.domain import (
+        InventoryStock,
+        OrderItem,
+        RestaurantOrder,
+        StockReservation,
+    )
+
+    client, factory, item_id, _ = order_client
+    with factory() as db:
+        stock = db.scalar(select(InventoryStock))
+        stock.on_hand_quantity = Decimal("50")
+        db.commit()
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [{"menu_item_id": str(item_id), "quantity": 1}],
+        },
+    )
+    assert response.status_code == 409
+    with factory() as db:
+        assert db.scalar(select(RestaurantOrder)) is None
+        assert db.scalar(select(OrderItem)) is None
+        assert db.scalar(select(StockReservation)) is None
+
+
+def test_kitchen_cancellation_releases_reservation_once(order_client):
+    from uuid import UUID
+
+    from app.models.domain import InventoryStock, StockReservation
+
+    client, factory, item_id, _ = order_client
+    created = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [{"menu_item_id": str(item_id), "quantity": 1}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    order_item_id = created.json()["items"][0]["id"]
+    with factory() as db:
+        stock = db.scalar(select(InventoryStock))
+        assert stock.reserved_quantity == Decimal("100.000")
+
+    cancelled = client.patch(
+        f"/api/v1/kitchen/items/{order_item_id}/status",
+        json={"status": "CANCELLED"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    with factory() as db:
+        stock = db.scalar(select(InventoryStock))
+        reservation = db.scalar(
+            select(StockReservation).where(
+                StockReservation.order_item_id == UUID(order_item_id)
+            )
+        )
+        assert stock.reserved_quantity == Decimal("0.000")
+        assert reservation.status == "RELEASED"
+
+    # A repeated cancellation must not release the same reservation twice.
+    repeated = client.patch(
+        f"/api/v1/kitchen/items/{order_item_id}/status",
+        json={"status": "CANCELLED"},
+    )
+    assert repeated.status_code == 409, repeated.text
+    with factory() as db:
+        stock = db.scalar(select(InventoryStock))
+        reservation = db.scalar(
+            select(StockReservation).where(
+                StockReservation.order_item_id == UUID(order_item_id)
+            )
+        )
+        assert stock.reserved_quantity == Decimal("0.000")
+        assert reservation.status == "RELEASED"

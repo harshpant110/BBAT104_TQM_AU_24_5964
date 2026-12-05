@@ -22,6 +22,7 @@ from app.models.domain import (
     User,
 )
 from app.schemas.orders import OrderCreate, OrderResponse
+from app.services.inventory_reservations import reserve_order_items
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 ALLOWED_ORDER_TYPES = {"DINE_IN", "TAKEAWAY", "QR"}
@@ -222,23 +223,27 @@ def create_order(
     db.add(order)
     db.flush()
 
+    created_items = []
     for item_payload, menu_item, unit_price, snapshot in prepared_items:
-        db.add(
-            OrderItem(
-                order_id=order.id,
-                menu_item_id=menu_item.id,
-                item_name=menu_item.name,
-                quantity=item_payload.quantity,
-                unit_price=unit_price,
-                discount=Decimal("0"),
-                special_instructions=(
-                    item_payload.special_instructions.strip()
-                    if item_payload.special_instructions
-                    else None
-                ),
-                configuration=snapshot,
-            )
+        order_item = OrderItem(
+            order_id=order.id,
+            menu_item_id=menu_item.id,
+            item_name=menu_item.name,
+            quantity=item_payload.quantity,
+            unit_price=unit_price,
+            discount=Decimal("0"),
+            special_instructions=(
+                item_payload.special_instructions.strip()
+                if item_payload.special_instructions
+                else None
+            ),
+            configuration=snapshot,
         )
+        db.add(order_item)
+        created_items.append(order_item)
+
+    db.flush()
+    reserve_order_items(db, created_items)
 
     record_audit(
         db,

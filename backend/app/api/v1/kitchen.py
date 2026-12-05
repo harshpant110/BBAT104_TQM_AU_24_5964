@@ -9,6 +9,7 @@ from app.core.rbac import has_permission
 from app.db.session import get_db
 from app.models.domain import AuditLog, OrderItem, RestaurantOrder, User
 from app.schemas.kitchen import KitchenStatusUpdate
+from app.services.inventory_reservations import release_order_item_reservations
 
 router = APIRouter(prefix="/kitchen", tags=["Kitchen Display System"])
 
@@ -107,6 +108,8 @@ def update_kitchen_item_status(
         raise HTTPException(status_code=409, detail="Parent order not found")
 
     previous = item.kitchen_status
+    if target == "CANCELLED":
+        release_order_item_reservations(db, item)
     item.kitchen_status = target
     items = list(
         db.scalars(
