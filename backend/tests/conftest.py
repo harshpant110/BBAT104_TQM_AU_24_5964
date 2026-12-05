@@ -12,9 +12,13 @@ from app.db.session import get_db
 from app.main import app
 from app.models.domain import (
     DiningTable,
+    Ingredient,
+    InventoryStock,
     MenuCategory,
     MenuItem,
     Permission,
+    Recipe,
+    RecipeIngredient,
     Role,
     RolePermission,
     TableSession,
@@ -76,6 +80,29 @@ def order_client():
     )
     db.add_all([item, table])
     db.flush()
+    ingredient = Ingredient(
+        name="Order Fixture Ingredient",
+        base_unit="G",
+        reorder_level=Decimal("0"),
+        is_active=True,
+    )
+    db.add(ingredient)
+    db.flush()
+    stock = InventoryStock(
+        ingredient_id=ingredient.id,
+        on_hand_quantity=Decimal("10000"),
+        reserved_quantity=Decimal("0"),
+    )
+    recipe = Recipe(menu_item_id=item.id, instructions="Test recipe", is_active=True)
+    db.add_all([stock, recipe])
+    db.flush()
+    db.add(
+        RecipeIngredient(
+            recipe_id=recipe.id,
+            ingredient_id=ingredient.id,
+            quantity=Decimal("100"),
+        )
+    )
     table_session = TableSession(table_id=table.id, opened_by=actor.id, status="OPEN")
     db.add(table_session)
     db.commit()
