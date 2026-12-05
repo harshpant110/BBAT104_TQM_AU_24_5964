@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.api.pagination import Pagination, pagination_params
 from app.db.session import get_db
 from app.models.domain import AuditLog, Permission, Role, RolePermission
 
@@ -18,10 +19,13 @@ class RolePermissionsRequest(BaseModel):
 
 @router.get("/")
 def list_roles(
+    pagination: Pagination = Depends(pagination_params),
     current_user=Depends(require_permission("roles.read")),
     db: Session = Depends(get_db),
 ):
-    roles = db.scalars(select(Role).order_by(Role.name)).all()
+    roles = db.scalars(
+        select(Role).order_by(Role.name).offset(pagination.skip).limit(pagination.limit)
+    ).all()
     return [
         {
             "id": str(role.id),

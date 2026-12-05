@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.api.pagination import Pagination, pagination_params
 from app.db.session import get_db
 from app.models.domain import AuditLog, DiningTable, TableSession, User
 from app.schemas.tables import (
@@ -45,13 +46,19 @@ def ensure_unique_table_number(db, table_number, exclude_id=None):
 @router.get("", response_model=list[TableResponse])
 def list_tables(
     include_inactive: bool = False,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("tables.read")),
 ):
     query = select(DiningTable)
     if not include_inactive:
         query = query.where(DiningTable.is_active.is_(True))
-    return list(db.scalars(query.order_by(DiningTable.table_number)).all())
+    query = (
+        query.order_by(DiningTable.table_number)
+        .offset(pagination.skip)
+        .limit(pagination.limit)
+    )
+    return list(db.scalars(query).all())
 
 
 @router.post("", response_model=TableResponse, status_code=status.HTTP_201_CREATED)
@@ -198,6 +205,7 @@ def open_table_session(
 @router.get("/{table_id}/sessions", response_model=list[TableSessionResponse])
 def list_table_sessions(
     table_id: UUID,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("tables.read")),
 ):
@@ -207,6 +215,8 @@ def list_table_sessions(
         select(TableSession)
         .where(TableSession.table_id == table_id)
         .order_by(TableSession.opened_at.desc())
+        .offset(pagination.skip)
+        .limit(pagination.limit)
     )
     return list(db.scalars(query).all())
 

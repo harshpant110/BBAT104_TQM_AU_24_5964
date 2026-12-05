@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.api.pagination import Pagination, pagination_params
 from app.db.session import get_db
 from app.models.domain import AuditLog, Customer, DiningTable, Reservation, User
 from app.schemas.reservations import (
@@ -131,6 +132,7 @@ def list_reservations(
     reservation_status: str | None = Query(default=None, alias="status"),
     from_time: datetime | None = None,
     to_time: datetime | None = None,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("reservations.read")),
 ):
@@ -144,7 +146,12 @@ def list_reservations(
         query = query.where(Reservation.start_time >= from_time)
     if to_time:
         query = query.where(Reservation.start_time <= to_time)
-    return list(db.scalars(query.order_by(Reservation.start_time)).all())
+    query = (
+        query.order_by(Reservation.start_time)
+        .offset(pagination.skip)
+        .limit(pagination.limit)
+    )
+    return list(db.scalars(query).all())
 
 
 @router.patch("/{reservation_id}", response_model=ReservationResponse)

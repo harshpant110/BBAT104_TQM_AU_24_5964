@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.api.pagination import Pagination, pagination_params
 from app.core.rbac import has_permission
 from app.db.session import get_db
 from app.models.domain import AuditLog, OrderItem, RestaurantOrder, User
@@ -42,6 +43,7 @@ def derive_order_status(items: list[OrderItem]) -> str:
 
 @router.get("/queue")
 def kitchen_queue(
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("kitchen.read")),
 ):
@@ -52,6 +54,8 @@ def kitchen_queue(
             OrderItem.kitchen_status.in_(("QUEUED", "ACCEPTED", "PREPARING", "READY"))
         )
         .order_by(RestaurantOrder.created_at.asc(), OrderItem.id.asc())
+        .offset(pagination.skip)
+        .limit(pagination.limit)
     ).all()
     return [
         {

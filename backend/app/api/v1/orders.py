@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.api.pagination import Pagination, pagination_params
 from app.db.session import get_db
 from app.models.domain import (
     AuditLog,
@@ -270,12 +271,16 @@ def create_order(
 
 @router.get("", response_model=list[OrderResponse])
 def list_orders(
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("orders.read")),
 ):
     orders = list(
         db.scalars(
-            select(RestaurantOrder).order_by(RestaurantOrder.created_at.desc())
+            select(RestaurantOrder)
+            .order_by(RestaurantOrder.created_at.desc())
+            .offset(pagination.skip)
+            .limit(pagination.limit)
         ).all()
     )
     return [order_response(db, order) for order in orders]

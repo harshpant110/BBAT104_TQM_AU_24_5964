@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.api.pagination import Pagination, pagination_params
 from app.db.session import get_db
 from app.models.domain import (
     AuditLog,
@@ -62,11 +63,16 @@ def ensure_unique_category_name(db, name, exclude_id=None):
 
 
 @router.get("/categories", response_model=list[CategoryResponse])
-def list_categories(db: Session = Depends(get_db)):
+def list_categories(
+    pagination: Pagination = Depends(pagination_params),
+    db: Session = Depends(get_db),
+):
     query = (
         select(MenuCategory)
         .where(MenuCategory.is_active.is_(True))
         .order_by(MenuCategory.display_order, MenuCategory.name)
+        .offset(pagination.skip)
+        .limit(pagination.limit)
     )
     return list(db.scalars(query).all())
 
@@ -76,8 +82,16 @@ def list_categories(db: Session = Depends(get_db)):
     response_model=list[CategoryResponse],
     dependencies=[Depends(require_permission("menu.read"))],
 )
-def list_all_categories(db: Session = Depends(get_db)):
-    query = select(MenuCategory).order_by(MenuCategory.display_order, MenuCategory.name)
+def list_all_categories(
+    pagination: Pagination = Depends(pagination_params),
+    db: Session = Depends(get_db),
+):
+    query = (
+        select(MenuCategory)
+        .order_by(MenuCategory.display_order, MenuCategory.name)
+        .offset(pagination.skip)
+        .limit(pagination.limit)
+    )
     return list(db.scalars(query).all())
 
 
@@ -179,6 +193,7 @@ def delete_category(
 @router.get("/items", response_model=list[MenuItemResponse])
 def list_menu_items(
     category_id: UUID | None = None,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
 ):
     query = (
@@ -190,6 +205,8 @@ def list_menu_items(
             MenuItem.is_available.is_(True),
         )
         .order_by(MenuItem.name)
+        .offset(pagination.skip)
+        .limit(pagination.limit)
     )
     if category_id is not None:
         query = query.where(MenuItem.category_id == category_id)
@@ -205,6 +222,7 @@ def list_all_menu_items(
     category_id: UUID | None = None,
     include_inactive: bool = True,
     include_unavailable: bool = True,
+    pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
 ):
     query = select(MenuItem).join(MenuCategory).order_by(MenuItem.name)
@@ -216,6 +234,7 @@ def list_all_menu_items(
         )
     if not include_unavailable:
         query = query.where(MenuItem.is_available.is_(True))
+    query = query.offset(pagination.skip).limit(pagination.limit)
     return list(db.scalars(query).all())
 
 
