@@ -506,6 +506,7 @@ class Payment(Base):
     __tablename__ = "payments"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_payment_amount"),
+        UniqueConstraint("idempotency_key", name="uq_payments_idempotency_key"),
         Index("ix_payments_bill", "bill_id"),
     )
 
@@ -517,6 +518,7 @@ class Payment(Base):
     method: Mapped[str] = mapped_column(String(20))
     status: Mapped[str] = mapped_column(String(20), default="RECORDED")
     reference: Mapped[str | None] = mapped_column(String(150))
+    idempotency_key: Mapped[str | None] = mapped_column(String(64))
     received_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

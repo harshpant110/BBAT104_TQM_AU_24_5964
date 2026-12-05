@@ -1,0 +1,501 @@
+from uuid import UUID
+
+from sqlalchemy import select
+
+from app.models.domain import (
+    AuditLog,
+    Bill,
+    OrderItem,
+    Payment,
+    Permission,
+    RestaurantOrder,
+    RolePermission,
+    User,
+)
+
+
+def create_ready_order(order_client, quantity=1):
+    client, factory, item_id, _ = order_client
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [
+                {
+                    "menu_item_id": str(item_id),
+                    "quantity": quantity,
+                }
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    order_id = UUID(response.json()["id"])
+
+    # Establish a completed kitchen state for billing endpoint tests.
+    with factory() as db:
+        order = db.get(RestaurantOrder, order_id)
+        order.status = "READY"
+
+        items = db.scalars(
+            select(OrderItem).where(OrderItem.order_id == order_id)
+        ).all()
+        for item in items:
+            item.kitchen_status = "READY"
+
+        db.commit()
+
+    return client, factory, order_id
+
+
+def test_create_bill_uses_order_price_snapshot(order_client):
+    client, factory, order_id = create_ready_order(order_client, quantity=2)
+
+    response = client.post(
+        "/api/v1/bills",
+        json={"order_id": str(order_id)},
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+
+    assert body["order_id"] == str(order_id)
+    assert body["bill_number"].startswith("BILL-")
+    assert body["subtotal"] == "200.00"
+    assert body["tax_amount"] == "0.00"
+    assert body["discount_amount"] == "0.00"
+    assert body["total_amount"] == "200.00"
+    assert body["status"] == "UNPAID"
+
+    with factory() as db:
+        bill = db.scalar(select(Bill).where(Bill.order_id == order_id))
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.action == "bill.created",
+                AuditLog.entity_id == str(bill.id),
+            )
+        )
+
+        assert bill is not None
+        assert audit is not None
+        assert audit.details["total_amount"] == "200.00"
+
+
+def test_create_bill_applies_bill_discount(order_client):
+    client, factory, order_id = create_ready_order(order_client, quantity=2)
+
+    response = client.post(
+        "/api/v1/bills",
+        json={
+            "order_id": str(order_id),
+            "discount_amount": "25.50",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["subtotal"] == "200.00"
+    assert response.json()["discount_amount"] == "25.50"
+    assert response.json()["total_amount"] == "174.50"
+
+
+def test_bill_discount_cannot_exceed_subtotal(order_client):
+    client, factory, order_id = create_ready_order(order_client)
+
+    response = client.post(
+        "/api/v1/bills",
+        json={
+            "order_id": str(order_id),
+            "discount_amount": "150.00",
+        },
+    )
+
+    assert response.status_code == 422
+
+    with factory() as db:
+        assert db.scalar(select(Bill).where(Bill.order_id == order_id)) is None
+
+
+def test_zero_total_bill_is_rejected(order_client):
+    client, factory, order_id = create_ready_order(order_client)
+
+    response = client.post(
+        "/api/v1/bills",
+        json={
+            "order_id": str(order_id),
+            "discount_amount": "100.00",
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == ("A bill must have a positive total amount")
+
+    with factory() as db:
+        assert db.scalar(select(Bill).where(Bill.order_id == order_id)) is None
+
+
+def test_unready_order_cannot_be_billed(order_client):
+    client, factory, item_id, _ = order_client
+
+    order_response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [{"menu_item_id": str(item_id), "quantity": 1}],
+        },
+    )
+    assert order_response.status_code == 201
+
+    order_id = UUID(order_response.json()["id"])
+
+    response = client.post(
+        "/api/v1/bills",
+        json={"order_id": str(order_id)},
+    )
+
+    assert response.status_code == 409
+
+    with factory() as db:
+        assert db.scalar(select(Bill).where(Bill.order_id == order_id)) is None
+
+
+def test_duplicate_bill_creation_is_rejected(order_client):
+    client, factory, order_id = create_ready_order(order_client)
+
+    first = client.post(
+        "/api/v1/bills",
+        json={"order_id": str(order_id)},
+    )
+    assert first.status_code == 201, first.text
+
+    second = client.post(
+        "/api/v1/bills",
+        json={"order_id": str(order_id)},
+    )
+
+    assert second.status_code == 409
+
+    with factory() as db:
+        bills = db.scalars(select(Bill).where(Bill.order_id == order_id)).all()
+        assert len(bills) == 1
+
+
+def create_bill_for_payment(order_client, quantity=1):
+    client, factory, order_id = create_ready_order(order_client, quantity)
+    response = client.post(
+        "/api/v1/bills",
+        json={"order_id": str(order_id)},
+    )
+    assert response.status_code == 201, response.text
+    return client, factory, UUID(response.json()["id"])
+
+
+def test_record_partial_payment_updates_bill_status(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    response = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "40.00",
+            "method": "CASH",
+            "idempotency_key": "partial-payment-001",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["amount"] == "40.00"
+    assert response.json()["status"] == "RECORDED"
+
+    with factory() as db:
+        bill = db.get(Bill, bill_id)
+        assert bill.status == "PARTIALLY_PAID"
+
+        payments = db.scalars(select(Payment).where(Payment.bill_id == bill_id)).all()
+        assert len(payments) == 1
+        assert payments[0].amount == 40
+
+
+def test_full_payment_marks_bill_paid(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    response = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "100.00",
+            "method": "UPI",
+            "reference": "UPI-TEST-001",
+            "idempotency_key": "full-payment-001",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+    with factory() as db:
+        bill = db.get(Bill, bill_id)
+        assert bill.status == "PAID"
+
+
+def test_payment_cannot_exceed_outstanding_balance(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    response = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "100.01",
+            "method": "CARD",
+            "idempotency_key": "overpayment-001",
+        },
+    )
+
+    assert response.status_code == 409
+
+    with factory() as db:
+        bill = db.get(Bill, bill_id)
+        payments = db.scalars(select(Payment).where(Payment.bill_id == bill_id)).all()
+        assert bill.status == "UNPAID"
+        assert payments == []
+
+
+def test_idempotent_payment_replay_returns_existing_payment(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+    payload = {
+        "amount": "30.00",
+        "method": "CARD",
+        "reference": "CARD-TEST-001",
+        "idempotency_key": "replay-payment-001",
+    }
+
+    first = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json=payload,
+    )
+    second = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json=payload,
+    )
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["id"] == second.json()["id"]
+
+    with factory() as db:
+        payments = db.scalars(select(Payment).where(Payment.bill_id == bill_id)).all()
+        assert len(payments) == 1
+        assert db.get(Bill, bill_id).status == "PARTIALLY_PAID"
+
+
+def test_idempotency_key_cannot_be_reused_with_different_details(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+    first = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "30.00",
+            "method": "CASH",
+            "idempotency_key": "conflicting-payment-001",
+        },
+    )
+    second = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "40.00",
+            "method": "CASH",
+            "idempotency_key": "conflicting-payment-001",
+        },
+    )
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 409
+
+    with factory() as db:
+        payments = db.scalars(select(Payment).where(Payment.bill_id == bill_id)).all()
+        assert len(payments) == 1
+        assert payments[0].amount == 30
+
+
+def test_payment_creates_audit_log(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    response = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "25.00",
+            "method": "BANK_TRANSFER",
+            "reference": "BANK-TEST-001",
+            "idempotency_key": "audited-payment-001",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+
+    with factory() as db:
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.action == "payment.recorded",
+                AuditLog.entity_id == response.json()["id"],
+            )
+        )
+        assert audit is not None
+        assert audit.details["amount"] == "25.00"
+        assert audit.details["method"] == "BANK_TRANSFER"
+
+
+def test_get_bill_and_payment_history(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    for amount, key in (
+        ("30.00", "history-payment-001"),
+        ("20.00", "history-payment-002"),
+    ):
+        response = client.post(
+            f"/api/v1/bills/{bill_id}/payments",
+            json={
+                "amount": amount,
+                "method": "CASH",
+                "idempotency_key": key,
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    bill_response = client.get(f"/api/v1/bills/{bill_id}")
+    payments_response = client.get(f"/api/v1/bills/{bill_id}/payments")
+
+    assert bill_response.status_code == 200, bill_response.text
+    assert bill_response.json()["status"] == "PARTIALLY_PAID"
+
+    assert payments_response.status_code == 200, payments_response.text
+    assert len(payments_response.json()) == 2
+    assert {row["amount"] for row in payments_response.json()} == {
+        "30.00",
+        "20.00",
+    }
+
+
+def test_multiple_partial_payments_can_settle_bill(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    first = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "40.00",
+            "method": "CASH",
+            "idempotency_key": "settlement-payment-001",
+        },
+    )
+    second = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "60.00",
+            "method": "UPI",
+            "idempotency_key": "settlement-payment-002",
+        },
+    )
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+
+    with factory() as db:
+        assert db.get(Bill, bill_id).status == "PAID"
+        payments = db.scalars(select(Payment).where(Payment.bill_id == bill_id)).all()
+        assert len(payments) == 2
+        assert sum(payment.amount for payment in payments) == 100
+
+
+def test_bill_read_permission_is_enforced(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    with factory() as db:
+        actor = db.scalar(select(User).where(User.username == "order_tester"))
+        permission = db.scalar(select(Permission).where(Permission.key == "bills.read"))
+        grant = db.scalar(
+            select(RolePermission).where(
+                RolePermission.role_id == actor.role_id,
+                RolePermission.permission_id == permission.id,
+            )
+        )
+        db.delete(grant)
+        db.commit()
+
+    response = client.get(f"/api/v1/bills/{bill_id}")
+    assert response.status_code == 403
+
+
+def test_payment_read_permission_is_enforced(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    with factory() as db:
+        actor = db.scalar(select(User).where(User.username == "order_tester"))
+        permission = db.scalar(
+            select(Permission).where(Permission.key == "payments.read")
+        )
+        grant = db.scalar(
+            select(RolePermission).where(
+                RolePermission.role_id == actor.role_id,
+                RolePermission.permission_id == permission.id,
+            )
+        )
+        db.delete(grant)
+        db.commit()
+
+    response = client.get(f"/api/v1/bills/{bill_id}/payments")
+    assert response.status_code == 403
+
+
+def test_bill_discount_permission_is_enforced(order_client):
+    client, factory, order_id = create_ready_order(order_client)
+
+    with factory() as db:
+        actor = db.scalar(select(User).where(User.username == "order_tester"))
+        permission = db.scalar(
+            select(Permission).where(Permission.key == "bills.discount")
+        )
+        grant = db.scalar(
+            select(RolePermission).where(
+                RolePermission.role_id == actor.role_id,
+                RolePermission.permission_id == permission.id,
+            )
+        )
+        db.delete(grant)
+        db.commit()
+
+    response = client.post(
+        "/api/v1/bills",
+        json={"order_id": str(order_id), "discount_amount": "10.00"},
+    )
+
+    assert response.status_code == 403
+
+    with factory() as db:
+        assert db.scalar(select(Bill).where(Bill.order_id == order_id)) is None
+
+
+def test_payment_record_permission_is_enforced(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    with factory() as db:
+        actor = db.scalar(select(User).where(User.username == "order_tester"))
+        permission = db.scalar(
+            select(Permission).where(Permission.key == "payments.record")
+        )
+        grant = db.scalar(
+            select(RolePermission).where(
+                RolePermission.role_id == actor.role_id,
+                RolePermission.permission_id == permission.id,
+            )
+        )
+        db.delete(grant)
+        db.commit()
+
+    response = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "25.00",
+            "method": "CASH",
+            "idempotency_key": "permission-denied-payment-001",
+        },
+    )
+
+    assert response.status_code == 403
+
+    with factory() as db:
+        assert db.get(Bill, bill_id).status == "UNPAID"
+        assert db.scalars(select(Payment).where(Payment.bill_id == bill_id)).all() == []
