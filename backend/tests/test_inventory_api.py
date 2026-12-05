@@ -436,6 +436,7 @@ def test_recipe_write_requires_inventory_manage(inventory_client):
     )
     assert response.status_code == 403
 
+
 def test_recipe_update_rejects_null_is_active(inventory_client):
     client, factory, *_ = inventory_client
     menu_id = _create_recipe_test_menu_item(factory)
@@ -512,3 +513,226 @@ def test_inactive_recipe_can_remove_final_ingredient(inventory_client):
     detail = client.get(f"/api/v1/inventory/recipes/{recipe_id}")
     assert detail.status_code == 200
     assert detail.json()["ingredients"] == []
+
+
+def test_purchase_receipt_updates_stock_and_records_ledger_and_audit(inventory_client):
+    client, factory, actor_id, *_ = inventory_client
+    ingredient = client.post(
+        "/api/v1/inventory/ingredients",
+        json={"name": "Receipt Flour", "base_unit": "G"},
+    ).json()
+    response = client.post(
+        "/api/v1/inventory/movements",
+        json={
+            "ingredient_id": ingredient["id"],
+            "movement_type": "PURCHASE_RECEIPT",
+            "quantity": "2500.500",
+            "reference_type": "SUPPLIER_INVOICE",
+            "notes": "Initial delivery",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["quantity"] == "2500.500"
+    assert response.json()["created_by"] == str(actor_id)
+    current = client.get(f"/api/v1/inventory/ingredients/{ingredient['id']}").json()
+    assert current["on_hand_quantity"] == "2500.500"
+    assert current["available_quantity"] == "2500.500"
+
+    with factory() as db:
+        movement = db.scalar(
+            select(StockMovement).where(
+                StockMovement.ingredient_id == UUID(ingredient["id"])
+            )
+        )
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.entity_id == str(movement.id),
+                AuditLog.action == "inventory.stock_movement.created",
+            )
+        )
+        assert movement is not None
+        assert audit is not None
+        assert audit.actor_user_id == actor_id
+
+
+def test_wastage_and_signed_adjustments_update_stock(inventory_client):
+    client, *_ = inventory_client
+    ingredient = client.post(
+        "/api/v1/inventory/ingredients",
+        json={"name": "Movement Sugar", "base_unit": "G"},
+    ).json()
+    receipt = client.post(
+        "/api/v1/inventory/movements",
+        json={
+            "ingredient_id": ingredient["id"],
+            "movement_type": "PURCHASE_RECEIPT",
+            "quantity": "1000",
+        },
+    )
+    assert receipt.status_code == 201, receipt.text
+    wastage = client.post(
+        "/api/v1/inventory/movements",
+        json={
+            "ingredient_id": ingredient["id"],
+            "movement_type": "WASTAGE",
+            "quantity": "-100",
+            "notes": "Spillage",
+        },
+    )
+    assert wastage.status_code == 201, wastage.text
+    increase = client.post(
+        "/api/v1/inventory/movements",
+        json={
+            "ingredient_id": ingredient["id"],
+            "movement_type": "ADJUSTMENT",
+            "quantity": "50",
+            "notes": "Count correction",
+        },
+    )
+    assert increase.status_code == 201, increase.text
+    decrease = client.post(
+        "/api/v1/inventory/movements",
+        json={
+            "ingredient_id": ingredient["id"],
+            "movement_type": "ADJUSTMENT",
+            "quantity": "-25",
+            "notes": "Damaged stock correction",
+        },
+    )
+    assert decrease.status_code == 201, decrease.text
+    current = client.get(f"/api/v1/inventory/ingredients/{ingredient['id']}").json()
+    assert current["on_hand_quantity"] == "925.000"
+
+
+def test_movement_sign_validation_and_zero_quantity(inventory_client):
+    client, *_ = inventory_client
+    ingredient = client.post(
+        "/api/v1/inventory/ingredients",
+        json={"name": "Movement Validation", "base_unit": "G"},
+    ).json()
+    for movement_type, quantity in (
+        ("PURCHASE_RECEIPT", "-1"),
+        ("WASTAGE", "1"),
+        ("ADJUSTMENT", "0"),
+    ):
+        response = client.post(
+            "/api/v1/inventory/movements",
+            json={
+                "ingredient_id": ingredient["id"],
+                "movement_type": movement_type,
+                "quantity": quantity,
+            },
+        )
+        assert response.status_code == 422
+
+
+def test_movement_cannot_reduce_stock_below_reserved_quantity(inventory_client):
+    client, factory, *_ = inventory_client
+    ingredient = client.post(
+        "/api/v1/inventory/ingredients",
+        json={"name": "Reserved Movement", "base_unit": "G"},
+    ).json()
+    with factory() as db:
+        stock = db.scalar(
+            select(InventoryStock).where(
+                InventoryStock.ingredient_id == UUID(ingredient["id"])
+            )
+        )
+        stock.on_hand_quantity = Decimal("100")
+        stock.reserved_quantity = Decimal("30")
+        db.commit()
+    response = client.post(
+        "/api/v1/inventory/movements",
+        json={
+            "ingredient_id": ingredient["id"],
+            "movement_type": "WASTAGE",
+            "quantity": "-71",
+        },
+    )
+    assert response.status_code == 409
+    current = client.get(f"/api/v1/inventory/ingredients/{ingredient['id']}").json()
+    assert current["on_hand_quantity"] == "100.000"
+    assert current["reserved_quantity"] == "30.000"
+
+
+def test_movement_history_filters_and_paginates(inventory_client):
+    client, *_ = inventory_client
+    first = client.post(
+        "/api/v1/inventory/ingredients",
+        json={"name": "History Flour", "base_unit": "G"},
+    ).json()
+    second = client.post(
+        "/api/v1/inventory/ingredients",
+        json={"name": "History Oil", "base_unit": "ML"},
+    ).json()
+    for ingredient_id, movement_type, quantity in (
+        (first["id"], "PURCHASE_RECEIPT", "500"),
+        (first["id"], "WASTAGE", "-20"),
+        (second["id"], "PURCHASE_RECEIPT", "1000"),
+    ):
+        result = client.post(
+            "/api/v1/inventory/movements",
+            json={
+                "ingredient_id": ingredient_id,
+                "movement_type": movement_type,
+                "quantity": quantity,
+            },
+        )
+        assert result.status_code == 201, result.text
+    filtered = client.get(
+        "/api/v1/inventory/movements",
+        params={"ingredient_id": first["id"], "movement_type": "PURCHASE_RECEIPT"},
+    )
+    assert filtered.status_code == 200
+    assert len(filtered.json()) == 1
+    assert filtered.json()[0]["ingredient_name"] == "History Flour"
+    page = client.get("/api/v1/inventory/movements?limit=1&skip=1")
+    assert page.status_code == 200
+    assert len(page.json()) == 1
+
+
+def test_movement_history_rejects_reversed_date_range(inventory_client):
+    client, *_ = inventory_client
+    response = client.get(
+        "/api/v1/inventory/movements",
+        params={
+            "created_from": "2026-12-02T00:00:00",
+            "created_to": "2026-12-01T00:00:00",
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_movement_write_requires_inventory_manage(inventory_client):
+    client, factory, _, role_id, permissions = inventory_client
+    ingredient = client.post(
+        "/api/v1/inventory/ingredients",
+        json={"name": "Restricted Movement", "base_unit": "G"},
+    ).json()
+    with factory() as db:
+        db.query(RolePermission).filter(
+            RolePermission.role_id == role_id,
+            RolePermission.permission_id == permissions["inventory.manage"].id,
+        ).delete()
+        db.commit()
+    response = client.post(
+        "/api/v1/inventory/movements",
+        json={
+            "ingredient_id": ingredient["id"],
+            "movement_type": "PURCHASE_RECEIPT",
+            "quantity": "100",
+        },
+    )
+    assert response.status_code == 403
+
+
+def test_movement_history_requires_inventory_read(inventory_client):
+    client, factory, _, role_id, permissions = inventory_client
+    with factory() as db:
+        db.query(RolePermission).filter(
+            RolePermission.role_id == role_id,
+            RolePermission.permission_id == permissions["inventory.read"].id,
+        ).delete()
+        db.commit()
+    response = client.get("/api/v1/inventory/movements")
+    assert response.status_code == 403

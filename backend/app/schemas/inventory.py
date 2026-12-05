@@ -1,7 +1,15 @@
+from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 SUPPORTED_BASE_UNITS = {"G", "ML", "PIECE"}
 
@@ -153,3 +161,43 @@ class RecipeResponse(BaseModel):
     instructions: str | None
     is_active: bool
     ingredients: list[RecipeIngredientResponse]
+
+
+class StockMovementCreate(BaseModel):
+    ingredient_id: UUID
+    movement_type: Literal["PURCHASE_RECEIPT", "WASTAGE", "ADJUSTMENT"]
+    quantity: Decimal = Field(max_digits=14, decimal_places=3)
+    reference_type: str | None = Field(default=None, max_length=30)
+    reference_id: UUID | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("reference_type", "notes")
+    @classmethod
+    def clean_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+    @model_validator(mode="after")
+    def validate_movement_direction(self):
+        if self.quantity == 0:
+            raise ValueError("Movement quantity cannot be zero")
+        if self.movement_type == "PURCHASE_RECEIPT" and self.quantity <= 0:
+            raise ValueError("Purchase receipt quantity must be positive")
+        if self.movement_type == "WASTAGE" and self.quantity >= 0:
+            raise ValueError("Wastage quantity must be negative")
+        return self
+
+
+class StockMovementResponse(BaseModel):
+    id: UUID
+    ingredient_id: UUID
+    ingredient_name: str
+    base_unit: str
+    movement_type: str
+    quantity: Decimal
+    reference_type: str | None
+    reference_id: UUID | None
+    notes: str | None
+    created_by: UUID | None
+    created_at: datetime

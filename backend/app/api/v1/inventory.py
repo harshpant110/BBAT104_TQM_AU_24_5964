@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -27,6 +28,8 @@ from app.schemas.inventory import (
     RecipeIngredientResponse,
     RecipeResponse,
     RecipeUpdate,
+    StockMovementCreate,
+    StockMovementResponse,
 )
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
@@ -516,10 +519,12 @@ def delete_recipe_ingredient(
         raise HTTPException(404, "Recipe ingredient not found")
     ingredient_id = line.ingredient_id
     remaining_line = db.scalar(
-        select(RecipeIngredient.id).where(
+        select(RecipeIngredient.id)
+        .where(
             RecipeIngredient.recipe_id == recipe.id,
             RecipeIngredient.id != line.id,
-        ).limit(1)
+        )
+        .limit(1)
     )
     if recipe.is_active and remaining_line is None:
         raise HTTPException(
@@ -536,3 +541,149 @@ def delete_recipe_ingredient(
         request,
     )
     db.commit()
+
+
+@router.post(
+    "/movements",
+    response_model=StockMovementResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_stock_movement(
+    payload: StockMovementCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("inventory.manage")),
+):
+    ingredient = db.get(Ingredient, payload.ingredient_id)
+    if ingredient is None:
+        raise HTTPException(status_code=404, detail="Ingredient not found")
+
+    stock = db.scalar(
+        select(InventoryStock)
+        .where(InventoryStock.ingredient_id == ingredient.id)
+        .with_for_update()
+    )
+    if stock is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Inventory stock record is missing for this ingredient",
+        )
+
+    new_on_hand = stock.on_hand_quantity + payload.quantity
+    if new_on_hand < stock.reserved_quantity:
+        raise HTTPException(
+            status_code=409,
+            detail="Movement would reduce physical stock below the reserved quantity",
+        )
+    if new_on_hand > Decimal("99999999999.999"):
+        raise HTTPException(
+            status_code=422,
+            detail="Resulting stock exceeds the supported inventory quantity",
+        )
+
+    movement = StockMovement(
+        ingredient_id=ingredient.id,
+        movement_type=payload.movement_type,
+        quantity=payload.quantity,
+        reference_type=payload.reference_type,
+        reference_id=payload.reference_id,
+        notes=payload.notes,
+        created_by=actor.id,
+    )
+    stock.on_hand_quantity = new_on_hand
+    db.add(movement)
+    db.flush()
+    db.add(
+        AuditLog(
+            actor_user_id=actor.id,
+            action="inventory.stock_movement.created",
+            entity_type="stock_movement",
+            entity_id=str(movement.id),
+            details={
+                "ingredient_id": str(ingredient.id),
+                "movement_type": payload.movement_type,
+                "quantity": str(payload.quantity),
+                "resulting_on_hand": str(new_on_hand),
+                "base_unit": ingredient.base_unit,
+                "reference_type": payload.reference_type,
+                "reference_id": (
+                    str(payload.reference_id) if payload.reference_id else None
+                ),
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+    )
+    db.commit()
+    db.refresh(movement)
+    return {
+        "id": movement.id,
+        "ingredient_id": ingredient.id,
+        "ingredient_name": ingredient.name,
+        "base_unit": ingredient.base_unit,
+        "movement_type": movement.movement_type,
+        "quantity": movement.quantity,
+        "reference_type": movement.reference_type,
+        "reference_id": movement.reference_id,
+        "notes": movement.notes,
+        "created_by": movement.created_by,
+        "created_at": movement.created_at,
+    }
+
+
+@router.get(
+    "/movements",
+    response_model=list[StockMovementResponse],
+    dependencies=[Depends(require_permission("inventory.read"))],
+)
+def list_stock_movements(
+    ingredient_id: UUID | None = None,
+    movement_type: str | None = Query(
+        default=None,
+        pattern="^(PURCHASE_RECEIPT|CONSUMPTION|WASTAGE|ADJUSTMENT)$",
+    ),
+    created_from: datetime | None = None,
+    created_to: datetime | None = None,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    if created_from is not None and created_to is not None:
+        if created_from > created_to:
+            raise HTTPException(
+                status_code=422,
+                detail="created_from must be earlier than or equal to created_to",
+            )
+
+    query = select(StockMovement, Ingredient).join(
+        Ingredient, Ingredient.id == StockMovement.ingredient_id
+    )
+    if ingredient_id is not None:
+        query = query.where(StockMovement.ingredient_id == ingredient_id)
+    if movement_type is not None:
+        query = query.where(StockMovement.movement_type == movement_type)
+    if created_from is not None:
+        query = query.where(StockMovement.created_at >= created_from)
+    if created_to is not None:
+        query = query.where(StockMovement.created_at <= created_to)
+
+    rows = db.execute(
+        query.order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
+        .offset(skip)
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "id": movement.id,
+            "ingredient_id": ingredient.id,
+            "ingredient_name": ingredient.name,
+            "base_unit": ingredient.base_unit,
+            "movement_type": movement.movement_type,
+            "quantity": movement.quantity,
+            "reference_type": movement.reference_type,
+            "reference_id": movement.reference_id,
+            "notes": movement.notes,
+            "created_by": movement.created_by,
+            "created_at": movement.created_at,
+        }
+        for movement, ingredient in rows
+    ]
