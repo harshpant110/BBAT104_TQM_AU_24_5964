@@ -232,3 +232,22 @@ def test_serving_rejects_inconsistent_stock_without_partial_consumption(order_cl
         assert reservation.quantity == Decimal("200.000")
         assert reservation.status == "RESERVED"
         assert db.scalar(select(StockMovement)) is None
+
+
+def test_kitchen_queue_pagination(order_client):
+    client, factory, menu_item_id, _ = order_client
+
+    first_order = create_order(client, menu_item_id)
+    second_order = create_order(client, menu_item_id)
+
+    first = client.get("/api/v1/kitchen/queue?skip=0&limit=1")
+    second = client.get("/api/v1/kitchen/queue?skip=1&limit=1")
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert len(first.json()) == len(second.json()) == 1
+    assert first.json()[0]["item_id"] != second.json()[0]["item_id"]
+    assert {
+        first.json()[0]["order_id"],
+        second.json()[0]["order_id"],
+    } == {first_order["id"], second_order["id"]}

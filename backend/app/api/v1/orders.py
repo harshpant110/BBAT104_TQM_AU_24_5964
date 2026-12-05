@@ -278,7 +278,7 @@ def list_orders(
     orders = list(
         db.scalars(
             select(RestaurantOrder)
-            .order_by(RestaurantOrder.created_at.desc())
+            .order_by(RestaurantOrder.created_at.desc(), RestaurantOrder.id.desc())
             .offset(pagination.skip)
             .limit(pagination.limit)
         ).all()

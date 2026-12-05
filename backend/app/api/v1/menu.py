@@ -70,7 +70,7 @@ def list_categories(
     query = (
         select(MenuCategory)
         .where(MenuCategory.is_active.is_(True))
-        .order_by(MenuCategory.display_order, MenuCategory.name)
+        .order_by(MenuCategory.display_order, MenuCategory.name, MenuCategory.id)
         .offset(pagination.skip)
         .limit(pagination.limit)
     )
@@ -88,7 +88,7 @@ def list_all_categories(
 ):
     query = (
         select(MenuCategory)
-        .order_by(MenuCategory.display_order, MenuCategory.name)
+        .order_by(MenuCategory.display_order, MenuCategory.name, MenuCategory.id)
         .offset(pagination.skip)
         .limit(pagination.limit)
     )
@@ -204,7 +204,7 @@ def list_menu_items(
             MenuItem.is_active.is_(True),
             MenuItem.is_available.is_(True),
         )
-        .order_by(MenuItem.name)
+        .order_by(MenuItem.name, MenuItem.id)
         .offset(pagination.skip)
         .limit(pagination.limit)
     )
@@ -225,7 +225,7 @@ def list_all_menu_items(
     pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
 ):
-    query = select(MenuItem).join(MenuCategory).order_by(MenuItem.name)
+    query = select(MenuItem).join(MenuCategory).order_by(MenuItem.name, MenuItem.id)
     if category_id is not None:
         query = query.where(MenuItem.category_id == category_id)
     if not include_inactive:

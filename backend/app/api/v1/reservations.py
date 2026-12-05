@@ -147,7 +147,7 @@ def list_reservations(
     if to_time:
         query = query.where(Reservation.start_time <= to_time)
     query = (
-        query.order_by(Reservation.start_time)
+        query.order_by(Reservation.start_time, Reservation.id)
         .offset(pagination.skip)
         .limit(pagination.limit)
     )

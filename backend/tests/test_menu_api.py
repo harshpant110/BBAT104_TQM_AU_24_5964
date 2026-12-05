@@ -41,6 +41,21 @@ def client():
     )
     db.flush()
 
+    read_permission = Permission(
+        key="menu.read",
+        description="Read menu categories and items",
+        category="menu",
+    )
+    db.add(read_permission)
+    db.flush()
+    db.add(
+        RolePermission(
+            role_id=role.id,
+            permission_id=read_permission.id,
+        )
+    )
+    db.flush()
+
     user = User(
         username="menu_tester",
         email="menu@example.com",
@@ -373,3 +388,42 @@ def test_variant_and_addon_creation_are_audited(client):
     assert "menu.variant.created" in actions
     assert "menu.addon_group.created" in actions
     assert "menu.addon.created" in actions
+
+
+def test_menu_pagination_for_public_and_management_lists(client):
+    categories = []
+    for name in ("Pagination Alpha", "Pagination Beta"):
+        response = client.post(
+            "/api/v1/menu/categories",
+            json={"name": name},
+        )
+        assert response.status_code == 201, response.text
+        categories.append(response.json())
+
+    for index, category in enumerate(categories):
+        response = client.post(
+            "/api/v1/menu/items",
+            json={
+                "category_id": category["id"],
+                "name": f"Pagination Item {index}",
+                "price": "50.00",
+            },
+        )
+        assert response.status_code == 201, response.text
+
+    endpoints = (
+        "/api/v1/menu/categories",
+        "/api/v1/menu/management/categories",
+        "/api/v1/menu/items",
+        "/api/v1/menu/management/items",
+    )
+
+    for endpoint in endpoints:
+        first = client.get(f"{endpoint}?skip=0&limit=1")
+        second = client.get(f"{endpoint}?skip=1&limit=1")
+
+        assert first.status_code == 200, first.text
+        assert second.status_code == 200, second.text
+        assert len(first.json()) == 1
+        assert len(second.json()) == 1
+        assert first.json()[0]["id"] != second.json()[0]["id"]

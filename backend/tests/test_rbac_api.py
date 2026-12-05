@@ -120,3 +120,24 @@ def test_user_without_permission_gets_403(api_context):
 
     response = client.get("/api/v1/roles")
     assert response.status_code == 403
+
+
+def test_roles_list_pagination(api_context):
+    client, db, user, role = api_context
+
+    second_role = Role(
+        name="ZZZ Pagination Role",
+        description="Second pagination test role",
+        is_system=True,
+    )
+    db.add(second_role)
+    db.commit()
+
+    first = client.get("/api/v1/roles?skip=0&limit=1")
+    second = client.get("/api/v1/roles?skip=1&limit=1")
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert len(first.json()) == len(second.json()) == 1
+    assert first.json()[0]["id"] == str(role.id)
+    assert second.json()[0]["id"] == str(second_role.id)

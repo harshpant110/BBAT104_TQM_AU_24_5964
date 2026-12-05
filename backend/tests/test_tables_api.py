@@ -181,3 +181,65 @@ def test_table_creation_audit_is_persisted():
             assert audit is not None and audit.details["table_number"] == "T07"
     finally:
         cleanup(engine, db, client)
+
+
+def test_table_list_pagination():
+    engine, db, factory, client = make_client()
+    try:
+        created = []
+        for number in ("P01", "P02"):
+            response = client.post(
+                "/api/v1/tables",
+                json={"table_number": number, "capacity": 4},
+            )
+            assert response.status_code == 201, response.text
+            created.append(response.json())
+
+        first = client.get("/api/v1/tables?skip=0&limit=1")
+        second = client.get("/api/v1/tables?skip=1&limit=1")
+
+        assert first.status_code == 200, first.text
+        assert second.status_code == 200, second.text
+        assert len(first.json()) == len(second.json()) == 1
+        assert first.json()[0]["id"] != second.json()[0]["id"]
+        assert {
+            first.json()[0]["id"],
+            second.json()[0]["id"],
+        } == {item["id"] for item in created}
+    finally:
+        cleanup(engine, db, client)
+
+
+def test_table_session_list_pagination():
+    engine, db, factory, client = make_client()
+    try:
+        table_response = client.post(
+            "/api/v1/tables",
+            json={"table_number": "PS01", "capacity": 4},
+        )
+        assert table_response.status_code == 201, table_response.text
+        table_id = table_response.json()["id"]
+
+        first_session = client.post(f"/api/v1/tables/{table_id}/sessions")
+        assert first_session.status_code == 201, first_session.text
+        first_session_id = first_session.json()["id"]
+
+        closed = client.post(f"/api/v1/tables/sessions/{first_session_id}/close")
+        assert closed.status_code == 200, closed.text
+
+        second_session = client.post(f"/api/v1/tables/{table_id}/sessions")
+        assert second_session.status_code == 201, second_session.text
+
+        first = client.get(f"/api/v1/tables/{table_id}/sessions?skip=0&limit=1")
+        second = client.get(f"/api/v1/tables/{table_id}/sessions?skip=1&limit=1")
+
+        assert first.status_code == 200, first.text
+        assert second.status_code == 200, second.text
+        assert len(first.json()) == len(second.json()) == 1
+        assert first.json()[0]["id"] != second.json()[0]["id"]
+        assert {
+            first.json()[0]["id"],
+            second.json()[0]["id"],
+        } == {first_session_id, second_session.json()["id"]}
+    finally:
+        cleanup(engine, db, client)

@@ -54,7 +54,7 @@ def list_tables(
     if not include_inactive:
         query = query.where(DiningTable.is_active.is_(True))
     query = (
-        query.order_by(DiningTable.table_number)
+        query.order_by(DiningTable.table_number, DiningTable.id)
         .offset(pagination.skip)
         .limit(pagination.limit)
     )
@@ -214,7 +214,7 @@ def list_table_sessions(
     query = (
         select(TableSession)
         .where(TableSession.table_id == table_id)
-        .order_by(TableSession.opened_at.desc())
+        .order_by(TableSession.opened_at.desc(), TableSession.id.desc())
         .offset(pagination.skip)
         .limit(pagination.limit)
     )

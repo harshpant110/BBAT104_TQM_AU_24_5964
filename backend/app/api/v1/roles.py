@@ -24,7 +24,10 @@ def list_roles(
     db: Session = Depends(get_db),
 ):
     roles = db.scalars(
-        select(Role).order_by(Role.name).offset(pagination.skip).limit(pagination.limit)
+        select(Role)
+        .order_by(Role.name, Role.id)
+        .offset(pagination.skip)
+        .limit(pagination.limit)
     ).all()
     return [
         {
