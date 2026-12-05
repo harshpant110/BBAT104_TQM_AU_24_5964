@@ -9,7 +9,10 @@ from app.core.rbac import has_permission
 from app.db.session import get_db
 from app.models.domain import AuditLog, OrderItem, RestaurantOrder, User
 from app.schemas.kitchen import KitchenStatusUpdate
-from app.services.inventory_reservations import release_order_item_reservations
+from app.services.inventory_reservations import (
+    consume_order_item_reservations,
+    release_order_item_reservations,
+)
 
 router = APIRouter(prefix="/kitchen", tags=["Kitchen Display System"])
 
@@ -110,6 +113,8 @@ def update_kitchen_item_status(
     previous = item.kitchen_status
     if target == "CANCELLED":
         release_order_item_reservations(db, item)
+    elif target == "SERVED":
+        consume_order_item_reservations(db, item, actor.id)
     item.kitchen_status = target
     items = list(
         db.scalars(

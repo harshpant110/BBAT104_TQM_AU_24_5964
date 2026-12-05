@@ -153,3 +153,75 @@ def release_order_item_reservations(db: Session, order_item: OrderItem) -> int:
         ].reserved_quantity -= reservation.quantity
         reservation.status = "RELEASED"
     return len(reservations)
+
+
+def consume_order_item_reservations(
+    db: Session, order_item: OrderItem, actor_id
+) -> int:
+    # Consume an order item's reserved ingredients exactly once.
+    from app.models.domain import StockMovement
+
+    reservations = list(
+        db.scalars(
+            select(StockReservation)
+            .where(
+                StockReservation.order_item_id == order_item.id,
+                StockReservation.status == "RESERVED",
+            )
+            .order_by(StockReservation.ingredient_id)
+            .with_for_update()
+        ).all()
+    )
+    if not reservations:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot serve order item: no active stock reservations exist",
+        )
+
+    ingredient_ids = sorted({row.ingredient_id for row in reservations}, key=str)
+    stocks = list(
+        db.scalars(
+            select(InventoryStock)
+            .where(InventoryStock.ingredient_id.in_(ingredient_ids))
+            .order_by(InventoryStock.ingredient_id)
+            .with_for_update()
+        ).all()
+    )
+    stock_by_ingredient = {stock.ingredient_id: stock for stock in stocks}
+
+    # Validate all balances before changing any rows.
+    for reservation in reservations:
+        stock = stock_by_ingredient.get(reservation.ingredient_id)
+        quantity = Decimal(reservation.quantity)
+        if stock is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot consume reservation: inventory stock record is missing",
+            )
+        if (
+            Decimal(stock.reserved_quantity) < quantity
+            or Decimal(stock.on_hand_quantity) < quantity
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot consume reservation: inventory balance is inconsistent",
+            )
+
+    for reservation in reservations:
+        quantity = Decimal(reservation.quantity)
+        stock = stock_by_ingredient[reservation.ingredient_id]
+        stock.reserved_quantity -= quantity
+        stock.on_hand_quantity -= quantity
+        reservation.status = "CONSUMED"
+        db.add(
+            StockMovement(
+                ingredient_id=reservation.ingredient_id,
+                movement_type="CONSUMPTION",
+                quantity=-quantity,
+                reference_type="ORDER_ITEM",
+                reference_id=order_item.id,
+                notes="Consumed when order item was served",
+                created_by=actor_id,
+            )
+        )
+    return len(reservations)
