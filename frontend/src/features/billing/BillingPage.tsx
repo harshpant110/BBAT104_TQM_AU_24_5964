@@ -1,0 +1,319 @@
+import { useState } from 'react'
+import { CreditCard, Receipt, RefreshCw } from 'lucide-react'
+import PageHeader from '../../components/ui/PageHeader'
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  StatusBadge,
+} from '../../components/ui'
+import { getApiErrorMessage } from '../../lib/api-error'
+import { useOrders } from '../orders/useOrders'
+import {
+  useBill,
+  useBillPayments,
+  useCreateBill,
+  useRecordPayment,
+} from './useBilling'
+import type { PaymentMethod } from './types'
+
+const currency = (value: string | number) =>
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+  }).format(Number(value))
+
+export default function BillingPage() {
+  const ordersQuery = useOrders()
+  const createBill = useCreateBill()
+  const recordPayment = useRecordPayment()
+
+  const [selectedBillId, setSelectedBillId] = useState('')
+  const [discount, setDiscount] = useState('0')
+  const [paymentAmount, setPaymentAmount] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH')
+  const [reference, setReference] = useState('')
+
+  const billQuery = useBill(selectedBillId)
+  const paymentsQuery = useBillPayments(selectedBillId)
+
+  const billableOrders = (ordersQuery.data ?? []).filter(
+    (order) => ['READY', 'SERVED'].includes(order.status),
+  )
+
+  const payments = paymentsQuery.data ?? []
+  const paidAmount = payments.reduce(
+    (total, payment) => total + Number(payment.amount),
+    0,
+  )
+  const remaining = billQuery.data
+    ? Math.max(0, Number(billQuery.data.total_amount) - paidAmount)
+    : 0
+
+  async function handleCreateBill(orderId: string) {
+    try {
+      const bill = await createBill.mutateAsync({
+        order_id: orderId,
+        discount_amount: discount || '0',
+      })
+      setSelectedBillId(bill.id)
+      setPaymentAmount('')
+      setReference('')
+    } catch {
+      // Mutation error is rendered below.
+    }
+  }
+
+  async function handlePayment(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedBillId || !paymentAmount) return
+
+    try {
+      await recordPayment.mutateAsync({
+        billId: selectedBillId,
+        payload: {
+          amount: paymentAmount,
+          method: paymentMethod,
+          reference: reference.trim() || null,
+          idempotency_key: crypto.randomUUID(),
+        },
+      })
+      setPaymentAmount('')
+      setReference('')
+    } catch {
+      // Mutation error is rendered below.
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Billing & Payments"
+        description="Create bills for completed kitchen orders and record payments."
+      />
+
+      {(ordersQuery.isError || createBill.isError || recordPayment.isError) && (
+        <ErrorState
+          message={getApiErrorMessage(
+            ordersQuery.error ?? createBill.error ?? recordPayment.error,
+          )}
+          onRetry={() => {
+            void ordersQuery.refetch()
+            createBill.reset()
+            recordPayment.reset()
+          }}
+        />
+      )}
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-white">Orders ready for billing</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Only READY or SERVED orders can be billed.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void ordersQuery.refetch()}
+            className="rounded-lg border border-slate-700 p-2 text-slate-300 hover:bg-slate-800"
+            aria-label="Refresh orders"
+          >
+            <RefreshCw size={17} />
+          </button>
+        </div>
+
+        {ordersQuery.isLoading ? (
+          <LoadingState message="Loading billable orders..." />
+        ) : billableOrders.length === 0 ? (
+          <EmptyState
+            title="No billable orders"
+            description="Orders appear here after reaching READY or SERVED status."
+          />
+        ) : (
+          <div className="space-y-3">
+            {billableOrders.map((order) => (
+              <div
+                key={order.id}
+                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4"
+              >
+                <div>
+                  <p className="font-medium text-white">{order.order_number}</p>
+                  <p className="mt-1 text-sm text-slate-400">
+                    {order.order_type} · {order.items.length} line items ·{' '}
+                    {currency(order.subtotal)}
+                  </p>
+                  <div className="mt-2">
+                    <StatusBadge status={order.status} />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={createBill.isPending}
+                  onClick={() => void handleCreateBill(order.id)}
+                  className="rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-400 disabled:opacity-50"
+                >
+                  {createBill.isPending ? 'Creating...' : 'Create bill'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-5 max-w-xs">
+          <label className="mb-1 block text-sm text-slate-300">
+            Discount amount (₹)
+          </label>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={discount}
+            onChange={(event) => setDiscount(event.target.value)}
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white outline-none focus:border-orange-500"
+          />
+          <p className="mt-1 text-xs text-slate-500">
+            Discount permission is required when the amount is greater than zero.
+          </p>
+        </div>
+      </section>
+
+      {selectedBillId && (
+        <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="mb-5 flex items-center gap-3">
+            <Receipt className="text-orange-400" />
+            <div>
+              <h2 className="font-semibold text-white">Selected bill</h2>
+              <p className="text-xs text-slate-500">{selectedBillId}</p>
+            </div>
+          </div>
+
+          {billQuery.isLoading ? (
+            <LoadingState message="Loading bill..." />
+          ) : billQuery.isError ? (
+            <ErrorState
+              message={getApiErrorMessage(billQuery.error)}
+              onRetry={() => void billQuery.refetch()}
+            />
+          ) : billQuery.data ? (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Summary label="Bill number" value={billQuery.data.bill_number} />
+                <Summary label="Subtotal" value={currency(billQuery.data.subtotal)} />
+                <Summary label="Discount" value={currency(billQuery.data.discount_amount)} />
+                <Summary label="Total" value={currency(billQuery.data.total_amount)} />
+              </div>
+
+              <div className="mt-4 flex items-center gap-3">
+                <StatusBadge status={billQuery.data.status} />
+                <span className="text-sm text-slate-400">
+                  Remaining: {currency(remaining)}
+                </span>
+              </div>
+
+              {billQuery.data.status !== 'PAID' && (
+                <form
+                  onSubmit={handlePayment}
+                  className="mt-6 grid gap-3 border-t border-slate-800 pt-5 sm:grid-cols-2 lg:grid-cols-4"
+                >
+                  <div>
+                    <label className="mb-1 block text-sm text-slate-300">
+                      Payment amount (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      max={remaining}
+                      step="0.01"
+                      required
+                      value={paymentAmount}
+                      onChange={(event) => setPaymentAmount(event.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm text-slate-300">
+                      Method
+                    </label>
+                    <select
+                      value={paymentMethod}
+                      onChange={(event) =>
+                        setPaymentMethod(event.target.value as PaymentMethod)
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                    >
+                      <option value="CASH">Cash</option>
+                      <option value="CARD">Card</option>
+                      <option value="UPI">UPI</option>
+                      <option value="BANK_TRANSFER">Bank transfer</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm text-slate-300">
+                      Reference (optional)
+                    </label>
+                    <input
+                      value={reference}
+                      onChange={(event) => setReference(event.target.value)}
+                      maxLength={150}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+                    />
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="submit"
+                      disabled={
+                        recordPayment.isPending ||
+                        remaining <= 0 ||
+                        Number(paymentAmount) > remaining
+                      }
+                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-orange-500 px-4 py-2 font-semibold text-white hover:bg-orange-400 disabled:opacity-50"
+                    >
+                      <CreditCard size={16} />
+                      {recordPayment.isPending ? 'Recording...' : 'Record payment'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="mt-6 border-t border-slate-800 pt-5">
+                <h3 className="mb-3 font-semibold text-white">Payment history</h3>
+                {paymentsQuery.isLoading ? (
+                  <LoadingState message="Loading payments..." />
+                ) : payments.length === 0 ? (
+                  <p className="text-sm text-slate-500">No payments recorded yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {payments.map((payment) => (
+                      <div
+                        key={payment.id}
+                        className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-950 p-3 text-sm"
+                      >
+                        <span className="text-slate-300">
+                          {payment.method}
+                          {payment.reference ? ` · ${payment.reference}` : ''}
+                        </span>
+                        <span className="font-medium text-white">
+                          {currency(payment.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : null}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function Summary({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-slate-950 p-4">
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="mt-1 break-all font-semibold text-white">{value}</p>
+    </div>
+  )
+}

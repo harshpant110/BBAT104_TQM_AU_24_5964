@@ -1,0 +1,38 @@
+export type PaymentMethod = 'CASH' | 'CARD' | 'UPI' | 'BANK_TRANSFER'
+
+export type BillStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID'
+
+export interface Bill {
+  id: string
+  bill_number: string
+  order_id: string
+  subtotal: string
+  tax_amount: string
+  discount_amount: string
+  total_amount: string
+  status: BillStatus
+  issued_at: string
+}
+
+export interface BillCreatePayload {
+  order_id: string
+  discount_amount: string
+}
+
+export interface Payment {
+  id: string
+  bill_id: string
+  amount: string
+  method: PaymentMethod
+  status: string
+  reference: string | null
+  received_by: string | null
+  paid_at: string
+}
+
+export interface PaymentCreatePayload {
+  amount: string
+  method: PaymentMethod
+  reference?: string | null
+  idempotency_key: string
+}
