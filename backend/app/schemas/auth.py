@@ -32,3 +32,5 @@ class UserResponse(BaseModel):
     email: str
     full_name: str
     is_active: bool
+    role: str
+    permissions: list[str]

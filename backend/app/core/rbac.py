@@ -56,6 +56,50 @@ def has_permission(db: Session, user, permission_key: str) -> bool:
     return _has_role_permission(db, user, permission.id)
 
 
+def get_effective_permissions(db: Session, user) -> list[str]:
+    """Return sorted effective permission keys for an active user."""
+    if not user or not user.is_active:
+        return []
+
+    catalogue = set(db.scalars(select(Permission.key)).all())
+
+    role_grants = set(
+        db.scalars(
+            select(Permission.key)
+            .join(
+                RolePermission,
+                RolePermission.permission_id == Permission.id,
+            )
+            .where(RolePermission.role_id == user.role_id)
+        ).all()
+    )
+
+    overrides = dict(
+        db.execute(
+            select(Permission.key, UserPermissionOverride.effect)
+            .join(
+                UserPermissionOverride,
+                UserPermissionOverride.permission_id == Permission.id,
+            )
+            .where(UserPermissionOverride.user_id == user.id)
+        ).all()
+    )
+
+    effective = set()
+
+    for key in catalogue:
+        if key in PROTECTED_PERMISSIONS:
+            if user.is_owner:
+                effective.add(key)
+        elif key in overrides:
+            if overrides[key] == "GRANT":
+                effective.add(key)
+        elif key in role_grants:
+            effective.add(key)
+
+    return sorted(effective)
+
+
 def can_manage_override(
     db: Session,
     actor,

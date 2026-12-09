@@ -1,3 +1,4 @@
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
@@ -27,6 +28,13 @@ class Settings(BaseSettings):
     database_url: str = Field(min_length=1)
     jwt_secret_key: SecretStr = Field(min_length=32)
     access_token_expire_minutes: int = Field(default=15, gt=0, le=60)
+    tax_rate_percent: Decimal = Field(
+        default=Decimal("5.00"),
+        ge=Decimal("0"),
+        le=Decimal("100"),
+        max_digits=5,
+        decimal_places=2,
+    )
 
     cors_allowed_origins: list[str] = Field(
         default_factory=lambda: [

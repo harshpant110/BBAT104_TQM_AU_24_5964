@@ -458,6 +458,10 @@ class OrderItem(Base):
         CheckConstraint("quantity > 0", name="ck_order_item_quantity"),
         CheckConstraint("unit_price >= 0", name="ck_order_item_price"),
         CheckConstraint("discount >= 0", name="ck_order_item_discount"),
+        CheckConstraint(
+            "discount <= unit_price",
+            name="ck_order_item_discount_lte_price",
+        ),
         Index("ix_order_items_order", "order_id"),
     )
 
@@ -483,6 +487,10 @@ class Bill(Base):
         UniqueConstraint("order_id", name="uq_bill_order"),
         CheckConstraint("subtotal >= 0", name="ck_bill_subtotal"),
         CheckConstraint("tax_amount >= 0", name="ck_bill_tax"),
+        CheckConstraint(
+            "tax_rate_percent >= 0 AND tax_rate_percent <= 100",
+            name="ck_bill_tax_rate",
+        ),
         CheckConstraint("discount_amount >= 0", name="ck_bill_discount"),
         CheckConstraint("total_amount >= 0", name="ck_bill_total"),
     )
@@ -494,6 +502,11 @@ class Bill(Base):
     )
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"))
+    tax_rate_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2),
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
+    )
     discount_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
     )
@@ -523,6 +536,28 @@ class Payment(Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     paid_at: Mapped[datetime] = created_column()
+
+
+class Refund(Base):
+    __tablename__ = "refunds"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_refund_amount"),
+        UniqueConstraint("idempotency_key", name="uq_refunds_idempotency_key"),
+        Index("ix_refunds_payment", "payment_id"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_column()
+    payment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("payments.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    processed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created_column()
 
 
 class AuditLog(Base):

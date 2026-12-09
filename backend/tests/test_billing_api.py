@@ -63,9 +63,10 @@ def test_create_bill_uses_order_price_snapshot(order_client):
     assert body["order_id"] == str(order_id)
     assert body["bill_number"].startswith("BILL-")
     assert body["subtotal"] == "200.00"
-    assert body["tax_amount"] == "0.00"
+    assert body["tax_rate_percent"] == "5.00"
+    assert body["tax_amount"] == "10.00"
     assert body["discount_amount"] == "0.00"
-    assert body["total_amount"] == "200.00"
+    assert body["total_amount"] == "210.00"
     assert body["status"] == "UNPAID"
 
     with factory() as db:
@@ -79,7 +80,10 @@ def test_create_bill_uses_order_price_snapshot(order_client):
 
         assert bill is not None
         assert audit is not None
-        assert audit.details["total_amount"] == "200.00"
+        assert audit.details["tax_rate_percent"] == "5.00"
+        assert audit.details["taxable_subtotal"] == "200.00"
+        assert audit.details["tax_amount"] == "10.00"
+        assert audit.details["total_amount"] == "210.00"
 
 
 def test_create_bill_applies_bill_discount(order_client):
@@ -95,8 +99,10 @@ def test_create_bill_applies_bill_discount(order_client):
 
     assert response.status_code == 201, response.text
     assert response.json()["subtotal"] == "200.00"
+    assert response.json()["tax_rate_percent"] == "5.00"
     assert response.json()["discount_amount"] == "25.50"
-    assert response.json()["total_amount"] == "174.50"
+    assert response.json()["tax_amount"] == "8.73"
+    assert response.json()["total_amount"] == "183.23"
 
 
 def test_bill_discount_cannot_exceed_subtotal(order_client):
@@ -221,7 +227,7 @@ def test_full_payment_marks_bill_paid(order_client):
     response = client.post(
         f"/api/v1/bills/{bill_id}/payments",
         json={
-            "amount": "100.00",
+            "amount": "105.00",
             "method": "UPI",
             "reference": "UPI-TEST-001",
             "idempotency_key": "full-payment-001",
@@ -241,7 +247,7 @@ def test_payment_cannot_exceed_outstanding_balance(order_client):
     response = client.post(
         f"/api/v1/bills/{bill_id}/payments",
         json={
-            "amount": "100.01",
+            "amount": "105.01",
             "method": "CARD",
             "idempotency_key": "overpayment-001",
         },
@@ -384,7 +390,7 @@ def test_multiple_partial_payments_can_settle_bill(order_client):
     second = client.post(
         f"/api/v1/bills/{bill_id}/payments",
         json={
-            "amount": "60.00",
+            "amount": "65.00",
             "method": "UPI",
             "idempotency_key": "settlement-payment-002",
         },
@@ -397,7 +403,7 @@ def test_multiple_partial_payments_can_settle_bill(order_client):
         assert db.get(Bill, bill_id).status == "PAID"
         payments = db.scalars(select(Payment).where(Payment.bill_id == bill_id)).all()
         assert len(payments) == 2
-        assert sum(payment.amount for payment in payments) == 100
+        assert sum(payment.amount for payment in payments) == 105
 
 
 def test_bill_read_permission_is_enforced(order_client):
@@ -499,3 +505,310 @@ def test_payment_record_permission_is_enforced(order_client):
     with factory() as db:
         assert db.get(Bill, bill_id).status == "UNPAID"
         assert db.scalars(select(Payment).where(Payment.bill_id == bill_id)).all() == []
+
+def test_bill_uses_configured_tax_rate_snapshot(order_client, monkeypatch):
+    from decimal import Decimal
+
+    from app.api.v1 import billing
+
+    client, factory, order_id = create_ready_order(order_client)
+    monkeypatch.setattr(billing.settings, "tax_rate_percent", Decimal("18.00"))
+
+    response = client.post(
+        "/api/v1/bills",
+        json={"order_id": str(order_id)},
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["tax_rate_percent"] == "18.00"
+    assert body["tax_amount"] == "18.00"
+    assert body["total_amount"] == "118.00"
+
+    # Changing the application setting must not change the saved bill.
+    monkeypatch.setattr(billing.settings, "tax_rate_percent", Decimal("5.00"))
+    saved = client.get(f"/api/v1/bills/{body['id']}")
+    assert saved.status_code == 200
+    assert saved.json()["tax_rate_percent"] == "18.00"
+    assert saved.json()["tax_amount"] == "18.00"
+
+
+def test_partial_refund_updates_bill_and_preserves_payment(order_client):
+    from app.models.domain import Refund
+
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    payment_response = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "105.00",
+            "method": "CASH",
+            "idempotency_key": "refund-partial-payment",
+        },
+    )
+    assert payment_response.status_code == 201, payment_response.text
+    payment_id = payment_response.json()["id"]
+
+    response = client.post(
+        f"/api/v1/bills/{bill_id}/refunds",
+        json={
+            "payment_id": payment_id,
+            "amount": "25.00",
+            "reason": "Customer returned one item",
+            "idempotency_key": "refund-partial-001",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["amount"] == "25.00"
+
+    with factory() as db:
+        bill = db.get(Bill, bill_id)
+        payment = db.get(Payment, UUID(payment_id))
+        refunds = db.scalars(
+            select(Refund).where(Refund.payment_id == UUID(payment_id))
+        ).all()
+
+        assert bill.status == "PARTIALLY_PAID"
+        assert payment.status == "RECORDED"
+        assert payment.amount == 105
+        assert len(refunds) == 1
+        assert refunds[0].amount == 25
+
+
+def test_full_refund_returns_bill_to_unpaid(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    payment = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "105.00",
+            "method": "UPI",
+            "idempotency_key": "refund-full-payment",
+        },
+    )
+    assert payment.status_code == 201, payment.text
+
+    response = client.post(
+        f"/api/v1/bills/{bill_id}/refunds",
+        json={
+            "payment_id": payment.json()["id"],
+            "amount": "105.00",
+            "reason": "Full order cancellation",
+            "idempotency_key": "refund-full-001",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    with factory() as db:
+        assert db.get(Bill, bill_id).status == "UNPAID"
+
+
+def test_cumulative_refunds_cannot_exceed_payment(order_client):
+    from app.models.domain import Refund
+
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    payment = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "105.00",
+            "method": "CASH",
+            "idempotency_key": "refund-limit-payment",
+        },
+    )
+    payment_id = payment.json()["id"]
+
+    first = client.post(
+        f"/api/v1/bills/{bill_id}/refunds",
+        json={
+            "payment_id": payment_id,
+            "amount": "60.00",
+            "reason": "First partial refund",
+            "idempotency_key": "refund-limit-001",
+        },
+    )
+    second = client.post(
+        f"/api/v1/bills/{bill_id}/refunds",
+        json={
+            "payment_id": payment_id,
+            "amount": "45.01",
+            "reason": "Second partial refund",
+            "idempotency_key": "refund-limit-002",
+        },
+    )
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 409
+    assert "remaining refundable" in second.json()["detail"]
+
+    with factory() as db:
+        refunds = db.scalars(
+            select(Refund).where(Refund.payment_id == UUID(payment_id))
+        ).all()
+        assert sum(row.amount for row in refunds) == 60
+        assert db.get(Bill, bill_id).status == "PARTIALLY_PAID"
+
+
+def test_refund_idempotency_replays_and_rejects_conflicts(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    payment = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "105.00",
+            "method": "CARD",
+            "idempotency_key": "refund-idem-payment",
+        },
+    )
+    payment_id = payment.json()["id"]
+
+    payload = {
+        "payment_id": payment_id,
+        "amount": "20.00",
+        "reason": "Duplicate charge correction",
+        "idempotency_key": "refund-idem-001",
+    }
+
+    first = client.post(f"/api/v1/bills/{bill_id}/refunds", json=payload)
+    replay = client.post(f"/api/v1/bills/{bill_id}/refunds", json=payload)
+
+    conflict_payload = {**payload, "amount": "21.00"}
+    conflict = client.post(
+        f"/api/v1/bills/{bill_id}/refunds",
+        json=conflict_payload,
+    )
+
+    assert first.status_code == 201, first.text
+    assert replay.status_code == 200, replay.text
+    assert first.json()["id"] == replay.json()["id"]
+    assert conflict.status_code == 409
+
+    with factory() as db:
+        from app.models.domain import Refund
+        refunds = db.scalars(
+            select(Refund).where(Refund.payment_id == UUID(payment_id))
+        ).all()
+        assert len(refunds) == 1
+
+
+def test_refund_requires_refund_permission(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    payment = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "105.00",
+            "method": "CASH",
+            "idempotency_key": "refund-permission-payment",
+        },
+    )
+    payment_id = payment.json()["id"]
+
+    with factory() as db:
+        actor = db.scalar(select(User).where(User.username == "order_tester"))
+        actor.is_owner = False
+        permission = db.scalar(
+            select(Permission).where(Permission.key == "payments.refund")
+        )
+        grant = db.scalar(
+            select(RolePermission).where(
+                RolePermission.role_id == actor.role_id,
+                RolePermission.permission_id == permission.id,
+            )
+        )
+        assert grant is not None
+        db.delete(grant)
+        db.commit()
+
+    response = client.post(
+        f"/api/v1/bills/{bill_id}/refunds",
+        json={
+            "payment_id": payment_id,
+            "amount": "10.00",
+            "reason": "Permission test",
+            "idempotency_key": "refund-permission-001",
+        },
+    )
+
+    assert response.status_code == 403
+
+    with factory() as db:
+        from app.models.domain import Refund
+        assert db.scalars(select(Refund)).all() == []
+        assert db.get(Bill, bill_id).status == "PAID"
+
+
+def test_refund_history_and_audit_log(order_client):
+    from app.models.domain import Refund
+
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    payment = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "105.00",
+            "method": "UPI",
+            "idempotency_key": "refund-history-payment",
+        },
+    )
+    payment_id = payment.json()["id"]
+
+    created = client.post(
+        f"/api/v1/bills/{bill_id}/refunds",
+        json={
+            "payment_id": payment_id,
+            "amount": "15.00",
+            "reason": "Incorrect item",
+            "idempotency_key": "refund-history-001",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+    history = client.get(f"/api/v1/bills/{bill_id}/refunds")
+    assert history.status_code == 200, history.text
+    assert len(history.json()) == 1
+    assert history.json()[0]["reason"] == "Incorrect item"
+
+    with factory() as db:
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.action == "payment.refunded",
+                AuditLog.entity_id == created.json()["id"],
+            )
+        )
+        assert audit is not None
+        assert audit.details["amount"] == "15.00"
+        assert audit.details["payment_id"] == payment_id
+        assert audit.details["bill_status"] == "PARTIALLY_PAID"
+
+
+def test_refund_cannot_target_payment_from_another_bill(order_client):
+    client, factory, first_bill_id = create_bill_for_payment(order_client)
+    other_client, other_factory, second_bill_id = create_bill_for_payment(order_client)
+
+    first_payment = client.post(
+        f"/api/v1/bills/{first_bill_id}/payments",
+        json={
+            "amount": "105.00",
+            "method": "CASH",
+            "idempotency_key": "refund-cross-first-payment",
+        },
+    )
+    assert first_payment.status_code == 201
+
+    response = other_client.post(
+        f"/api/v1/bills/{second_bill_id}/refunds",
+        json={
+            "payment_id": first_payment.json()["id"],
+            "amount": "10.00",
+            "reason": "Cross-bill validation",
+            "idempotency_key": "refund-cross-bill-001",
+        },
+    )
+
+    assert response.status_code == 404
+    with factory() as db:
+        assert db.get(Bill, first_bill_id).status == "PAID"
+    with other_factory() as db:
+        assert db.get(Bill, second_bill_id).status == "UNPAID"

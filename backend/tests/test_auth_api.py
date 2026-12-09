@@ -63,6 +63,7 @@ def test_register_customer_and_access_me(client):
     assert me.status_code == 200
     assert me.json()["username"] == "customer01"
     assert me.json()["email"] == "customer@example.com"
+    assert me.json()["role"] == "Customer"
 
 
 def test_duplicate_registration_is_rejected(client):

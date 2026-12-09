@@ -7,14 +7,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.core.config import settings
 from app.core.rbac import has_permission
 from app.db.session import get_db
-from app.models.domain import AuditLog, Bill, OrderItem, Payment, RestaurantOrder, User
+from app.models.domain import AuditLog, Bill, OrderItem, Payment, Refund, RestaurantOrder, User
 from app.schemas.billing import (
     BillCreate,
     BillResponse,
     PaymentCreate,
     PaymentResponse,
+    RefundCreate,
+    RefundResponse,
 )
 
 router = APIRouter(prefix="/bills", tags=["Billing"])
@@ -96,8 +99,15 @@ def create_bill(
             detail="Bill discount cannot exceed the subtotal",
         )
 
-    tax_amount = ZERO
-    total_amount = (subtotal + tax_amount - discount).quantize(
+    tax_rate_percent = settings.tax_rate_percent.quantize(
+        CENT,
+        rounding=ROUND_HALF_UP,
+    )
+    taxable_subtotal = subtotal - discount
+    tax_amount = (
+        taxable_subtotal * tax_rate_percent / Decimal("100")
+    ).quantize(CENT, rounding=ROUND_HALF_UP)
+    total_amount = (taxable_subtotal + tax_amount).quantize(
         CENT,
         rounding=ROUND_HALF_UP,
     )
@@ -112,6 +122,7 @@ def create_bill(
         bill_number=f"BILL-{uuid4().hex.upper()}",
         order_id=order.id,
         subtotal=subtotal,
+        tax_rate_percent=tax_rate_percent,
         tax_amount=tax_amount,
         discount_amount=discount,
         total_amount=total_amount,
@@ -133,6 +144,8 @@ def create_bill(
                     "order_number": order.order_number,
                     "subtotal": str(subtotal),
                     "discount_amount": str(discount),
+                    "tax_rate_percent": str(tax_rate_percent),
+                    "taxable_subtotal": str(taxable_subtotal),
                     "tax_amount": str(tax_amount),
                     "total_amount": str(total_amount),
                 },
@@ -323,5 +336,211 @@ def list_bill_payments(
             select(Payment)
             .where(Payment.bill_id == bill_id)
             .order_by(Payment.paid_at, Payment.id)
+        ).all()
+    )
+
+
+def get_idempotent_refund(
+    db: Session,
+    bill_id: UUID,
+    payload: RefundCreate,
+    response: Response,
+):
+    existing = db.scalar(
+        select(Refund).where(
+            Refund.idempotency_key == payload.idempotency_key
+        )
+    )
+    if existing is None:
+        return None
+
+    payment = db.get(Payment, existing.payment_id)
+    if (
+        payment is None
+        or payment.bill_id != bill_id
+        or existing.payment_id != payload.payment_id
+        or existing.amount != payload.amount
+        or existing.reason != payload.reason
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Idempotency key was already used with different refund details",
+        )
+
+    response.status_code = status.HTTP_200_OK
+    return existing
+
+
+@router.post(
+    "/{bill_id}/refunds",
+    response_model=RefundResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_refund(
+    bill_id: UUID,
+    payload: RefundCreate,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("payments.refund")),
+):
+    existing = get_idempotent_refund(db, bill_id, payload, response)
+    if existing is not None:
+        return existing
+
+    # Lock the bill first, then the payment. This serializes refunds and
+    # payment recording for the same bill on PostgreSQL.
+    bill = db.scalar(
+        select(Bill)
+        .where(Bill.id == bill_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if bill is None:
+        raise HTTPException(status_code=404, detail="Bill not found")
+
+    existing = get_idempotent_refund(db, bill_id, payload, response)
+    if existing is not None:
+        return existing
+
+    payment = db.scalar(
+        select(Payment)
+        .where(
+            Payment.id == payload.payment_id,
+            Payment.bill_id == bill.id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if payment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Payment not found for this bill",
+        )
+
+    if payment.status != "RECORDED":
+        raise HTTPException(
+            status_code=409,
+            detail="Only recorded payments can be refunded",
+        )
+
+    already_refunded = (
+        db.scalar(
+            select(func.coalesce(func.sum(Refund.amount), ZERO)).where(
+                Refund.payment_id == payment.id
+            )
+        )
+        or ZERO
+    )
+
+    remaining_refundable = payment.amount - already_refunded
+    amount = payload.amount.quantize(CENT, rounding=ROUND_HALF_UP)
+
+    if amount > remaining_refundable:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Refund exceeds the remaining refundable payment amount "
+                f"of {remaining_refundable:.2f}"
+            ),
+        )
+
+    refund = Refund(
+        payment_id=payment.id,
+        amount=amount,
+        reason=payload.reason,
+        idempotency_key=payload.idempotency_key,
+        processed_by=actor.id,
+    )
+    db.add(refund)
+
+    try:
+        db.flush()
+
+        total_paid = (
+            db.scalar(
+                select(func.coalesce(func.sum(Payment.amount), ZERO)).where(
+                    Payment.bill_id == bill.id,
+                    Payment.status == "RECORDED",
+                )
+            )
+            or ZERO
+        )
+        total_refunded = (
+            db.scalar(
+                select(func.coalesce(func.sum(Refund.amount), ZERO))
+                .join(Payment, Refund.payment_id == Payment.id)
+                .where(Payment.bill_id == bill.id)
+            )
+            or ZERO
+        )
+
+        net_paid = total_paid - total_refunded
+
+        if net_paid <= ZERO:
+            bill.status = "UNPAID"
+        elif net_paid >= bill.total_amount:
+            bill.status = "PAID"
+        else:
+            bill.status = "PARTIALLY_PAID"
+
+        db.add(
+            AuditLog(
+                actor_user_id=actor.id,
+                action="payment.refunded",
+                entity_type="refund",
+                entity_id=str(refund.id),
+                details={
+                    "bill_id": str(bill.id),
+                    "payment_id": str(payment.id),
+                    "amount": str(amount),
+                    "reason": payload.reason,
+                    "payment_amount": str(payment.amount),
+                    "payment_previously_refunded": str(already_refunded),
+                    "payment_remaining_refundable": str(
+                        remaining_refundable - amount
+                    ),
+                    "net_paid": str(net_paid),
+                    "bill_status": bill.status,
+                },
+                ip_address=request.client.host if request.client else None,
+            )
+        )
+
+        db.commit()
+
+    except IntegrityError:
+        db.rollback()
+        existing = get_idempotent_refund(db, bill_id, payload, response)
+        if existing is not None:
+            return existing
+        raise HTTPException(
+            status_code=409,
+            detail="Refund could not be recorded because of a data conflict",
+        ) from None
+
+    db.refresh(refund)
+    return refund
+
+
+@router.get(
+    "/{bill_id}/refunds",
+    response_model=list[RefundResponse],
+)
+def list_bill_refunds(
+    bill_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("payments.read")),
+):
+    bill = db.get(Bill, bill_id)
+    if bill is None:
+        raise HTTPException(status_code=404, detail="Bill not found")
+
+    return list(
+        db.scalars(
+            select(Refund)
+            .join(Payment, Refund.payment_id == Payment.id)
+            .where(Payment.bill_id == bill_id)
+            .order_by(Refund.created_at, Refund.id)
         ).all()
     )

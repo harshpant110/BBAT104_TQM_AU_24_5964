@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
 from app.core.config import settings
+from app.core.rbac import get_effective_permissions
 from app.core.refresh_tokens import (
     get_refresh_token_user_id,
     issue_refresh_token,
@@ -246,11 +247,22 @@ def logout(
 @router.get("/me", response_model=UserResponse)
 def read_current_user(
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
+    role = db.get(Role, current_user.role_id)
+
+    if role is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="User role could not be resolved.",
+        )
+
     return UserResponse(
         id=str(current_user.id),
         username=current_user.username,
         email=current_user.email,
         full_name=current_user.full_name,
         is_active=current_user.is_active,
+        role=role.name,
+        permissions=get_effective_permissions(db, current_user),
     )
