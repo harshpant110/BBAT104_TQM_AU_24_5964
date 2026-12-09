@@ -10,7 +10,13 @@ from app.api.dependencies import get_current_user
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
-from app.models import Permission, Role, RolePermission, User
+from app.models import (
+    Permission,
+    Role,
+    RolePermission,
+    User,
+    UserPermissionOverride,
+)
 
 
 @pytest.fixture
@@ -70,6 +76,76 @@ def api_context():
         app.dependency_overrides.clear()
         db.close()
         engine.dispose()
+
+
+def test_auth_me_returns_effective_permissions(api_context):
+    client, db, user, role = api_context
+
+    financial = Permission(
+        key="reports.financial",
+        category="reports",
+        description="View financial reports",
+    )
+    protected_role = Permission(
+        key="roles.manage_permissions",
+        category="roles",
+        description="Manage role permissions",
+    )
+    protected_settings = Permission(
+        key="settings.manage",
+        category="settings",
+        description="Manage protected settings",
+    )
+    db.add_all([financial, protected_role, protected_settings])
+    db.flush()
+
+    # Explicitly deny a role grant and grant a permission individually.
+    db.add_all(
+        [
+            UserPermissionOverride(
+                user_id=user.id,
+                permission_id=db.query(Permission).filter_by(key="roles.read").one().id,
+                effect="DENY",
+            ),
+            UserPermissionOverride(
+                user_id=user.id,
+                permission_id=financial.id,
+                effect="GRANT",
+            ),
+            # Protected permissions must not be delegated to non-owners.
+            UserPermissionOverride(
+                user_id=user.id,
+                permission_id=protected_role.id,
+                effect="GRANT",
+            ),
+            UserPermissionOverride(
+                user_id=user.id,
+                permission_id=protected_settings.id,
+                effect="GRANT",
+            ),
+        ]
+    )
+    db.commit()
+
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 200, response.text
+
+    data = response.json()
+    assert data["role"] == role.name
+    assert data["permissions"] == ["reports.financial"]
+
+    # Owner-only permissions are available to an active Owner.
+    user.is_owner = True
+    db.commit()
+
+    owner_response = client.get("/api/v1/auth/me")
+    assert owner_response.status_code == 200, owner_response.text
+    owner_permissions = owner_response.json()["permissions"]
+
+    assert "roles.manage_permissions" in owner_permissions
+    assert "settings.manage" in owner_permissions
+    assert "reports.financial" in owner_permissions
+    assert "roles.read" not in owner_permissions
 
 
 def test_roles_endpoint(api_context):

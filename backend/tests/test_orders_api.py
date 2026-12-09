@@ -313,3 +313,171 @@ def test_order_list_pagination(order_client):
     assert len(first.json()) == len(second.json()) == 1
     assert first.json()[0]["id"] != second.json()[0]["id"]
     assert {first.json()[0]["id"], second.json()[0]["id"]} == set(created_ids)
+
+def test_order_item_discount_reduces_subtotal_and_is_audited(order_client):
+    client, factory, item_id, _ = order_client
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [
+                {
+                    "menu_item_id": str(item_id),
+                    "quantity": 2,
+                    "discount": "15.00",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["items"][0]["unit_price"] == "100.00"
+    assert body["items"][0]["discount"] == "15.00"
+    assert body["subtotal"] == "170.00"
+
+    from uuid import UUID
+
+    with factory() as db:
+        stored = db.scalar(
+            select(OrderItem).where(
+                OrderItem.order_id == UUID(body["id"])
+            )
+        )
+        assert stored.discount == Decimal("15.00")
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.entity_type == "order",
+                AuditLog.entity_id == body["id"],
+                AuditLog.action == "order.created",
+            )
+        )
+        assert audit is not None
+        assert audit.details["item_discounts"][0]["unit_discount"] == "15.00"
+        assert audit.details["item_discounts"][0]["line_discount"] == "30.00"
+
+
+def test_order_item_discount_cannot_exceed_final_price(order_client):
+    client, _, item_id, _ = order_client
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [
+                {
+                    "menu_item_id": str(item_id),
+                    "quantity": 1,
+                    "discount": "100.01",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 422
+    assert "cannot exceed" in response.text.lower()
+
+
+def test_order_item_discount_requires_permission(order_client):
+    from app.models.domain import Permission, RolePermission, User
+
+    client, factory, item_id, _ = order_client
+    with factory() as db:
+        actor = db.scalar(
+            select(User).where(User.username == "order_tester")
+        )
+        actor.is_owner = False
+        permission = db.scalar(
+            select(Permission).where(Permission.key == "orders.discount")
+        )
+        grant = db.scalar(
+            select(RolePermission).where(
+                RolePermission.role_id == actor.role_id,
+                RolePermission.permission_id == permission.id,
+            )
+        )
+        assert grant is not None
+        db.delete(grant)
+        db.commit()
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [
+                {
+                    "menu_item_id": str(item_id),
+                    "quantity": 1,
+                    "discount": "10.00",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 403
+    assert "permission" in response.text.lower()
+
+
+def test_order_item_discount_rejects_negative_amount(order_client):
+    client, _, item_id, _ = order_client
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [
+                {
+                    "menu_item_id": str(item_id),
+                    "quantity": 1,
+                    "discount": "-1.00",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_order_item_discount_applies_after_variant_and_addon_prices(order_client):
+    client, factory, item_id, _ = order_client
+    with factory() as db:
+        variant = MenuItemVariant(
+            menu_item_id=item_id,
+            name="Large",
+            price=Decimal("30.00"),
+            is_available=True,
+        )
+        group = MenuItemAddonGroup(
+            menu_item_id=item_id,
+            name="Extras",
+            min_selections=1,
+            max_selections=1,
+            is_active=True,
+        )
+        db.add_all([variant, group])
+        db.flush()
+        addon = MenuItemAddon(
+            group_id=group.id,
+            name="Cheese",
+            price=Decimal("20.00"),
+            is_available=True,
+        )
+        db.add(addon)
+        db.commit()
+        variant_id = variant.id
+        addon_id = addon.id
+
+    response = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [
+                {
+                    "menu_item_id": str(item_id),
+                    "quantity": 2,
+                    "variant_id": str(variant_id),
+                    "addon_ids": [str(addon_id)],
+                    "discount": "25.00",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["items"][0]["unit_price"] == "150.00"
+    assert body["items"][0]["discount"] == "25.00"
+    assert body["subtotal"] == "250.00"

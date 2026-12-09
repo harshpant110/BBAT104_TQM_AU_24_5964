@@ -7,6 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field
 class OrderItemCreate(BaseModel):
     menu_item_id: UUID
     quantity: int = Field(gt=0, le=100)
+    discount: Decimal = Field(
+        default=Decimal("0.00"),
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+    )
     variant_id: UUID | None = None
     addon_ids: list[UUID] = Field(default_factory=list, max_length=30)
     special_instructions: str | None = Field(default=None, max_length=500)

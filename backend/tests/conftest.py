@@ -44,6 +44,7 @@ def order_client():
         "orders.create",
         "orders.read",
         "orders.update",
+        "orders.discount",
         "kitchen.read",
         "kitchen.update",
         "orders.cancel",
@@ -52,6 +53,7 @@ def order_client():
         "bills.discount",
         "payments.read",
         "payments.record",
+        "payments.refund",
     ):
         permission = Permission(key=key, description="Test", category="orders")
         db.add(permission)

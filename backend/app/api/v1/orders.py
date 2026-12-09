@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.core.rbac import has_permission
 from app.api.pagination import Pagination, pagination_params
 from app.db.session import get_db
 from app.models.domain import (
@@ -210,7 +211,23 @@ def create_order(
     prepared_items = []
     for item_payload in payload.items:
         menu_item, unit_price, snapshot = build_item_snapshot(db, item_payload)
-        prepared_items.append((item_payload, menu_item, unit_price, snapshot))
+        discount = item_payload.discount.quantize(Decimal("0.01"))
+
+        if discount > unit_price:
+            raise HTTPException(
+                status_code=422,
+                detail="Item discount cannot exceed the final unit price",
+            )
+
+        if discount > 0 and not has_permission(db, actor, "orders.discount"):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to apply order-item discounts.",
+            )
+
+        prepared_items.append(
+            (item_payload, menu_item, unit_price, snapshot, discount)
+        )
 
     order = RestaurantOrder(
         order_number=f"ORD-{uuid4().hex[:12].upper()}",
@@ -225,14 +242,14 @@ def create_order(
     db.flush()
 
     created_items = []
-    for item_payload, menu_item, unit_price, snapshot in prepared_items:
+    for item_payload, menu_item, unit_price, snapshot, discount in prepared_items:
         order_item = OrderItem(
             order_id=order.id,
             menu_item_id=menu_item.id,
             item_name=menu_item.name,
             quantity=item_payload.quantity,
             unit_price=unit_price,
-            discount=Decimal("0"),
+            discount=discount,
             special_instructions=(
                 item_payload.special_instructions.strip()
                 if item_payload.special_instructions
@@ -255,6 +272,16 @@ def create_order(
             "order_number": order.order_number,
             "order_type": order.order_type,
             "item_count": len(prepared_items),
+            "item_discounts": [
+                {
+                    "item_name": menu_item.name,
+                    "quantity": item_payload.quantity,
+                    "unit_discount": str(discount),
+                    "line_discount": str(discount * item_payload.quantity),
+                }
+                for item_payload, menu_item, _, _, discount in prepared_items
+                if discount > 0
+            ],
         },
         request,
     )

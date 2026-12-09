@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { CreditCard, Receipt, RefreshCw } from 'lucide-react'
+import { CreditCard, Download, Receipt, RefreshCw } from 'lucide-react'
+
 import PageHeader from '../../components/ui/PageHeader'
 import {
   EmptyState,
@@ -15,6 +16,7 @@ import {
   useCreateBill,
   useRecordPayment,
 } from './useBilling'
+import type { Order } from '../orders/types'
 import type { PaymentMethod } from './types'
 
 const currency = (value: string | number) =>
@@ -40,6 +42,12 @@ export default function BillingPage() {
   const billableOrders = (ordersQuery.data ?? []).filter(
     (order) => ['READY', 'SERVED'].includes(order.status),
   )
+
+  const selectedOrder: Order | undefined = billQuery.data
+    ? (ordersQuery.data ?? []).find(
+        (order) => order.id === billQuery.data?.order_id,
+      )
+    : undefined
 
   const payments = paymentsQuery.data ?? []
   const paidAmount = payments.reduce(
@@ -180,12 +188,36 @@ export default function BillingPage() {
 
       {selectedBillId && (
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-          <div className="mb-5 flex items-center gap-3">
-            <Receipt className="text-orange-400" />
-            <div>
-              <h2 className="font-semibold text-white">Selected bill</h2>
-              <p className="text-xs text-slate-500">{selectedBillId}</p>
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Receipt className="text-orange-400" />
+              <div>
+                <h2 className="font-semibold text-white">Selected bill</h2>
+                <p className="text-xs text-slate-500">{selectedBillId}</p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              disabled={!selectedOrder || paymentsQuery.isLoading}
+              onClick={async () => {
+                if (billQuery.data && selectedOrder) {
+                  const { generateBillPdf } = await import('./generateBillPdf')
+                  generateBillPdf(billQuery.data, selectedOrder, payments)
+                }
+              }}
+              title={
+                !selectedOrder
+                  ? 'Order details are unavailable'
+                  : paymentsQuery.isLoading
+                    ? 'Loading payment history'
+                    : 'Download bill as PDF'
+              }
+              className="flex items-center gap-2 rounded-lg border border-orange-500 px-4 py-2 text-sm font-semibold text-orange-400 hover:bg-orange-500/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Download size={16} />
+              Download PDF
+            </button>
           </div>
 
           {billQuery.isLoading ? (
@@ -197,11 +229,126 @@ export default function BillingPage() {
             />
           ) : billQuery.data ? (
             <>
+              <div className="mb-6">
+                <h3 className="mb-3 font-semibold text-white">Order items</h3>
+
+                {selectedOrder ? (
+                  <div className="overflow-x-auto rounded-xl border border-slate-800">
+                    <table className="w-full min-w-[650px] text-sm">
+                      <thead className="bg-slate-950 text-left text-slate-400">
+                        <tr>
+                          <th className="px-4 py-3">Item</th>
+                          <th className="px-4 py-3 text-right">Qty</th>
+                          <th className="px-4 py-3 text-right">Unit price</th>
+                          <th className="px-4 py-3 text-right">Discount / unit</th>
+                          <th className="px-4 py-3 text-right">Line total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800">
+                        {selectedOrder.items.map((item) => {
+                          const unitPrice = Number(item.unit_price)
+                          const itemDiscount = Number(item.discount)
+                          const lineTotal =
+                            (unitPrice - itemDiscount) * item.quantity
+
+                          return (
+                            <tr key={item.id}>
+                              <td className="px-4 py-3 text-white">
+                                <div className="font-medium">{item.item_name}</div>
+                                {item.special_instructions && (
+                                  <div className="mt-1 text-xs text-slate-500">
+                                    {item.special_instructions}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-right text-slate-300">
+                                {item.quantity}
+                              </td>
+                              <td className="px-4 py-3 text-right text-slate-300">
+                                {currency(item.unit_price)}
+                              </td>
+                              <td className="px-4 py-3 text-right text-slate-300">
+                                {currency(item.discount)}
+                              </td>
+                              <td className="px-4 py-3 text-right font-medium text-white">
+                                {currency(lineTotal)}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="rounded-xl bg-slate-950 p-4 text-sm text-slate-400">
+                    Order item details are unavailable. The financial totals below
+                    are taken directly from the saved bill.
+                  </p>
+                )}
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Summary label="Bill number" value={billQuery.data.bill_number} />
                 <Summary label="Subtotal" value={currency(billQuery.data.subtotal)} />
                 <Summary label="Discount" value={currency(billQuery.data.discount_amount)} />
-                <Summary label="Total" value={currency(billQuery.data.total_amount)} />
+                <Summary
+                  label="GST rate"
+                  value={`${Number(billQuery.data.tax_rate_percent).toFixed(2)}%`}
+                />
+              </div>
+
+              <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950 p-4">
+                <h3 className="mb-4 font-semibold text-white">
+                  Bill breakdown
+                </h3>
+
+                <div className="space-y-3 text-sm">
+                  <div className="flex justify-between gap-4 text-slate-300">
+                    <span>Item subtotal (after item discounts)</span>
+                    <span className="font-medium text-white">
+                      {currency(billQuery.data.subtotal)}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-4 text-slate-300">
+                    <span>Bill discount</span>
+                    <span>{currency(billQuery.data.discount_amount)}</span>
+                  </div>
+
+                  <div className="flex justify-between gap-4 text-slate-300">
+                    <span>Taxable amount</span>
+                    <span>
+                      {currency(
+                        Number(billQuery.data.subtotal) -
+                          Number(billQuery.data.discount_amount),
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between gap-4 text-slate-300">
+                    <span>
+                      GST ({Number(billQuery.data.tax_rate_percent).toFixed(2)}%)
+                    </span>
+                    <span>{currency(billQuery.data.tax_amount)}</span>
+                  </div>
+
+                  <div className="border-t border-slate-700 pt-3">
+                    <div className="flex justify-between gap-4 text-base font-bold text-white">
+                      <span>Grand total</span>
+                      <span>{currency(billQuery.data.total_amount)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-between gap-4 text-slate-300">
+                    <span>Amount paid</span>
+                    <span>{currency(paidAmount)}</span>
+                  </div>
+
+                  <div className="flex justify-between gap-4 font-semibold text-orange-400">
+                    <span>Balance due</span>
+                    <span>{currency(remaining)}</span>
+                  </div>
+                </div>
               </div>
 
               <div className="mt-4 flex items-center gap-3">

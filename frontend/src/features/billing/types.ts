@@ -7,6 +7,7 @@ export interface Bill {
   bill_number: string
   order_id: string
   subtotal: string
+  tax_rate_percent: string
   tax_amount: string
   discount_amount: string
   total_amount: string
