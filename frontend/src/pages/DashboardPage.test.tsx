@@ -3,12 +3,28 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import DashboardPage from './DashboardPage'
 
-const { useAuthMock } = vi.hoisted(() => ({
-  useAuthMock: vi.fn(),
-}))
+const { useAuthMock, useOrdersMock, useKitchenMock, useReservationsMock } =
+  vi.hoisted(() => ({
+    useAuthMock: vi.fn(),
+    useOrdersMock: vi.fn(),
+    useKitchenMock: vi.fn(),
+    useReservationsMock: vi.fn(),
+  }))
 
 vi.mock('../features/auth/useAuth', () => ({
   useAuth: useAuthMock,
+}))
+
+vi.mock('../features/orders/useOrders', () => ({
+  useOrders: useOrdersMock,
+}))
+
+vi.mock('../features/kitchen/useKitchen', () => ({
+  useKitchenQueue: useKitchenMock,
+}))
+
+vi.mock('../features/reservations/useReservations', () => ({
+  useReservations: useReservationsMock,
 }))
 
 const baseUser = {
@@ -24,6 +40,14 @@ const baseUser = {
 function renderDashboard(role: string, permissions: string[]) {
   useAuthMock.mockReturnValue({
     user: { ...baseUser, role, permissions },
+  })
+
+  useOrdersMock.mockReturnValue({ data: [], isLoading: false, isError: false })
+  useKitchenMock.mockReturnValue({ data: [], isLoading: false, isError: false })
+  useReservationsMock.mockReturnValue({
+    data: [],
+    isLoading: false,
+    isError: false,
   })
 
   return render(
@@ -67,7 +91,7 @@ describe('Role-specific dashboards', () => {
     expect(screen.queryByText('Team & access')).toBeNull()
   })
 
-  it('does not expose staff modules on the Customer dashboard', () => {
+  it('blocks Customer accounts from the staff dashboard', () => {
     renderDashboard('Customer', [
       'menu.read',
       'orders.read',
@@ -76,10 +100,17 @@ describe('Role-specific dashboards', () => {
       'payments.read',
     ])
 
-    expect(screen.getByText('Customer Dashboard')).toBeTruthy()
-    expect(screen.getByText('Customer portal not yet available')).toBeTruthy()
+    expect(screen.getByText('Portal access required')).toBeTruthy()
     expect(screen.queryByText('Order management')).toBeNull()
     expect(screen.queryByText('POS & billing')).toBeNull()
+  })
+
+  it('blocks Dine In accounts from the staff dashboard', () => {
+    renderDashboard('Dine In', ['menu.read', 'orders.read', 'tables.read'])
+
+    expect(screen.getByText('Portal access required')).toBeTruthy()
+    expect(screen.queryByText('Order management')).toBeNull()
+    expect(screen.queryByText('Table management')).toBeNull()
   })
 
   it('does not show modules that the user lacks permission to access', () => {

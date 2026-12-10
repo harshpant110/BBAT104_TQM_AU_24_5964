@@ -114,25 +114,51 @@ describe('Application route protection', () => {
     expect(screen.queryByText('Access denied')).toBeNull()
   })
 
-  it('denies Customer accounts access to staff modules even when a permission is present', () => {
-    setRoute('/orders')
+  it.each(['Customer', 'customer'])(
+    'denies Customer role variant %s access to staff modules',
+    (role) => {
+      setRoute('/orders')
 
-    useAuthMock.mockReturnValue({
-      isLoading: false,
-      isAuthenticated: true,
-      user: {
-        ...authenticatedUser,
-        role: 'Customer',
-        permissions: ['orders.read'],
-      },
-      logout: vi.fn(),
-    })
+      useAuthMock.mockReturnValue({
+        isLoading: false,
+        isAuthenticated: true,
+        user: {
+          ...authenticatedUser,
+          role,
+          permissions: ['orders.read'],
+        },
+        logout: vi.fn(),
+      })
 
-    render(<App />)
+      render(<App />)
 
-    expect(screen.getByText('Access denied')).toBeTruthy()
-    expect(screen.queryByText('Orders test page')).toBeNull()
-  })
+      expect(screen.getByText('Access denied')).toBeTruthy()
+      expect(screen.queryByText('Orders test page')).toBeNull()
+    },
+  )
+
+  it.each(['Dine In', 'dine_in', 'DINE-IN'])(
+    'denies Dine In role variant %s access to staff modules',
+    (role) => {
+      setRoute('/orders')
+
+      useAuthMock.mockReturnValue({
+        isLoading: false,
+        isAuthenticated: true,
+        user: {
+          ...authenticatedUser,
+          role,
+          permissions: ['orders.read'],
+        },
+        logout: vi.fn(),
+      })
+
+      render(<App />)
+
+      expect(screen.getByText('Access denied')).toBeTruthy()
+      expect(screen.queryByText('Orders test page')).toBeNull()
+    },
+  )
 
   it('denies access when the user lacks the required permission', () => {
     setRoute('/orders')

@@ -18,10 +18,14 @@ export const reservationKeys = {
     ['reservations', 'list', filters] as const,
 }
 
-export function useReservations(filters: ReservationFilters = {}) {
+export function useReservations(
+  filters: ReservationFilters = {},
+  enabled = true,
+) {
   return useQuery({
     queryKey: reservationKeys.list(filters),
     queryFn: () => reservationsApi.getReservations(filters),
+    enabled,
   })
 }
 

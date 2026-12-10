@@ -7,11 +7,12 @@ import { queryKeys } from '../../lib/query-keys'
 import { ordersApi } from './orders-api'
 import type { OrderCreatePayload } from './types'
 
-export function useOrders() {
+export function useOrders(enabled = true) {
   return useQuery({
     queryKey: queryKeys.orders.list(),
     queryFn: ordersApi.getOrders,
     refetchInterval: 15000,
+    enabled,
   })
 }
 
