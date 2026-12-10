@@ -10,7 +10,7 @@ from app.api.authorization import require_permission
 from app.core.config import settings
 from app.core.rbac import has_permission
 from app.db.session import get_db
-from app.models.domain import AuditLog, Bill, OrderItem, Payment, Refund, RestaurantOrder, User
+from app.models.domain import AuditLog, Bill, OrderItem, Payment, Refund, RestaurantOrder, Role, User
 from app.schemas.billing import (
     BillCreate,
     BillResponse,
@@ -25,6 +25,31 @@ router = APIRouter(prefix="/bills", tags=["Billing"])
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
 BILLABLE_ORDER_STATUSES = {"READY", "SERVED"}
+
+
+def get_bill_for_actor(db: Session, bill_id: UUID, actor: User) -> Bill:
+    """
+    Customer-facing accounts may only read bills belonging to their own
+    orders. Staff roles retain the existing restaurant-wide visibility.
+    """
+    role = db.get(Role, actor.role_id)
+
+    if role is not None and role.name in {"Customer", "Dine In"}:
+        bill = db.scalar(
+            select(Bill)
+            .join(RestaurantOrder, RestaurantOrder.id == Bill.order_id)
+            .where(
+                Bill.id == bill_id,
+                RestaurantOrder.created_by == actor.id,
+            )
+        )
+    else:
+        bill = db.get(Bill, bill_id)
+
+    if bill is None:
+        raise HTTPException(status_code=404, detail="Bill not found")
+
+    return bill
 
 
 @router.post(
@@ -312,10 +337,7 @@ def get_bill(
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("bills.read")),
 ):
-    bill = db.get(Bill, bill_id)
-    if bill is None:
-        raise HTTPException(status_code=404, detail="Bill not found")
-    return bill
+    return get_bill_for_actor(db, bill_id, actor)
 
 
 @router.get(
@@ -327,9 +349,7 @@ def list_bill_payments(
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("payments.read")),
 ):
-    bill = db.get(Bill, bill_id)
-    if bill is None:
-        raise HTTPException(status_code=404, detail="Bill not found")
+    get_bill_for_actor(db, bill_id, actor)
 
     return list(
         db.scalars(
@@ -532,9 +552,7 @@ def list_bill_refunds(
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("payments.read")),
 ):
-    bill = db.get(Bill, bill_id)
-    if bill is None:
-        raise HTTPException(status_code=404, detail="Bill not found")
+    get_bill_for_actor(db, bill_id, actor)
 
     return list(
         db.scalars(

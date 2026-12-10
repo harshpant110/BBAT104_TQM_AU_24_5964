@@ -16,6 +16,10 @@ import {
   useRoles,
   useUpdateRolePermissions,
   useUserPermissions,
+  useUsers,
+  useCreateUser,
+  useAssignUserRole,
+  useSetUserStatus,
 } from './useTeam'
 
 export default function TeamPage() {
@@ -24,6 +28,17 @@ export default function TeamPage() {
   const rolesQuery = useRoles()
   const permissionsQuery = usePermissions()
   const updateRole = useUpdateRolePermissions()
+  const usersQuery = useUsers()
+  const createUser = useCreateUser()
+  const assignUserRole = useAssignUserRole()
+  const setUserStatus = useSetUserStatus()
+
+  const [userSearch, setUserSearch] = useState('')
+  const [newUsername, setNewUsername] = useState('')
+  const [newEmail, setNewEmail] = useState('')
+  const [newFullName, setNewFullName] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [newRoleId, setNewRoleId] = useState('')
 
   const [selectedRoleId, setSelectedRoleId] = useState('')
   const [userIdInput, setUserIdInput] = useState('')
@@ -39,6 +54,20 @@ export default function TeamPage() {
     rolePermissionsQuery.data?.permissions.map((permission) => permission.key) ?? [],
   )
   const canManageRoles = user?.permissions.includes('roles.manage_permissions') ?? false
+  const canCreateUsers =
+    (user?.permissions.includes('users.create') ?? false) &&
+    (user?.permissions.includes('users.assign_role') ?? false)
+  const canAssignRoles = user?.permissions.includes('users.assign_role') ?? false
+  const canManageStatus = user?.permissions.includes('users.manage_status') ?? false
+  const visibleUsers = (usersQuery.data ?? []).filter((item) => {
+    const term = userSearch.trim().toLowerCase()
+    return !term || [
+      item.username,
+      item.email,
+      item.full_name,
+      item.role_name,
+    ].some((value) => value.toLowerCase().includes(term))
+  })
 
   function selectRole(roleId: string) {
     setSelectedRoleId(roleId)
@@ -70,7 +99,7 @@ export default function TeamPage() {
     <div className="space-y-6">
       <PageHeader
         title="Team & Access"
-        description="Inspect roles, review the permission catalogue and manage role permissions."
+        description="Manage accounts, assign access roles and configure permissions."
       />
 
       {(rolesQuery.isError || permissionsQuery.isError || updateRole.isError) && (
@@ -85,6 +114,206 @@ export default function TeamPage() {
           }}
         />
       )}
+
+      <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+        <div className="mb-4 flex items-center gap-3">
+          <Users className="text-orange-400" />
+          <div>
+            <h2 className="font-semibold text-white">User management</h2>
+            <p className="text-sm text-slate-400">
+              Create accounts, assign roles and manage account access.
+            </p>
+          </div>
+        </div>
+
+        {canCreateUsers && (
+          <form
+            className="mb-6 grid gap-3 rounded-xl border border-slate-800 bg-slate-950 p-4 md:grid-cols-2"
+            onSubmit={async (event) => {
+              event.preventDefault()
+              if (!newRoleId) return
+              try {
+                await createUser.mutateAsync({
+                  username: newUsername.trim(),
+                  email: newEmail.trim(),
+                  full_name: newFullName.trim(),
+                  password: newPassword,
+                  role_id: newRoleId,
+                })
+                setNewUsername('')
+                setNewEmail('')
+                setNewFullName('')
+                setNewPassword('')
+                setNewRoleId('')
+              } catch {
+                // Mutation error is shown below.
+              }
+            }}
+          >
+            <h3 className="font-medium text-white md:col-span-2">Create account</h3>
+            <input
+              value={newFullName}
+              onChange={(event) => setNewFullName(event.target.value)}
+              placeholder="Full name"
+              required
+              minLength={2}
+              maxLength={150}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+            />
+            <input
+              value={newUsername}
+              onChange={(event) => setNewUsername(event.target.value)}
+              placeholder="Username"
+              required
+              minLength={3}
+              maxLength={80}
+              pattern="[a-zA-Z0-9_.-]+"
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+            />
+            <input
+              type="email"
+              value={newEmail}
+              onChange={(event) => setNewEmail(event.target.value)}
+              placeholder="Email address"
+              required
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+            />
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              placeholder="Temporary password (12+ characters)"
+              required
+              minLength={12}
+              maxLength={128}
+              autoComplete="new-password"
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+            />
+            <select
+              value={newRoleId}
+              onChange={(event) => setNewRoleId(event.target.value)}
+              required
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+            >
+              <option value="">Choose account role</option>
+              {roles
+                .filter((role) =>
+                  role.name !== 'Owner' &&
+                  (role.name !== 'Admin' || user?.role === 'Owner'),
+                )
+                .map((role) => (
+                  <option key={role.id} value={role.id}>{role.name}</option>
+                ))}
+            </select>
+            <button
+              type="submit"
+              disabled={createUser.isPending || !newRoleId}
+              className="rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-400 disabled:opacity-50"
+            >
+              {createUser.isPending ? 'Creating...' : 'Create account'}
+            </button>
+            {createUser.isError && (
+              <p className="text-sm text-red-400 md:col-span-2">
+                {getApiErrorMessage(createUser.error)}
+              </p>
+            )}
+          </form>
+        )}
+
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-medium text-white">Accounts</h3>
+          <input
+            value={userSearch}
+            onChange={(event) => setUserSearch(event.target.value)}
+            placeholder="Search name, username, email or role"
+            className="w-full max-w-sm rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+          />
+        </div>
+
+        {usersQuery.isLoading ? (
+          <LoadingState message="Loading accounts..." />
+        ) : usersQuery.isError ? (
+          <ErrorState
+            message={getApiErrorMessage(usersQuery.error)}
+            onRetry={() => void usersQuery.refetch()}
+          />
+        ) : visibleUsers.length === 0 ? (
+          <EmptyState title="No matching accounts" />
+        ) : (
+          <div className="space-y-2">
+            {visibleUsers.map((account) => (
+              <div
+                key={account.id}
+                className="grid gap-3 rounded-lg border border-slate-800 bg-slate-950 p-3 md:grid-cols-[minmax(0,1fr)_180px_auto] md:items-center"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium text-white">{account.full_name}</p>
+                  <p className="break-all text-xs text-slate-400">
+                    {account.username} · {account.email}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {account.is_owner ? 'Protected Owner account' : account.is_active ? 'Active' : 'Inactive'}
+                  </p>
+                </div>
+
+                <select
+                  value={account.role_id}
+                  disabled={!canAssignRoles || account.is_owner || account.id === user?.id}
+                  onChange={async (event) => {
+                    try {
+                      await assignUserRole.mutateAsync({
+                        userId: account.id,
+                        roleId: event.target.value,
+                      })
+                    } catch {
+                      // Mutation error is shown below.
+                    }
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-60"
+                >
+                  {roles
+                    .filter((role) =>
+                      role.name !== 'Owner' &&
+                      (role.name !== 'Admin' || user?.role === 'Owner'),
+                    )
+                    .map((role) => (
+                      <option key={role.id} value={role.id}>{role.name}</option>
+                    ))}
+                </select>
+
+                <button
+                  type="button"
+                  disabled={
+                    !canManageStatus ||
+                    account.is_owner ||
+                    account.id === user?.id ||
+                    setUserStatus.isPending
+                  }
+                  onClick={async () => {
+                    try {
+                      await setUserStatus.mutateAsync({
+                        userId: account.id,
+                        isActive: !account.is_active,
+                      })
+                    } catch {
+                      // Mutation error is shown below.
+                    }
+                  }}
+                  className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-white hover:bg-slate-800 disabled:opacity-40"
+                >
+                  {account.is_active ? 'Deactivate' : 'Activate'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {(assignUserRole.isError || setUserStatus.isError) && (
+          <p className="mt-3 text-sm text-red-400">
+            {getApiErrorMessage(assignUserRole.error ?? setUserStatus.error)}
+          </p>
+        )}
+      </section>
 
       <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
         <div className="mb-4 flex items-center gap-3">

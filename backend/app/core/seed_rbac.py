@@ -70,6 +70,7 @@ ROLE_DESCRIPTIONS = {
     "Chef": "Kitchen preparation and inventory operations",
     "Cashier": "Billing, payments and register operations",
     "Customer": "Customer-facing ordering and feedback",
+    "Dine In": "Table-based customer ordering and dine-in service",
 }
 
 # Explicit role defaults. These are baseline grants, not unrestricted
@@ -206,6 +207,15 @@ ROLE_DEFAULTS = {
     },
     "Customer": {
         "menu.read",
+        "orders.create",
+        "orders.read",
+        "bills.read",
+        "payments.read",
+        "feedback.manage",
+    },
+    "Dine In": {
+        "menu.read",
+        "tables.read",
         "orders.create",
         "orders.read",
         "bills.read",

@@ -1,6 +1,10 @@
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select
+
+from app.api.dependencies import get_current_user
+from app.main import app
 
 from app.models.domain import (
     AuditLog,
@@ -9,6 +13,7 @@ from app.models.domain import (
     Payment,
     Permission,
     RestaurantOrder,
+    Role,
     RolePermission,
     User,
 )
@@ -812,3 +817,78 @@ def test_refund_cannot_target_payment_from_another_bill(order_client):
         assert db.get(Bill, first_bill_id).status == "PAID"
     with other_factory() as db:
         assert db.get(Bill, second_bill_id).status == "UNPAID"
+
+
+@pytest.mark.parametrize("role_name", ["Customer", "Dine In"])
+def test_customer_roles_cannot_read_another_accounts_billing_records(
+    order_client, role_name
+):
+    client, factory, own_bill_id = create_bill_for_payment(order_client)
+    _, _, foreign_bill_id = create_bill_for_payment(order_client)
+
+    # Create payment and refund history for both bills before restricting access.
+    payment_ids = {}
+
+    for bill_id, key in (
+        (own_bill_id, "ownership-own"),
+        (foreign_bill_id, "ownership-foreign"),
+    ):
+        payment = client.post(
+            f"/api/v1/bills/{bill_id}/payments",
+            json={
+                "amount": "105.00",
+                "method": "CASH",
+                "idempotency_key": f"{key}-payment",
+            },
+        )
+        assert payment.status_code == 201, payment.text
+        payment_ids[str(bill_id)] = payment.json()["id"]
+
+        refund = client.post(
+            f"/api/v1/bills/{bill_id}/refunds",
+            json={
+                "payment_id": payment.json()["id"],
+                "amount": "10.00",
+                "reason": "Ownership isolation test",
+                "idempotency_key": f"{key}-refund",
+            },
+        )
+        assert refund.status_code == 201, refund.text
+
+    # Reassign the foreign order to a different account.
+    with factory() as db:
+        actor = db.scalar(select(User).where(User.username == "order_tester"))
+        role = db.get(Role, actor.role_id)
+
+        other_user = User(
+            username=f"foreign_{role_name.lower().replace(' ', '_')}",
+            email=f"foreign_{role_name.lower().replace(' ', '_')}@example.com",
+            password_hash="unused",
+            full_name="Foreign Account",
+            role_id=role.id,
+            is_active=True,
+            is_owner=False,
+        )
+        db.add(other_user)
+        db.flush()
+
+        foreign_bill = db.get(Bill, foreign_bill_id)
+        foreign_order = db.get(RestaurantOrder, foreign_bill.order_id)
+        foreign_order.created_by = other_user.id
+
+        role.name = role_name
+        db.commit()
+
+    # Exercise normal role permissions, not the owner bypass.
+    actor = app.dependency_overrides[get_current_user]()
+    actor.is_owner = False
+
+    # The account must retain access to its own bill and histories.
+    assert client.get(f"/api/v1/bills/{own_bill_id}").status_code == 200
+    assert client.get(f"/api/v1/bills/{own_bill_id}/payments").status_code == 200
+    assert client.get(f"/api/v1/bills/{own_bill_id}/refunds").status_code == 200
+
+    # The same account must not access another account's billing data.
+    assert client.get(f"/api/v1/bills/{foreign_bill_id}").status_code == 404
+    assert client.get(f"/api/v1/bills/{foreign_bill_id}/payments").status_code == 404
+    assert client.get(f"/api/v1/bills/{foreign_bill_id}/refunds").status_code == 404

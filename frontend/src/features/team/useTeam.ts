@@ -7,12 +7,14 @@ import { teamApi } from './team-api'
 import type {
   UpdateRolePermissionsPayload,
   UpdateUserOverridesPayload,
+  CreateManagedUserPayload,
 } from './types'
 
 export const teamKeys = {
   all: ['team'] as const,
   roles: ['team', 'roles'] as const,
   permissions: ['team', 'permissions'] as const,
+  users: ['team', 'users'] as const,
   rolePermissions: (roleId: string) =>
     ['team', 'roles', roleId, 'permissions'] as const,
   userPermissions: (userId: string) =>
@@ -20,10 +22,7 @@ export const teamKeys = {
 }
 
 export function useRoles() {
-  return useQuery({
-    queryKey: teamKeys.roles,
-    queryFn: teamApi.getRoles,
-  })
+  return useQuery({ queryKey: teamKeys.roles, queryFn: teamApi.getRoles })
 }
 
 export function usePermissions() {
@@ -31,6 +30,10 @@ export function usePermissions() {
     queryKey: teamKeys.permissions,
     queryFn: teamApi.getPermissions,
   })
+}
+
+export function useUsers() {
+  return useQuery({ queryKey: teamKeys.users, queryFn: teamApi.getUsers })
 }
 
 export function useRolePermissions(roleId: string) {
@@ -49,9 +52,43 @@ export function useUserPermissions(userId: string) {
   })
 }
 
+export function useCreateUser() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: CreateManagedUserPayload) =>
+      teamApi.createUser(payload),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: teamKeys.users })
+    },
+  })
+}
+
+export function useAssignUserRole() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ userId, roleId }: { userId: string; roleId: string }) =>
+      teamApi.assignUserRole(userId, roleId),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: teamKeys.users })
+      void client.invalidateQueries({ queryKey: teamKeys.all })
+    },
+  })
+}
+
+export function useSetUserStatus() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ userId, isActive }: { userId: string; isActive: boolean }) =>
+      teamApi.setUserStatus(userId, isActive),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: teamKeys.users })
+      void client.invalidateQueries({ queryKey: teamKeys.all })
+    },
+  })
+}
+
 export function useUpdateRolePermissions() {
   const client = useQueryClient()
-
   return useMutation({
     mutationFn: ({
       roleId,
@@ -71,7 +108,6 @@ export function useUpdateRolePermissions() {
 
 export function useUpdateUserOverrides() {
   const client = useQueryClient()
-
   return useMutation({
     mutationFn: ({
       userId,
