@@ -7,11 +7,12 @@ import { queryKeys } from '../../lib/query-keys'
 import { kitchenApi } from './kitchen-api'
 import type { KitchenStatusPayload } from './types'
 
-export function useKitchenQueue() {
+export function useKitchenQueue(enabled = true) {
   return useQuery({
     queryKey: queryKeys.kitchen.queue,
     queryFn: kitchenApi.getQueue,
     refetchInterval: 5000,
+    enabled,
   })
 }
 

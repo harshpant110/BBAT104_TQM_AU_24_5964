@@ -49,11 +49,11 @@ function RequirePermission({
 }) {
   const { user } = useAuth()
 
-  if (
-    user?.role === 'Customer' ||
-    user?.role === 'Dine In' ||
-    !user?.permissions.includes(permission)
-  ) {
+  const normalizedRole = user?.role?.trim().toLowerCase().replace(/[_-]/g, ' ')
+  const isPortalRole =
+    normalizedRole === 'customer' || normalizedRole === 'dine in'
+
+  if (isPortalRole || !user?.permissions.includes(permission)) {
     return (
       <section className="rounded-2xl border border-slate-800 bg-slate-900 p-8">
         <h1 className="text-xl font-semibold text-white">Access denied</h1>
