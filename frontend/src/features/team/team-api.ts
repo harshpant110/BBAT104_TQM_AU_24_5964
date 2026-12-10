@@ -6,6 +6,8 @@ import type {
   UpdateRolePermissionsPayload,
   UpdateUserOverridesPayload,
   UserPermissionsResponse,
+  ManagedUser,
+  CreateManagedUserPayload,
 } from './types'
 
 export const teamApi = {
@@ -19,6 +21,32 @@ export const teamApi = {
   async getPermissions(): Promise<Permission[]> {
     const { data } = await api.get<Permission[]>('/permissions/', {
       params: { skip: 0, limit: 200 },
+    })
+    return data
+  },
+
+  async getUsers(): Promise<ManagedUser[]> {
+    const { data } = await api.get<ManagedUser[]>('/users/', {
+      params: { skip: 0, limit: 200 },
+    })
+    return data
+  },
+
+  async createUser(payload: CreateManagedUserPayload): Promise<ManagedUser> {
+    const { data } = await api.post<ManagedUser>('/users/', payload)
+    return data
+  },
+
+  async assignUserRole(userId: string, roleId: string): Promise<ManagedUser> {
+    const { data } = await api.patch<ManagedUser>(`/users/${userId}/role`, {
+      role_id: roleId,
+    })
+    return data
+  },
+
+  async setUserStatus(userId: string, isActive: boolean): Promise<ManagedUser> {
+    const { data } = await api.patch<ManagedUser>(`/users/${userId}/status`, {
+      is_active: isActive,
     })
     return data
   },
@@ -41,9 +69,7 @@ export const teamApi = {
     return data
   },
 
-  async getUserPermissions(
-    userId: string,
-  ): Promise<UserPermissionsResponse> {
+  async getUserPermissions(userId: string): Promise<UserPermissionsResponse> {
     const { data } = await api.get<UserPermissionsResponse>(
       `/users/${userId}/permissions`,
     )

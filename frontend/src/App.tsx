@@ -14,6 +14,8 @@ import TablesPage from './features/tables/TablesPage'
 import ReservationsPage from './features/reservations/ReservationsPage'
 import AppLayout from './layouts/AppLayout'
 import DashboardPage from './pages/DashboardPage'
+import CustomerPortalPage from './pages/CustomerPortalPage'
+import DineInPortalPage from './pages/DineInPortalPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 
@@ -26,6 +28,18 @@ function ProtectedLayout() {
   return <AppLayout />
 }
 
+function RoleHome() {
+  const { user } = useAuth()
+  const role = user?.role?.trim().toLowerCase()
+
+  if (role === 'customer') return <CustomerPortalPage />
+  if (role === 'dine in' || role === 'dine-in' || role === 'dine_in') {
+    return <DineInPortalPage />
+  }
+
+  return <DashboardPage />
+}
+
 function RequirePermission({
   permission,
   children,
@@ -35,7 +49,11 @@ function RequirePermission({
 }) {
   const { user } = useAuth()
 
-  if (user?.role === 'Customer' || !user?.permissions.includes(permission)) {
+  if (
+    user?.role === 'Customer' ||
+    user?.role === 'Dine In' ||
+    !user?.permissions.includes(permission)
+  ) {
     return (
       <section className="rounded-2xl border border-slate-800 bg-slate-900 p-8">
         <h1 className="text-xl font-semibold text-white">Access denied</h1>
@@ -55,7 +73,7 @@ function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route element={<ProtectedLayout />}>
-        <Route index element={<DashboardPage />} />
+        <Route index element={<RoleHome />} />
         <Route
           path="orders"
           element={

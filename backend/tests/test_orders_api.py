@@ -1,6 +1,10 @@
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
+
+from app.api.dependencies import get_current_user
+from app.main import app
 
 from app.models.domain import (
     AuditLog,
@@ -481,3 +485,134 @@ def test_order_item_discount_applies_after_variant_and_addon_prices(order_client
     assert body["items"][0]["unit_price"] == "150.00"
     assert body["items"][0]["discount"] == "25.00"
     assert body["subtotal"] == "250.00"
+
+
+def test_customer_orders_are_scoped_to_the_authenticated_account(order_client):
+    from app.models.domain import RestaurantOrder, Role, User
+
+    client, factory, item_id, _ = order_client
+
+    with factory() as db:
+        actor = db.scalar(
+            select(User).where(User.username == "order_tester")
+        )
+        role = db.get(Role, actor.role_id)
+        role.name = "Customer"
+
+        other_user = User(
+            username="other_customer",
+            email="other-customer@example.com",
+            password_hash="unused",
+            full_name="Other Customer",
+            role_id=role.id,
+            is_active=True,
+            is_owner=False,
+        )
+        db.add(other_user)
+        db.flush()
+
+        foreign_order = RestaurantOrder(
+            order_number="ORD-FOREIGN-CUSTOMER-001",
+            created_by=other_user.id,
+            order_type="TAKEAWAY",
+            status="PLACED",
+        )
+        db.add(foreign_order)
+        db.commit()
+        foreign_order_id = str(foreign_order.id)
+
+    # Exercise normal Customer authorization, not the owner bypass.
+    authenticated_actor = app.dependency_overrides[get_current_user]()
+    authenticated_actor.is_owner = False
+
+    own_order = client.post(
+        "/api/v1/orders",
+        json={
+            "order_type": "TAKEAWAY",
+            "items": [{"menu_item_id": str(item_id), "quantity": 1}],
+        },
+    )
+    assert own_order.status_code == 201, own_order.text
+
+    listing = client.get("/api/v1/orders")
+    assert listing.status_code == 200, listing.text
+
+    visible_ids = {item["id"] for item in listing.json()}
+    assert own_order.json()["id"] in visible_ids
+    assert foreign_order_id not in visible_ids
+
+    foreign_detail = client.get(f"/api/v1/orders/{foreign_order_id}")
+    assert foreign_detail.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "role_name,order_type",
+    [
+        ("Customer", "DINE_IN"),
+        ("Customer", "QR"),
+        ("Dine In", "TAKEAWAY"),
+    ],
+)
+def test_customer_roles_reject_disallowed_order_channels(
+    order_client, role_name, order_type
+):
+    client, factory, item_id, session_id = order_client
+
+    from app.models.domain import Role, User
+
+    with factory() as db:
+        actor = db.scalar(select(User).where(User.username == "order_tester"))
+        role = db.get(Role, actor.role_id)
+        role.name = role_name
+        db.commit()
+
+    actor = app.dependency_overrides[get_current_user]()
+    actor.is_owner = False
+
+    payload = {
+        "order_type": order_type,
+        "items": [{"menu_item_id": str(item_id), "quantity": 1}],
+    }
+    if order_type in {"DINE_IN", "QR"}:
+        payload["table_session_id"] = str(session_id)
+
+    response = client.post("/api/v1/orders", json=payload)
+
+    assert response.status_code == 403, response.text
+
+
+@pytest.mark.parametrize(
+    "role_name,order_type",
+    [
+        ("Customer", "TAKEAWAY"),
+        ("Dine In", "DINE_IN"),
+        ("Dine In", "QR"),
+    ],
+)
+def test_customer_roles_can_create_allowed_order_channels(
+    order_client, role_name, order_type
+):
+    client, factory, item_id, session_id = order_client
+
+    from app.models.domain import Role, User
+
+    with factory() as db:
+        actor = db.scalar(select(User).where(User.username == "order_tester"))
+        role = db.get(Role, actor.role_id)
+        role.name = role_name
+        db.commit()
+
+    actor = app.dependency_overrides[get_current_user]()
+    actor.is_owner = False
+
+    payload = {
+        "order_type": order_type,
+        "items": [{"menu_item_id": str(item_id), "quantity": 1}],
+    }
+    if order_type in {"DINE_IN", "QR"}:
+        payload["table_session_id"] = str(session_id)
+
+    response = client.post("/api/v1/orders", json=payload)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["order_type"] == order_type

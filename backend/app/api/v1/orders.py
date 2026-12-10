@@ -138,6 +138,11 @@ def record_audit(db, actor, action, order, details, request):
     )
 
 
+def actor_role_name(db: Session, actor: User) -> str | None:
+    role = db.get(Role, actor.role_id)
+    return role.name if role else None
+
+
 def order_response(db, order):
     items = list(
         db.scalars(
@@ -177,6 +182,20 @@ def create_order(
             status_code=422, detail="Order type must be DINE_IN, TAKEAWAY, or QR"
         )
 
+    role_name = actor_role_name(db, actor)
+
+    if role_name == "Customer" and order_type != "TAKEAWAY":
+        raise HTTPException(
+            status_code=403,
+            detail="Customer accounts can only create takeaway orders.",
+        )
+
+    if role_name == "Dine In" and order_type not in {"DINE_IN", "QR"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Dine In accounts can only create table-based orders.",
+        )
+
     if order_type == "DINE_IN":
         if payload.table_session_id is None:
             raise HTTPException(
@@ -199,11 +218,10 @@ def create_order(
             raise HTTPException(status_code=409, detail="Table session is not open")
 
     if payload.customer_id is not None:
-        role = db.get(Role, actor.role_id)
-        if role is not None and role.name == "Customer":
+        if role_name in {"Customer", "Dine In"}:
             raise HTTPException(
                 status_code=403,
-                detail="Customer accounts cannot assign another customer record",
+                detail="Customer-facing accounts cannot assign another customer record.",
             )
         if db.get(Customer, payload.customer_id) is None:
             raise HTTPException(status_code=404, detail="Customer not found")
@@ -302,10 +320,18 @@ def list_orders(
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("orders.read")),
 ):
+    query = select(RestaurantOrder)
+
+    if actor_role_name(db, actor) in {"Customer", "Dine In"}:
+        query = query.where(RestaurantOrder.created_by == actor.id)
+
     orders = list(
         db.scalars(
-            select(RestaurantOrder)
-            .order_by(RestaurantOrder.created_at.desc(), RestaurantOrder.id.desc())
+            query
+            .order_by(
+                RestaurantOrder.created_at.desc(),
+                RestaurantOrder.id.desc(),
+            )
             .offset(pagination.skip)
             .limit(pagination.limit)
         ).all()
@@ -319,7 +345,14 @@ def get_order(
     db: Session = Depends(get_db),
     actor: User = Depends(require_permission("orders.read")),
 ):
-    order = db.get(RestaurantOrder, order_id)
+    query = select(RestaurantOrder).where(RestaurantOrder.id == order_id)
+
+    if actor_role_name(db, actor) in {"Customer", "Dine In"}:
+        query = query.where(RestaurantOrder.created_by == actor.id)
+
+    order = db.scalar(query)
+
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+
     return order_response(db, order)

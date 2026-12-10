@@ -49,7 +49,11 @@ export default function AppLayout() {
           {navigation
             .filter(({ permission }) =>
               !permission ||
-              (user?.role !== 'Customer' && user?.permissions.includes(permission)),
+              (
+                user?.role !== 'Customer' &&
+                user?.role !== 'Dine In' &&
+                user?.permissions.includes(permission)
+              ),
             )
             .map(({ label, path, icon: Icon }) => (
             <NavLink
