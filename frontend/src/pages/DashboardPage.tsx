@@ -220,6 +220,7 @@ function formatCurrency(value: number) {
   }).format(value)
 }
 
+
 function FinancialDashboardSection({
   report,
   loading,
@@ -230,241 +231,299 @@ function FinancialDashboardSection({
   error: boolean
 }) {
   const summary = report?.summary
-  const maxRevenue = Math.max(
-    1,
-    ...(report?.daily_revenue.map((item) => item.revenue) ?? [0]),
-  )
+  const revenue = report?.daily_revenue ?? []
   const totalOrders = report?.order_status.reduce(
-    (sum, item) => sum + item.count,
-    0,
+    (sum, item) => sum + item.count, 0,
   ) ?? 0
   const totalPayments = report?.payment_methods.reduce(
-    (sum, item) => sum + item.amount,
-    0,
+    (sum, item) => sum + item.amount, 0,
   ) ?? 0
 
+  const maxRevenue = Math.max(1, ...revenue.map((item) => item.revenue))
+  const chartWidth = 760
+  const chartHeight = 230
+  const left = 54
+  const right = 738
+  const top = 18
+  const bottom = 184
+  const points = revenue.map((item, index) => ({
+    ...item,
+    x: revenue.length === 1
+      ? (left + right) / 2
+      : left + (index / (revenue.length - 1)) * (right - left),
+    y: bottom - (item.revenue / maxRevenue) * (bottom - top),
+  }))
+  const linePath = points.map((point, index) =>
+    `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`,
+  ).join(' ')
+  const areaPath = points.length > 1
+    ? `${linePath} L ${points[points.length - 1].x} ${bottom} L ${points[0].x} ${bottom} Z`
+    : ''
+
+  const circumference = 2 * Math.PI * 39
   const donutColors = [
-    '#f97316',
-    '#0ea5e9',
-    '#22c55e',
-    '#a78bfa',
-    '#eab308',
-    '#ec4899',
+    'var(--service-accent)',
+    'var(--service-accent-hover)',
+    '#64748b',
+    '#94a3b8',
+    '#475569',
+    '#cbd5e1',
   ]
+  const orderStatuses = report?.order_status ?? []
+  const statusSegments = orderStatuses.map((item, index) => {
+    const percentage = totalOrders ? item.count / totalOrders : 0
+    const offset = orderStatuses
+      .slice(0, index)
+      .reduce(
+        (sum, previous) =>
+          sum + (totalOrders ? previous.count / totalOrders : 0) * circumference,
+        0,
+      )
 
-  const donutSegments = (report?.order_status ?? []).reduce<
-    (FinancialReport['order_status'][number] & {
-      percentage: number
-      offset: number
-      color: string
-    })[]
-  >((segments, item, index) => {
-    const percentage = totalOrders ? (item.count / totalOrders) * 100 : 0
-    const offset = segments.length
-      ? segments[segments.length - 1].offset +
-        segments[segments.length - 1].percentage
-      : 0
-
-    segments.push({
+    return {
       ...item,
       percentage,
       offset,
       color: donutColors[index % donutColors.length],
-    })
-    return segments
-  }, [])
+    }
+  })
+
+  const money = (value: number) => formatCurrency(value)
+  const periodLabel = report
+    ? `${new Date(`${report.start_date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${new Date(`${report.end_date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`
+    : 'Current reporting period'
+
+  const cards = [
+    {
+      label: 'Total billed',
+      value: summary?.total_billed,
+      note: `${summary?.bills_count ?? 0} bills issued`,
+    },
+    {
+      label: 'Net collected',
+      value: summary?.net_collected,
+      note: `Collected ${money(summary?.total_collected ?? 0)}`,
+    },
+    {
+      label: 'Outstanding',
+      value: summary?.outstanding,
+      note: 'Remaining balance on period bills',
+    },
+    {
+      label: 'Refunds',
+      value: summary?.total_refunded,
+      note: 'Refunds processed in this period',
+    },
+  ]
 
   return (
-    <section className="mb-9">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <section className="mb-10 space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold tracking-[0.18em] text-orange-400">
+          <p className="text-xs font-semibold tracking-[0.2em] text-orange-400">
             BUSINESS INTELLIGENCE
           </p>
-          <h2 className="mt-2 text-xl font-semibold text-white">
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-white">
             Financial overview
           </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Current month · {report?.start_date ?? '—'} to {report?.end_date ?? '—'}
-          </p>
+          <p className="mt-1 text-sm text-slate-400">{periodLabel}</p>
         </div>
         <Link
           to="/billing"
-          className="text-sm font-medium text-orange-400 hover:text-orange-300"
+          className="inline-flex items-center gap-1 text-sm font-semibold text-orange-400 transition hover:opacity-80"
         >
-          Open billing <ArrowUpRight className="inline" size={16} />
+          Open billing <ArrowUpRight size={16} />
         </Link>
       </div>
 
-      {loading ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-sm text-slate-400">
-          Loading financial analytics...
-        </div>
-      ) : error ? (
-        <div role="alert" className="rounded-2xl border border-red-900/60 bg-red-950/20 p-6 text-sm text-red-300">
-          Financial analytics could not be loaded. Check the reports API and your financial-report permission.
-        </div>
-      ) : !report ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-sm text-slate-400">
-          No financial report is available for this period.
+      {error ? (
+        <div role="alert" className="rounded-2xl border border-red-500/30 bg-red-500/10 p-5 text-sm text-red-300">
+          Financial information could not be loaded. Please try again later.
         </div>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              {
-                label: 'Total billed',
-                value: summary?.total_billed ?? 0,
-                note: `${summary?.bills_count ?? 0} bills issued`,
-              },
-              {
-                label: 'Net collected',
-                value: summary?.net_collected ?? 0,
-                note: `Collected ${formatCurrency(summary?.total_collected ?? 0)}`,
-              },
-              {
-                label: 'Outstanding',
-                value: summary?.outstanding ?? 0,
-                note: 'Remaining balance on period bills',
-              },
-              {
-                label: 'Refunds',
-                value: summary?.total_refunded ?? 0,
-                note: 'Refunds processed in this period',
-              },
-            ].map((metric) => (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {cards.map((card, index) => (
               <article
-                key={metric.label}
-                className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
+                key={card.label}
+                className={`relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-5 ${index === 1 ? 'ring-1 ring-[var(--service-accent)]/30' : ''}`}
               >
-                <p className="text-sm text-slate-400">{metric.label}</p>
-                <p className="mt-3 text-2xl font-semibold tracking-tight text-white">
-                  {formatCurrency(metric.value)}
+                {index === 1 && (
+                  <div className="absolute right-0 top-0 h-20 w-20 rounded-full bg-[var(--service-accent)]/10 blur-2xl" />
+                )}
+                <p className="relative text-sm text-slate-400">{card.label}</p>
+                <p className="relative mt-3 text-2xl font-semibold tracking-tight text-white">
+                  {loading ? '—' : money(card.value ?? 0)}
                 </p>
-                <p className="mt-2 text-xs text-slate-500">{metric.note}</p>
+                <p className="relative mt-2 text-xs text-slate-500">
+                  {loading ? 'Loading financial data…' : card.note}
+                </p>
               </article>
             ))}
           </div>
 
-          <div className="mt-4 grid gap-4 xl:grid-cols-5">
-            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5 xl:col-span-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
+            <article className="min-w-0 rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-semibold text-white">Daily billed revenue</h3>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Revenue from bills issued each day
-                  </p>
+                  <h3 className="text-base font-semibold text-white">Revenue performance</h3>
+                  <p className="mt-1 text-xs text-slate-400">Daily value of bills issued</p>
                 </div>
-                <span className="text-xs text-slate-400">
-                  {report.daily_revenue.length} active days
+                <span className="rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70 px-3 py-1 text-xs text-slate-600 dark:text-slate-300">
+                  {revenue.length} active {revenue.length === 1 ? 'day' : 'days'}
                 </span>
               </div>
-              {report.daily_revenue.length === 0 ? (
-                <p className="py-14 text-center text-sm text-slate-500">
-                  No billed revenue recorded this month.
-                </p>
+
+              {loading ? (
+                <div className="mt-6 h-56 animate-pulse rounded-xl bg-slate-800/60" />
+              ) : revenue.length === 0 ? (
+                <div className="mt-6 flex h-56 items-center justify-center rounded-xl border border-dashed border-slate-700 text-sm text-slate-500">
+                  No billed revenue in this period yet.
+                </div>
               ) : (
-                <div className="mt-7 flex h-52 items-end gap-1.5 overflow-x-auto pb-2">
-                  {report.daily_revenue.map((item) => (
-                    <div
-                      key={item.date}
-                      className="group flex h-full min-w-5 flex-1 flex-col justify-end"
-                      title={`${item.date}: ${formatCurrency(item.revenue)}`}
+                <div className="mt-5">
+                  <div className="flex items-baseline gap-2">
+                    <p className="text-2xl font-semibold text-white">
+                      {money(summary?.total_billed ?? 0)}
+                    </p>
+                    <span className="text-xs text-slate-500">billed this period</span>
+                  </div>
+                  <div className="mt-4 w-full">
+                    <svg
+                      viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                      role="img"
+                      aria-label="Daily billed revenue trend chart"
+                      className="h-auto w-full overflow-visible"
                     >
-                      <div className="mb-2 hidden rounded bg-slate-800 px-1 py-1 text-center text-[10px] text-white group-hover:block">
-                        {formatCurrency(item.revenue)}
-                      </div>
-                      <div
-                        className="min-h-1 rounded-t-md bg-gradient-to-t from-orange-600 to-orange-400 transition hover:brightness-125"
-                        style={{
-                          height: `${Math.max(2, (item.revenue / maxRevenue) * 100)}%`,
-                        }}
-                      />
-                      <span className="mt-2 text-center text-[9px] text-slate-500">
-                        {new Date(`${item.date}T00:00:00`).getDate()}
-                      </span>
-                    </div>
-                  ))}
+                      <defs>
+                        <linearGradient id="revenue-area-fill" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0%" stopColor="var(--service-accent)" stopOpacity="0.28" />
+                          <stop offset="100%" stopColor="var(--service-accent)" stopOpacity="0.015" />
+                        </linearGradient>
+                      </defs>
+                      {[0, 0.33, 0.66, 1].map((fraction) => {
+                        const y = bottom - fraction * (bottom - top)
+                        return (
+                          <g key={fraction}>
+                            <line x1={left} x2={right} y1={y} y2={y} stroke="currentColor" opacity="0.12" strokeDasharray="4 6" />
+                            <text x={left - 10} y={y + 4} textAnchor="end" fontSize="11" fill="currentColor" opacity="0.55">
+                              {Math.round(maxRevenue * fraction).toLocaleString('en-IN')}
+                            </text>
+                          </g>
+                        )
+                      })}
+                      {areaPath && <path d={areaPath} fill="url(#revenue-area-fill)" />}
+                      {points.length > 1 && (
+                        <path d={linePath} fill="none" stroke="var(--service-accent)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                      )}
+                      {points.map((point) => (
+                        <g key={point.date}>
+                          <circle cx={point.x} cy={point.y} r="8" fill="var(--service-accent)" opacity="0.15" />
+                          <circle cx={point.x} cy={point.y} r="4" fill="var(--service-accent)" stroke="var(--service-accent-hover)" strokeWidth="2">
+                            <title>{`${point.date}: ${money(point.revenue)}`}</title>
+                          </circle>
+                        </g>
+                      ))}
+                      {points.length > 0 && (
+                        <>
+                          <text x={left} y="216" fontSize="11" fill="currentColor" opacity="0.6">
+                            {new Date(`${points[0].date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                          </text>
+                          <text x={right} y="216" textAnchor="end" fontSize="11" fill="currentColor" opacity="0.6">
+                            {new Date(`${points[points.length - 1].date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                          </text>
+                        </>
+                      )}
+                    </svg>
+                  </div>
                 </div>
               )}
-              <div className="mt-3 flex justify-between border-t border-slate-800 pt-3 text-xs text-slate-500">
-                <span>Daily revenue</span>
-                <span>{formatCurrency(summary?.total_billed ?? 0)} billed</span>
-              </div>
             </article>
 
-            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5 xl:col-span-2">
-              <h3 className="font-semibold text-white">Order status distribution</h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Orders created during this period
-              </p>
-              {totalOrders === 0 ? (
-                <p className="py-14 text-center text-sm text-slate-500">
-                  No orders recorded this month.
-                </p>
+            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">Order distribution</h3>
+              <p className="mt-1 text-xs text-slate-400">Orders created during this period</p>
+              {loading ? (
+                <div className="mt-6 flex h-48 items-center justify-center">
+                  <div className="size-36 animate-pulse rounded-full border-[18px] border-slate-800" />
+                </div>
+              ) : totalOrders === 0 ? (
+                <div className="mt-6 flex h-48 items-center justify-center text-sm text-slate-500">
+                  No orders recorded in this period.
+                </div>
               ) : (
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-6">
-                  <div
-                    className="relative size-40 shrink-0 rounded-full"
-                    style={{
-                      background: `conic-gradient(${donutSegments.map((segment) => `${segment.color} ${segment.offset}% ${segment.offset + segment.percentage}%`).join(', ')})`,
-                    }}
-                    role="img"
-                    aria-label={`Order status distribution across ${totalOrders} orders`}
-                  >
-                    <div className="absolute inset-5 flex flex-col items-center justify-center rounded-full bg-slate-900">
-                      <span className="text-3xl font-semibold text-white">{totalOrders}</span>
-                      <span className="text-xs text-slate-500">Orders</span>
+                <>
+                  <div className="relative mx-auto mt-5 flex size-44 items-center justify-center">
+                    <svg viewBox="0 0 100 100" className="size-full -rotate-90">
+                      <circle cx="50" cy="50" r="39" fill="none" stroke="currentColor" opacity="0.10" strokeWidth="12" />
+                      {statusSegments.map((segment) => (
+                        <circle
+                          key={segment.status}
+                          cx="50"
+                          cy="50"
+                          r="39"
+                          fill="none"
+                          stroke={segment.color}
+                          strokeWidth="12"
+                          strokeDasharray={`${segment.percentage * circumference} ${circumference}`}
+                          strokeDashoffset={-segment.offset}
+                          strokeLinecap="butt"
+                        >
+                          <title>{`${segment.status}: ${segment.count} orders`}</title>
+                        </circle>
+                      ))}
+                    </svg>
+                    <div className="absolute text-center">
+                      <p className="text-3xl font-semibold text-white">{totalOrders}</p>
+                      <p className="text-xs text-slate-500">Orders</p>
                     </div>
                   </div>
-                  <div className="min-w-28 space-y-2">
-                    {donutSegments.map((segment) => (
-                      <div key={segment.status} className="flex items-center gap-2 text-xs">
-                        <span
-                          className="size-2.5 rounded-sm"
-                          style={{ backgroundColor: segment.color }}
-                        />
-                        <span className="text-slate-400">{segment.status}</span>
-                        <span className="ml-auto font-medium text-white">{segment.count}</span>
+                  <div className="mt-5 space-y-2">
+                    {statusSegments.map((segment) => (
+                      <div key={segment.status} className="flex items-center justify-between gap-3 text-xs">
+                        <span className="flex min-w-0 items-center gap-2 text-slate-400">
+                          <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: segment.color }} />
+                          <span className="truncate">{segment.status.replaceAll('_', ' ')}</span>
+                        </span>
+                        <span className="shrink-0 font-medium text-slate-200">
+                          {segment.count} <span className="text-slate-500">({Math.round(segment.percentage * 100)}%)</span>
+                        </span>
                       </div>
                     ))}
                   </div>
-                </div>
+                </>
               )}
             </article>
           </div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-              <h3 className="font-semibold text-white">Payment methods</h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Recorded payments received during this period
-              </p>
-              {report.payment_methods.length === 0 ? (
+          <div className="grid gap-5 xl:grid-cols-2">
+            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">Payment intelligence</h3>
+              <p className="mt-1 text-xs text-slate-400">Recorded payments by method</p>
+              {loading ? (
+                <div className="mt-5 h-28 animate-pulse rounded-xl bg-slate-800/60" />
+              ) : !report?.payment_methods.length ? (
                 <p className="py-8 text-sm text-slate-500">No payments recorded.</p>
               ) : (
-                <div className="mt-5 space-y-4">
-                  {report.payment_methods.map((item, index) => {
-                    const percentage = totalPayments
-                      ? (item.amount / totalPayments) * 100
-                      : 0
+                <div className="mt-6 space-y-5">
+                  {[...report.payment_methods].sort((a, b) => b.amount - a.amount).map((item) => {
+                    const percentage = totalPayments ? item.amount / totalPayments * 100 : 0
                     return (
                       <div key={item.method}>
-                        <div className="mb-2 flex justify-between gap-3 text-sm">
-                          <span className="text-slate-300">{item.method}</span>
-                          <span className="font-medium text-white">
-                            {formatCurrency(item.amount)}
-                          </span>
+                        <div className="mb-2 flex items-center justify-between gap-3 text-sm">
+                          <span className="font-medium text-slate-300">{item.method.replaceAll('_', ' ')}</span>
+                          <span className="font-semibold text-white">{money(item.amount)}</span>
                         </div>
-                        <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+                        <div className="h-2.5 overflow-hidden rounded-full bg-slate-800">
                           <div
-                            className="h-full rounded-full"
+                            className="h-full rounded-full transition-all"
                             style={{
                               width: `${percentage}%`,
-                              backgroundColor: donutColors[index % donutColors.length],
+                              background: `linear-gradient(90deg, var(--service-accent), var(--service-accent-hover))`,
                             }}
                           />
                         </div>
+                        <p className="mt-1 text-right text-[11px] text-slate-500">{percentage.toFixed(1)}% of collected payments</p>
                       </div>
                     )
                   })}
@@ -472,38 +531,39 @@ function FinancialDashboardSection({
               )}
             </article>
 
-            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
-              <h3 className="font-semibold text-white">Top-selling items</h3>
-              <p className="mt-1 text-xs text-slate-500">
-                Ranked by quantity sold on billed orders
-              </p>
-              {report.top_items.length === 0 ? (
+            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-6">
+              <h3 className="text-base font-semibold text-white">Top-performing items</h3>
+              <p className="mt-1 text-xs text-slate-400">Ranked by quantity sold on billed orders</p>
+              {loading ? (
+                <div className="mt-5 h-28 animate-pulse rounded-xl bg-slate-800/60" />
+              ) : !report?.top_items.length ? (
                 <p className="py-8 text-sm text-slate-500">No item sales recorded.</p>
               ) : (
-                <div className="mt-4 space-y-3">
-                  {report.top_items.slice(0, 6).map((item, index) => (
-                    <div
-                      key={`${item.item_name}-${index}`}
-                      className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3 last:border-0"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-xs text-slate-400">
-                          {index + 1}
+                <div className="mt-5 space-y-4">
+                  {report.top_items.slice(0, 6).map((item, index) => {
+                    const maximum = Math.max(1, ...report.top_items.slice(0, 6).map((entry) => entry.quantity))
+                    const share = item.quantity / maximum * 100
+                    return (
+                      <div key={`${item.item_name}-${index}`} className="flex items-center gap-3">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[var(--service-accent-soft)] text-xs font-semibold text-[var(--service-accent-hover)]">
+                          {String(index + 1).padStart(2, '0')}
                         </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-white">
-                            {item.item_name}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {item.quantity} sold
-                          </p>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-3">
+                            <p className="truncate text-sm font-medium text-slate-200">{item.item_name}</p>
+                            <p className="shrink-0 text-sm font-semibold text-white">{money(item.revenue)}</p>
+                          </div>
+                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800">
+                            <div className="h-full rounded-full" style={{
+                              width: `${share}%`,
+                              background: `linear-gradient(90deg, var(--service-accent), var(--service-accent-hover))`,
+                            }} />
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-500">{item.quantity} sold</p>
                         </div>
                       </div>
-                      <span className="shrink-0 text-sm font-medium text-slate-200">
-                        {formatCurrency(item.revenue)}
-                      </span>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </article>
@@ -624,6 +684,7 @@ export default function DashboardPage() {
         <p className="mt-2 text-slate-400">{presentation.description}</p>
       </div>
 
+      {normalizedRole !== 'owner' && (
       <section className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {canReadOrders && (
           <MetricCard
@@ -634,14 +695,6 @@ export default function DashboardPage() {
             error={ordersQuery.isError}
           />
         )}
-
-      {canReadFinancials && (
-        <FinancialDashboardSection
-          report={financialQuery.data}
-          loading={financialQuery.isLoading}
-          error={financialQuery.isError}
-        />
-      )}
 
       {canReadKitchen && (
           <MetricCard
@@ -662,6 +715,17 @@ export default function DashboardPage() {
           />
         )}
       </section>
+      )}
+
+      {canReadFinancials && (
+        <div className="mb-10 w-full">
+          <FinancialDashboardSection
+            report={financialQuery.data}
+            loading={financialQuery.isLoading}
+            error={financialQuery.isError}
+          />
+        </div>
+      )}
 
       {canReadKitchen && (
         <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -780,6 +844,143 @@ export default function DashboardPage() {
                   </div>
                 ))}
             </div>
+          )}
+        </section>
+      )}
+
+
+      {(canReadOrders || canReadKitchen) && (
+        <section className="mb-10 grid gap-5 xl:grid-cols-2">
+          {canReadOrders && (
+            <article className="min-w-0 overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900 p-5 shadow-lg shadow-slate-950/10">
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold tracking-[0.16em] text-orange-400">
+                    SERVICE ACTIVITY
+                  </p>
+                  <h3 className="mt-1 text-lg font-semibold text-white">
+                    Recent orders
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Latest orders returned by the orders API
+                  </p>
+                </div>
+                <Link
+                  to="/orders"
+                  className="shrink-0 text-sm font-medium text-orange-400 hover:text-orange-300"
+                >
+                  View all <ArrowUpRight className="inline" size={15} />
+                </Link>
+              </div>
+
+              {ordersQuery.isLoading ? (
+                <p className="py-8 text-sm text-slate-400">Loading orders...</p>
+              ) : ordersQuery.isError ? (
+                <p role="alert" className="py-8 text-sm text-red-400">
+                  Recent orders could not be loaded.
+                </p>
+              ) : orders.length === 0 ? (
+                <p className="py-8 text-sm text-slate-400">
+                  No orders are available yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[420px] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-700 text-xs uppercase tracking-wide text-slate-500">
+                        <th className="pb-3 pr-3 font-medium">Order</th>
+                        <th className="pb-3 pr-3 font-medium">Type</th>
+                        <th className="pb-3 pr-3 font-medium">Items</th>
+                        <th className="pb-3 text-right font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...orders].slice(-6).reverse().map((order) => (
+                        <tr key={order.id} className="border-b border-slate-800/80 last:border-0">
+                          <td className="py-3 pr-3 font-semibold text-white">
+                            {order.order_number}
+                          </td>
+                          <td className="py-3 pr-3 text-slate-400">
+                            {order.order_type.replace('_', ' ')}
+                          </td>
+                          <td className="py-3 pr-3 text-slate-400">
+                            {order.items.length}
+                          </td>
+                          <td className="py-3 text-right">
+                            <span className="inline-flex rounded-full border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200">
+                              {order.status.replace('_', ' ')}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </article>
+          )}
+
+          {canReadKitchen && (
+            <article className="min-w-0 rounded-2xl border border-slate-700/80 bg-slate-900 p-5 shadow-lg shadow-slate-950/10">
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold tracking-[0.16em] text-orange-400">
+                    LIVE OPERATIONS
+                  </p>
+                  <h3 className="mt-1 text-lg font-semibold text-white">
+                    Live kitchen activity
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Kitchen queue · automatically refreshed
+                  </p>
+                </div>
+                <Link
+                  to="/kitchen"
+                  className="shrink-0 text-sm font-medium text-orange-400 hover:text-orange-300"
+                >
+                  Open kitchen <ArrowUpRight className="inline" size={15} />
+                </Link>
+              </div>
+
+              {kitchenQuery.isLoading ? (
+                <p className="py-8 text-sm text-slate-400">Loading kitchen activity...</p>
+              ) : kitchenQuery.isError ? (
+                <p role="alert" className="py-8 text-sm text-red-400">
+                  Kitchen activity could not be loaded.
+                </p>
+              ) : activeKitchenItems.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-700 p-6 text-center">
+                  <CookingPot className="mx-auto mb-2 text-slate-500" size={25} />
+                  <p className="text-sm font-medium text-slate-300">
+                    Kitchen is all caught up
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    New active preparation items will appear here.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {activeKitchenItems.slice(0, 6).map((item) => (
+                    <div
+                      key={item.item_id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-white">
+                          {item.item_name}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {item.order_number} · Qty {item.quantity}
+                        </p>
+                      </div>
+                      <span className="shrink-0 rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-1 text-[11px] font-medium text-orange-300">
+                        {item.kitchen_status.replace('_', ' ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
           )}
         </section>
       )}

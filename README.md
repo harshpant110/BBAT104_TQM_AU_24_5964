@@ -36,6 +36,7 @@ A web-based restaurant management and Point of Sale (POS) system developed as th
   - [TQM Documentation](#tqm-documentation)
   - [Technical Documentation](#technical-documentation)
   - [Repository](#repository)
+  - [Demonstration Guide](#demonstration-guide)
 
 ## Project Overview
 
@@ -87,6 +88,20 @@ The Customer portal supports takeaway ordering. The Dine In portal provides its 
 - Bill generation and retrieval.
 - Payment recording and payment-status management.
 - Permission-controlled billing and payment operations.
+
+<!-- VERIFIED_BILLING_ACHIEVEMENTS -->
+
+Additional verified billing and account-security capabilities:
+
+- Configurable bill-level discounts.
+- Configurable service charges using either a percentage or a fixed amount.
+- Custom named tax with a configurable rate, calculated and stored with the bill.
+- Bill records retain the applied service-charge and custom-tax values for consistent retrieval.
+- Partial payments, multiple payments against a bill, and outstanding-balance calculation.
+- Payment-status handling for unpaid, partially paid and paid bills.
+- Bill PDF generation with the bill's recorded charges and payment information.
+- First-Owner bootstrap utility with input validation, password confirmation, an explicit confirmation phrase, and protection against creating a second Owner.
+- Public self-registration is restricted to Customer accounts; staff roles are not selectable through public registration.
 
 ### Role-Specific User Experience
 
@@ -360,3 +375,85 @@ The workflow documentation covers areas including authentication, orders, takeaw
 ---
 
 Developed as part of the BBAT104 Total Quality Management academic project.
+
+<!-- DEMONSTRATION_GUIDE_START -->
+
+## Application Demonstration Workflow
+
+Use this section as a walkthrough when presenting the application. Complete the installation and startup steps in [Getting Started](#getting-started) before beginning.
+
+### Initial Owner Account Setup
+
+The application requires an initial Owner account before administrative
+features can be demonstrated.
+
+1. Start the application using the instructions in [Getting Started](#getting-started).
+2. Open a terminal in the project root.
+3. Run the bootstrap script inside the backend container:
+
+   ```bash
+   docker compose exec backend python scripts/bootstrap_owner.py
+   ```
+
+4. Enter the requested details:
+   - Full name
+   - Username
+   - Email address
+   - Password
+   - Password confirmation
+5. When prompted, enter the exact confirmation phrase:
+
+   ```text
+   CREATE FIRST OWNER
+   ```
+
+6. After successful creation, sign in using the Owner account credentials.
+
+**Implementation note:** The current backend Docker image does not yet include
+`backend/scripts/bootstrap_owner.py`. The command above will work only after
+the backend Dockerfile is updated to copy the scripts directory into the image
+and the backend image is rebuilt. Do not proceed with this command until that
+fix has been verified.
+
+### 1. Owner Access and Administration
+
+- Sign in using the initial Owner account.
+- Demonstrate staff account creation and role assignment.
+- Show role-based access control and individual permission overrides.
+
+### 2. Menu and Customer Management
+
+- Create or update menu categories and items.
+- Demonstrate menu availability and pricing.
+- Create and search customer records.
+
+### 3. Tables and Reservations
+
+- Demonstrate restaurant table management.
+- Create and review reservations.
+- Show table-session workflows.
+
+### 4. Order Processing
+
+- Create a dine-in or takeaway order.
+- Demonstrate order details and lifecycle management.
+- Show how orders move through the operational workflow.
+
+### 5. Kitchen Operations
+
+- Open the Kitchen Display System (KDS).
+- Demonstrate the kitchen queue and item-level preparation status updates.
+
+### 6. Billing and Payments
+
+- Generate a bill from an order.
+- Demonstrate discounts, configurable service charges and custom tax.
+- Record a partial payment and show the remaining balance.
+- Complete the outstanding payment and demonstrate the final payment status.
+- Generate and review the bill PDF.
+
+### 7. Dashboard and Quality Evidence
+
+- Demonstrate the role-aware dashboard and available operational metrics.
+- Refer to the [TQM Documentation](#tqm-documentation) for FMEA, SQC, test validation and review evidence.
+

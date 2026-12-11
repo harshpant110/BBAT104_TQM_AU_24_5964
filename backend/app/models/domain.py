@@ -510,6 +510,22 @@ class Bill(Base):
     discount_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0")
     )
+    service_charge_type: Mapped[str] = mapped_column(
+        String(10), default="NONE", server_default=text("'NONE'")
+    )
+    service_charge_value: Mapped[Decimal] = mapped_column(
+        Numeric(8, 2), default=Decimal("0"), server_default=text("0")
+    )
+    service_charge_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0"), server_default=text("0")
+    )
+    custom_tax_name: Mapped[str | None] = mapped_column(String(60))
+    custom_tax_rate_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), default=Decimal("0"), server_default=text("0")
+    )
+    custom_tax_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), default=Decimal("0"), server_default=text("0")
+    )
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     status: Mapped[str] = mapped_column(String(20), default="UNPAID")
     issued_at: Mapped[datetime] = created_column()

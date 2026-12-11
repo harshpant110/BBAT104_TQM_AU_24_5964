@@ -10,6 +10,12 @@ export interface Bill {
   tax_rate_percent: string
   tax_amount: string
   discount_amount: string
+  service_charge_type: 'NONE' | 'PERCENT' | 'FIXED'
+  service_charge_value: string
+  service_charge_amount: string
+  custom_tax_name: string | null
+  custom_tax_rate_percent: string
+  custom_tax_amount: string
   total_amount: string
   status: BillStatus
   issued_at: string
@@ -18,6 +24,11 @@ export interface Bill {
 export interface BillCreatePayload {
   order_id: string
   discount_amount: string
+  tax_rate_percent?: string
+  service_charge_type: 'NONE' | 'PERCENT' | 'FIXED'
+  service_charge_value: string
+  custom_tax_name: string | null
+  custom_tax_rate_percent: string
 }
 
 export interface Payment {

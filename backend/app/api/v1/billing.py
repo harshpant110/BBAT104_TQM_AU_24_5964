@@ -133,18 +133,56 @@ def create_bill(
             detail="Bill discount cannot exceed the subtotal",
         )
 
-    tax_rate_percent = settings.tax_rate_percent.quantize(
-        CENT,
-        rounding=ROUND_HALF_UP,
+    configured_tax_rate = (
+        payload.tax_rate_percent
+        if payload.tax_rate_percent is not None
+        else settings.tax_rate_percent
+    )
+    tax_rate_percent = configured_tax_rate.quantize(
+        CENT, rounding=ROUND_HALF_UP
     )
     taxable_subtotal = subtotal - discount
-    tax_amount = (
-        taxable_subtotal * tax_rate_percent / Decimal("100")
-    ).quantize(CENT, rounding=ROUND_HALF_UP)
-    total_amount = (taxable_subtotal + tax_amount).quantize(
-        CENT,
-        rounding=ROUND_HALF_UP,
+
+    service_charge_value = payload.service_charge_value.quantize(
+        CENT, rounding=ROUND_HALF_UP
     )
+    if payload.service_charge_type == "PERCENT":
+        service_charge_amount = (
+            taxable_subtotal * service_charge_value / Decimal("100")
+        ).quantize(CENT, rounding=ROUND_HALF_UP)
+    elif payload.service_charge_type == "FIXED":
+        service_charge_amount = service_charge_value
+    else:
+        service_charge_amount = ZERO
+        service_charge_value = ZERO
+
+    if service_charge_amount > taxable_subtotal * Decimal("2"):
+        raise HTTPException(status_code=422, detail="Service charge is too high")
+
+    # Both GST and custom tax use the pre-tax base including service charge.
+    tax_base = taxable_subtotal + service_charge_amount
+    tax_amount = (
+        tax_base * tax_rate_percent / Decimal("100")
+    ).quantize(CENT, rounding=ROUND_HALF_UP)
+
+    custom_tax_rate_percent = payload.custom_tax_rate_percent.quantize(
+        CENT, rounding=ROUND_HALF_UP
+    )
+    custom_tax_amount = (
+        tax_base * custom_tax_rate_percent / Decimal("100")
+    ).quantize(CENT, rounding=ROUND_HALF_UP)
+    custom_tax_name = payload.custom_tax_name
+    if custom_tax_rate_percent > ZERO and not custom_tax_name:
+        raise HTTPException(
+            status_code=422,
+            detail="Enter a name for the custom tax",
+        )
+    if custom_tax_rate_percent == ZERO:
+        custom_tax_name = None
+
+    total_amount = (
+        tax_base + tax_amount + custom_tax_amount
+    ).quantize(CENT, rounding=ROUND_HALF_UP)
 
     if total_amount <= ZERO:
         raise HTTPException(
@@ -159,6 +197,12 @@ def create_bill(
         tax_rate_percent=tax_rate_percent,
         tax_amount=tax_amount,
         discount_amount=discount,
+        service_charge_type=payload.service_charge_type,
+        service_charge_value=service_charge_value,
+        service_charge_amount=service_charge_amount,
+        custom_tax_name=custom_tax_name,
+        custom_tax_rate_percent=custom_tax_rate_percent,
+        custom_tax_amount=custom_tax_amount,
         total_amount=total_amount,
         status="UNPAID",
     )

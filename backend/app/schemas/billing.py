@@ -14,6 +14,30 @@ class BillCreate(BaseModel):
         max_digits=12,
         decimal_places=2,
     )
+    # None means use the current configured restaurant default.
+    # A supplied value is an explicit per-bill override.
+    tax_rate_percent: Decimal | None = Field(
+        default=None, ge=0, le=100,
+        max_digits=5, decimal_places=2,
+    )
+    service_charge_type: Literal["NONE", "PERCENT", "FIXED"] = "NONE"
+    service_charge_value: Decimal = Field(
+        default=Decimal("0.00"), ge=0,
+        max_digits=8, decimal_places=2,
+    )
+    custom_tax_name: str | None = Field(default=None, max_length=60)
+    custom_tax_rate_percent: Decimal = Field(
+        default=Decimal("0.00"), ge=0, le=100,
+        max_digits=5, decimal_places=2,
+    )
+
+    @field_validator("custom_tax_name")
+    @classmethod
+    def clean_custom_tax_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
 
 
 class BillResponse(BaseModel):
@@ -26,6 +50,12 @@ class BillResponse(BaseModel):
     tax_rate_percent: Decimal
     tax_amount: Decimal
     discount_amount: Decimal
+    service_charge_type: str
+    service_charge_value: Decimal
+    service_charge_amount: Decimal
+    custom_tax_name: str | None
+    custom_tax_rate_percent: Decimal
+    custom_tax_amount: Decimal
     total_amount: Decimal
     status: str
     issued_at: datetime
