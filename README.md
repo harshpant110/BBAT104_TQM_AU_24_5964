@@ -382,6 +382,39 @@ Developed as part of the BBAT104 Total Quality Management academic project.
 
 Use this section as a walkthrough when presenting the application. Complete the installation and startup steps in [Getting Started](#getting-started) before beginning.
 
+### Initial Owner Account Setup
+
+The application requires an initial Owner account before administrative
+features can be demonstrated.
+
+1. Start the application using the instructions in [Getting Started](#getting-started).
+2. Open a terminal in the project root.
+3. Run the bootstrap script inside the backend container:
+
+   ```bash
+   docker compose exec backend python scripts/bootstrap_owner.py
+   ```
+
+4. Enter the requested details:
+   - Full name
+   - Username
+   - Email address
+   - Password
+   - Password confirmation
+5. When prompted, enter the exact confirmation phrase:
+
+   ```text
+   CREATE FIRST OWNER
+   ```
+
+6. After successful creation, sign in using the Owner account credentials.
+
+**Implementation note:** The current backend Docker image does not yet include
+`backend/scripts/bootstrap_owner.py`. The command above will work only after
+the backend Dockerfile is updated to copy the scripts directory into the image
+and the backend image is rebuilt. Do not proceed with this command until that
+fix has been verified.
+
 ### 1. Owner Access and Administration
 
 - Sign in using the initial Owner account.
