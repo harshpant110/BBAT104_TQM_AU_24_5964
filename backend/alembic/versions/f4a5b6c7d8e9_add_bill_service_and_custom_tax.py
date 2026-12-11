@@ -1,7 +1,7 @@
 """Add service charge and custom tax snapshots to bills."""
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "f4a5b6c7d8e9"
 down_revision = "e3f4a5b6c7d8"

@@ -1,11 +1,11 @@
+import { isSessionExpiredError } from './realtime-auth'
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 import type { TokenResponse } from '../types/auth'
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
-
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
 // Each browser tab keeps its own stable identifier across reloads.
-function getTabSessionId(): string {
+export function getTabSessionId(): string {
   const key = 'serviceos-tab-session-id'
 
   try {
@@ -16,8 +16,6 @@ function getTabSessionId(): string {
     }
     return id
   } catch {
-    // sessionStorage should normally be available in the browser.
-    // Do not silently share a fixed identifier if storage is unavailable.
     throw new Error('Tab session storage is unavailable.')
   }
 }
@@ -26,19 +24,27 @@ const tabSessionId = getTabSessionId()
 
 let accessToken: string | null = null
 let refreshPromise: Promise<string> | null = null
-
 let onSessionExpired: (() => void) | null = null
 
 export function setOnSessionExpired(callback: (() => void) | null) {
   onSessionExpired = callback
 }
 
+export function notifySessionExpired() {
+  setAccessToken(null)
+  onSessionExpired?.()
+}
+
 export function setAccessToken(token: string | null) {
   accessToken = token
 }
 
+export function getAccessToken(): string | null {
+  return accessToken
+}
+
 export const api = axios.create({
-  baseURL,
+  baseURL: API_BASE_URL,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
@@ -53,6 +59,23 @@ api.interceptors.request.use((config) => {
   }
   return config
 })
+
+// Shared by ordinary API requests and the SSE connection.
+export function refreshAccessToken(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = api
+      .post<TokenResponse>('/auth/refresh')
+      .then(({ data }) => {
+        setAccessToken(data.access_token)
+        return data.access_token
+      })
+      .finally(() => {
+        refreshPromise = null
+      })
+  }
+
+  return refreshPromise
+}
 
 api.interceptors.response.use(
   (response) => response,
@@ -70,33 +93,31 @@ api.interceptors.response.use(
     }
 
     const url = originalRequest.url || ''
-    const authEndpoints = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout']
+    const authEndpoints = [
+      '/auth/login',
+      '/auth/register',
+      '/auth/refresh',
+      '/auth/logout',
+    ]
 
-    if (authEndpoints.some((endpoint) => url.includes(endpoint)) || originalRequest._retry) {
+    if (
+      authEndpoints.some((endpoint) => url.includes(endpoint)) ||
+      originalRequest._retry
+    ) {
       return Promise.reject(error)
     }
 
     originalRequest._retry = true
 
     try {
-      if (!refreshPromise) {
-        refreshPromise = api
-          .post<TokenResponse>('/auth/refresh')
-          .then(({ data }) => {
-            setAccessToken(data.access_token)
-            return data.access_token
-          })
-          .finally(() => {
-            refreshPromise = null
-          })
-      }
-
-      const token = await refreshPromise
+      const token = await refreshAccessToken()
       originalRequest.headers.Authorization = `Bearer ${token}`
       return await api(originalRequest)
     } catch (refreshError) {
-      setAccessToken(null)
-      onSessionExpired?.()
+      if (isSessionExpiredError(refreshError)) {
+        notifySessionExpired()
+      }
+
       return Promise.reject(refreshError)
     }
   },

@@ -24,6 +24,13 @@ export function useOrder(id: string) {
   })
 }
 
+export function useOrderMenuCategories() {
+  return useQuery({
+    queryKey: ['orders', 'menu-categories'],
+    queryFn: ordersApi.getMenuCategories,
+  })
+}
+
 export function useOrderMenuItems() {
   return useQuery({
     queryKey: ['orders', 'menu-items'],

@@ -16,3 +16,39 @@
 .form-input::placeholder {
   color: rgb(100 116 139);
 }
+
+
+/* Customer portal native date/time picker */
+.reservation-datetime {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 3.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #334155;
+  border-radius: 0.875rem;
+  background: #0f172a;
+  color: #f8fafc;
+  color-scheme: dark;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.reservation-datetime:focus-visible {
+  outline: none;
+  border-color: #f97316;
+  box-shadow: 0 0 0 3px rgb(249 115 22 / 16%);
+}
+
+[data-mode="light"] .reservation-datetime {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  color-scheme: light;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reservation-date-time-input {
+    transition: none;
+  }
+}

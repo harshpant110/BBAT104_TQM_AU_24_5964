@@ -84,7 +84,7 @@ describe('AuthProvider session lifecycle', () => {
     mocks.setOnSessionExpired.mockReset()
 
     // Default: no existing refresh session.
-    mocks.post.mockRejectedValue(new Error('No refresh session'))
+    mocks.post.mockRejectedValue({ response: { status: 401 } })
     mocks.get.mockResolvedValue({ data: testUser })
   })
 
@@ -106,6 +106,47 @@ describe('AuthProvider session lifecycle', () => {
       .toBe('testcustomer')
 
     expect(mocks.setAccessToken).toHaveBeenCalledWith('restored-token')
+  })
+
+  it('retries session restoration after a temporary server failure', async () => {
+    let refreshAttempts = 0
+
+    mocks.post.mockImplementation(async (url: string) => {
+      if (url !== '/auth/refresh') {
+        throw new Error(`Unexpected endpoint: ${url}`)
+      }
+
+      refreshAttempts += 1
+
+      if (refreshAttempts === 1) {
+        throw { response: { status: 503 } }
+      }
+
+      return {
+        data: { access_token: 'restored-token', token_type: 'bearer' },
+      }
+    })
+
+    mocks.get.mockResolvedValueOnce({ data: testUser })
+
+    renderAuth()
+    await waitForRestore()
+
+    expect(refreshAttempts).toBe(2)
+    expect(screen.getByTestId('auth-status').textContent)
+      .toBe('authenticated')
+  })
+
+  it('does not retry restoration when the refresh session is invalid', async () => {
+    mocks.post.mockRejectedValue({ response: { status: 401 } })
+
+    renderAuth()
+    await waitForRestore()
+
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect(mocks.setAccessToken).toHaveBeenCalledWith(null)
+    expect(screen.getByTestId('auth-status').textContent)
+      .toBe('unauthenticated')
   })
 
   it('clears the user when the session-expiration callback runs', async () => {
@@ -149,7 +190,7 @@ describe('AuthProvider session lifecycle', () => {
         }
       }
 
-      throw new Error('No refresh session')
+      throw { response: { status: 401 } }
     })
 
     mocks.get.mockRejectedValue(new Error('Unable to load user'))
@@ -177,7 +218,7 @@ describe('AuthProvider session lifecycle', () => {
         }
       }
 
-      throw new Error('No refresh session')
+      throw { response: { status: 401 } }
     })
 
     mocks.get.mockRejectedValue(new Error('Unable to load user'))

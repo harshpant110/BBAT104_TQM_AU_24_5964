@@ -103,3 +103,25 @@ Dedicated reporting tables, views or materialized views will be evaluated only w
 - Historical transaction data must not be silently overwritten.
 - Operational entities must support traceability where required.
 - Database design must support transactional consistency.
+
+<!-- VERIFIED_SCHEMA_ADDITIONS -->
+### Verified schema additions — current migration baseline
+
+The current Alembic head is `c2d3e4f5a6b7`.
+
+The `bills` table includes the following persisted billing configuration and
+calculation fields:
+
+| Column | Purpose |
+|---|---|
+| `service_charge_type` | Service-charge mode |
+| `service_charge_value` | Configured percentage or fixed value |
+| `service_charge_amount` | Calculated service-charge amount stored on the bill |
+| `custom_tax_name` | Optional custom tax label |
+| `custom_tax_rate_percent` | Custom tax rate snapshot |
+| `custom_tax_amount` | Calculated custom tax amount stored on the bill |
+| `rounding_adjustment` | Persisted final bill rounding adjustment |
+
+The `customers` table includes nullable `user_id`, referencing `users.id`.
+The relationship is unique and uses `ON DELETE SET NULL`, allowing a customer
+profile to remain when its linked user account is deleted.

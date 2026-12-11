@@ -31,6 +31,23 @@ export const reservationsApi = {
     return data
   },
 
+  async getMyReservations(): Promise<Reservation[]> {
+    const { data } = await api.get<Reservation[]>('/reservations/mine', {
+      params: { skip: 0, limit: 100 },
+    })
+    return data
+  },
+
+  async createMyReservation(
+    payload: import('./types').CustomerReservationCreatePayload,
+  ): Promise<Reservation> {
+    const { data } = await api.post<Reservation>(
+      '/reservations/mine',
+      payload,
+    )
+    return data
+  },
+
   async updateReservation(
     reservationId: string,
     payload: ReservationUpdatePayload,

@@ -19,7 +19,7 @@ from app.core.refresh_tokens import (
 )
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_db
-from app.models.domain import Role, User
+from app.models.domain import Customer, Role, User
 from app.schemas.auth import (
     AccessTokenResponse,
     LoginRequest,
@@ -109,6 +109,15 @@ def register(
 
     try:
         db.add(user)
+        db.flush()
+
+        db.add(
+            Customer(
+                user_id=user.id,
+                name=user.full_name,
+                email=user.email,
+            )
+        )
         db.flush()
 
         user_agent, ip_address = _client_metadata(request)

@@ -9,7 +9,6 @@ from app.core.security import hash_password
 from app.db.session import SessionLocal
 from app.models.domain import Role, User
 
-
 ADVISORY_LOCK_KEY = 842061206
 
 
@@ -26,7 +25,10 @@ def main() -> None:
         return
 
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,80}", username):
-        print("ERROR: Username must be 3–80 characters and contain only letters, numbers, _, . or -.")
+        print(
+            "ERROR: Username must be 3–80 characters and contain only "
+            "letters, numbers, _, . or -."
+        )
         return
 
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) or len(email) > 255:

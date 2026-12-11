@@ -43,7 +43,7 @@ This document organizes the project's engineering and quality achievements for a
 - `backend/tests/`
 - `frontend/src/`
 - `compose.yaml`
-- `deployment/`
+- `compose.yaml`
 
 ## Review 3 — FMEA and Risk Analysis
 
@@ -71,9 +71,9 @@ This document organizes the project's engineering and quality achievements for a
 - Documented a PDCA-based continuous-improvement process.
 
 ### Recorded validation evidence
-- Backend: 230 passed, 4 skipped.
-- Frontend: 29 passed.
-- Executed automated tests: 259 passed, 0 failed.
+- Backend: 244 passed, 4 skipped.
+- Frontend: 49 passed.
+- Executed automated tests: 293 passed, 0 failed.
 - Ruff: passed.
 - ESLint: passed.
 - Frontend production build: passed.

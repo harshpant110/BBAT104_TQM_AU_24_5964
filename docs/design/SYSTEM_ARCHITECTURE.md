@@ -36,7 +36,8 @@ flowchart TD
     NOT --> DB
     AUD --> DB
 
-    API <--> WS[WebSocket Connections]
+    API -->|SSE response| N
+    N -->|SSE event stream| F
 
     API -. Optional Integration .-> PAY[External Payment Provider]
 
@@ -100,7 +101,7 @@ Nginx.
 - Serving frontend application assets
 - Routing requests
 - Handling configured connection limits
-- Supporting WebSocket connections
+- Proxying the Server-Sent Events stream at `/api/v1/events/stream` with buffering disabled and extended read timeouts
 - Applying applicable request size limits
 - Providing a unified application entry point
 
@@ -235,7 +236,7 @@ Critical operations must use appropriate database transactions.
 
 ## 8. Real-Time Communication
 
-WebSocket communication is used where real-time updates are required.
+Server-Sent Events (SSE) provide the real-time event stream through `/api/v1/events/stream`. Nginx uses a dedicated proxy location with response buffering and caching disabled so event data can reach connected clients as it is emitted.
 
 Potential use cases include:
 
@@ -245,7 +246,7 @@ Potential use cases include:
 - Table status updates
 - Operational alerts
 
-WebSocket communication must not replace database persistence.
+Server-Sent Events (SSE) delivers real-time updates; database records remain the source of persisted state.
 
 Persistent business state remains stored in PostgreSQL.
 
@@ -333,7 +334,7 @@ Frontend visibility restrictions are not substitutes for backend permission chec
 | Backend | FastAPI |
 | Database | PostgreSQL |
 | Reverse proxy | Nginx |
-| Real-time communication | WebSockets |
+| Real-time communication | Server-Sent Events (SSE) |
 | Initial deployment | Docker Compose |
 | Background processing | Introduced as justified |
 | Microservices | Not initially adopted |

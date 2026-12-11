@@ -179,6 +179,7 @@ export function generateBillPdf(
           money(bill.custom_tax_amount),
         ] as [string, string]]
       : []),
+    ['Rounding adjustment', money(bill.rounding_adjustment)],
   ]
 
   doc.setFont('helvetica', 'normal')

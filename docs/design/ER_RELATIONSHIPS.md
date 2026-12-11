@@ -256,3 +256,18 @@ The following remain subject to detailed schema design:
 - Historical snapshot fields
 - Concurrency control
 - Migration strategy
+
+<!-- VERIFIED_RELATIONSHIP_ADDITIONS -->
+### Verified customer-account relationship
+
+`customers.user_id` is a nullable, unique foreign key to `users.id`.
+The foreign key uses `ON DELETE SET NULL`. A user account can therefore be
+linked to at most one customer profile, while customer profiles can remain
+independently stored after account deletion.
+
+### Verified bill calculation attributes
+
+The `bills` entity stores the service-charge mode, configured value and
+calculated amount; optional custom tax name, rate and amount; and the final
+rounding adjustment. These persisted values provide a historical record of
+the billing components applied to each bill.

@@ -16,6 +16,7 @@ from app.schemas.tables import (
     TableSessionResponse,
     TableUpdate,
 )
+from app.services.event_broker import publish
 
 router = APIRouter(prefix="/tables", tags=["Tables"])
 
@@ -92,6 +93,7 @@ def create_table(
     )
     try:
         db.commit()
+        publish("tables.changed")
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -138,6 +140,7 @@ def update_table(
     record_audit(db, actor, "table.updated", "dining_table", table.id, changes, request)
     try:
         db.commit()
+        publish("tables.changed")
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -193,6 +196,7 @@ def open_table_session(
     )
     try:
         db.commit()
+        publish("tables.changed")
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -252,5 +256,6 @@ def close_table_session(
         request,
     )
     db.commit()
+    publish("tables.changed")
     db.refresh(session)
     return session

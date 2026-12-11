@@ -34,3 +34,12 @@ class ReservationResponse(BaseModel):
     party_size: int
     status: str
     notes: str | None
+
+
+
+class CustomerReservationCreate(BaseModel):
+    start_time: datetime
+    party_size: int = Field(gt=0, le=20)
+    duration_minutes: int = Field(default=90, ge=30, le=240)
+    table_id: UUID | None = None
+    notes: str | None = Field(default=None, max_length=1000)

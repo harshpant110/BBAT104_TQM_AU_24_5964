@@ -24,6 +24,7 @@ from app.models.domain import (
     User,
 )
 from app.schemas.orders import OrderCreate, OrderResponse
+from app.services.event_broker import publish
 from app.services.inventory_reservations import reserve_order_items
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
@@ -322,6 +323,9 @@ def create_order(
         raise HTTPException(
             status_code=409, detail="Order could not be created due to a data conflict"
         ) from None
+    publish("orders.changed")
+    publish("kitchen.changed")
+    publish("inventory.changed")
     db.refresh(order)
     return order_response(db, order)
 

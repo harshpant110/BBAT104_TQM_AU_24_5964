@@ -19,6 +19,7 @@ from app.models.domain import (
     User,
     UserPermissionOverride,
 )
+from app.services.event_broker import publish
 
 router = APIRouter(prefix="/users", tags=["User Permissions"])
 
@@ -219,6 +220,8 @@ def update_user_permission_overrides(
         )
 
     db.commit()
+    if changed:
+        publish("access.changed")
 
     return {
         "user_id": str(target.id),
@@ -337,6 +340,7 @@ def create_managed_user(
             )
         )
         db.commit()
+        publish("access.changed")
         db.refresh(user)
     except IntegrityError:
         db.rollback()
@@ -387,6 +391,7 @@ def assign_managed_user_role(
         )
     )
     db.commit()
+    publish("access.changed")
     db.refresh(target)
 
     return _managed_user_response(target, role)
@@ -432,6 +437,7 @@ def set_managed_user_status(
         )
     )
     db.commit()
+    publish("access.changed")
     db.refresh(target)
 
     role = db.get(Role, target.role_id)

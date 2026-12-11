@@ -239,3 +239,21 @@ This workflow integrates with:
 ## Diagram Export
 
 ![Billing and Payment Lifecycle](images/billing-payment-lifecycle.png)
+
+<!-- VERIFIED_BILLING_IMPLEMENTATION -->
+## Verified billing configuration and payment behavior
+
+The bill record retains the applied service-charge and custom-tax values:
+
+- Service charge supports percentage and fixed-value modes.
+- Custom tax stores its name, rate and calculated amount on the bill.
+- A rounding adjustment is persisted as part of the final bill calculation.
+- Multiple payments can be recorded against a bill.
+- The outstanding balance is calculated from recorded payments.
+- Bill payment states are `UNPAID`, `PARTIALLY_PAID` and `PAID`.
+- The bill list displays the payment state directly, without requiring a
+  separate detail popup.
+- The bill PDF uses the recorded bill charges and payment information.
+
+These stored billing values preserve the calculation context associated with
+the issued bill.

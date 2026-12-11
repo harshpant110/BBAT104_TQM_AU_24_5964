@@ -35,6 +35,7 @@ from app.schemas.menu import (
     MenuItemVariantResponse,
     MenuItemVariantUpdate,
 )
+from app.services.event_broker import publish
 
 router = APIRouter(prefix="/menu", tags=["Menu"])
 
@@ -120,6 +121,7 @@ def create_category(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(category)
     return category
 
@@ -153,6 +155,7 @@ def update_category(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(category)
     return category
 
@@ -188,6 +191,7 @@ def delete_category(
     )
     db.delete(category)
     db.commit()
+    publish("menu.changed")
 
 
 @router.get("/items", response_model=list[MenuItemResponse])
@@ -266,6 +270,7 @@ def create_menu_item(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(item)
     return item
 
@@ -312,6 +317,7 @@ def update_menu_item(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(item)
     return item
 
@@ -340,6 +346,7 @@ def update_availability(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(item)
     return item
 
@@ -523,6 +530,7 @@ def create_menu_item_variant(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(variant)
     return variant
 
@@ -563,6 +571,7 @@ def update_menu_item_variant(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(variant)
     return variant
 
@@ -610,6 +619,7 @@ def create_menu_item_addon_group(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(group)
     return group
 
@@ -674,6 +684,7 @@ def update_menu_item_addon_group(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(group)
     return group
 
@@ -715,6 +726,7 @@ def create_menu_item_addon(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(addon)
     return addon
 
@@ -770,5 +782,6 @@ def update_menu_item_addon(
         request,
     )
     db.commit()
+    publish("menu.changed")
     db.refresh(addon)
     return addon

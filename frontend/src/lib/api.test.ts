@@ -183,6 +183,42 @@ describe('API response interceptor', () => {
     expect(onExpired).toHaveBeenCalledTimes(1)
   })
 
+  it('preserves the session when refresh fails with a server error', async () => {
+    setAccessToken('expired-token')
+
+    const onExpired = vi.fn()
+    setOnSessionExpired(onExpired)
+
+    installAdapter(async (config) => {
+      if (config.url === '/auth/refresh') {
+        const response: AxiosResponse = {
+          data: { detail: 'Service unavailable' },
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: {},
+          config,
+        }
+
+        return Promise.reject(
+          new AxiosError(
+            'Request failed with status code 503',
+            'ERR_BAD_RESPONSE',
+            config,
+            undefined,
+            response,
+          ),
+        )
+      }
+
+      return unauthorized(config)
+    })
+
+    await expect(api.get('/protected')).rejects.toBeDefined()
+
+    expect(onExpired).not.toHaveBeenCalled()
+    expect(api.defaults.headers.common.Authorization).toBeUndefined()
+  })
+
   it('clears the session when the retried request also returns 401', async () => {
     setAccessToken('expired-token')
 
