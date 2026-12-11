@@ -73,13 +73,18 @@ export function useRecordPayment() {
       billId: string
       payload: PaymentCreatePayload
     }) => billingApi.recordPayment(billId, payload),
-    onSuccess: (_, variables) => {
-      void client.invalidateQueries({
-        queryKey: billingKeys.bill(variables.billId),
-      })
-      void client.invalidateQueries({
-        queryKey: billingKeys.payments(variables.billId),
-      })
+    onSuccess: async (_, variables) => {
+      await Promise.all([
+        client.invalidateQueries({
+          queryKey: billingKeys.list,
+        }),
+        client.invalidateQueries({
+          queryKey: billingKeys.bill(variables.billId),
+        }),
+        client.invalidateQueries({
+          queryKey: billingKeys.payments(variables.billId),
+        }),
+      ])
     },
   })
 }

@@ -165,7 +165,7 @@ export default function AppLayout() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1500px] p-5 md:p-8">
+        <main className="mx-auto max-w-none p-5 md:p-8">
           <Outlet />
         </main>
       </div>

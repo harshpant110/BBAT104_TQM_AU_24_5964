@@ -32,7 +32,9 @@ export function generateBillPdf(
   )
   const balance = Math.max(0, Number(bill.total_amount) - paidAmount)
   const taxableAmount =
-    Number(bill.subtotal) - Number(bill.discount_amount)
+    Number(bill.subtotal) -
+    Number(bill.discount_amount) +
+    Number(bill.service_charge_amount)
 
   // Document heading
   doc.setFillColor(30, 41, 59)
@@ -158,11 +160,25 @@ export function generateBillPdf(
   const summaryRows: [string, string][] = [
     ['Item subtotal (after item discounts)', money(bill.subtotal)],
     ['Bill discount', money(bill.discount_amount)],
+    ...(Number(bill.service_charge_amount) > 0
+      ? [[
+          bill.service_charge_type === 'PERCENT'
+            ? `Service charge (${Number(bill.service_charge_value).toFixed(2)}%)`
+            : 'Service charge',
+          money(bill.service_charge_amount),
+        ] as [string, string]]
+      : []),
     ['Taxable amount', money(taxableAmount)],
     [
       `GST (${Number(bill.tax_rate_percent).toFixed(2)}%)`,
       money(bill.tax_amount),
     ],
+    ...(Number(bill.custom_tax_amount) > 0
+      ? [[
+          `${bill.custom_tax_name || 'Custom tax'} (${Number(bill.custom_tax_rate_percent).toFixed(2)}%)`,
+          money(bill.custom_tax_amount),
+        ] as [string, string]]
+      : []),
   ]
 
   doc.setFont('helvetica', 'normal')
