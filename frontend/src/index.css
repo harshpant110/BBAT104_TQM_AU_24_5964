@@ -25,3 +25,174 @@ body,
 body {
   min-height: 100vh;
 }
+
+
+/* SERVICEOS LIGHT THEME
+   Overrides the existing slate utility palette without changing
+   semantic colors such as orange actions and reservation statuses. */
+
+:root[data-mode="light"] {
+  color-scheme: light;
+  color: #0f172a;
+  background: #f8fafc;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+}
+
+[data-mode="light"] body {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+/* Surface backgrounds */
+[data-mode="light"] .bg-slate-950,
+[data-mode="light"] .bg-slate-950\/60,
+[data-mode="light"] .bg-slate-950\/90 {
+  background-color: #f1f5f9;
+}
+
+[data-mode="light"] .bg-slate-900,
+[data-mode="light"] .bg-slate-900\/80,
+[data-mode="light"] .bg-slate-900\/60,
+[data-mode="light"] .bg-slate-900\/50 {
+  background-color: #ffffff;
+}
+
+[data-mode="light"] .bg-slate-800,
+[data-mode="light"] .bg-slate-800\/40 {
+  background-color: #e2e8f0;
+}
+
+[data-mode="light"] .bg-slate-700 {
+  background-color: #cbd5e1;
+}
+
+[data-mode="light"] .bg-slate-600 {
+  background-color: #cbd5e1;
+}
+
+/* Borders */
+[data-mode="light"] .border-slate-800,
+[data-mode="light"] .border-slate-700,
+[data-mode="light"] .border-slate-600 {
+  border-color: #cbd5e1;
+}
+
+[data-mode="light"] .divide-slate-800 > :not(:last-child) {
+  border-color: #e2e8f0;
+}
+
+/* Text palette */
+[data-mode="light"] .text-slate-100 { color: #0f172a; }
+[data-mode="light"] .text-slate-200 { color: #1e293b; }
+[data-mode="light"] .text-slate-300 { color: #334155; }
+[data-mode="light"] .text-slate-400 { color: #475569; }
+[data-mode="light"] .text-slate-500 { color: #64748b; }
+[data-mode="light"] .text-slate-600 { color: #475569; }
+
+/* White text becomes dark on ordinary surfaces, but stays white
+   on colored action buttons and semantic colored backgrounds. */
+[data-mode="light"] .text-white:not(.bg-orange-500):not(.bg-orange-600):not(.bg-red-500):not(.bg-emerald-500):not(.bg-blue-500) {
+  color: #0f172a;
+}
+
+/* Preserve readable semantic status colors */
+[data-mode="light"] .text-emerald-300 { color: #047857; }
+[data-mode="light"] .text-amber-300 { color: #92400e; }
+[data-mode="light"] .text-sky-300 { color: #0369a1; }
+[data-mode="light"] .text-blue-300 { color: #1d4ed8; }
+[data-mode="light"] .text-red-300 { color: #b91c1c; }
+[data-mode="light"] .text-orange-300 { color: #c2410c; }
+
+/* Form controls */
+[data-mode="light"] .form-input {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+[data-mode="light"] .form-input::placeholder {
+  color: #64748b;
+}
+
+[data-mode="light"] .form-input option {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+
+/* Light theme: subtle translucent hover for inactive sidebar links */
+[data-mode="light"] .nav-link:hover {
+  background-color: rgb(148 163 184 / 0.16);
+  color: rgb(51 65 85);
+}
+
+
+/* SERVICEOS ACCENT THEMES
+   Accent colors are independent of appearance mode.
+   Light/dark surfaces are controlled by data-mode. */
+
+:root {
+  --service-accent: #f97316;
+  --service-accent-hover: #fb923c;
+  --service-accent-soft: rgb(249 115 22 / 0.15);
+  --service-accent-border: #ea580c;
+}
+
+:root[data-accent="ocean"] {
+  --service-accent: #0284c7;
+  --service-accent-hover: #38bdf8;
+  --service-accent-soft: rgb(14 165 233 / 0.15);
+  --service-accent-border: #0284c7;
+}
+
+:root[data-accent="forest"] {
+  --service-accent: #059669;
+  --service-accent-hover: #34d399;
+  --service-accent-soft: rgb(16 185 129 / 0.15);
+  --service-accent-border: #059669;
+}
+
+:root[data-accent="violet"] {
+  --service-accent: #7c3aed;
+  --service-accent-hover: #a78bfa;
+  --service-accent-soft: rgb(139 92 246 / 0.15);
+  --service-accent-border: #7c3aed;
+}
+
+:root[data-accent="rose"] {
+  --service-accent: #e11d48;
+  --service-accent-hover: #fb7185;
+  --service-accent-soft: rgb(225 29 72 / 0.15);
+  --service-accent-border: #be123c;
+}
+
+/* Apply accent tokens to existing orange action/accent utilities.
+   Semantic status colors remain unchanged. */
+:root[data-accent] .bg-orange-500 {
+  background-color: var(--service-accent);
+}
+
+:root[data-accent] .hover\:bg-orange-400:hover {
+  background-color: var(--service-accent-hover);
+}
+
+:root[data-accent] .text-orange-400,
+:root[data-accent] .text-orange-300 {
+  color: var(--service-accent-hover);
+}
+
+:root[data-accent] .border-orange-500 {
+  border-color: var(--service-accent-border);
+}
+
+:root[data-accent] .bg-orange-500\/15 {
+  background-color: var(--service-accent-soft);
+}
+
+:root[data-accent] .focus\:border-orange-500:focus,
+:root[data-accent] .focus\:border-orange-400:focus {
+  border-color: var(--service-accent);
+}

@@ -7,8 +7,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
-from app.core.rbac import has_permission
 from app.api.pagination import Pagination, pagination_params
+from app.core.rbac import has_permission
 from app.db.session import get_db
 from app.models.domain import (
     AuditLog,
@@ -190,10 +190,19 @@ def create_order(
             detail="Customer accounts can only create takeaway orders.",
         )
 
-    if role_name == "Dine In" and order_type not in {"DINE_IN", "QR"}:
+    if role_name == "Dine In" and order_type in {"DINE_IN", "QR"}:
         raise HTTPException(
             status_code=403,
-            detail="Dine In accounts can only create table-based orders.",
+            detail=(
+                "Dine In table ordering is unavailable until a verified "
+                "table-session association is established."
+            ),
+        )
+
+    if role_name == "Dine In":
+        raise HTTPException(
+            status_code=403,
+            detail="Dine In accounts cannot create takeaway orders.",
         )
 
     if order_type == "DINE_IN":
@@ -221,7 +230,10 @@ def create_order(
         if role_name in {"Customer", "Dine In"}:
             raise HTTPException(
                 status_code=403,
-                detail="Customer-facing accounts cannot assign another customer record.",
+                detail=(
+                    "Customer-facing accounts cannot assign another "
+                    "customer record."
+                ),
             )
         if db.get(Customer, payload.customer_id) is None:
             raise HTTPException(status_code=404, detail="Customer not found")

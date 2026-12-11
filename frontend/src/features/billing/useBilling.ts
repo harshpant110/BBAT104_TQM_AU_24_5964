@@ -11,8 +11,25 @@ import type {
 
 export const billingKeys = {
   all: ['billing'] as const,
+  list: ['billing', 'list'] as const,
   bill: (id: string) => ['billing', 'bill', id] as const,
+  refunds: (id: string) => ['billing', 'refunds', id] as const,
   payments: (id: string) => ['billing', 'payments', id] as const,
+}
+
+export function useBills() {
+  return useQuery({
+    queryKey: billingKeys.list,
+    queryFn: () => billingApi.getBills(),
+  })
+}
+
+export function useBillRefunds(billId: string) {
+  return useQuery({
+    queryKey: billingKeys.refunds(billId),
+    queryFn: () => billingApi.getRefunds(billId),
+    enabled: Boolean(billId),
+  })
 }
 
 export function useBill(billId: string) {

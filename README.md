@@ -1,373 +1,362 @@
 # Restaurant Management & Smart POS Web Application
 
-A web-based restaurant management and Point of Sale (POS) system designed to streamline restaurant operations, order processing, kitchen workflows, billing, inventory management and financial reporting.
+A web-based restaurant management and Point of Sale (POS) system developed as the BBAT104 Total Quality Management (TQM) academic project. The application brings restaurant operations into a centralized platform, with dedicated interfaces for customers and restaurant staff.
 
-**Project:** BBAT104_TQM_AU_24_5964  
-**Status:** In Development  
+**Project ID:** `BBAT104_TQM_AU_24_5964`
 **Architecture:** Modular Monolith
-
----
+**Development approach:** Iterative implementation, automated testing and continuous quality improvement.
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Objectives](#objectives)
-- [Features](#features)
-- [User Roles](#user-roles)
-- [Technology Stack](#technology-stack)
-- [System Architecture](#system-architecture)
-- [Project Structure](#project-structure)
-- [Documentation](#documentation)
-- [Development Roadmap](#development-roadmap)
-- [Getting Started](#getting-started)
-- [Testing](#testing)
-- [Project Scope](#project-scope)
+- [Restaurant Management \& Smart POS Web Application](#restaurant-management--smart-pos-web-application)
+  - [Table of Contents](#table-of-contents)
+  - [Project Overview](#project-overview)
+  - [Project Scope](#project-scope)
+  - [Key Achievements](#key-achievements)
+    - [Authentication and Access Control](#authentication-and-access-control)
+    - [Restaurant Operations](#restaurant-operations)
+    - [Billing and Payments](#billing-and-payments)
+    - [Role-Specific User Experience](#role-specific-user-experience)
+    - [Deployment and Engineering](#deployment-and-engineering)
+  - [Technology Stack](#technology-stack)
+  - [System Architecture](#system-architecture)
+  - [Application Roles](#application-roles)
+  - [Project Structure](#project-structure)
+  - [Getting Started](#getting-started)
+    - [Prerequisites](#prerequisites)
+    - [1. Clone the repository](#1-clone-the-repository)
+    - [2. Configure environment variables](#2-configure-environment-variables)
+    - [3. Build and start the application](#3-build-and-start-the-application)
+    - [4. Verify running services](#4-verify-running-services)
+    - [5. Access the application](#5-access-the-application)
+    - [6. Stop the application](#6-stop-the-application)
+  - [Health Checks](#health-checks)
+  - [Quality Assurance and Testing](#quality-assurance-and-testing)
+    - [Verified Test Results](#verified-test-results)
+  - [TQM Documentation](#tqm-documentation)
+  - [Technical Documentation](#technical-documentation)
+  - [Repository](#repository)
 
----
+## Project Overview
 
-## Overview
+The project focuses on improving restaurant operational efficiency through centralized management of users, orders, kitchen workflows, reservations, billing and customer-facing services.
 
-The Restaurant Management & Smart POS Web Application aims to provide a centralized platform for managing the daily operations of a restaurant.
+It combines a React frontend, FastAPI backend and PostgreSQL database, with containerized deployment and automated quality checks.
 
-The system supports dine-in, takeaway and customer QR-based ordering, alongside kitchen management, billing, inventory tracking, purchasing, expense management and financial analytics.
+## Project Scope
 
-It is designed around a modular architecture with role-based access control, transactional data integrity and auditability.
+The implemented application brings together the following functional areas:
 
-## Objectives
+- User authentication and role-based access control.
+- Staff and user permission management.
+- Menu, category and customer management.
+- Restaurant table and table-session management.
+- Reservation workflows.
+- Order creation and order lifecycle management.
+- Kitchen queue and preparation status management.
+- Bill generation and payment recording.
+- Customer and Dine In portals.
+- Permission-aware staff dashboard.
+- Containerized application deployment.
 
-- Simplify restaurant operations through a centralized system.
-- Improve order processing and kitchen coordination.
-- Provide accurate billing and payment tracking.
-- Maintain ingredient-level inventory and recipe-based stock consumption.
-- Manage suppliers, purchases and goods receiving.
-- Track operational expenses and cash registers.
-- Provide meaningful sales and financial reports.
-- Enforce role-based permissions and maintain audit records.
-- Deliver a responsive interface for staff and customers.
+The Customer portal supports takeaway ordering. The Dine In portal provides its own customer-facing interface and order-history access.
 
-## Features
+## Key Achievements
+
+### Authentication and Access Control
+
+- Authentication using secure password hashing and JWT-based sessions.
+- Refresh-token rotation and reuse detection.
+- Eight application roles: Owner, Admin, Manager, Customer, Dine In, Waiter, Chef and Cashier.
+- Centralized role-based access control (RBAC).
+- Individual user permission overrides with GRANT and DENY support.
+- Backend-enforced authorization and permission-change audit logging.
+- Controlled administrative delegation and protection of Owner-level privileges.
 
 ### Restaurant Operations
-- Table and floor management.
-- Table session management.
-- Reservation management.
-- Dine-in and takeaway orders.
-- Customer QR-based ordering.
-- Order modification and cancellation.
 
-### Kitchen Management
-- Kitchen Display System (KDS).
-- Real-time order status updates.
-- Item-level preparation tracking.
-- Kitchen workflow coordination.
-
-### Menu and Customer Management
-- Menu categories and item management.
-- Variants and add-ons.
-- Menu availability and pricing.
-- Customer records and search.
-- Customer feedback management.
+- Restaurant table and table-session management.
+- Reservation workflows with conflict validation.
+- Menu categories, menu items and customer records.
+- Order creation and order lifecycle management.
+- Dedicated Customer and Dine In portals, with takeaway ordering for Customer accounts.
+- Kitchen queue and item-level preparation status management.
 
 ### Billing and Payments
-- Bill generation.
-- Cash, UPI and card payment recording.
-- Partial payments.
-- Refund and payment tracking.
-- Discounts and applicable tax calculations.
 
-### Inventory and Purchasing
-- Ingredient-level inventory.
-- Recipe-based stock calculations.
-- Stock reservations and consumption.
-- Inventory adjustments and wastage.
-- Supplier management.
-- Purchase orders and goods receiving.
+- Bill generation and retrieval.
+- Payment recording and payment-status management.
+- Permission-controlled billing and payment operations.
 
-### Financial Management
-- Expense tracking and approvals.
-- Cash register sessions.
-- Register reconciliation.
-- Sales and operational reports.
-- Cost of Goods Sold (COGS).
-- Gross profit and financial analytics.
+### Role-Specific User Experience
 
-### Security and Administration
-- Authentication and session management.
-- Seven user access types.
-- Role-based access control (RBAC).
-- Individual permission overrides.
-- Audit logging.
-- Sensitive action authorization.
+- Dedicated Customer Portal.
+- Dedicated Dine In Portal.
+- Staff dashboard with permission-aware module visibility.
+- Operational dashboard metrics for orders, kitchen activity and upcoming reservations.
+- Role-aware navigation and access protection.
 
-## User Roles
+### Deployment and Engineering
 
-The system defines seven primary access types:
-
-| Role | Responsibility |
-|---|---|
-| Owner | Complete business and ownership control |
-| Admin | Administrative and staff management |
-| Manager | Restaurant operations and supervision |
-| Waiter | Tables and customer orders |
-| Chef | Kitchen operations and preparation |
-| Cashier | Billing, payments and cash registers |
-| Customer | Reservations, QR ordering and feedback |
-
-Access is controlled through role permissions and individual user overrides.
+- Docker-based application deployment.
+- Docker Compose service orchestration.
+- Nginx reverse proxy.
+- PostgreSQL database with SQLAlchemy ORM.
+- Alembic database migrations.
+- Automated backend and frontend testing.
+- Git-based version control and structured project documentation.
 
 ## Technology Stack
 
-| Component | Technology |
+| Layer | Technology |
 |---|---|
-| Frontend | React, TypeScript |
-| Styling | Tailwind CSS |
+| Frontend | React, TypeScript, Vite |
+| UI styling | Tailwind CSS |
 | Backend | Python, FastAPI |
-| Database | PostgreSQL |
+| Database | PostgreSQL 16 |
 | ORM | SQLAlchemy |
-| Database Migrations | Alembic |
-| Real-time Communication | WebSockets |
-| Reverse Proxy | Nginx |
+| Migrations | Alembic |
+| Authentication | JWT, Argon2id |
+| Reverse proxy | Nginx |
 | Containerization | Docker |
 | Orchestration | Docker Compose |
-| Backend Testing | pytest |
-| Frontend Testing | Vitest, Playwright |
-| Version Control | Git, GitHub |
-
-*The stack represents the planned implementation. Individual components will be introduced and validated during development.*
+| Backend testing | pytest |
+| Frontend testing | Vitest, React Testing Library |
+| Code quality | Ruff, ESLint |
+| Version control | Git, GitHub |
 
 ## System Architecture
 
-The application follows a modular monolith architecture.
+The application follows a modular monolith architecture. The frontend communicates with the FastAPI backend through the Nginx reverse proxy. The backend organizes business functionality into modules and uses PostgreSQL for persistent storage.
 
 ```mermaid
 flowchart TB
     U[Staff and Customers] --> N[Nginx Reverse Proxy]
-
-    N --> F[React Frontend]
-    N --> B[FastAPI Backend]
-
-    F <--> B
-
-    B --> M[Business Modules]
+    N --> F[React + TypeScript Frontend]
+    F -->|API requests| N
+    N -->|/api| B[FastAPI Backend]
+    B --> A[Authentication and RBAC]
+    B --> M[Restaurant Business Modules]
     M --> DB[(PostgreSQL)]
-
-    B <--> WS[WebSocket Communication]
+    B --> L[Audit Logging]
 ```
 
-The backend is organized into business modules while sharing a common application and database infrastructure.
+The Docker Compose deployment uses four services:
 
-For the detailed architecture diagram, see:
+- **db:** PostgreSQL database.
+- **migrate:** Runs Alembic database migrations.
+- **backend:** FastAPI application.
+- **frontend:** Nginx-hosted frontend and API reverse proxy.
 
-[System Architecture](docs/design/SYSTEM_ARCHITECTURE.md)
+See [System Architecture](docs/design/SYSTEM_ARCHITECTURE.md) for the detailed design.
 
-![System Architecture](docs/design/images/system-architecture.png)
+## Application Roles
+
+| Role | Primary responsibility |
+|---|---|
+| Owner | Ownership and business-level administration |
+| Admin | Staff and delegated system administration |
+| Manager | Restaurant operations and supervision |
+| Customer | Customer-facing ordering and services |
+| Dine In | Dine-in customer-facing portal |
+| Waiter | Table and order operations |
+| Chef | Kitchen preparation workflows |
+| Cashier | Billing and payment operations |
+
+Role permissions are centrally evaluated by the backend. Individual permission overrides provide additional access-control flexibility.
 
 ## Project Structure
+
+The following is a high-level overview of the repository:
 
 ```text
 BBAT104_TQM_AU_24_5964/
 ├── backend/
+│   ├── alembic/             # Database migration scripts
 │   ├── app/
-│   │   ├── api/
-│   │   ├── core/
-│   │   ├── db/
-│   │   ├── modules/
-│   │   └── main.py
-│   ├── tests/
-│   ├── alembic/
+│   │   ├── api/             # API routes
+│   │   ├── core/            # Configuration, security and RBAC
+│   │   ├── db/              # Database integration
+│   │   ├── models/          # Database models
+│   │   ├── modules/         # Business modules
+│   │   ├── schemas/         # Request and response schemas
+│   │   ├── services/        # Application services
+│   │   └── main.py          # FastAPI entry point
+│   ├── scripts/             # Backend utility scripts
+│   ├── tests/               # Backend automated tests
+│   ├── Dockerfile
 │   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── features/
-│   │   ├── hooks/
-│   │   ├── services/
-│   │   ├── types/
-│   │   └── utils/
-│   └── tests/
-├── database/
+├── database/                # Database-related resources
 ├── deployment/
-│   ├── nginx/
-│   └── docker/
+│   ├── docker/
+│   └── nginx/
 ├── docs/
-│   ├── requirements/
-│   ├── workflows/
-│   └── design/
-├── .gitignore
-├── README.md
-└── docker-compose.yml
+│   ├── design/              # Architecture and design documents
+│   ├── requirements/        # System requirements
+│   ├── workflows/           # Business workflow documentation
+│   └── tqm/                 # TQM evidence and quality reports
+├── frontend/
+│   ├── src/                 # React application source
+│   ├── Dockerfile
+│   └── nginx.conf
+├── compose.yaml             # Docker Compose configuration
+├── alembic.ini
+├── .env.docker.example      # Docker environment template
+├── .env.example             # Application environment template
+└── README.md
 ```
 
-## Documentation
-
-Project documentation is maintained in the `docs/` directory.
-
-| Document | Location |
-|---|---|
-| System Requirements | `docs/requirements/SYSTEM_REQUIREMENTS.md` |
-| Acceptance Criteria | `docs/design/ACCEPTANCE_CRITERIA.md` |
-| API Specification | `docs/design/API_SPECIFICATION.md` |
-| Entity Inventory | `docs/design/ENTITY_INVENTORY.md` |
-| ER Relationships | `docs/design/ER_RELATIONSHIPS.md` |
-| System Architecture | `docs/design/SYSTEM_ARCHITECTURE.md` |
-| Business Workflows | `docs/workflows/` |
-
-Workflow documentation includes dine-in, QR ordering, reservations, takeaway, kitchen, billing, inventory, purchasing, expenses, authentication, reporting, notifications, backup and deployment.
-
-## Implementation Status
-
-### Day 1 — Requirements and System Design
-- Requirements, acceptance criteria, architecture, entity relationships and workflows documented.
-
-### Day 2 — Backend Foundation
-- Python environment, FastAPI, PostgreSQL, SQLAlchemy and Alembic configured.
-- Initial 19-table database schema migrated.
-- Health and database-readiness endpoints implemented.
-
-### Day 3 — Authentication and RBAC
-- Argon2id password hashing and JWT access tokens implemented.
-- Refresh-token rotation and reuse detection implemented.
-- Registration, login, refresh, logout and current-user APIs implemented.
-- Seven roles, 52 permissions and 173 role grants seeded.
-- Centralized authorization and individual GRANT/DENY overrides implemented.
-- Role-permission management and permission-change audit logging implemented.
-
-### Authentication API
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | /api/v1/auth/register | Customer registration |
-| POST | /api/v1/auth/login | Login |
-| POST | /api/v1/auth/refresh | Refresh session |
-| POST | /api/v1/auth/logout | Revoke session |
-| GET | /api/v1/auth/me | Current user |
-
-### RBAC API
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | /api/v1/roles/ | List roles |
-| GET | /api/v1/roles/{role_id} | Role details |
-| GET | /api/v1/roles/{role_id}/permissions | Role permissions |
-| PUT | /api/v1/roles/{role_id}/permissions | Replace role permissions |
-| GET | /api/v1/permissions | List permissions |
-| GET | /api/v1/users/{user_id}/permissions | User permissions |
-| PUT | /api/v1/users/{user_id}/permission-overrides | Manage overrides |
-
-## Development Roadmap
-
-| Day | Focus | Status |
-|---|---|---|
-| Day 1 | Requirements and System Design | Completed |
-| Day 2 | Backend Foundation and Database | Completed |
-| Day 3 | Authentication and RBAC | Completed |
-| Day 4 | Restaurant Operations Backend | Planned |
-| Day 5 | Frontend Development and Integration | Planned |
-| Day 6 | Financial Management, QA and Deployment | Planned |
 ## Getting Started
 
 ### Prerequisites
 
-- Python 3.15.2
-- PostgreSQL 18 or compatible
+- Docker Engine
+- Docker Compose plugin
 - Git
 
-### Backend Setup
-
-Run from the repository root:
-
-1. Activate the virtual environment:
+### 1. Clone the repository
 
 ```bash
-source backend/.venv/bin/activate
+git clone https://github.com/harshpant110/BBAT104_TQM_AU_24_5964.git
+cd BBAT104_TQM_AU_24_5964
 ```
 
-2. Install dependencies:
+### 2. Configure environment variables
+
+Create the Docker environment file from the supplied example:
 
 ```bash
-pip install -r backend/requirements.txt
+cp .env.docker.example .env.docker
 ```
 
-3. Create `.env` if it does not exist:
+Edit `.env.docker` and configure the required values for your environment.
+
+In particular:
+
+- Use a strong database password.
+- Ensure the database connection URL matches the configured database credentials and Compose service hostname.
+- Set a strong, unique JWT secret.
+- Review the application environment and security-related settings.
+
+**Security:** Never commit `.env` or `.env.docker` files containing real credentials or secrets. Use the example files as templates only.
+
+### 3. Build and start the application
+
+From the repository root:
 
 ```bash
-cp .env.example .env
+docker compose up -d --build
 ```
 
-Configure your database connection and a unique JWT secret in `.env`. Never commit this file.
+The Compose configuration handles the startup dependencies:
 
-4. Apply database migrations:
+1. PostgreSQL starts and performs its readiness check.
+2. The migration service waits for PostgreSQL and applies Alembic migrations.
+3. The backend starts after successful migrations and database readiness.
+4. The frontend starts after the backend becomes healthy.
+
+### 4. Verify running services
 
 ```bash
-PYTHONPATH="$PWD/backend" alembic upgrade head
+docker compose ps
 ```
 
-5. Start the API server:
+View service logs:
 
 ```bash
-PYTHONPATH="$PWD/backend" uvicorn app.main:app --reload
+docker compose logs --tail=100
 ```
 
-### Health Checks
-
-Keep the API server running. Open a second terminal in the repository and run:
+To inspect an individual service:
 
 ```bash
-curl -i http://127.0.0.1:8000/health
-curl -i http://127.0.0.1:8000/health/ready
-curl -i http://127.0.0.1:8000/api/v1
+docker compose logs --tail=100 backend
+docker compose logs --tail=100 frontend
+docker compose logs --tail=100 db
+docker compose logs --tail=100 migrate
 ```
 
-Expected: HTTP 200 responses. The readiness endpoint should report that the database is connected.
+### 5. Access the application
 
-Interactive API documentation: http://127.0.0.1:8000/docs
+| Resource | URL |
+|---|---|
+| Web application | http://localhost:8080 |
+| Application health | http://localhost:8080/health |
+| Application readiness | http://localhost:8080/health/ready |
 
-## Testing
+### 6. Stop the application
 
-Testing will cover:
+```bash
+docker compose down
+```
 
-- Unit testing.
-- API and integration testing.
-- Database transaction and integrity testing.
-- Authentication and authorization testing.
-- Frontend component testing.
-- End-to-end workflow testing.
-- Security and failure-handling testing.
+To also remove the database volume and its stored data:
 
-Test results and validation procedures will be documented during implementation.
+```bash
+docker compose down -v
+```
 
-## Project Scope
+**Warning:** The second command deletes the persistent PostgreSQL data volume. Use it only when you intentionally want to remove the stored database data.
 
-### Included
+## Health Checks
 
-- Single-location restaurant operations.
-- Dine-in, takeaway and QR ordering.
-- Reservations and table management.
-- Kitchen operations.
-- Billing and payment records.
-- Inventory and recipe management.
-- Supplier purchasing and receiving.
-- Expense and cash register management.
-- Financial reporting.
-- Staff management and RBAC.
+The deployment includes health checks at multiple levels:
 
-### Excluded from Initial Release
+- PostgreSQL uses `pg_isready` to verify database availability.
+- FastAPI exposes `/health` and `/health/ready`.
+- The backend readiness check verifies database readiness.
+- The frontend container includes an Nginx HTTP health check.
+- Compose uses service health and migration completion conditions to control startup dependencies.
 
-- Multi-branch management.
-- Delivery fleet management.
-- Swiggy and Zomato integrations.
-- Native mobile applications.
-- Payroll management.
-- Advanced statutory accounting software.
-- AI-based forecasting.
+These checks help ensure that dependent services start only after their prerequisites are available.
 
----
+## Quality Assurance and Testing
+
+Quality assurance is integrated into development through automated tests, static analysis, build verification and iterative defect resolution.
+
+### Verified Test Results
+
+| Validation | Result |
+|---|---:|
+| Backend tests passed | 230 |
+| Backend tests skipped | 4 |
+| Frontend tests passed | 29 |
+| Backend Ruff checks | Passed |
+| Frontend ESLint checks | Passed |
+| Frontend TypeScript and Vite build | Passed |
+| Git whitespace validation | Passed |
+
+**Total executed tests passed: 259.**
+
+The results above represent the recorded validation run. The detailed evidence and quality-improvement process are documented in `docs/tqm/`.
+
+## TQM Documentation
+
+| Document | Purpose |
+|---|---|
+| [FMEA](docs/tqm/FMEA.md) | Failure Mode and Effects Analysis |
+| [SQC and Continuous Improvement](docs/tqm/SQC_CONTINUOUS_IMPROVEMENT.md) | Quality checks, measurement and PDCA |
+| [Test and Validation Report](docs/tqm/TEST_VALIDATION_REPORT.md) | Recorded automated quality results |
+| [Review Evidence](docs/tqm/REVIEW_EVIDENCE.md) | Project achievements mapped to review areas |
+
+## Technical Documentation
+
+| Document | Location |
+|---|---|
+| System Requirements | [SYSTEM_REQUIREMENTS.md](docs/requirements/SYSTEM_REQUIREMENTS.md) |
+| Acceptance Criteria | [ACCEPTANCE_CRITERIA.md](docs/design/ACCEPTANCE_CRITERIA.md) |
+| API Specification | [API_SPECIFICATION.md](docs/design/API_SPECIFICATION.md) |
+| Entity Inventory | [ENTITY_INVENTORY.md](docs/design/ENTITY_INVENTORY.md) |
+| ER Relationships | [ER_RELATIONSHIPS.md](docs/design/ER_RELATIONSHIPS.md) |
+| System Architecture | [SYSTEM_ARCHITECTURE.md](docs/design/SYSTEM_ARCHITECTURE.md) |
+| Business Workflows | [Workflow Documentation](docs/workflows/) |
+
+The workflow documentation covers areas including authentication, orders, takeaway, dine-in, kitchen operations, billing, reservations, inventory, supplier purchasing, notifications, reporting and deployment.
 
 ## Repository
 
-**GitHub:** https://github.com/harshpant110/BBAT104_TQM_AU_24_5964
+**GitHub:** [harshpant110/BBAT104_TQM_AU_24_5964](https://github.com/harshpant110/BBAT104_TQM_AU_24_5964)
 
 ---
 
-*Developed as part of the BBAT104 TQM academic project.*
+Developed as part of the BBAT104 Total Quality Management academic project.

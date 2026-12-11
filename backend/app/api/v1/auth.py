@@ -1,5 +1,6 @@
 """Registration, login, refresh, logout, and identity endpoints."""
 
+import re
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -31,11 +32,22 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 REFRESH_COOKIE = "restaurant_refresh_token"
 REFRESH_COOKIE_PATH = "/api/v1/auth"
 REFRESH_COOKIE_MAX_AGE = 30 * 24 * 60 * 60
+TAB_SESSION_HEADER = "X-Tab-Session-ID"
 
 
-def _set_refresh_cookie(response: Response, token: str) -> None:
+def _refresh_cookie_name(request: Request) -> str:
+    tab_id = request.headers.get(TAB_SESSION_HEADER, "")
+    if re.fullmatch(r"[a-fA-F0-9-]{36}", tab_id):
+        return f"{REFRESH_COOKIE}_{tab_id}"
+    # Backward compatibility for existing clients and API tests.
+    return REFRESH_COOKIE
+
+
+def _set_refresh_cookie(
+    response: Response, token: str, cookie_name: str
+) -> None:
     response.set_cookie(
-        key=REFRESH_COOKIE,
+        key=cookie_name,
         value=token,
         max_age=REFRESH_COOKIE_MAX_AGE,
         httponly=True,
@@ -45,9 +57,9 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
     )
 
 
-def _clear_refresh_cookie(response: Response) -> None:
+def _clear_refresh_cookie(response: Response, cookie_name: str) -> None:
     response.delete_cookie(
-        key=REFRESH_COOKIE,
+        key=cookie_name,
         path=REFRESH_COOKIE_PATH,
         httponly=True,
         secure=settings.environment == "production",
@@ -116,7 +128,7 @@ def register(
             detail="Username or email is already registered.",
         ) from None
 
-    _set_refresh_cookie(response, refresh_token)
+    _set_refresh_cookie(response, refresh_token, _refresh_cookie_name(request))
     return AccessTokenResponse(access_token=access_token)
 
 
@@ -162,7 +174,7 @@ def login(
     access_token = create_access_token(user.id)
 
     db.commit()
-    _set_refresh_cookie(response, refresh_token)
+    _set_refresh_cookie(response, refresh_token, _refresh_cookie_name(request))
 
     return AccessTokenResponse(access_token=access_token)
 
@@ -173,7 +185,8 @@ def refresh(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    raw_token = request.cookies.get(REFRESH_COOKIE)
+    cookie_name = _refresh_cookie_name(request)
+    raw_token = request.cookies.get(cookie_name)
 
     if not raw_token:
         raise HTTPException(
@@ -187,7 +200,7 @@ def refresh(
         # Run the service for a uniform invalid-token path.
         rotate_refresh_token(db, raw_token)
         db.commit()
-        _clear_refresh_cookie(response)
+        _clear_refresh_cookie(response, cookie_name)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token is invalid or expired.",
@@ -198,7 +211,7 @@ def refresh(
     if user is None or not user.is_active:
         revoke_refresh_token(db, raw_token)
         db.commit()
-        _clear_refresh_cookie(response)
+        _clear_refresh_cookie(response, cookie_name)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="This account is inactive or unavailable.",
@@ -215,7 +228,7 @@ def refresh(
     # Commit even on failure: reuse detection may have revoked the family.
     if replacement is None:
         db.commit()
-        _clear_refresh_cookie(response)
+        _clear_refresh_cookie(response, cookie_name)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token is invalid, expired, or already used.",
@@ -223,7 +236,7 @@ def refresh(
 
     access_token = create_access_token(user.id)
     db.commit()
-    _set_refresh_cookie(response, replacement)
+    _set_refresh_cookie(response, replacement, cookie_name)
 
     return AccessTokenResponse(access_token=access_token)
 
@@ -234,13 +247,14 @@ def logout(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    raw_token = request.cookies.get(REFRESH_COOKIE)
+    cookie_name = _refresh_cookie_name(request)
+    raw_token = request.cookies.get(cookie_name)
 
     if raw_token:
         revoke_refresh_token(db, raw_token)
         db.commit()
 
-    _clear_refresh_cookie(response)
+    _clear_refresh_cookie(response, cookie_name)
     return {"message": "Logged out."}
 
 
