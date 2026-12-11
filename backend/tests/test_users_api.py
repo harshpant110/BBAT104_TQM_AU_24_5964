@@ -347,23 +347,3 @@ def test_owner_can_assign_admin_role(users_api_context):
 
     db.refresh(target)
     assert target.role_id == roles["admin"].id
-
-
-def test_owner_can_assign_admin_role(users_api_context):
-    client, db, actor, roles = users_api_context
-
-    actor.is_owner = True
-    db.commit()
-
-    target = create_target(db, roles["cashier"])
-
-    response = client.patch(
-        f"/api/v1/users/{target.id}/role",
-        json={"role_id": str(roles["admin"].id)},
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["role_name"] == "Admin"
-
-    db.refresh(target)
-    assert target.role_id == roles["admin"].id

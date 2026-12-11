@@ -10,7 +10,16 @@ from app.api.authorization import require_permission
 from app.core.config import settings
 from app.core.rbac import has_permission
 from app.db.session import get_db
-from app.models.domain import AuditLog, Bill, OrderItem, Payment, Refund, RestaurantOrder, Role, User
+from app.models.domain import (
+    AuditLog,
+    Bill,
+    OrderItem,
+    Payment,
+    Refund,
+    RestaurantOrder,
+    Role,
+    User,
+)
 from app.schemas.billing import (
     BillCreate,
     BillResponse,

@@ -22,7 +22,7 @@ export default function CustomerPortalPage() {
   const [cart, setCart] = useState<Record<string, number>>({})
   const [notice, setNotice] = useState('')
 
-  const menuItems = menuQuery.data ?? []
+  const menuItems = useMemo(() => menuQuery.data ?? [], [menuQuery.data])
   const orders = ordersQuery.data ?? []
 
   const cartItems = useMemo(

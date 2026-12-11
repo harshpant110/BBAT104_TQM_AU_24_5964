@@ -4,8 +4,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
 from app.core.rbac import PROTECTED_PERMISSIONS, can_manage_override
@@ -405,7 +405,10 @@ def set_managed_user_status(
         raise HTTPException(status_code=404, detail="User not found.")
 
     if target.id == current_user.id:
-        raise HTTPException(status_code=403, detail="You cannot change your own account status.")
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot change your own account status.",
+        )
 
     if target.is_owner:
         raise HTTPException(status_code=403, detail="Owner accounts are protected.")

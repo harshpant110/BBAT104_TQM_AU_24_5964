@@ -5,7 +5,6 @@ from sqlalchemy import select
 
 from app.api.dependencies import get_current_user
 from app.main import app
-
 from app.models.domain import (
     AuditLog,
     Bill,
@@ -745,7 +744,6 @@ def test_refund_requires_refund_permission(order_client):
 
 
 def test_refund_history_and_audit_log(order_client):
-    from app.models.domain import Refund
 
     client, factory, bill_id = create_bill_for_payment(order_client)
 

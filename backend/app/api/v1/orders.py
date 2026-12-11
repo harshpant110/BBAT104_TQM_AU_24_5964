@@ -7,8 +7,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
-from app.core.rbac import has_permission
 from app.api.pagination import Pagination, pagination_params
+from app.core.rbac import has_permission
 from app.db.session import get_db
 from app.models.domain import (
     AuditLog,
@@ -230,7 +230,10 @@ def create_order(
         if role_name in {"Customer", "Dine In"}:
             raise HTTPException(
                 status_code=403,
-                detail="Customer-facing accounts cannot assign another customer record.",
+                detail=(
+                    "Customer-facing accounts cannot assign another "
+                    "customer record."
+                ),
             )
         if db.get(Customer, payload.customer_id) is None:
             raise HTTPException(status_code=404, detail="Customer not found")

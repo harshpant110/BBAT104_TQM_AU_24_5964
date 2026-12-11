@@ -5,7 +5,6 @@ from sqlalchemy import select
 
 from app.api.dependencies import get_current_user
 from app.main import app
-
 from app.models.domain import (
     AuditLog,
     MenuItem,
