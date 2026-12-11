@@ -275,7 +275,19 @@ def record_payment(
         or ZERO
     )
 
-    outstanding = bill.total_amount - paid_amount
+    refunded_amount = (
+        db.scalar(
+            select(func.coalesce(func.sum(Refund.amount), ZERO))
+            .join(Payment, Refund.payment_id == Payment.id)
+            .where(
+                Payment.bill_id == bill.id,
+                Payment.status == "RECORDED",
+            )
+        )
+        or ZERO
+    )
+    net_paid_amount = paid_amount - refunded_amount
+    outstanding = bill.total_amount - net_paid_amount
     if outstanding <= ZERO:
         raise HTTPException(
             status_code=409,
@@ -335,6 +347,29 @@ def record_payment(
 
     db.refresh(payment)
     return payment
+
+
+@router.get(
+    "",
+    response_model=list[BillResponse],
+)
+def list_bills(
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_permission("bills.read")),
+):
+    role = db.get(Role, actor.role_id)
+    query = select(Bill).order_by(Bill.issued_at.desc()).limit(200)
+
+    if role is not None and role.name in {"Customer", "Dine In"}:
+        query = (
+            select(Bill)
+            .join(RestaurantOrder, RestaurantOrder.id == Bill.order_id)
+            .where(RestaurantOrder.created_by == actor.id)
+            .order_by(Bill.issued_at.desc())
+            .limit(200)
+        )
+
+    return list(db.scalars(query).all())
 
 
 @router.get(

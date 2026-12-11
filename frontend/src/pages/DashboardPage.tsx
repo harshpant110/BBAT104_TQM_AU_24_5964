@@ -11,6 +11,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../lib/api'
 import { useAuth } from '../features/auth/useAuth'
 import { useOrders } from '../features/orders/useOrders'
 import { useKitchenQueue } from '../features/kitchen/useKitchen'
@@ -180,6 +182,338 @@ function MetricCard({
   )
 }
 
+
+
+type FinancialReport = {
+  start_date: string
+  end_date: string
+  summary: {
+    total_billed: number
+    total_collected: number
+    total_refunded: number
+    net_collected: number
+    outstanding: number
+    bills_count: number
+  }
+  daily_revenue: { date: string; revenue: number }[]
+  order_status: { status: string; count: number }[]
+  payment_methods: { method: string; amount: number }[]
+  top_items: { item_name: string; quantity: number; revenue: number }[]
+}
+
+function currentMonthRange() {
+  const now = new Date()
+  const start = new Date(now.getFullYear(), now.getMonth(), 1)
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+
+  const format = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
+  return { start: format(start), end: format(end) }
+}
+
+function formatCurrency(value: number) {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(value)
+}
+
+function FinancialDashboardSection({
+  report,
+  loading,
+  error,
+}: {
+  report?: FinancialReport
+  loading: boolean
+  error: boolean
+}) {
+  const summary = report?.summary
+  const maxRevenue = Math.max(
+    1,
+    ...(report?.daily_revenue.map((item) => item.revenue) ?? [0]),
+  )
+  const totalOrders = report?.order_status.reduce(
+    (sum, item) => sum + item.count,
+    0,
+  ) ?? 0
+  const totalPayments = report?.payment_methods.reduce(
+    (sum, item) => sum + item.amount,
+    0,
+  ) ?? 0
+
+  const donutColors = [
+    '#f97316',
+    '#0ea5e9',
+    '#22c55e',
+    '#a78bfa',
+    '#eab308',
+    '#ec4899',
+  ]
+
+  const donutSegments = (report?.order_status ?? []).reduce<
+    (FinancialReport['order_status'][number] & {
+      percentage: number
+      offset: number
+      color: string
+    })[]
+  >((segments, item, index) => {
+    const percentage = totalOrders ? (item.count / totalOrders) * 100 : 0
+    const offset = segments.length
+      ? segments[segments.length - 1].offset +
+        segments[segments.length - 1].percentage
+      : 0
+
+    segments.push({
+      ...item,
+      percentage,
+      offset,
+      color: donutColors[index % donutColors.length],
+    })
+    return segments
+  }, [])
+
+  return (
+    <section className="mb-9">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold tracking-[0.18em] text-orange-400">
+            BUSINESS INTELLIGENCE
+          </p>
+          <h2 className="mt-2 text-xl font-semibold text-white">
+            Financial overview
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
+            Current month · {report?.start_date ?? '—'} to {report?.end_date ?? '—'}
+          </p>
+        </div>
+        <Link
+          to="/billing"
+          className="text-sm font-medium text-orange-400 hover:text-orange-300"
+        >
+          Open billing <ArrowUpRight className="inline" size={16} />
+        </Link>
+      </div>
+
+      {loading ? (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-sm text-slate-400">
+          Loading financial analytics...
+        </div>
+      ) : error ? (
+        <div role="alert" className="rounded-2xl border border-red-900/60 bg-red-950/20 p-6 text-sm text-red-300">
+          Financial analytics could not be loaded. Check the reports API and your financial-report permission.
+        </div>
+      ) : !report ? (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-sm text-slate-400">
+          No financial report is available for this period.
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              {
+                label: 'Total billed',
+                value: summary?.total_billed ?? 0,
+                note: `${summary?.bills_count ?? 0} bills issued`,
+              },
+              {
+                label: 'Net collected',
+                value: summary?.net_collected ?? 0,
+                note: `Collected ${formatCurrency(summary?.total_collected ?? 0)}`,
+              },
+              {
+                label: 'Outstanding',
+                value: summary?.outstanding ?? 0,
+                note: 'Remaining balance on period bills',
+              },
+              {
+                label: 'Refunds',
+                value: summary?.total_refunded ?? 0,
+                note: 'Refunds processed in this period',
+              },
+            ].map((metric) => (
+              <article
+                key={metric.label}
+                className="rounded-2xl border border-slate-800 bg-slate-900 p-5"
+              >
+                <p className="text-sm text-slate-400">{metric.label}</p>
+                <p className="mt-3 text-2xl font-semibold tracking-tight text-white">
+                  {formatCurrency(metric.value)}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">{metric.note}</p>
+              </article>
+            ))}
+          </div>
+
+          <div className="mt-4 grid gap-4 xl:grid-cols-5">
+            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5 xl:col-span-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-white">Daily billed revenue</h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Revenue from bills issued each day
+                  </p>
+                </div>
+                <span className="text-xs text-slate-400">
+                  {report.daily_revenue.length} active days
+                </span>
+              </div>
+              {report.daily_revenue.length === 0 ? (
+                <p className="py-14 text-center text-sm text-slate-500">
+                  No billed revenue recorded this month.
+                </p>
+              ) : (
+                <div className="mt-7 flex h-52 items-end gap-1.5 overflow-x-auto pb-2">
+                  {report.daily_revenue.map((item) => (
+                    <div
+                      key={item.date}
+                      className="group flex h-full min-w-5 flex-1 flex-col justify-end"
+                      title={`${item.date}: ${formatCurrency(item.revenue)}`}
+                    >
+                      <div className="mb-2 hidden rounded bg-slate-800 px-1 py-1 text-center text-[10px] text-white group-hover:block">
+                        {formatCurrency(item.revenue)}
+                      </div>
+                      <div
+                        className="min-h-1 rounded-t-md bg-gradient-to-t from-orange-600 to-orange-400 transition hover:brightness-125"
+                        style={{
+                          height: `${Math.max(2, (item.revenue / maxRevenue) * 100)}%`,
+                        }}
+                      />
+                      <span className="mt-2 text-center text-[9px] text-slate-500">
+                        {new Date(`${item.date}T00:00:00`).getDate()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="mt-3 flex justify-between border-t border-slate-800 pt-3 text-xs text-slate-500">
+                <span>Daily revenue</span>
+                <span>{formatCurrency(summary?.total_billed ?? 0)} billed</span>
+              </div>
+            </article>
+
+            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5 xl:col-span-2">
+              <h3 className="font-semibold text-white">Order status distribution</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Orders created during this period
+              </p>
+              {totalOrders === 0 ? (
+                <p className="py-14 text-center text-sm text-slate-500">
+                  No orders recorded this month.
+                </p>
+              ) : (
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-6">
+                  <div
+                    className="relative size-40 shrink-0 rounded-full"
+                    style={{
+                      background: `conic-gradient(${donutSegments.map((segment) => `${segment.color} ${segment.offset}% ${segment.offset + segment.percentage}%`).join(', ')})`,
+                    }}
+                    role="img"
+                    aria-label={`Order status distribution across ${totalOrders} orders`}
+                  >
+                    <div className="absolute inset-5 flex flex-col items-center justify-center rounded-full bg-slate-900">
+                      <span className="text-3xl font-semibold text-white">{totalOrders}</span>
+                      <span className="text-xs text-slate-500">Orders</span>
+                    </div>
+                  </div>
+                  <div className="min-w-28 space-y-2">
+                    {donutSegments.map((segment) => (
+                      <div key={segment.status} className="flex items-center gap-2 text-xs">
+                        <span
+                          className="size-2.5 rounded-sm"
+                          style={{ backgroundColor: segment.color }}
+                        />
+                        <span className="text-slate-400">{segment.status}</span>
+                        <span className="ml-auto font-medium text-white">{segment.count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </article>
+          </div>
+
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <h3 className="font-semibold text-white">Payment methods</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Recorded payments received during this period
+              </p>
+              {report.payment_methods.length === 0 ? (
+                <p className="py-8 text-sm text-slate-500">No payments recorded.</p>
+              ) : (
+                <div className="mt-5 space-y-4">
+                  {report.payment_methods.map((item, index) => {
+                    const percentage = totalPayments
+                      ? (item.amount / totalPayments) * 100
+                      : 0
+                    return (
+                      <div key={item.method}>
+                        <div className="mb-2 flex justify-between gap-3 text-sm">
+                          <span className="text-slate-300">{item.method}</span>
+                          <span className="font-medium text-white">
+                            {formatCurrency(item.amount)}
+                          </span>
+                        </div>
+                        <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className="h-full rounded-full"
+                            style={{
+                              width: `${percentage}%`,
+                              backgroundColor: donutColors[index % donutColors.length],
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </article>
+
+            <article className="rounded-2xl border border-slate-800 bg-slate-900 p-5">
+              <h3 className="font-semibold text-white">Top-selling items</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Ranked by quantity sold on billed orders
+              </p>
+              {report.top_items.length === 0 ? (
+                <p className="py-8 text-sm text-slate-500">No item sales recorded.</p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {report.top_items.slice(0, 6).map((item, index) => (
+                    <div
+                      key={`${item.item_name}-${index}`}
+                      className="flex items-center justify-between gap-3 border-b border-slate-800 pb-3 last:border-0"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-xs text-slate-400">
+                          {index + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-white">
+                            {item.item_name}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {item.quantity} sold
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-sm font-medium text-slate-200">
+                        {formatCurrency(item.revenue)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
 export default function DashboardPage() {
   const { user } = useAuth()
   const role = user?.role || 'Staff'
@@ -200,6 +534,26 @@ export default function DashboardPage() {
   const ordersQuery = useOrders(canReadOrders)
   const kitchenQuery = useKitchenQueue(canReadKitchen)
   const reservationsQuery = useReservations({}, canReadReservations)
+
+  const canReadFinancials =
+    !isPortalRole && permissions.includes('reports.financial')
+  const reportRange = currentMonthRange()
+  const financialQuery = useQuery({
+    queryKey: ['reports', 'financial', reportRange.start, reportRange.end],
+    queryFn: async () => {
+      const { data } = await api.get<FinancialReport>('/reports/financial', {
+        params: {
+          start_date: reportRange.start,
+          end_date: reportRange.end,
+        },
+      })
+      return data
+    },
+    enabled: canReadFinancials,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+  })
+
 
   if (isPortalRole) {
     return (
@@ -280,7 +634,16 @@ export default function DashboardPage() {
             error={ordersQuery.isError}
           />
         )}
-        {canReadKitchen && (
+
+      {canReadFinancials && (
+        <FinancialDashboardSection
+          report={financialQuery.data}
+          loading={financialQuery.isLoading}
+          error={financialQuery.isError}
+        />
+      )}
+
+      {canReadKitchen && (
           <MetricCard
             label="Active kitchen items"
             value={activeKitchenItems.length}
@@ -465,9 +828,8 @@ export default function DashboardPage() {
       )}
 
       <p className="mt-8 rounded-xl border border-slate-800 bg-slate-900/50 p-4 text-sm leading-6 text-slate-500">
-        Dashboard metrics reflect records returned by your authorized APIs.
-        Financial totals are not displayed because a consolidated billing report
-        endpoint is not currently available.
+        Operational metrics reflect records returned by your authorized APIs.
+        Financial analytics are displayed only to accounts with financial-report permission.
       </p>
     </div>
   )

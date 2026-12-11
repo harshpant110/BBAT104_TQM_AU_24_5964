@@ -11,6 +11,14 @@ const { useAuthMock, useOrdersMock, useKitchenMock, useReservationsMock } =
     useReservationsMock: vi.fn(),
   }))
 
+vi.mock('@tanstack/react-query', () => ({
+  useQuery: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+  }),
+}))
+
 vi.mock('../features/auth/useAuth', () => ({
   useAuth: useAuthMock,
 }))

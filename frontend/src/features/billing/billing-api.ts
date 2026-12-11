@@ -12,6 +12,18 @@ export const billingApi = {
     return data
   },
 
+  async getBills(): Promise<Bill[]> {
+    const { data } = await api.get<Bill[]>('/bills')
+    return data
+  },
+
+  async getRefunds(billId: string) {
+    const { data } = await api.get<import('./types').Refund[]>(
+      `/bills/${billId}/refunds`,
+    )
+    return data
+  },
+
   async getBill(billId: string): Promise<Bill> {
     const { data } = await api.get<Bill>(`/bills/${billId}`)
     return data

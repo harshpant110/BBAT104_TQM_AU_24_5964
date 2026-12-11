@@ -12,7 +12,9 @@ import { getApiErrorMessage } from '../../lib/api-error'
 import { useOrders } from '../orders/useOrders'
 import {
   useBill,
+  useBills,
   useBillPayments,
+  useBillRefunds,
   useCreateBill,
   useRecordPayment,
 } from './useBilling'
@@ -27,10 +29,13 @@ const currency = (value: string | number) =>
 
 export default function BillingPage() {
   const ordersQuery = useOrders()
+  const billsQuery = useBills()
   const createBill = useCreateBill()
   const recordPayment = useRecordPayment()
 
   const [selectedBillId, setSelectedBillId] = useState('')
+  const [billableSearch, setBillableSearch] = useState('')
+  const [billableTypeFilter, setBillableTypeFilter] = useState('')
   const [discount, setDiscount] = useState('0')
   const [paymentAmount, setPaymentAmount] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH')
@@ -38,10 +43,23 @@ export default function BillingPage() {
 
   const billQuery = useBill(selectedBillId)
   const paymentsQuery = useBillPayments(selectedBillId)
+  const refundsQuery = useBillRefunds(selectedBillId)
+
+  const bills = billsQuery.data ?? []
+  const billByOrder = new Map(bills.map((bill) => [bill.order_id, bill]))
 
   const billableOrders = (ordersQuery.data ?? []).filter(
     (order) => ['READY', 'SERVED'].includes(order.status),
   )
+  const filteredBillableOrders = billableOrders.filter((order) => {
+    const term = billableSearch.trim().toLowerCase()
+    const matchesSearch =
+      !term ||
+      order.order_number.toLowerCase().includes(term) ||
+      order.order_type.toLowerCase().includes(term)
+    const matchesType = !billableTypeFilter || order.order_type === billableTypeFilter
+    return matchesSearch && matchesType
+  })
 
   const selectedOrder: Order | undefined = billQuery.data
     ? (ordersQuery.data ?? []).find(
@@ -50,12 +68,17 @@ export default function BillingPage() {
     : undefined
 
   const payments = paymentsQuery.data ?? []
-  const paidAmount = payments.reduce(
-    (total, payment) => total + Number(payment.amount),
+  const refunds = refundsQuery.data ?? []
+  const paidAmount = payments
+    .filter((payment) => payment.status === 'RECORDED')
+    .reduce((total, payment) => total + Number(payment.amount), 0)
+  const refundedAmount = refunds.reduce(
+    (total, refund) => total + Number(refund.amount),
     0,
   )
+  const netPaidAmount = Math.max(0, paidAmount - refundedAmount)
   const remaining = billQuery.data
-    ? Math.max(0, Number(billQuery.data.total_amount) - paidAmount)
+    ? Math.max(0, Number(billQuery.data.total_amount) - netPaidAmount)
     : 0
 
   async function handleCreateBill(orderId: string) {
@@ -100,13 +123,20 @@ export default function BillingPage() {
         description="Create bills for completed kitchen orders and record payments."
       />
 
-      {(ordersQuery.isError || createBill.isError || recordPayment.isError) && (
+      {(ordersQuery.isError || billsQuery.isError) && (
         <ErrorState
-          message={getApiErrorMessage(
-            ordersQuery.error ?? createBill.error ?? recordPayment.error,
-          )}
+          message={getApiErrorMessage(ordersQuery.error ?? billsQuery.error)}
           onRetry={() => {
             void ordersQuery.refetch()
+            void billsQuery.refetch()
+          }}
+        />
+      )}
+
+      {(createBill.isError || recordPayment.isError) && (
+        <ErrorState
+          message={getApiErrorMessage(createBill.error ?? recordPayment.error)}
+          onRetry={() => {
             createBill.reset()
             recordPayment.reset()
           }}
@@ -131,16 +161,37 @@ export default function BillingPage() {
           </button>
         </div>
 
+        <div className="mb-4 grid gap-3 md:grid-cols-[1fr_220px]">
+          <input
+            value={billableSearch}
+            onChange={(event) => setBillableSearch(event.target.value)}
+            placeholder="Search order number or type"
+            aria-label="Search billable orders"
+            className="form-input w-full"
+          />
+          <select
+            value={billableTypeFilter}
+            onChange={(event) => setBillableTypeFilter(event.target.value)}
+            aria-label="Filter billable orders by type"
+            className="form-input w-full"
+          >
+            <option value="">All order types</option>
+            <option value="DINE_IN">Dine in</option>
+            <option value="TAKEAWAY">Takeaway</option>
+            <option value="QR">QR</option>
+          </select>
+        </div>
+
         {ordersQuery.isLoading ? (
           <LoadingState message="Loading billable orders..." />
-        ) : billableOrders.length === 0 ? (
+        ) : filteredBillableOrders.length === 0 ? (
           <EmptyState
             title="No billable orders"
-            description="Orders appear here after reaching READY or SERVED status."
+            description="No billable orders match the current search and filters."
           />
         ) : (
           <div className="space-y-3">
-            {billableOrders.map((order) => (
+            {filteredBillableOrders.map((order) => (
               <div
                 key={order.id}
                 className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-950/60 p-4"
@@ -155,14 +206,24 @@ export default function BillingPage() {
                     <StatusBadge status={order.status} />
                   </div>
                 </div>
-                <button
-                  type="button"
-                  disabled={createBill.isPending}
-                  onClick={() => void handleCreateBill(order.id)}
-                  className="rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-400 disabled:opacity-50"
-                >
-                  {createBill.isPending ? 'Creating...' : 'Create bill'}
-                </button>
+                {billByOrder.has(order.id) ? (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBillId(billByOrder.get(order.id)!.id)}
+                    className="rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-400 hover:bg-emerald-500/10"
+                  >
+                    View bill · {billByOrder.get(order.id)!.bill_number}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={createBill.isPending || billsQuery.isLoading}
+                    onClick={() => void handleCreateBill(order.id)}
+                    className="rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-400 disabled:opacity-50"
+                  >
+                    {createBill.isPending ? 'Creating...' : 'Create bill'}
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -358,7 +419,7 @@ export default function BillingPage() {
                 </span>
               </div>
 
-              {billQuery.data.status !== 'PAID' && (
+              {remaining > 0 && (
                 <form
                   onSubmit={handlePayment}
                   className="mt-6 grid gap-3 border-t border-slate-800 pt-5 sm:grid-cols-2 lg:grid-cols-4"

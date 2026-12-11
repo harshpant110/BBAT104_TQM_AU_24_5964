@@ -45,9 +45,24 @@ export default function OrdersPage() {
   const [notes, setNotes] = useState('')
   const [draftItems, setDraftItems] = useState<DraftItem[]>([])
   const [selectedMenuItem, setSelectedMenuItem] = useState('')
+  const [orderSearch, setOrderSearch] = useState('')
+  const [orderStatusFilter, setOrderStatusFilter] = useState('')
+  const [orderTypeFilter, setOrderTypeFilter] = useState('')
 
   const menuItems = useMemo(() => menuQuery.data ?? [], [menuQuery.data])
   const orders = ordersQuery.data ?? []
+  const availableOrderStatuses = [...new Set(orders.map((order) => order.status))].sort()
+  const filteredOrders = orders.filter((order) => {
+    const term = orderSearch.trim().toLowerCase()
+    const matchesSearch =
+      !term ||
+      order.order_number.toLowerCase().includes(term) ||
+      order.order_type.toLowerCase().includes(term) ||
+      order.status.toLowerCase().includes(term)
+    const matchesStatus = !orderStatusFilter || order.status === orderStatusFilter
+    const matchesType = !orderTypeFilter || order.order_type === orderTypeFilter
+    return matchesSearch && matchesStatus && matchesType
+  })
 
   const selectedItem = useMemo(
     () => menuItems.find((item) => item.id === selectedMenuItem),
@@ -329,11 +344,42 @@ export default function OrdersPage() {
       )}
 
       <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+        <div className="grid gap-3 border-b border-slate-800 p-4 md:grid-cols-3">
+          <input
+            value={orderSearch}
+            onChange={(event) => setOrderSearch(event.target.value)}
+            placeholder="Search order number, type or status"
+            aria-label="Search orders"
+            className="form-input w-full"
+          />
+          <select
+            value={orderStatusFilter}
+            onChange={(event) => setOrderStatusFilter(event.target.value)}
+            aria-label="Filter orders by status"
+            className="form-input w-full"
+          >
+            <option value="">All statuses</option>
+            {availableOrderStatuses.map((status) => (
+              <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>
+            ))}
+          </select>
+          <select
+            value={orderTypeFilter}
+            onChange={(event) => setOrderTypeFilter(event.target.value)}
+            aria-label="Filter orders by type"
+            className="form-input w-full"
+          >
+            <option value="">All order types</option>
+            <option value="DINE_IN">Dine in</option>
+            <option value="TAKEAWAY">Takeaway</option>
+            <option value="QR">QR</option>
+          </select>
+        </div>
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div>
             <h2 className="font-semibold text-white">Recent orders</h2>
             <p className="text-xs text-slate-400">
-              {orders.length} orders returned by the server
+              {filteredOrders.length} of {orders.length} returned orders
             </p>
           </div>
           <button
@@ -345,10 +391,10 @@ export default function OrdersPage() {
           </button>
         </div>
 
-        {orders.length === 0 ? (
+        {filteredOrders.length === 0 ? (
           <div className="p-10 text-center">
             <ShoppingBag className="mx-auto mb-3 text-slate-500" size={28} />
-            <p className="font-medium text-white">No orders found</p>
+            <p className="font-medium text-white">No matching orders</p>
             <p className="mt-1 text-sm text-slate-400">
               Orders will appear here when they are created.
             </p>
@@ -366,7 +412,7 @@ export default function OrdersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
-                {orders.map((order) => (
+                {filteredOrders.map((order) => (
                   <tr key={order.id} className="text-slate-300">
                     <td className="px-5 py-4 font-medium text-white">
                       {order.order_number}

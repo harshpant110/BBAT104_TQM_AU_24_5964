@@ -37,3 +37,14 @@ export interface PaymentCreatePayload {
   reference?: string | null
   idempotency_key: string
 }
+
+
+export interface Refund {
+  id: string
+  payment_id: string
+  amount: string
+  reason: string
+  idempotency_key: string
+  processed_by: string | null
+  created_at: string
+}

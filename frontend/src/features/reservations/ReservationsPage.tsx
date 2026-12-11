@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, RefreshCw, X } from 'lucide-react'
+import { Plus, RefreshCw, X, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useAuth } from '../auth/useAuth'
 import { getApiErrorMessage } from '../../lib/api-error'
 import {
@@ -38,9 +38,17 @@ export default function ReservationsPage() {
   const canManage = user?.permissions.includes('reservations.manage') ?? false
 
   const [statusFilter, setStatusFilter] = useState('')
-  const reservationsQuery = useReservations(
-    statusFilter ? { status: statusFilter } : {},
+  const [reservationSearch, setReservationSearch] = useState('')
+  const [calendarMonth, setCalendarMonth] = useState(
+    () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   )
+  const [selectedDay, setSelectedDay] = useState(() => {
+    const today = new Date()
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  })
+  // Fetch the unfiltered set once so the calendar remains complete
+  // regardless of the booking-list status filter.
+  const reservationsQuery = useReservations({})
   const createReservation = useCreateReservation()
   const updateReservation = useUpdateReservation()
 
@@ -54,6 +62,17 @@ export default function ReservationsPage() {
   const [notes, setNotes] = useState('')
 
   const reservations = reservationsQuery.data ?? []
+  const filteredReservations = reservations.filter((reservation) => {
+    const term = reservationSearch.trim().toLowerCase()
+    const matchesSearch =
+      !term ||
+      reservation.id.toLowerCase().includes(term) ||
+      (reservation.table_id ?? '').toLowerCase().includes(term) ||
+      (reservation.notes ?? '').toLowerCase().includes(term) ||
+      reservation.status.toLowerCase().includes(term)
+    const matchesStatus = !statusFilter || reservation.status === statusFilter
+    return matchesSearch && matchesStatus
+  })
 
   const submitReservation = async () => {
     if (!customerName.trim() || !phone.trim() || !startTime) return
@@ -112,13 +131,15 @@ export default function ReservationsPage() {
             >
               <RefreshCw size={17} />
             </button>
-            <button
-              onClick={() => setShowForm((value) => !value)}
-              className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-400"
-            >
-              <Plus size={17} />
-              New reservation
-            </button>
+            {canManage && (
+              <button
+                onClick={() => setShowForm((value) => !value)}
+                className="inline-flex items-center gap-2 rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-400"
+              >
+                <Plus size={17} />
+                New reservation
+              </button>
+            )}
           </div>
         }
       />
@@ -248,12 +269,181 @@ export default function ReservationsPage() {
         </div>
       )}
 
+
+      {/* Reservation calendar */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900 p-4 md:p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-white">Reservation calendar</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Monthly view of reservations returned by the existing reservations API.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const today = new Date()
+                setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1))
+                setSelectedDay(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`)
+              }}
+              className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              aria-label="Previous month"
+              onClick={() => setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}
+              className="rounded-lg border border-slate-700 p-2 text-slate-300 hover:bg-slate-800"
+            >
+              <ChevronLeft size={17} />
+            </button>
+            <span className="min-w-32 text-center text-sm font-semibold text-white">
+              {calendarMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+            </span>
+            <button
+              type="button"
+              aria-label="Next month"
+              onClick={() => setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}
+              className="rounded-lg border border-slate-700 p-2 text-slate-300 hover:bg-slate-800"
+            >
+              <ChevronRight size={17} />
+            </button>
+          </div>
+        </div>
+
+        {(() => {
+          const year = calendarMonth.getFullYear()
+          const month = calendarMonth.getMonth()
+          const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7
+          const daysInMonth = new Date(year, month + 1, 0).getDate()
+          const cells = Array.from({ length: 42 }, (_, index) => {
+            const day = index - firstWeekday + 1
+            return day > 0 && day <= daysInMonth ? new Date(year, month, day) : null
+          })
+          const keyForDate = (date: Date) =>
+            `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+          const selectedReservations = reservations.filter(
+            (reservation) => keyForDate(new Date(reservation.start_time)) === selectedDay,
+          )
+
+          return (
+            <>
+              <div className="grid grid-cols-7 gap-1">
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
+                  <div key={day} className="py-2 text-center text-xs font-semibold text-slate-500">
+                    {day}
+                  </div>
+                ))}
+                {cells.map((date, index) => {
+                  if (!date) {
+                    return <div key={`empty-${index}`} className="min-h-20 rounded-lg bg-slate-950/60 sm:min-h-24" />
+                  }
+
+                  const dayKey = keyForDate(date)
+                  const dayReservations = reservations
+                    .filter((reservation) => keyForDate(new Date(reservation.start_time)) === dayKey)
+                    .sort((a, b) => a.start_time.localeCompare(b.start_time))
+                  const isSelected = selectedDay === dayKey
+                  const isToday = keyForDate(new Date()) === dayKey
+
+                  return (
+                    <button
+                      type="button"
+                      key={dayKey}
+                      onClick={() => setSelectedDay(dayKey)}
+                      aria-pressed={isSelected}
+                      className={`min-h-20 overflow-hidden rounded-lg border p-1.5 text-left transition sm:min-h-24 sm:p-2 ${
+                        isSelected
+                          ? 'border-orange-500 bg-orange-500/10'
+                          : 'border-slate-800 bg-slate-950/60 hover:border-slate-600'
+                      }`}
+                    >
+                      <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs ${
+                        isToday ? 'bg-orange-500 font-bold text-white' : 'text-slate-300'
+                      }`}>
+                        {date.getDate()}
+                      </span>
+                      <div className="mt-1 space-y-1">
+                        {dayReservations.slice(0, 2).map((reservation) => (
+                          <div
+                            key={reservation.id}
+                            className="truncate rounded bg-slate-800 px-1 py-0.5 text-[10px] text-slate-200"
+                          >
+                            {new Date(reservation.start_time).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })} · {reservation.party_size} guests
+                          </div>
+                        ))}
+                        {dayReservations.length > 2 && (
+                          <p className="text-[10px] text-orange-400">
+                            +{dayReservations.length - 2} more
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="mt-4 border-t border-slate-800 pt-4">
+                <h3 className="mb-3 text-sm font-semibold text-white">
+                  {new Date(`${selectedDay}T00:00:00`).toLocaleDateString(undefined, {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                </h3>
+                {selectedReservations.length === 0 ? (
+                  <p className="text-sm text-slate-400">No reservations on this day.</p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {selectedReservations.map((reservation) => (
+                      <article
+                        key={reservation.id}
+                        className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-white">
+                            {new Date(reservation.start_time).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          <StatusBadge status={reservation.status} />
+                        </div>
+                        <p className="mt-2 text-xs text-slate-400">
+                          {reservation.party_size} guests · {reservation.duration_minutes} min
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Table: {reservation.table_id ?? 'Unassigned'}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )
+        })()}
+      </section>
+
       <section className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-4">
+        <div className="grid gap-3 border-b border-slate-800 p-4 md:grid-cols-[1fr_220px]">
+          <input
+            value={reservationSearch}
+            onChange={(event) => setReservationSearch(event.target.value)}
+            placeholder="Search reservation ID, table, notes or status"
+            aria-label="Search reservations"
+            className="form-input w-full"
+          />
           <div>
             <h2 className="font-semibold text-white">Booking list</h2>
             <p className="text-xs text-slate-400">
-              {reservations.length} reservations returned
+              {filteredReservations.length} of {reservations.length} returned reservations
             </p>
           </div>
           <select
@@ -271,9 +461,9 @@ export default function ReservationsPage() {
           </select>
         </div>
 
-        {reservations.length === 0 ? (
+        {filteredReservations.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-400">
-            No reservations match this filter.
+            No reservations match the current search and filters.
           </div>
         ) : (
           <div className="overflow-x-auto">

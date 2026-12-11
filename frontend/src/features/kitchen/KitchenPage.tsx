@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { ChefHat, RefreshCw } from 'lucide-react'
 import { useAuth } from '../auth/useAuth'
 import { getApiErrorMessage } from '../../lib/api-error'
@@ -28,6 +29,8 @@ export default function KitchenPage() {
   const permissions = user?.permissions ?? []
   const queueQuery = useKitchenQueue()
   const updateStatus = useUpdateKitchenStatus()
+  const [queueSearch, setQueueSearch] = useState('')
+  const [queueStatusFilter, setQueueStatusFilter] = useState('')
 
   if (queueQuery.isLoading) return <LoadingState />
   if (queueQuery.isError) {
@@ -40,6 +43,17 @@ export default function KitchenPage() {
   }
 
   const queue = queueQuery.data ?? []
+  const availableQueueStatuses = [...new Set(queue.map((item) => item.kitchen_status))].sort()
+  const term = queueSearch.trim().toLowerCase()
+  const filteredQueue = queue.filter((item) => {
+    const matchesSearch =
+      !term ||
+      item.order_number.toLowerCase().includes(term) ||
+      item.item_name.toLowerCase().includes(term) ||
+      (item.special_instructions ?? '').toLowerCase().includes(term)
+    const matchesStatus = !queueStatusFilter || item.kitchen_status === queueStatusFilter
+    return matchesSearch && matchesStatus
+  })
 
   const changeStatus = async (
     item: KitchenQueueItem,
@@ -73,17 +87,42 @@ export default function KitchenPage() {
         </div>
       )}
 
-      {queue.length === 0 ? (
+      <section className="grid gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4 md:grid-cols-[1fr_220px]">
+        <input
+          value={queueSearch}
+          onChange={(event) => setQueueSearch(event.target.value)}
+          placeholder="Search order number, item or instructions"
+          aria-label="Search kitchen queue"
+          className="form-input w-full"
+        />
+        <select
+          value={queueStatusFilter}
+          onChange={(event) => setQueueStatusFilter(event.target.value)}
+          aria-label="Filter kitchen queue by status"
+          className="form-input w-full"
+        >
+          <option value="">All kitchen statuses</option>
+          {availableQueueStatuses.map((status) => (
+            <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>
+          ))}
+        </select>
+      </section>
+
+      {filteredQueue.length === 0 ? (
         <div className="rounded-xl border border-slate-800 bg-slate-900 p-12 text-center">
           <ChefHat className="mx-auto mb-3 text-slate-500" size={32} />
-          <h2 className="font-semibold text-white">Kitchen queue is clear</h2>
+          <h2 className="font-semibold text-white">
+            {queue.length === 0 ? 'Kitchen queue is clear' : 'No matching kitchen items'}
+          </h2>
           <p className="mt-1 text-sm text-slate-400">
-            New order items will appear here when submitted.
+            {queue.length === 0
+              ? 'New order items will appear here when submitted.'
+              : 'Change the search term or status filter to see more items.'}
           </p>
         </div>
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
-          {queue.map((item) => {
+          {filteredQueue.map((item) => {
             const nextStatuses = transitions[item.kitchen_status] ?? []
 
             return (

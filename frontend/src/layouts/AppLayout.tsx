@@ -3,8 +3,11 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   ChefHat, LayoutDashboard, ClipboardList, CookingPot, Utensils,
   Armchair, CalendarDays, Boxes, CreditCard, Users, Menu, X, LogOut,
+  Sun,
+  Moon,
 } from 'lucide-react'
 import { useAuth } from '../features/auth/useAuth'
+import { useTheme } from '../features/theme/useTheme'
 
 const navigation = [
   { label: 'Overview', path: '/', icon: LayoutDashboard },
@@ -20,6 +23,7 @@ const navigation = [
 
 export default function AppLayout() {
   const { user, logout } = useAuth()
+  const { mode, toggleMode, accent, setAccent } = useTheme()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -63,7 +67,7 @@ export default function AppLayout() {
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
-                  isActive ? 'bg-orange-500/15 font-medium text-orange-400' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                  isActive ? 'bg-orange-500/15 font-medium text-orange-400' : 'nav-link text-slate-400 hover:bg-slate-800 hover:text-white'
                 }`
               }
             >
@@ -110,7 +114,55 @@ export default function AppLayout() {
             {mobileOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
           <div className="hidden text-sm text-slate-400 sm:block">Restaurant Management & Smart POS</div>
-          <div className="text-sm text-slate-400">Signed in as <span className="font-medium text-slate-200">{user?.username}</span></div>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={mode === 'dark'}
+                aria-label="Dark mode"
+                onClick={toggleMode}
+                className="flex items-center gap-2 rounded-lg border border-slate-700 px-2.5 py-1.5 text-sm text-slate-300 transition hover:bg-slate-800"
+                title={mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              >
+                {mode === 'dark'
+                  ? <Moon size={16} aria-hidden="true" />
+                  : <Sun size={16} aria-hidden="true" />}
+                <span className="hidden sm:inline">
+                  {mode === 'dark' ? 'Dark' : 'Light'}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`relative h-5 w-9 rounded-full transition ${
+                    mode === 'dark' ? 'bg-orange-500' : 'bg-slate-400'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${
+                      mode === 'dark' ? 'left-[18px]' : 'left-0.5'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <label className="flex items-center gap-2 rounded-lg border border-slate-700 px-2.5 py-1.5 text-sm text-slate-300">
+                <span className="sr-only">Accent theme</span>
+                <select
+                  value={accent}
+                  onChange={(event) => setAccent(event.target.value as typeof accent)}
+                  aria-label="Accent theme"
+                  className="max-w-28 bg-transparent py-0.5 text-sm text-inherit outline-none"
+                >
+                  <option value="orange">Orange</option>
+                  <option value="ocean">Ocean</option>
+                  <option value="forest">Forest</option>
+                  <option value="violet">Violet</option>
+                  <option value="rose">Rose</option>
+                </select>
+              </label>
+            </div>
+            <div className="text-sm text-slate-400">Signed in as <span className="font-medium text-slate-200">{user?.username}</span></div>
+          </div>
         </header>
 
         <main className="mx-auto max-w-[1500px] p-5 md:p-8">

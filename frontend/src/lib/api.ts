@@ -3,6 +3,27 @@ import type { TokenResponse } from '../types/auth'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || '/api/v1'
 
+
+// Each browser tab keeps its own stable identifier across reloads.
+function getTabSessionId(): string {
+  const key = 'serviceos-tab-session-id'
+
+  try {
+    let id = window.sessionStorage.getItem(key)
+    if (!id) {
+      id = crypto.randomUUID()
+      window.sessionStorage.setItem(key, id)
+    }
+    return id
+  } catch {
+    // sessionStorage should normally be available in the browser.
+    // Do not silently share a fixed identifier if storage is unavailable.
+    throw new Error('Tab session storage is unavailable.')
+  }
+}
+
+const tabSessionId = getTabSessionId()
+
 let accessToken: string | null = null
 let refreshPromise: Promise<string> | null = null
 
@@ -25,6 +46,8 @@ export const api = axios.create({
 })
 
 api.interceptors.request.use((config) => {
+  config.headers['X-Tab-Session-ID'] = tabSessionId
+
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`
   }

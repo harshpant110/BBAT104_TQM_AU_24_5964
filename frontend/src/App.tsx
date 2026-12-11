@@ -1,6 +1,6 @@
 import './App.css'
-import type { ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { useEffect, type ReactNode } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import LoadingScreen from './components/LoadingScreen'
 import { AuthProvider } from './features/auth/AuthContext'
 import { useAuth } from './features/auth/useAuth'
@@ -18,6 +18,7 @@ import CustomerPortalPage from './pages/CustomerPortalPage'
 import DineInPortalPage from './pages/DineInPortalPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
+import { ThemeProvider } from './features/theme/ThemeContext'
 
 function ProtectedLayout() {
   const { isAuthenticated, isLoading } = useAuth()
@@ -65,6 +66,36 @@ function RequirePermission({
   }
 
   return children
+}
+
+
+function DocumentTitle() {
+  const { pathname } = useLocation()
+  const { user } = useAuth()
+
+  useEffect(() => {
+    const role = user?.role
+      ?.replace(/[_-]/g, ' ')
+      .replace(/\\b\\w/g, (letter) => letter.toUpperCase())
+
+    let title = 'ServiceOS'
+
+    if (pathname === '/login') {
+      title = 'Login | ServiceOS'
+    } else if (pathname === '/register') {
+      title = 'Register | ServiceOS'
+    } else if (pathname === '/' && role === 'Customer') {
+      title = 'Customer Portal | ServiceOS'
+    } else if (pathname === '/' && role === 'Dine In') {
+      title = 'Dine In Portal | ServiceOS'
+    } else if (role) {
+      title = `${role} | ServiceOS`
+    }
+
+    document.title = title
+  }, [pathname, user?.role])
+
+  return null
 }
 
 function AppRoutes() {
@@ -148,7 +179,10 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppRoutes />
+        <ThemeProvider>
+          <DocumentTitle />
+          <AppRoutes />
+        </ThemeProvider>
       </AuthProvider>
     </BrowserRouter>
   )
