@@ -96,9 +96,10 @@ Additional verified billing and account-security capabilities:
 - Configurable bill-level discounts.
 - Configurable service charges using either a percentage or a fixed amount.
 - Custom named tax with a configurable rate, calculated and stored with the bill.
-- Bill records retain the applied service-charge and custom-tax values for consistent retrieval.
+- Bill records retain applied service-charge and custom-tax snapshots for consistent historical retrieval.
+- Configurable bill rounding adjustments are included in the recorded bill totals.
 - Partial payments, multiple payments against a bill, and outstanding-balance calculation.
-- Payment-status handling for unpaid, partially paid and paid bills.
+- Payment-status handling for unpaid, partially paid and paid bills, with status visible in the bill list.
 - Bill PDF generation with the bill's recorded charges and payment information.
 - First-Owner bootstrap utility with input validation, password confirmation, an explicit confirmation phrase, and protection against creating a second Owner.
 - Public self-registration is restricted to Customer accounts; staff roles are not selectable through public registration.
@@ -127,9 +128,9 @@ Additional verified billing and account-security capabilities:
 |---|---|
 | Frontend | React, TypeScript, Vite |
 | UI styling | Tailwind CSS |
-| Backend | Python, FastAPI |
+| Backend | Python 3.12, FastAPI |
 | Database | PostgreSQL 16 |
-| ORM | SQLAlchemy |
+| ORM | SQLAlchemy 2.x |
 | Migrations | Alembic |
 | Authentication | JWT, Argon2id |
 | Reverse proxy | Nginx |
@@ -142,18 +143,20 @@ Additional verified billing and account-security capabilities:
 
 ## System Architecture
 
-The application follows a modular monolith architecture. The frontend communicates with the FastAPI backend through the Nginx reverse proxy. The backend organizes business functionality into modules and uses PostgreSQL for persistent storage.
+The application follows a modular monolith architecture. The React and TypeScript frontend communicates with the FastAPI backend through Nginx. The backend organizes business functionality into domain modules and uses PostgreSQL 16 for persistent storage. REST endpoints are served under `/api/v1`; real-time operational events are delivered through Server-Sent Events (SSE).
 
 ```mermaid
 flowchart TB
     U[Staff and Customers] --> N[Nginx Reverse Proxy]
     N --> F[React + TypeScript Frontend]
     F -->|API requests| N
-    N -->|/api| B[FastAPI Backend]
+    N -->|/api/v1| B[FastAPI Backend]
     B --> A[Authentication and RBAC]
     B --> M[Restaurant Business Modules]
-    M --> DB[(PostgreSQL)]
+    M --> DB[(PostgreSQL 16)]
     B --> L[Audit Logging]
+    B -->|SSE response| N
+    N -->|Event stream| F
 ```
 
 The Docker Compose deployment uses four services:
@@ -333,15 +336,15 @@ Quality assurance is integrated into development through automated tests, static
 
 | Validation | Result |
 |---|---:|
-| Backend tests passed | 230 |
+| Backend tests passed | 244 |
 | Backend tests skipped | 4 |
-| Frontend tests passed | 29 |
+| Frontend tests passed | 49 |
 | Backend Ruff checks | Passed |
 | Frontend ESLint checks | Passed |
 | Frontend TypeScript and Vite build | Passed |
 | Git whitespace validation | Passed |
 
-**Total executed tests passed: 259.**
+**Total automated tests passed: 293 (244 backend and 49 frontend); 4 backend tests were skipped.**
 
 The results above represent the recorded validation run. The detailed evidence and quality-improvement process are documented in `docs/tqm/`.
 
@@ -409,11 +412,7 @@ features can be demonstrated.
 
 6. After successful creation, sign in using the Owner account credentials.
 
-**Implementation note:** The current backend Docker image does not yet include
-`backend/scripts/bootstrap_owner.py`. The command above will work only after
-the backend Dockerfile is updated to copy the scripts directory into the image
-and the backend image is rebuilt. Do not proceed with this command until that
-fix has been verified.
+**Implementation note:** The backend Docker image includes the `scripts/` directory, so the Owner bootstrap utility is available inside the backend container after the image is built.
 
 ### 1. Owner Access and Administration
 

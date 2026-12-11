@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-The application exposes a REST API through FastAPI and uses WebSockets for real-time operational updates.
+The application exposes a REST API through FastAPI. Real-time operational updates are delivered through Server-Sent Events (SSE).
 
 The API supports authentication, restaurant operations, orders, kitchen management, billing, inventory, purchasing, finance, reporting and administration.
 
@@ -16,7 +16,7 @@ The API supports authentication, restaurant operations, orders, kitchen manageme
 | Response format | JSON |
 | Authentication | Server-managed sessions |
 | Authorization | Server-side RBAC and permission overrides |
-| Real-time communication | WebSockets |
+| Real-time communication | Server-Sent Events (SSE) |
 | HTTP transport | HTTPS in production |
 | Error handling | Consistent structured responses |
 
@@ -402,31 +402,22 @@ Base path: `/api/v1/system`
 
 Health endpoints must not unnecessarily expose sensitive internal configuration.
 
-## 25. WebSocket Communication
+## 25. Real-Time Event Streaming (Server-Sent Events)
 
-WebSocket communication is used for real-time operational updates.
+The application delivers real-time operational updates using Server-Sent
+Events (SSE).
 
-Proposed connection endpoint:
+- Endpoint: `GET /api/v1/events/stream`
+- Transport: HTTP Server-Sent Events (`text/event-stream`)
+- The browser receives a one-way event stream from the backend.
+- Nginx proxies the stream through its dedicated event-stream location.
+- Proxy buffering is disabled so events can be delivered as they are emitted.
+- The event stream uses an extended proxy read timeout for long-lived
+  connections.
 
-`/api/v1/ws`
-
-Potential event categories:
-
-- `order.created`
-- `order.updated`
-- `order.cancelled`
-- `kitchen.ticket.created`
-- `kitchen.item.updated`
-- `table.updated`
-- `reservation.updated`
-- `notification.created`
-- `inventory.alert`
-
-Event delivery must not be considered the source of truth.
-
-Clients must retrieve persisted state through the REST API when synchronization or recovery is required.
-
-WebSocket authentication and event authorization must be enforced.
+Persisted application state remains stored in the database. SSE provides
+event delivery to connected clients; it is not a replacement for persistence
+or the REST API.
 
 ## 26. Request Conventions
 
@@ -528,4 +519,16 @@ Status: Initial API design baseline.
 
 Detailed request and response schemas, validation rules, permission mappings, endpoint implementation and automated API tests will be developed alongside backend implementation.
 
+<!-- VERIFIED_API_TRANSPORT -->
+## Verified API transport and operational endpoints
 
+- REST API base path: `/api/v1`
+- API root: `GET /api/v1`
+- Liveness/health endpoint: `GET /health`
+- Readiness endpoint: `GET /health/ready`
+- Real-time event stream: `GET /api/v1/events/stream`
+- Real-time delivery uses Server-Sent Events (SSE), not WebSockets.
+
+The readiness endpoint reports database connectivity. Nginx proxies the SSE
+stream through its dedicated event-stream location with response buffering
+disabled and an extended read timeout.

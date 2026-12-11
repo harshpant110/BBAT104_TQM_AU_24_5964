@@ -22,20 +22,20 @@
 
 | Result | Count |
 |---|---:|
-| Passed | 230 |
+| Passed | 244 |
 | Skipped | 4 |
 | Failed | 0 |
 
-The backend test suite completed with 230 passing tests and 4 skipped tests.
+The backend test suite completed with 244 passing tests and 4 skipped tests.
 
 ## 4. Frontend Test Results
 
 | Result | Count |
 |---|---:|
-| Passed | 29 |
+| Passed | 49 |
 | Failed | 0 |
 
-The frontend test suite completed with 29 passing tests.
+The frontend test suite completed with 49 passing tests.
 
 ## 5. Static Analysis and Build Validation
 
@@ -51,13 +51,13 @@ The frontend test suite completed with 29 passing tests.
 
 | Metric | Result |
 |---|---:|
-| Backend tests passed | 230 |
-| Frontend tests passed | 29 |
-| Total executed tests passed | 259 |
+| Backend tests passed | 244 |
+| Frontend tests passed | 49 |
+| Total executed tests passed | 293 |
 | Backend tests skipped | 4 |
 | Recorded automated test failures | 0 |
 
-All 259 executed automated tests passed in the recorded run.
+All 293 executed automated tests passed in the recorded run; 4 additional backend tests were skipped and are reported separately.
 
 ## 7. Quality Improvements Recorded
 

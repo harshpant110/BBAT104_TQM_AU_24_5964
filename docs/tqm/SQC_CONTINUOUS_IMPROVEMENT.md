@@ -23,8 +23,8 @@ The following results are from the recorded project validation run.
 
 | Quality check | Passed | Skipped | Failed |
 |---|---:|---:|---:|
-| Backend automated tests | 230 | 4 | 0 |
-| Frontend automated tests | 29 | 0 | 0 |
+| Backend automated tests | 244 | 4 | 0 |
+| Frontend automated tests | 49 | 0 | 0 |
 | Ruff static analysis | Passed | — | 0 |
 | ESLint static analysis | Passed | — | 0 |
 | Frontend production build | Passed | — | 0 |
@@ -32,16 +32,16 @@ The following results are from the recorded project validation run.
 
 ### Test Execution Summary
 
-- Backend tests executed: 230 passed.
+- Backend tests executed: 244 passed.
 - Backend tests skipped: 4.
-- Frontend tests executed: 29 passed.
-- Total executed tests: 259.
-- Total passed tests: 259.
+- Frontend tests executed: 49 passed.
+- Total executed tests passed: 293.
+- Total passed tests: 293.
 - Recorded test failures: 0.
 
 Pass rate among executed automated tests:
 
-**259 / 259 × 100 = 100%**
+**293 / 293 × 100 = 100%**
 
 Skipped tests are reported separately and are not counted as passed tests.
 
@@ -96,4 +96,4 @@ Repeated observations can then be compared to evaluate quality trends. Control l
 
 ## 7. Conclusion
 
-The project uses repeatable verification, static analysis and corrective action as part of its software quality-control process. The recorded validation run achieved 259 passing automated tests with zero failures, alongside successful static-analysis and frontend build checks.
+The project uses repeatable verification, static analysis and corrective action as part of its software quality-control process. The recorded validation run achieved 293 passing automated tests with zero failures, alongside successful static-analysis and frontend build checks.

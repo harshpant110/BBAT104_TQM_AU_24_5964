@@ -732,3 +732,21 @@ These details shall be finalized through subsequent Phase 1 design documents.
 - BR-045: Completed transactions shall retain the relevant historical prices, discounts, tax calculations and other transaction details.
 - BR-046: Data retention and deletion shall not violate financial, audit or other applicable record-retention requirements.
 - BR-047: The system shall distinguish between operationally reversible actions and actions requiring corrective transactions or authorized reversal procedures.
+
+<!-- VERIFIED_IMPLEMENTATION_BASELINE -->
+## Verified implementation baseline
+
+The current deployed application uses React, TypeScript, Vite and Tailwind CSS
+for the frontend; Python 3.12, FastAPI and SQLAlchemy 2.x for the backend;
+PostgreSQL 16 for persistent data; Alembic for schema migrations; and Nginx
+within a four-service Docker Compose deployment (`db`, `migrate`, `backend`,
+`frontend`).
+
+The application exposes REST endpoints under `/api/v1` and delivers
+real-time operational events using Server-Sent Events at
+`/api/v1/events/stream`.
+
+Verified billing capabilities include configurable percentage/fixed service
+charges, named custom tax, persisted bill calculation snapshots, rounding
+adjustments, multiple and partial payments, outstanding-balance calculation,
+and visible unpaid/partially-paid/paid states.

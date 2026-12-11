@@ -284,3 +284,21 @@ The project is considered ready for final demonstration when the critical busine
 This document establishes the initial acceptance criteria baseline.
 
 Criteria may be refined during implementation and testing when necessary, provided changes remain consistent with the approved project scope and requirements.
+
+<!-- VERIFIED_ACCEPTANCE_BASELINE -->
+## Verified implementation baseline
+
+The current deployed application uses React, TypeScript, Vite and Tailwind CSS
+for the frontend; Python 3.12, FastAPI and SQLAlchemy 2.x for the backend;
+PostgreSQL 16 for persistent data; Alembic for schema migrations; and Nginx
+within a four-service Docker Compose deployment (`db`, `migrate`, `backend`,
+`frontend`).
+
+The application exposes REST endpoints under `/api/v1` and delivers
+real-time operational events using Server-Sent Events at
+`/api/v1/events/stream`.
+
+Verified billing capabilities include configurable percentage/fixed service
+charges, named custom tax, persisted bill calculation snapshots, rounding
+adjustments, multiple and partial payments, outstanding-balance calculation,
+and visible unpaid/partially-paid/paid states.
