@@ -138,9 +138,16 @@ class UserPermissionOverride(Base):
 
 class Customer(Base):
     __tablename__ = "customers"
-    __table_args__ = (Index("ix_customers_phone", "phone"),)
+    __table_args__ = (
+        Index("ix_customers_phone", "phone"),
+        UniqueConstraint("user_id", name="uq_customers_user_id"),
+    )
 
     id: Mapped[uuid.UUID] = uuid_column()
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     name: Mapped[str] = mapped_column(String(150))
     phone: Mapped[str | None] = mapped_column(String(20))
     email: Mapped[str | None] = mapped_column(String(255))
@@ -525,6 +532,11 @@ class Bill(Base):
     )
     custom_tax_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), default=Decimal("0"), server_default=text("0")
+    )
+    rounding_adjustment: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2),
+        default=Decimal("0.00"),
+        server_default=text("0.00"),
     )
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     status: Mapped[str] = mapped_column(String(20), default="UNPAID")

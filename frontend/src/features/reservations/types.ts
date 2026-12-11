@@ -7,7 +7,7 @@ export type ReservationStatus =
 
 export interface Reservation {
   id: string
-  customer_id: string
+  customer_id: string | null
   table_id: string | null
   start_time: string
   duration_minutes: number
@@ -33,5 +33,13 @@ export interface ReservationUpdatePayload {
   start_time?: string
   party_size?: number
   duration_minutes?: number
+  notes?: string | null
+}
+
+
+export interface CustomerReservationCreatePayload {
+  start_time: string
+  party_size: number
+  duration_minutes: number
   notes?: string | null
 }

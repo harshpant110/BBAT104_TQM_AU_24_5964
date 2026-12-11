@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react'
 import { api, setAccessToken, setOnSessionExpired } from '../../lib/api'
+import { isSessionExpiredError } from '../../lib/realtime-auth'
 import type {
   LoginPayload,
   RegisterPayload,
@@ -53,16 +54,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (!sessionRestorePromise) {
       sessionRestorePromise = (async () => {
-        try {
-          const { data } = await api.post<TokenResponse>('/auth/refresh')
-          setAccessToken(data.access_token)
+        const maxAttempts = 3
 
-          const { data: currentUser } = await api.get<User>('/auth/me')
-          return currentUser
-        } catch {
-          setAccessToken(null)
-          return null
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          try {
+            const { data } = await api.post<TokenResponse>('/auth/refresh')
+            setAccessToken(data.access_token)
+
+            const { data: currentUser } = await api.get<User>('/auth/me')
+            return currentUser
+          } catch (error) {
+            if (isSessionExpiredError(error)) {
+              setAccessToken(null)
+              return null
+            }
+
+            if (attempt === maxAttempts - 1) {
+              console.warn(
+                'Session restoration failed after retries. The refresh session may still be valid.',
+                error,
+              )
+              return null
+            }
+
+            await new Promise((resolve) =>
+              window.setTimeout(resolve, 100 * (2 ** attempt)),
+            )
+          }
         }
+
+        return null
       })().finally(() => {
         sessionRestorePromise = null
       })

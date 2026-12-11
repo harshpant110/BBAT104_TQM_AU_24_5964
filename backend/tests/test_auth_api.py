@@ -1,5 +1,7 @@
 """Authentication API integration tests using isolated SQLite."""
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -167,3 +169,83 @@ def test_me_requires_valid_access_token(client):
         headers={"Authorization": "Bearer invalid-token"},
     )
     assert response.status_code == 401
+
+
+
+
+def test_customer_reservations_are_private_and_linked(client):
+    def register(username, email):
+        response = client.post(
+            "/api/v1/auth/register",
+            json={
+                "username": username,
+                "email": email,
+                "password": "Strong-Password-2026!",
+                "full_name": username,
+            },
+        )
+        assert response.status_code == 201, response.text
+        return {
+            "Authorization": f"Bearer {response.json()['access_token']}"
+        }
+
+    customer_a = register("reservation_customer_a", "customer_a@example.com")
+    customer_b = register("reservation_customer_b", "customer_b@example.com")
+
+    # Registration must create a linked customer profile.
+    first_history = client.get(
+        "/api/v1/reservations/mine",
+        headers=customer_a,
+    )
+    assert first_history.status_code == 200, first_history.text
+    assert first_history.json() == []
+
+    reservation_payload = {
+        "start_time": (
+            datetime.now(timezone.utc) + timedelta(days=2)
+        ).isoformat(),
+        "party_size": 3,
+        "duration_minutes": 90,
+        "notes": "Customer A reservation",
+    }
+
+    created = client.post(
+        "/api/v1/reservations/mine",
+        json=reservation_payload,
+        headers=customer_a,
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["status"] == "PENDING"
+
+    # The owner can see the reservation.
+    own_history = client.get(
+        "/api/v1/reservations/mine",
+        headers=customer_a,
+    )
+    assert own_history.status_code == 200
+    assert len(own_history.json()) == 1
+    assert own_history.json()[0]["id"] == created.json()["id"]
+
+    # A different customer must not see it.
+    other_history = client.get(
+        "/api/v1/reservations/mine",
+        headers=customer_b,
+    )
+    assert other_history.status_code == 200
+    assert other_history.json() == []
+
+
+def test_customer_reservation_endpoints_require_authentication(client):
+    assert client.get("/api/v1/reservations/mine").status_code == 401
+
+    payload = {
+        "start_time": (
+            datetime.now(timezone.utc) + timedelta(days=2)
+        ).isoformat(),
+        "party_size": 2,
+        "duration_minutes": 90,
+    }
+    assert (
+        client.post("/api/v1/reservations/mine", json=payload).status_code
+        == 401
+    )

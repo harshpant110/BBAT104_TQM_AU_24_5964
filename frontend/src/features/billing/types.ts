@@ -16,6 +16,7 @@ export interface Bill {
   custom_tax_name: string | null
   custom_tax_rate_percent: string
   custom_tax_amount: string
+  rounding_adjustment: string
   total_amount: string
   status: BillStatus
   issued_at: string

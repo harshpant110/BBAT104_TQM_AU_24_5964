@@ -1,4 +1,4 @@
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -28,12 +28,31 @@ from app.schemas.billing import (
     RefundCreate,
     RefundResponse,
 )
+from app.services.event_broker import publish
 
 router = APIRouter(prefix="/bills", tags=["Billing"])
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
 BILLABLE_ORDER_STATUSES = {"READY", "SERVED"}
+
+
+def round_final_bill_total(unrounded_total: Decimal) -> tuple[Decimal, Decimal]:
+    """Apply the configured paise rule to the final payable amount only."""
+    amount = unrounded_total.quantize(CENT, rounding=ROUND_HALF_UP)
+    whole_amount = amount.quantize(Decimal("1"), rounding=ROUND_DOWN)
+    paise = amount - whole_amount
+
+    if paise == ZERO:
+        rounded_total = amount
+    elif paise <= Decimal("0.39"):
+        rounded_total = whole_amount
+    else:
+        rounded_total = whole_amount + Decimal("1.00")
+
+    rounded_total = rounded_total.quantize(CENT)
+    adjustment = (rounded_total - amount).quantize(CENT)
+    return rounded_total, adjustment
 
 
 def get_bill_for_actor(db: Session, bill_id: UUID, actor: User) -> Bill:
@@ -180,9 +199,10 @@ def create_bill(
     if custom_tax_rate_percent == ZERO:
         custom_tax_name = None
 
-    total_amount = (
+    unrounded_total = (
         tax_base + tax_amount + custom_tax_amount
     ).quantize(CENT, rounding=ROUND_HALF_UP)
+    total_amount, rounding_adjustment = round_final_bill_total(unrounded_total)
 
     if total_amount <= ZERO:
         raise HTTPException(
@@ -203,6 +223,7 @@ def create_bill(
         custom_tax_name=custom_tax_name,
         custom_tax_rate_percent=custom_tax_rate_percent,
         custom_tax_amount=custom_tax_amount,
+        rounding_adjustment=rounding_adjustment,
         total_amount=total_amount,
         status="UNPAID",
     )
@@ -225,12 +246,15 @@ def create_bill(
                     "tax_rate_percent": str(tax_rate_percent),
                     "taxable_subtotal": str(taxable_subtotal),
                     "tax_amount": str(tax_amount),
+                    "unrounded_total": str(unrounded_total),
+                    "rounding_adjustment": str(rounding_adjustment),
                     "total_amount": str(total_amount),
                 },
                 ip_address=request.client.host if request.client else None,
             )
         )
         db.commit()
+        publish("billing.changed")
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -355,8 +379,13 @@ def record_payment(
     )
     db.add(payment)
 
-    new_paid_amount = paid_amount + payload.amount
-    bill.status = "PAID" if new_paid_amount == bill.total_amount else "PARTIALLY_PAID"
+    new_net_paid_amount = net_paid_amount + payload.amount
+    if new_net_paid_amount >= bill.total_amount:
+        bill.status = "PAID"
+    elif new_net_paid_amount <= ZERO:
+        bill.status = "UNPAID"
+    else:
+        bill.status = "PARTIALLY_PAID"
 
     try:
         db.flush()
@@ -373,12 +402,13 @@ def record_payment(
                     "method": payload.method,
                     "reference": payload.reference,
                     "bill_status": bill.status,
-                    "outstanding_balance": str(bill.total_amount - new_paid_amount),
+                    "outstanding_balance": str(bill.total_amount - new_net_paid_amount),
                 },
                 ip_address=request.client.host if request.client else None,
             )
         )
         db.commit()
+        publish("billing.changed")
     except IntegrityError:
         db.rollback()
         existing = get_idempotent_payment(db, bill_id, payload, response)
@@ -616,6 +646,7 @@ def create_refund(
         )
 
         db.commit()
+        publish("billing.changed")
 
     except IntegrityError:
         db.rollback()

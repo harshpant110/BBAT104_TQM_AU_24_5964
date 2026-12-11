@@ -1,4 +1,5 @@
 import { api } from '../../lib/api'
+import type { MenuCategory } from '../menu/types'
 import type {
   MenuItemOption,
   Order,
@@ -21,6 +22,13 @@ export const ordersApi = {
 
   async createOrder(payload: OrderCreatePayload): Promise<Order> {
     const { data } = await api.post<Order>('/orders', payload)
+    return data
+  },
+
+  async getMenuCategories(): Promise<MenuCategory[]> {
+    const { data } = await api.get<MenuCategory[]>('/menu/categories', {
+      params: { skip: 0, limit: 200 },
+    })
     return data
   },
 

@@ -31,6 +31,7 @@ from app.schemas.inventory import (
     StockMovementCreate,
     StockMovementResponse,
 )
+from app.services.event_broker import publish
 
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
@@ -147,6 +148,7 @@ def create_ingredient(
         request,
     )
     db.commit()
+    publish("inventory.changed")
     db.refresh(ingredient)
     db.refresh(stock)
     return _ingredient_response(ingredient, stock)
@@ -231,6 +233,7 @@ def update_ingredient(
         request,
     )
     db.commit()
+    publish("inventory.changed")
     db.refresh(ingredient)
     stock = db.scalar(
         select(InventoryStock).where(InventoryStock.ingredient_id == ingredient.id)
@@ -365,6 +368,7 @@ def create_recipe(
         request,
     )
     db.commit()
+    publish("inventory.changed")
     db.refresh(recipe)
     return _recipe_response(db, recipe)
 
@@ -399,6 +403,7 @@ def update_recipe(
         setattr(recipe, key, value)
     _recipe_audit(db, actor, "inventory.recipe.updated", recipe, changes, request)
     db.commit()
+    publish("inventory.changed")
     db.refresh(recipe)
     return _recipe_response(db, recipe)
 
@@ -446,6 +451,7 @@ def add_recipe_ingredient(
         request,
     )
     db.commit()
+    publish("inventory.changed")
     db.refresh(line)
     return {
         "id": line.id,
@@ -491,6 +497,7 @@ def update_recipe_ingredient(
         request,
     )
     db.commit()
+    publish("inventory.changed")
     db.refresh(line)
     return {
         "id": line.id,
@@ -541,6 +548,7 @@ def delete_recipe_ingredient(
         request,
     )
     db.commit()
+    publish("inventory.changed")
 
 
 @router.post(
@@ -614,6 +622,7 @@ def create_stock_movement(
         )
     )
     db.commit()
+    publish("inventory.changed")
     db.refresh(movement)
     return {
         "id": movement.id,

@@ -19,6 +19,7 @@ import DineInPortalPage from './pages/DineInPortalPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import { ThemeProvider } from './features/theme/ThemeContext'
+import RealtimeSync from './lib/RealtimeSync'
 
 function ProtectedLayout() {
   const { isAuthenticated, isLoading } = useAuth()
@@ -179,6 +180,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <RealtimeSync />
         <ThemeProvider>
           <DocumentTitle />
           <AppRoutes />

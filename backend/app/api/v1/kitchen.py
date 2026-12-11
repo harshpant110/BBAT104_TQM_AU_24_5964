@@ -10,6 +10,7 @@ from app.core.rbac import has_permission
 from app.db.session import get_db
 from app.models.domain import AuditLog, OrderItem, RestaurantOrder, User
 from app.schemas.kitchen import KitchenStatusUpdate
+from app.services.event_broker import publish
 from app.services.inventory_reservations import (
     consume_order_item_reservations,
     release_order_item_reservations,
@@ -151,6 +152,9 @@ def update_kitchen_item_status(
         )
     )
     db.commit()
+    publish("kitchen.changed")
+    publish("orders.changed")
+    publish("inventory.changed")
     db.refresh(item)
     db.refresh(order)
     return {

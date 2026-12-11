@@ -56,6 +56,7 @@ class BillResponse(BaseModel):
     custom_tax_name: str | None
     custom_tax_rate_percent: Decimal
     custom_tax_amount: Decimal
+    rounding_adjustment: Decimal
     total_amount: Decimal
     status: str
     issued_at: datetime

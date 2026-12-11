@@ -8,6 +8,7 @@ import {
   type ReservationFilters,
 } from './reservations-api'
 import type {
+  CustomerReservationCreatePayload,
   ReservationCreatePayload,
   ReservationUpdatePayload,
 } from './types'
@@ -16,6 +17,7 @@ export const reservationKeys = {
   all: ['reservations'] as const,
   list: (filters: ReservationFilters) =>
     ['reservations', 'list', filters] as const,
+  mine: () => ['reservations', 'mine'] as const,
 }
 
 export function useReservations(
@@ -54,6 +56,27 @@ export function useUpdateReservation() {
     }) =>
       reservationsApi.updateReservation(reservationId, payload),
     onSuccess: () => {
+      void client.invalidateQueries({ queryKey: reservationKeys.all })
+    },
+  })
+}
+
+
+export function useMyReservations() {
+  return useQuery({
+    queryKey: reservationKeys.mine(),
+    queryFn: reservationsApi.getMyReservations,
+  })
+}
+
+export function useCreateMyReservation() {
+  const client = useQueryClient()
+
+  return useMutation({
+    mutationFn: (payload: CustomerReservationCreatePayload) =>
+      reservationsApi.createMyReservation(payload),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: reservationKeys.mine() })
       void client.invalidateQueries({ queryKey: reservationKeys.all })
     },
   })

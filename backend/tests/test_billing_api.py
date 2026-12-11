@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import UUID
 
 import pytest
@@ -53,6 +54,27 @@ def create_ready_order(order_client, quantity=1):
     return client, factory, order_id
 
 
+@pytest.mark.parametrize(
+    ("amount", "expected_total", "expected_adjustment"),
+    [
+        ("100.00", "100.00", "0.00"),
+        ("100.01", "100.00", "-0.01"),
+        ("100.30", "100.00", "-0.30"),
+        ("100.31", "100.00", "-0.31"),
+        ("100.39", "100.00", "-0.39"),
+        ("100.40", "101.00", "0.60"),
+        ("100.99", "101.00", "0.01"),
+    ],
+)
+def test_final_bill_rounding_boundaries(amount, expected_total, expected_adjustment):
+    from app.api.v1.billing import round_final_bill_total
+
+    total, adjustment = round_final_bill_total(Decimal(amount))
+
+    assert total == Decimal(expected_total)
+    assert adjustment == Decimal(expected_adjustment)
+
+
 def test_create_bill_uses_order_price_snapshot(order_client):
     client, factory, order_id = create_ready_order(order_client, quantity=2)
 
@@ -70,6 +92,7 @@ def test_create_bill_uses_order_price_snapshot(order_client):
     assert body["tax_rate_percent"] == "5.00"
     assert body["tax_amount"] == "10.00"
     assert body["discount_amount"] == "0.00"
+    assert body["rounding_adjustment"] == "0.00"
     assert body["total_amount"] == "210.00"
     assert body["status"] == "UNPAID"
 
@@ -87,6 +110,8 @@ def test_create_bill_uses_order_price_snapshot(order_client):
         assert audit.details["tax_rate_percent"] == "5.00"
         assert audit.details["taxable_subtotal"] == "200.00"
         assert audit.details["tax_amount"] == "10.00"
+        assert audit.details["unrounded_total"] == "210.00"
+        assert audit.details["rounding_adjustment"] == "0.00"
         assert audit.details["total_amount"] == "210.00"
 
 
@@ -106,7 +131,13 @@ def test_create_bill_applies_bill_discount(order_client):
     assert response.json()["tax_rate_percent"] == "5.00"
     assert response.json()["discount_amount"] == "25.50"
     assert response.json()["tax_amount"] == "8.73"
-    assert response.json()["total_amount"] == "183.23"
+    assert response.json()["rounding_adjustment"] == "-0.23"
+    assert response.json()["total_amount"] == "183.00"
+
+    with factory() as db:
+        bill = db.scalar(select(Bill).where(Bill.order_id == order_id))
+        assert bill is not None
+        assert bill.rounding_adjustment == Decimal("-0.23")
 
 
 def test_bill_discount_cannot_exceed_subtotal(order_client):
@@ -537,6 +568,32 @@ def test_bill_uses_configured_tax_rate_snapshot(order_client, monkeypatch):
     assert saved.json()["tax_amount"] == "18.00"
 
 
+def test_bill_applies_and_persists_custom_tax(order_client):
+    client, _, order_id = create_ready_order(order_client)
+
+    response = client.post(
+        "/api/v1/bills",
+        json={
+            "order_id": str(order_id),
+            "custom_tax_name": "Packaging Levy",
+            "custom_tax_rate_percent": "10.00",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["custom_tax_name"] == "Packaging Levy"
+    assert body["custom_tax_rate_percent"] == "10.00"
+    assert body["custom_tax_amount"] == "10.00"
+    assert body["tax_amount"] == "5.00"
+    assert body["total_amount"] == "115.00"
+
+    saved = client.get(f"/api/v1/bills/{body['id']}")
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["custom_tax_name"] == "Packaging Levy"
+    assert saved.json()["custom_tax_amount"] == "10.00"
+
+
 def test_partial_refund_updates_bill_and_preserves_payment(order_client):
     from app.models.domain import Refund
 
@@ -578,6 +635,55 @@ def test_partial_refund_updates_bill_and_preserves_payment(order_client):
         assert payment.amount == 105
         assert len(refunds) == 1
         assert refunds[0].amount == 25
+
+
+def test_payment_after_refund_uses_net_paid_amount(order_client):
+    client, factory, bill_id = create_bill_for_payment(order_client)
+
+    initial_payment = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "105.00",
+            "method": "CASH",
+            "idempotency_key": "refund-repayment-initial",
+        },
+    )
+    assert initial_payment.status_code == 201, initial_payment.text
+
+    refund = client.post(
+        f"/api/v1/bills/{bill_id}/refunds",
+        json={
+            "payment_id": initial_payment.json()["id"],
+            "amount": "25.00",
+            "reason": "Partial refund",
+            "idempotency_key": "refund-repayment-refund",
+        },
+    )
+    assert refund.status_code == 201, refund.text
+
+    repayment = client.post(
+        f"/api/v1/bills/{bill_id}/payments",
+        json={
+            "amount": "25.00",
+            "method": "UPI",
+            "idempotency_key": "refund-repayment-final",
+        },
+    )
+    assert repayment.status_code == 201, repayment.text
+
+    with factory() as db:
+        bill = db.get(Bill, bill_id)
+        assert bill.status == "PAID"
+
+        audit = db.scalar(
+            select(AuditLog).where(
+                AuditLog.action == "payment.recorded",
+                AuditLog.entity_id == repayment.json()["id"],
+            )
+        )
+        assert audit is not None
+        assert audit.details["bill_status"] == "PAID"
+        assert audit.details["outstanding_balance"] == "0.00"
 
 
 def test_full_refund_returns_bill_to_unpaid(order_client):

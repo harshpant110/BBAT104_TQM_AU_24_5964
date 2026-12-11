@@ -4,13 +4,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.auth import router as auth_router
 from app.api.v1.billing import router as billing_router
-from app.api.v1.reports import router as reports_router
+from app.api.v1.events import router as events_router
 from app.api.v1.health import router as health_router
 from app.api.v1.inventory import router as inventory_router
 from app.api.v1.kitchen import router as kitchen_router
 from app.api.v1.menu import router as menu_router
 from app.api.v1.orders import router as orders_router
 from app.api.v1.permissions import router as permissions_router
+from app.api.v1.reports import router as reports_router
 from app.api.v1.reservations import router as reservations_router
 from app.api.v1.roles import router as roles_router
 from app.api.v1.tables import router as tables_router
@@ -54,6 +55,7 @@ install_security_middleware(app, settings)
 
 app.include_router(health_router)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
+app.include_router(events_router, prefix=settings.api_v1_prefix)
 app.include_router(roles_router, prefix=settings.api_v1_prefix)
 app.include_router(permissions_router, prefix=settings.api_v1_prefix)
 app.include_router(users_router, prefix=settings.api_v1_prefix)

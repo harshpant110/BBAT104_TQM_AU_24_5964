@@ -49,7 +49,14 @@ function estimateBillTotal(
   const taxableBase = base + serviceCharge
   const gst = roundMoney((taxableBase * gstRate) / 100)
   const customTax = roundMoney((taxableBase * customTaxRate) / 100)
-  return roundMoney(taxableBase + gst + customTax)
+  const unroundedTotal = roundMoney(taxableBase + gst + customTax)
+  const wholeAmount = Math.floor(unroundedTotal)
+  // Convert the fractional part to integer paise to avoid binary-float
+  // comparisons such as 100.39 - 100 becoming 0.39000000000000057.
+  const paise = Math.round((unroundedTotal - wholeAmount) * 100)
+
+  if (paise === 0) return unroundedTotal
+  return paise <= 39 ? wholeAmount : wholeAmount + 1
 }
 
 export default function BillingPage() {
@@ -622,6 +629,11 @@ export default function BillingPage() {
                       <span>{currency(billQuery.data.custom_tax_amount)}</span>
                     </div>
                   )}
+
+                  <div className="flex justify-between gap-4 text-slate-600 dark:text-slate-300">
+                    <span>Rounding adjustment</span>
+                    <span>{currency(billQuery.data.rounding_adjustment)}</span>
+                  </div>
 
                   <div className="border-t border-slate-300 dark:border-slate-700 pt-3">
                     <div className="flex justify-between gap-4 text-base font-bold text-slate-900 dark:text-white">

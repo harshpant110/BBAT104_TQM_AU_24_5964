@@ -7,14 +7,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.authorization import require_permission
+from app.api.dependencies import get_current_user
 from app.api.pagination import Pagination, pagination_params
 from app.db.session import get_db
-from app.models.domain import AuditLog, Customer, DiningTable, Reservation, User
+from app.models.domain import AuditLog, Customer, DiningTable, Reservation, Role, User
 from app.schemas.reservations import (
+    CustomerReservationCreate,
     PublicReservationCreate,
     ReservationResponse,
     ReservationUpdate,
 )
+from app.services.event_broker import publish
 
 router = APIRouter(prefix="/reservations", tags=["Reservations"])
 ACTIVE = {"PENDING", "CONFIRMED"}
@@ -120,11 +123,106 @@ def create_reservation(
     )
     try:
         db.commit()
+        publish("reservations.changed")
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Reservation conflicts with existing data") from None
     db.refresh(reservation)
     return reservation
+
+
+def get_linked_customer(db: Session, actor: User) -> Customer:
+    role = db.scalar(select(Role).where(Role.id == actor.role_id))
+    if role is None or role.name != "Customer":
+        raise HTTPException(403, "Customer account required")
+
+    customer = db.scalar(
+        select(Customer).where(Customer.user_id == actor.id)
+    )
+    if customer is None:
+        raise HTTPException(404, "Customer profile not found")
+    return customer
+
+
+@router.get("/mine", response_model=list[ReservationResponse])
+def list_my_reservations(
+    reservation_status: str | None = Query(default=None, alias="status"),
+    pagination: Pagination = Depends(pagination_params),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+):
+    customer = get_linked_customer(db, actor)
+    query = select(Reservation).where(
+        Reservation.customer_id == customer.id
+    )
+    if reservation_status:
+        value = reservation_status.upper()
+        if value not in STATUSES:
+            raise HTTPException(422, "Invalid reservation status")
+        query = query.where(Reservation.status == value)
+
+    query = (
+        query.order_by(Reservation.start_time.desc(), Reservation.id)
+        .offset(pagination.skip)
+        .limit(pagination.limit)
+    )
+    return list(db.scalars(query).all())
+
+
+@router.post(
+    "/mine",
+    response_model=ReservationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_my_reservation(
+    payload: CustomerReservationCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+):
+    customer = get_linked_customer(db, actor)
+    start = aware(payload.start_time)
+    if start <= datetime.now(timezone.utc):
+        raise HTTPException(422, "Reservation must be in the future")
+
+    table = None
+    if payload.table_id:
+        table = get_table(db, payload.table_id, payload.party_size)
+        if has_overlap(db, table.id, start, payload.duration_minutes):
+            raise HTTPException(409, "Table is already reserved for that time")
+
+    reservation = Reservation(
+        customer_id=customer.id,
+        table_id=table.id if table else None,
+        start_time=start,
+        duration_minutes=payload.duration_minutes,
+        party_size=payload.party_size,
+        status="PENDING",
+        notes=payload.notes.strip() if payload.notes else None,
+    )
+    db.add(reservation)
+    db.flush()
+    audit(
+        db,
+        actor,
+        "reservation.created_customer",
+        reservation,
+        {
+            "party_size": reservation.party_size,
+            "table_id": str(reservation.table_id) if reservation.table_id else None,
+        },
+        request,
+    )
+    try:
+        db.commit()
+        publish("reservations.changed")
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Reservation conflicts with existing data") from None
+
+    db.refresh(reservation)
+    return reservation
+
 
 
 @router.get("", response_model=list[ReservationResponse])
@@ -208,6 +306,7 @@ def update_reservation(
     audit(db, actor, "reservation.updated", item, details, request)
     try:
         db.commit()
+        publish("reservations.changed")
     except IntegrityError:
         db.rollback()
         raise HTTPException(

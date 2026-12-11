@@ -9,6 +9,7 @@ from app.api.authorization import require_permission
 from app.api.pagination import Pagination, pagination_params
 from app.db.session import get_db
 from app.models.domain import AuditLog, Permission, Role, RolePermission
+from app.services.event_broker import publish
 
 router = APIRouter(prefix="/roles", tags=["Roles"])
 
@@ -160,6 +161,8 @@ def replace_role_permissions(
         )
 
     db.commit()
+    if added or removed:
+        publish("access.changed")
 
     return {
         "role_id": str(role.id),
