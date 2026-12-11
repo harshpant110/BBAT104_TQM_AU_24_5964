@@ -551,6 +551,8 @@ def test_customer_orders_are_scoped_to_the_authenticated_account(order_client):
         ("Customer", "DINE_IN"),
         ("Customer", "QR"),
         ("Dine In", "TAKEAWAY"),
+        ("Dine In", "DINE_IN"),
+        ("Dine In", "QR"),
     ],
 )
 def test_customer_roles_reject_disallowed_order_channels(
@@ -585,8 +587,8 @@ def test_customer_roles_reject_disallowed_order_channels(
     "role_name,order_type",
     [
         ("Customer", "TAKEAWAY"),
-        ("Dine In", "DINE_IN"),
-        ("Dine In", "QR"),
+        ("Waiter", "DINE_IN"),
+        ("Waiter", "QR"),
     ],
 )
 def test_customer_roles_can_create_allowed_order_channels(

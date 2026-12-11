@@ -1,5 +1,5 @@
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -209,6 +209,73 @@ def test_table_list_pagination():
     finally:
         cleanup(engine, db, client)
 
+
+def test_dine_in_cannot_list_table_sessions():
+    engine, db, factory, client = make_client()
+    try:
+        table = client.post(
+            "/api/v1/tables",
+            json={"table_number": "DI01", "capacity": 4},
+        )
+        assert table.status_code == 201, table.text
+        table_id = table.json()["id"]
+
+        opened = client.post(f"/api/v1/tables/{table_id}/sessions")
+        assert opened.status_code == 201, opened.text
+
+        user = db.scalar(
+            select(User).where(User.username == "table_tester")
+        )
+        role = db.get(Role, user.role_id)
+        permission = db.scalar(
+            select(Permission).where(
+                Permission.key == "tables.manage_sessions"
+            )
+        )
+
+        role.name = "Dine In"
+        user.is_owner = False
+        db.execute(
+            delete(RolePermission).where(
+                RolePermission.role_id == role.id,
+                RolePermission.permission_id == permission.id,
+            )
+        )
+        db.commit()
+
+        response = client.get(f"/api/v1/tables/{table_id}/sessions")
+        assert response.status_code == 403, response.text
+    finally:
+        cleanup(engine, db, client)
+
+
+
+def test_staff_with_manage_sessions_can_list_table_sessions():
+    engine, db, factory, client = make_client()
+    try:
+        table = client.post(
+            "/api/v1/tables",
+            json={"table_number": "ST01", "capacity": 4},
+        )
+        assert table.status_code == 201, table.text
+        table_id = table.json()["id"]
+
+        opened = client.post(f"/api/v1/tables/{table_id}/sessions")
+        assert opened.status_code == 201, opened.text
+
+        user = db.scalar(
+            select(User).where(User.username == "table_tester")
+        )
+        user.is_owner = False
+        db.commit()
+
+        response = client.get(f"/api/v1/tables/{table_id}/sessions")
+
+        assert response.status_code == 200, response.text
+        assert len(response.json()) == 1
+        assert response.json()[0]["id"] == opened.json()["id"]
+    finally:
+        cleanup(engine, db, client)
 
 def test_table_session_list_pagination():
     engine, db, factory, client = make_client()

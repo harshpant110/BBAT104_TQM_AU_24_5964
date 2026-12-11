@@ -190,10 +190,19 @@ def create_order(
             detail="Customer accounts can only create takeaway orders.",
         )
 
-    if role_name == "Dine In" and order_type not in {"DINE_IN", "QR"}:
+    if role_name == "Dine In" and order_type in {"DINE_IN", "QR"}:
         raise HTTPException(
             status_code=403,
-            detail="Dine In accounts can only create table-based orders.",
+            detail=(
+                "Dine In table ordering is unavailable until a verified "
+                "table-session association is established."
+            ),
+        )
+
+    if role_name == "Dine In":
+        raise HTTPException(
+            status_code=403,
+            detail="Dine In accounts cannot create takeaway orders.",
         )
 
     if order_type == "DINE_IN":

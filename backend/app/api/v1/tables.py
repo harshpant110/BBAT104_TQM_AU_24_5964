@@ -207,7 +207,7 @@ def list_table_sessions(
     table_id: UUID,
     pagination: Pagination = Depends(pagination_params),
     db: Session = Depends(get_db),
-    actor: User = Depends(require_permission("tables.read")),
+    actor: User = Depends(require_permission("tables.manage_sessions")),
 ):
     if db.get(DiningTable, table_id) is None:
         raise HTTPException(status_code=404, detail="Table not found")
