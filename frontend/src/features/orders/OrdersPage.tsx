@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import axios from 'axios'
 import { Plus, RefreshCw, ShoppingBag, X } from 'lucide-react'
 import { useAuth } from '../auth/useAuth'
 import { getApiErrorMessage } from '../../lib/api-error'
@@ -30,6 +31,46 @@ const money = (value: string | number) =>
     currency: 'INR',
   }).format(Number(value))
 
+
+interface InsufficientStockError {
+  ingredient: string
+  required: string | number
+  available: string | number
+}
+
+function getInsufficientStockError(
+  error: unknown,
+): InsufficientStockError | null {
+  if (!axios.isAxiosError(error) || error.response?.status !== 409) {
+    return null
+  }
+
+  const detail: unknown = error.response.data?.detail
+
+  if (typeof detail !== 'object' || detail === null || Array.isArray(detail)) {
+    return null
+  }
+
+  const data = detail as Record<string, unknown>
+
+  if (
+    data.message !== 'Insufficient available inventory' ||
+    typeof data.ingredient !== 'string' ||
+    (typeof data.required !== 'string' && typeof data.required !== 'number') ||
+    (typeof data.available !== 'string' && typeof data.available !== 'number')
+  ) {
+    return null
+  }
+
+  return {
+    ingredient: data.ingredient,
+    required: data.required,
+    available: data.available,
+  }
+}
+
+const LARGE_ORDER_CONFIRMATION_THRESHOLD = 20
+
 export default function OrdersPage() {
   const { user } = useAuth()
   const permissions = user?.permissions ?? []
@@ -51,6 +92,7 @@ export default function OrdersPage() {
 
   const menuItems = useMemo(() => menuQuery.data ?? [], [menuQuery.data])
   const orders = ordersQuery.data ?? []
+  const stockError = getInsufficientStockError(createOrder.error)
   const availableOrderStatuses = [...new Set(orders.map((order) => order.status))].sort()
   const filteredOrders = orders.filter((order) => {
     const term = orderSearch.trim().toLowerCase()
@@ -120,6 +162,20 @@ export default function OrdersPage() {
       return
     }
 
+    const totalQuantity = draftItems.reduce(
+      (total, item) => total + item.quantity,
+      0,
+    )
+
+    if (
+      totalQuantity >= LARGE_ORDER_CONFIRMATION_THRESHOLD &&
+      !window.confirm(
+        `You are placing an order for ${totalQuantity} items. This is a large quantity. Do you want to continue?`,
+      )
+    ) {
+      return
+    }
+
     const payload: OrderCreatePayload = {
       order_type: orderType,
       ...(orderType !== 'TAKEAWAY'
@@ -134,11 +190,15 @@ export default function OrdersPage() {
       })),
     }
 
-    await createOrder.mutateAsync(payload)
-    setDraftItems([])
-    setNotes('')
-    setSessionId('')
-    setShowForm(false)
+    try {
+      await createOrder.mutateAsync(payload)
+      setDraftItems([])
+      setNotes('')
+      setSessionId('')
+      setShowForm(false)
+    } catch {
+      // The mutation error is displayed below. Keep the draft intact.
+    }
   }
 
   if (ordersQuery.isLoading) return <LoadingState />
@@ -153,6 +213,66 @@ export default function OrdersPage() {
 
   return (
     <div className="space-y-6">
+
+      {stockError && showForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="presentation"
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="stock-error-title"
+            aria-describedby="stock-error-description"
+            className="w-full max-w-md rounded-xl border border-red-500/30 bg-slate-900 p-6 shadow-2xl"
+          >
+            <div className="mb-4 flex items-center gap-3">
+              <div className="rounded-full bg-red-500/10 p-3 text-red-400">
+                <ShoppingBag size={22} />
+              </div>
+              <div>
+                <h2 id="stock-error-title" className="text-lg font-semibold text-white">
+                  Insufficient stock
+                </h2>
+                <p className="text-sm text-slate-400">
+                  This order cannot currently be fulfilled.
+                </p>
+              </div>
+            </div>
+
+            <div id="stock-error-description" className="space-y-3 rounded-lg bg-slate-800 p-4">
+              <p className="text-sm text-slate-300">
+                Ingredient: <strong className="text-white">{stockError.ingredient}</strong>
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs text-slate-400">Required</p>
+                  <p className="text-lg font-semibold text-white">{stockError.required}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-400">Available</p>
+                  <p className="text-lg font-semibold text-red-400">{stockError.available}</p>
+                </div>
+              </div>
+              <p className="text-xs text-slate-400">
+                Adjust the item quantities in your order and try again.
+                Your current order draft has been preserved.
+              </p>
+            </div>
+
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => createOrder.reset()}
+                className="rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-400"
+              >
+                Review order
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       <PageHeader
         title="Orders"
         description="Create and monitor restaurant orders."
@@ -320,7 +440,7 @@ export default function OrdersPage() {
             />
           </label>
 
-          {createOrder.isError && (
+          {createOrder.isError && !stockError && (
             <p className="mt-3 text-sm text-red-400">
               {getApiErrorMessage(createOrder.error)}
             </p>
