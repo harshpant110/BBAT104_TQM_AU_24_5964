@@ -1,0 +1,51 @@
+import { NextResponse } from 'next/server';
+import { OrderrestroError, orderCookie, orderingConfigured, orderrestro } from '../../lib/orderrestro.mjs';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const recent = [];
+const reply = (status, message) => NextResponse.json({ message }, { status, headers: { 'Cache-Control': 'no-store' } });
+const clean = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+export async function POST(request) {
+  if (!orderingConfigured()) return reply(503, 'Online ordering is not available right now. Please call us.');
+  const origin = request.headers.get('origin');
+  const siteOrigin = new URL(process.env.SITE_URL || request.url).origin;
+  if (!origin || (origin !== siteOrigin && origin !== new URL(request.url).origin)) return reply(403, 'Please order from this website.');
+  if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(400, 'Please check your order.');
+  const text = await request.text();
+  if (text.length > 8_000) return reply(413, 'That order is too large.');
+  let body;
+  try { body = JSON.parse(text); } catch { return reply(400, 'Please check your order.'); }
+
+  const key = clean(body?.idempotencyKey, 64);
+  const name = clean(body?.customerName, 80);
+  const phone = clean(body?.customerPhone, 20);
+  const notes = clean(body?.notes, 300);
+  const items = Array.isArray(body?.items) ? body.items.slice(0, 50) : [];
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(key) || !name || !/^\+?[0-9 ()-]{6,20}$/.test(phone) || !items.length
+    || !items.every((i) => typeof i?.menuItemId === 'string' && i.menuItemId.length < 64 && Number.isInteger(i.quantity) && i.quantity >= 1 && i.quantity <= 20)) {
+    return reply(400, 'Please add your name, a valid mobile number and at least one item.');
+  }
+  const now = Date.now();
+  while (recent.length && recent[0] < now - 60_000) recent.shift();
+  if (recent.length >= 20) return reply(429, 'Please wait a minute and try again.');
+  recent.push(now);
+
+  try {
+    // No prices are sent: OrderRestro prices the order from its own menu.
+    const placed = await orderrestro('/orders', {
+      method: 'POST', idempotencyKey: key,
+      body: JSON.stringify({ type: 'TAKEAWAY', customerName: name, customerPhone: phone, ...(notes ? { notes } : {}), items: items.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })) }),
+    });
+    const res = NextResponse.json({ id: placed.id, orderNumber: placed.orderNumber, total: placed.totals?.total ?? null }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
+    res.cookies.set(orderCookie(placed.id));
+    return res;
+  } catch (e) {
+    if (e instanceof OrderrestroError && e.status === 409) return reply(409, 'One of the items just became unavailable. Please reload the menu and try again.');
+    if (e instanceof OrderrestroError && e.status === 400) return reply(400, 'Please check your order.');
+    console.error('Online order failed', e instanceof OrderrestroError ? e.status : 'network');
+    return reply(502, 'We could not place your order. Please try again or call the cafe.');
+  }
+}
