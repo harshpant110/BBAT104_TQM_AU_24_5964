@@ -61,6 +61,7 @@ export const PERMISSIONS = [
   { key: "users.manage.managers", label: "Manage Accounts That Can Themselves Manage Staff (Managers)", category: "Admin" },
   { key: "payroll.manage", label: "Manage Pay Rates & Payroll", category: "Staff" },
   { key: "emergency.activate", label: "Activate Temporary Emergency Access (Owner)", category: "Admin" },
+  { key: "website.manage", label: "Manage Website Content (story, opening hours, photos)", category: "Admin" },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number]["key"];
@@ -218,7 +219,7 @@ const OWNER_DEFAULT: PermissionKey[] = [
   "reports.access", "reports.financial.view", "data.export", "production.report", "ratings.view",
   "users.manage", "users.manage.managers", "roles.manage", "staff.manage", "payroll.manage",
   "attendance.manage", "settings.manage", "audit_log.view", "backup.manage", "system.update",
-  "accounting.manage", "expenses.approve", "emergency.activate",
+  "accounting.manage", "expenses.approve", "emergency.activate", "website.manage",
 ];
 
 const CASHIER_DEFAULT: PermissionKey[] = [
@@ -253,7 +254,7 @@ const MANAGER_DEFAULT: PermissionKey[] = [
   "attendance.manage", "staff.manage", "users.manage", "accounting.manage", "expenses.submit", "expenses.approve",
   "pettycash.manage",
   "marketing.manage", "operations.manage", "table.session", "ratings.view", "nfc.manage",
-  "allergens.view", "allergens.manage",
+  "allergens.view", "allergens.manage", "website.manage",
 ];
 
 const ALL_KEYS = PERMISSIONS.map((p) => p.key);

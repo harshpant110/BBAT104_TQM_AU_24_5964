@@ -113,6 +113,12 @@ model Restaurant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // RestroFlow restaurant profile and public website content.
+  profile          RestaurantProfile?
+  openingHours     RestaurantOpeningHours[]
+  specialHours     RestaurantSpecialHours[]
+  photos           RestaurantPhoto[]
+
   branches                  Branch[]
   roles                     Role[]
   users                     User[]
@@ -4241,4 +4247,89 @@ model EmergencyAccessGrant {
   @@index([restaurantId, createdAt])
   @@index([endedAt, expiresAt])
   @@map("emergency_access_grants")
+}
+
+// RestroFlow: the one restaurant's public identity and website content.
+// Name and logo stay on Restaurant (they already drive the app shell).
+// Everything is optional: the website shows an empty state until the Owner
+// fills it in. Nothing here is invented or seeded.
+model RestaurantProfile {
+  id             String     @id @default(cuid())
+  restaurantId   String     @unique
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tagline        String?
+  about          String?
+  heroImageUrl   String?
+  addressLine1   String?
+  addressLine2   String?
+  city           String?
+  region         String?
+  postalCode     String?
+  country        String?
+  phone          String?
+  email          String?
+  latitude       Decimal?   @db.Decimal(9, 6)
+  longitude      Decimal?   @db.Decimal(9, 6)
+  directions     String?
+  // { instagram, facebook, x, youtube, tiktok, tripadvisor, google, website } -> https URLs
+  socialLinks    Json       @default("{}")
+  reservationsNote String?
+  takeawayNote   String?
+  updatedAt      DateTime   @updatedAt
+  createdAt      DateTime   @default(now())
+
+  @@map("restaurant_profiles")
+}
+
+// Weekly opening hours. Several periods per day are allowed (lunch, dinner);
+// a day with no rows is closed. Times are "HH:MM" in the restaurant's
+// timezone; closesAt earlier than opensAt means the period runs past midnight.
+model RestaurantOpeningHours {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  // 0 = Sunday ... 6 = Saturday
+  dayOfWeek    Int
+  opensAt      String
+  closesAt     String
+  sortOrder    Int        @default(0)
+
+  @@index([restaurantId, dayOfWeek])
+  @@map("restaurant_opening_hours")
+}
+
+// Holiday hours and temporary closures for one calendar date (restaurant
+// timezone). closed = true ignores opensAt/closesAt.
+model RestaurantSpecialHours {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  date         DateTime   @db.Date
+  closed       Boolean    @default(false)
+  opensAt      String?
+  closesAt     String?
+  note         String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([restaurantId, date])
+  @@map("restaurant_special_hours")
+}
+
+// Food photographs and the restaurant gallery shown on the website.
+model RestaurantPhoto {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  // FOOD | GALLERY
+  kind         String
+  url          String
+  caption      String?
+  altText      String?
+  sortOrder    Int        @default(0)
+  isPublished  Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([restaurantId, kind, sortOrder])
+  @@map("restaurant_photos")
 }

@@ -37,6 +37,7 @@ const GRANT_WHEN_CREATED: Record<string, string[]> = {
   'expenses.submit': ['CASHIER'],
   'users.manage.managers': ['OWNER'],
   'emergency.activate': ['OWNER'],
+  'website.manage': ['OWNER', 'RESTAURANT_MANAGER'],
 };
 
 // RestroFlow keys that split an existing permission. When the key is first
