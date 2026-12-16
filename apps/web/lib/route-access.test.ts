@@ -43,9 +43,11 @@ test("RestroFlow landing page per role", () => {
   const D = DEFAULT_ROLE_PERMISSIONS;
   assert.equal(landingHref(D.OWNER, routes), "/dashboard");
   assert.equal(landingHref(D.RESTAURANT_MANAGER, routes), "/dashboard");
-  assert.equal(landingHref(D.CASHIER, routes), "/dashboard");
+  assert.equal(landingHref(D.CASHIER, routes), "/pos");
   assert.equal(landingHref(D.WAITER, routes), "/pos");
   assert.equal(landingHref(D.KITCHEN_STAFF, routes), "/kds");
+  // An Owner in emergency access still starts on the business dashboard.
+  assert.equal(landingHref([...D.OWNER, "orders.create", "orders.view.all"], routes), "/dashboard");
 });
 
 test("the Owner cannot open the POS or the kitchen display", () => {

@@ -9,6 +9,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.JOURNAL_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -93,16 +94,13 @@ run('Stock journal, production and waste (e2e)', () => {
     }[];
     const mk = async (roleName: string) => {
       const email = `${roleName.toLowerCase()}-${tag}@demo.local`;
-      await owner
-        .post('/api/v1/users')
-        .send({
-          name: `${roleName} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: roles.find((r) => r.name === roleName)!.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      await createStaff(app, owner, {
+        name: `${roleName} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: roles.find((r) => r.name === roleName)!.id,
+        branchIds: [BRANCH],
+      });
       const a = request.agent(app.getHttpServer());
       await a
         .post('/api/v1/auth/login')

@@ -146,7 +146,21 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
 };
 
 /** Bumped when the RestroFlow default grants change in a way existing restaurants must receive once. */
-export const ROLE_PRESET_VERSION = 1;
+export const ROLE_PRESET_VERSION = 2;
+
+/**
+ * Where accounts on a retired role move (preset v2), following the merges
+ * Harsh confirmed. DELIVERY_STAFF has no RestroFlow counterpart: those
+ * accounts stay on their (retired, no longer assignable) role.
+ */
+export const RETIRED_ROLE_SUCCESSOR: Partial<Record<StaffRole, StaffRole>> = {
+  ADMINISTRATOR: "RESTAURANT_MANAGER",
+  CHEF: "KITCHEN_STAFF",
+  BARTENDER: "KITCHEN_STAFF",
+  ACCOUNTANT: "CASHIER",
+  INVENTORY_MANAGER: "RESTAURANT_MANAGER",
+  STOCK_JOURNAL_MANAGER: "RESTAURANT_MANAGER",
+};
 
 /**
  * Permissions the Owner role can never lose, so a mistaken edit cannot remove
@@ -173,7 +187,7 @@ export const OWNER_RESERVED_PERMISSIONS = [
  */
 export const EMERGENCY_ELIGIBLE_PERMISSIONS = [
   "orders.create", "orders.edit", "orders.accept", "orders.cancel", "orders.view.all",
-  "bills.print", "discounts.apply", "refunds.process",
+  "bills.print",
   "tables.view", "table.session", "reservations.manage", "kds.manage",
   "customers.manage",
 ] as const satisfies readonly PermissionKey[];

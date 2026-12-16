@@ -10,6 +10,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.PERMISSIONS_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -65,16 +66,13 @@ run('Role permissions (e2e)', () => {
     for (const name of ROLES) {
       const role = roles.find((r) => r.name === name)!;
       const email = `${name.toLowerCase()}-${tag}@demo.local`;
-      await owner
-        .post('/api/v1/users')
-        .send({
-          name: `${name} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: role.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      await createStaff(app, owner, {
+        name: `${name} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: role.id,
+        branchIds: [BRANCH],
+      });
       const agent = request.agent(app.getHttpServer());
       await agent
         .post('/api/v1/auth/login')

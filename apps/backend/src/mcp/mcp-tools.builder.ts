@@ -14,7 +14,10 @@ import {
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import { PrismaService } from '../prisma/prisma.service';
-import { assertMayManageRole } from '../common/privilege-ceiling';
+import {
+  assertMayManageRole,
+  assertRoleAssignable,
+} from '../common/privilege-ceiling';
 import { BranchAccessService } from '../common/services/branch-access.service';
 import { OrdersService } from '../modules/orders/orders.service';
 import { ReservationsService } from '../modules/reservations/reservations.service';
@@ -1624,6 +1627,8 @@ export class McpToolsBuilder {
             select: {
               id: true,
               name: true,
+              label: true,
+              retiredAt: true,
               permissions: {
                 select: { permission: { select: { key: true } } },
               },
@@ -1631,7 +1636,7 @@ export class McpToolsBuilder {
           });
           if (!role) {
             const availableRoles = await this.prisma.role.findMany({
-              where: { restaurantId: actor.restaurantId },
+              where: { restaurantId: actor.restaurantId, retiredAt: null },
               select: { name: true },
             });
             const validNames = availableRoles.map((r) => r.name).join(', ');
@@ -1642,6 +1647,7 @@ export class McpToolsBuilder {
 
           // Same privilege ceiling as the Staff screen: nobody can create an account above their own access
           // (e.g. a manager making an OWNER). The AI must not be a way around it.
+          assertRoleAssignable(role);
           assertMayManageRole(actor, role);
 
           // Validate PIN format and uniqueness if provided

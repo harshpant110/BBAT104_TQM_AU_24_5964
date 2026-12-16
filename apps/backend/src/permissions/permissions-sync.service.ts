@@ -9,9 +9,11 @@ import {
   RETIRED_STAFF_ROLES,
   ROLE_LABELS,
   ROLE_PRESET_VERSION,
+  RETIRED_ROLE_SUCCESSOR,
   STAFF_ROLES,
   type StaffRole,
 } from '@nodedr-restaurant/types';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 // A permission that is new in a release can also be granted to the role that
@@ -166,71 +168,11 @@ export class PermissionsSyncService implements OnModuleInit {
     const idByKey = new Map(allPermissions.map((p) => [p.key, p.id]));
     const due = await this.prisma.restaurant.findMany({
       where: { rolePresetVersion: { lt: ROLE_PRESET_VERSION } },
-      select: { id: true },
+      select: { id: true, rolePresetVersion: true },
     });
     for (const r of due) {
       await this.prisma.$transaction(async (tx) => {
-        const roles = await tx.role.findMany({
-          where: { restaurantId: r.id },
-          include: { permissions: { include: { permission: true } } },
-        });
-        const changes: Record<string, { before: string[]; after: string[] }> =
-          {};
-        const stripped: Record<string, string[]> = {};
-        for (const role of roles) {
-          const name = role.name as StaffRole;
-          // Owner-only permissions, and staff-account management outside the
-          // Owner and Manager roles, are removed from every other role
-          // (retired and custom roles included). Nothing else on them changes.
-          if (role.name !== 'OWNER') {
-            const keys = role.permissions.map((p) => p.permission.key);
-            const drop = keys.filter(
-              (k) =>
-                (OWNER_RESERVED_PERMISSIONS as readonly string[]).includes(k) ||
-                (k === 'users.manage' &&
-                  !(STAFF_ACCOUNT_ROLES as readonly string[]).includes(
-                    role.name,
-                  )),
-            );
-            if (drop.length) {
-              stripped[role.name] = drop;
-              await tx.rolePermission.deleteMany({
-                where: {
-                  roleId: role.id,
-                  permission: { key: { in: drop } },
-                },
-              });
-            }
-          }
-          if (!(STAFF_ROLES as readonly string[]).includes(role.name)) continue;
-          if ((ACTIVE_STAFF_ROLES as readonly string[]).includes(name)) {
-            const after = DEFAULT_ROLE_PERMISSIONS[name].filter((k) =>
-              idByKey.has(k),
-            );
-            changes[name] = {
-              before: role.permissions.map((p) => p.permission.key).sort(),
-              after: [...after].sort(),
-            };
-            await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
-            await tx.rolePermission.createMany({
-              data: after.map((k) => ({
-                roleId: role.id,
-                permissionId: idByKey.get(k)!,
-              })),
-              skipDuplicates: true,
-            });
-            await tx.role.update({
-              where: { id: role.id },
-              data: { label: ROLE_LABELS[name], retiredAt: null },
-            });
-          } else if (!role.retiredAt) {
-            await tx.role.update({
-              where: { id: role.id },
-              data: { retiredAt: new Date(), label: ROLE_LABELS[name] },
-            });
-          }
-        }
-        // Attributed to the first active Owner so the entry is visible in the
+        // Attributed to the first Owner so the entries are visible in the
         // restaurant's audit log (entries are scoped through their user);
         // metadata says the system made the change.
         const owner = await tx.user.findFirst({
@@ -238,21 +180,12 @@ export class PermissionsSyncService implements OnModuleInit {
           orderBy: { createdAt: 'asc' },
           select: { id: true },
         });
-        await tx.auditLog.create({
-          data: {
-            userId: owner?.id ?? null,
-            action: 'roles.preset_applied',
-            entity: 'Restaurant',
-            entityId: r.id,
-            metadata: {
-              actor: 'system',
-              presetVersion: ROLE_PRESET_VERSION,
-              retired: RETIRED_STAFF_ROLES,
-              changes,
-              stripped,
-            },
-          },
-        });
+        if (r.rolePresetVersion < 1) {
+          await this.presetV1(tx, r.id, owner?.id ?? null, idByKey);
+        }
+        if (r.rolePresetVersion < 2) {
+          await this.moveRetiredRoleAccounts(tx, r.id, owner?.id ?? null);
+        }
         await tx.restaurant.update({
           where: { id: r.id },
           data: { rolePresetVersion: ROLE_PRESET_VERSION },
@@ -262,6 +195,134 @@ export class PermissionsSyncService implements OnModuleInit {
         `Applied RestroFlow role preset v${ROLE_PRESET_VERSION} to restaurant ${r.id}`,
       );
     }
+  }
+
+  /**
+   * Preset v2: accounts on a retired role move to its RestroFlow successor
+   * (Chef and Bartender to Kitchen, Accountant to Cashier, Administrator and
+   * the inventory roles to Manager). The account, its id, its history and
+   * its per-user grants and denies are kept; only roleId changes. Each move
+   * is audited with the old and new role.
+   */
+  private async moveRetiredRoleAccounts(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    ownerId: string | null,
+  ) {
+    const roles = await tx.role.findMany({
+      where: { restaurantId },
+      select: { id: true, name: true },
+    });
+    const idByName = new Map(roles.map((r) => [r.name, r.id]));
+    for (const [from, to] of Object.entries(RETIRED_ROLE_SUCCESSOR)) {
+      const fromId = idByName.get(from);
+      const toId = to && idByName.get(to);
+      if (!fromId || !toId) continue;
+      const users = await tx.user.findMany({
+        where: { restaurantId, roleId: fromId },
+        select: { id: true },
+      });
+      if (!users.length) continue;
+      await tx.user.updateMany({
+        where: { id: { in: users.map((u) => u.id) } },
+        data: { roleId: toId },
+      });
+      await tx.auditLog.createMany({
+        data: users.map((u) => ({
+          userId: ownerId,
+          action: 'users.role_migrated',
+          entity: 'User',
+          entityId: u.id,
+          metadata: {
+            actor: 'system',
+            presetVersion: 2,
+            fromRole: from,
+            toRole: to,
+          },
+        })),
+      });
+    }
+  }
+
+  private async presetV1(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    ownerId: string | null,
+    idByKey: Map<string, string>,
+  ) {
+    const r = { id: restaurantId };
+    const roles = await tx.role.findMany({
+      where: { restaurantId: r.id },
+      include: { permissions: { include: { permission: true } } },
+    });
+    const changes: Record<string, { before: string[]; after: string[] }> = {};
+    const stripped: Record<string, string[]> = {};
+    for (const role of roles) {
+      const name = role.name as StaffRole;
+      // Owner-only permissions, and staff-account management outside the
+      // Owner and Manager roles, are removed from every other role
+      // (retired and custom roles included). Nothing else on them changes.
+      if (role.name !== 'OWNER') {
+        const keys = role.permissions.map((p) => p.permission.key);
+        const drop = keys.filter(
+          (k) =>
+            (OWNER_RESERVED_PERMISSIONS as readonly string[]).includes(k) ||
+            (k === 'users.manage' &&
+              !(STAFF_ACCOUNT_ROLES as readonly string[]).includes(role.name)),
+        );
+        if (drop.length) {
+          stripped[role.name] = drop;
+          await tx.rolePermission.deleteMany({
+            where: {
+              roleId: role.id,
+              permission: { key: { in: drop } },
+            },
+          });
+        }
+      }
+      if (!(STAFF_ROLES as readonly string[]).includes(role.name)) continue;
+      if ((ACTIVE_STAFF_ROLES as readonly string[]).includes(name)) {
+        const after = DEFAULT_ROLE_PERMISSIONS[name].filter((k) =>
+          idByKey.has(k),
+        );
+        changes[name] = {
+          before: role.permissions.map((p) => p.permission.key).sort(),
+          after: [...after].sort(),
+        };
+        await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+        await tx.rolePermission.createMany({
+          data: after.map((k) => ({
+            roleId: role.id,
+            permissionId: idByKey.get(k)!,
+          })),
+          skipDuplicates: true,
+        });
+        await tx.role.update({
+          where: { id: role.id },
+          data: { label: ROLE_LABELS[name], retiredAt: null },
+        });
+      } else if (!role.retiredAt) {
+        await tx.role.update({
+          where: { id: role.id },
+          data: { retiredAt: new Date(), label: ROLE_LABELS[name] },
+        });
+      }
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: ownerId,
+        action: 'roles.preset_applied',
+        entity: 'Restaurant',
+        entityId: r.id,
+        metadata: {
+          actor: 'system',
+          presetVersion: 1,
+          retired: RETIRED_STAFF_ROLES,
+          changes,
+          stripped,
+        },
+      },
+    });
   }
 
   /** Self-heal: the Owner role always holds the lock-out-protected permissions. */

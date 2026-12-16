@@ -9,6 +9,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.RATINGS_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -75,16 +76,13 @@ run('Customer ratings (e2e)', () => {
       name: string;
     }[];
     const email = `chef-${tag}@demo.local`;
-    await owner
-      .post('/api/v1/users')
-      .send({
-        name: `Chef ${tag}`,
-        email,
-        password: 'Password123!',
-        roleId: roles.find((r) => r.name === 'CHEF')!.id,
-        branchIds: [BRANCH],
-      })
-      .expect(201);
+    await createStaff(app, owner, {
+      name: `Chef ${tag}`,
+      email,
+      password: 'Password123!',
+      roleId: roles.find((r) => r.name === 'CHEF')!.id,
+      branchIds: [BRANCH],
+    });
     chef = request.agent(app.getHttpServer());
     await chef
       .post('/api/v1/auth/login')

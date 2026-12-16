@@ -1,4 +1,8 @@
+import type { INestApplication } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
+import request from 'supertest';
+import { PrismaService } from './../src/prisma/prisma.service';
 import { DEFAULT_ROLE_PERMISSIONS } from '@nodedr-restaurant/types';
 
 /**
@@ -28,4 +32,48 @@ export async function grantLegacyFullAccess(
       },
     });
   }
+}
+
+interface StaffBody {
+  name: string;
+  email: string;
+  password: string;
+  roleId: string;
+  branchIds: string[];
+  phone?: string;
+}
+
+/**
+ * Creates a staff account the way the Staff screen does, through the API.
+ * RestroFlow refuses retired roles (Chef, Accountant, Delivery staff, ...) on
+ * every endpoint, so for those this writes the account straight to the
+ * database instead: it stands for an account that existed before the
+ * upgrade, which keeps working. Suites that cover those legacy modules use it.
+ */
+export async function createStaff(
+  app: INestApplication,
+  agent: ReturnType<typeof request.agent> | null,
+  body: StaffBody,
+): Promise<{ body: { id: string; email: string } }> {
+  const prisma = app.get(PrismaService);
+  const role = await prisma.role.findUniqueOrThrow({
+    where: { id: body.roleId },
+  });
+  if (!role.retiredAt) {
+    if (!agent) throw new Error('createStaff: an active role needs an agent');
+    const res = await agent.post('/api/v1/users').send(body).expect(201);
+    return { body: res.body as { id: string; email: string } };
+  }
+  const user = await prisma.user.create({
+    data: {
+      restaurantId: role.restaurantId,
+      roleId: role.id,
+      name: body.name,
+      email: body.email,
+      phone: body.phone ?? null,
+      passwordHash: await bcrypt.hash(body.password, 4),
+      branches: { create: body.branchIds.map((branchId) => ({ branchId })) },
+    },
+  });
+  return { body: { id: user.id, email: user.email ?? body.email } };
 }

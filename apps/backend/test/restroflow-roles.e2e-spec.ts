@@ -17,6 +17,7 @@ import {
   effectivePermissions,
   permissionInclude,
 } from './../src/auth/effective-permissions';
+import { PermissionsSyncService } from './../src/permissions/permissions-sync.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 
 const run = process.env.RESTROFLOW_E2E ? describe : describe.skip;
@@ -256,6 +257,132 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
     });
   });
 
+  describe('retired roles (Harsh 2026-12-16: never assignable)', () => {
+    const retired = [
+      'ADMINISTRATOR',
+      'CHEF',
+      'BARTENDER',
+      'ACCOUNTANT',
+      'DELIVERY_STAFF',
+      'INVENTORY_MANAGER',
+      'STOCK_JOURNAL_MANAGER',
+    ];
+    it('no one can create an account on a retired role', async () => {
+      for (const role of retired) {
+        if (!roles[role]) continue;
+        for (const who of ['owner', 'manager']) {
+          const res = await as[who].post(`/api/v1/users`).send({
+            name: `retired ${role} ${tag}`,
+            email: `rf-ret-${who}-${role.toLowerCase()}-${tag}@restroflow.test`,
+            password: PW,
+            roleId: roles[role],
+            branchIds: [BRANCH],
+          });
+          expect(res.status).toBe(400);
+        }
+      }
+      expect(
+        await prisma.user.count({
+          where: { email: { startsWith: 'rf-ret-' }, name: { contains: tag } },
+        }),
+      ).toBe(0);
+    });
+
+    it('no one can move an account onto a retired role', async () => {
+      for (const role of retired) {
+        if (!roles[role]) continue;
+        const res = await as.manager
+          .patch(`/api/v1/users/${ids.waiter2}`)
+          .send({ roleId: roles[role] });
+        expect(res.status).toBe(400);
+      }
+      const owner = await as.owner
+        .patch(`/api/v1/users/${ids.manager}`)
+        .send({ roleId: roles.ADMINISTRATOR });
+      expect(owner.status).toBe(400);
+      const w2 = await prisma.user.findUniqueOrThrow({
+        where: { id: ids.waiter2 },
+      });
+      expect(w2.roleId).toBe(roles.WAITER);
+    });
+
+    it('accounts already on a retired role move to its successor, keeping their id and history', async () => {
+      const hash = await bcrypt.hash(PW, 4);
+      const made: Record<string, string> = {};
+      for (const role of [
+        'CHEF',
+        'BARTENDER',
+        'ACCOUNTANT',
+        'DELIVERY_STAFF',
+      ]) {
+        made[role] = (
+          await prisma.user.create({
+            data: {
+              restaurantId,
+              roleId: roles[role],
+              name: `legacy ${role} ${tag}`,
+              email: `rf-legacy-${role.toLowerCase()}-${tag}@restroflow.test`,
+              passwordHash: hash,
+            },
+          })
+        ).id;
+      }
+      await prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: { rolePresetVersion: 1 },
+      });
+      const before = await prisma.role.findMany({
+        where: { restaurantId },
+        include: { permissions: true },
+      });
+      await app.get(PermissionsSyncService).sync();
+
+      const roleOf = async (id: string) =>
+        (
+          await prisma.user.findUniqueOrThrow({
+            where: { id },
+            include: { role: true },
+          })
+        ).role.name;
+      expect(await roleOf(made.CHEF)).toBe('KITCHEN_STAFF');
+      expect(await roleOf(made.BARTENDER)).toBe('KITCHEN_STAFF');
+      expect(await roleOf(made.ACCOUNTANT)).toBe('CASHIER');
+      // No RestroFlow successor: stays put, still not assignable to anyone else.
+      expect(await roleOf(made.DELIVERY_STAFF)).toBe('DELIVERY_STAFF');
+      const moved = await prisma.auditLog.findFirstOrThrow({
+        where: { action: 'users.role_migrated', entityId: made.CHEF },
+      });
+      expect(moved.metadata).toMatchObject({
+        fromRole: 'CHEF',
+        toRole: 'KITCHEN_STAFF',
+      });
+      // The v1 role reset does not run again: role grants are untouched.
+      const after = await prisma.role.findMany({
+        where: { restaurantId },
+        include: { permissions: true },
+      });
+      const grants = (rs: typeof before) =>
+        Object.fromEntries(
+          rs.map((r) => [
+            r.name,
+            r.permissions.map((p) => p.permissionId).sort(),
+          ]),
+        );
+      expect(grants(after)).toEqual(grants(before));
+      expect(
+        (
+          await prisma.restaurant.findUniqueOrThrow({
+            where: { id: restaurantId },
+          })
+        ).rolePresetVersion,
+      ).toBe(2);
+      await prisma.user.updateMany({
+        where: { id: { in: Object.values(made) } },
+        data: { isActive: false },
+      });
+    });
+  });
+
   describe('Manager limits (MGR-086, no owner finance)', () => {
     it('runs operations but has no P&L, payroll, roles or critical settings', async () => {
       expect(await status('manager', 'get', `/orders/manage${q}`)).toBe(200);
@@ -477,6 +604,9 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
         'orders.delete',
         'discounts.unlimited',
         'emergency.activate',
+        // Harsh 2026-12-16: discounts and refunds stay separately authorised.
+        'discounts.apply',
+        'refunds.process',
       ]) {
         expect((await activate({ ...valid, permissions: [key] })).status).toBe(
           400,

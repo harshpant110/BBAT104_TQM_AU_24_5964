@@ -16,6 +16,7 @@ import { AppModule } from './../src/app.module';
 import { OrdersService } from './../src/modules/orders/orders.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { RealtimeGateway } from './../src/realtime/realtime.gateway';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.ORDER_FLOW_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -148,15 +149,16 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
     }[];
     for (const name of ROLES) {
       const email = `${name.toLowerCase()}-of-${tag}@demo.local`;
-      await owner
-        .post('/users', {
-          name: `${name} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: roles.find((r) => r.name === name)!.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      const body = {
+        name: `${name} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: roles.find((r) => r.name === name)!.id,
+        branchIds: [BRANCH],
+      };
+      // ACCOUNTANT is a retired role: stands for an account from before the upgrade.
+      if (name === 'ACCOUNTANT') await createStaff(app, null, body);
+      else await owner.post('/users', body).expect(201);
       const a = request.agent(app.getHttpServer());
       await a
         .post('/api/v1/auth/login')

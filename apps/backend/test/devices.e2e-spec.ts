@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.DEVICES_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -48,16 +49,13 @@ run('Enrolled phones (e2e)', () => {
       name: string;
     }[];
     const email = `cashier-${tag}@demo.local`;
-    await owner
-      .post('/api/v1/users')
-      .send({
-        name: `Cashier ${tag}`,
-        email,
-        password: 'Password123!',
-        roleId: roles.find((r) => r.name === 'CASHIER')!.id,
-        branchIds: [BRANCH],
-      })
-      .expect(201);
+    await createStaff(app, owner, {
+      name: `Cashier ${tag}`,
+      email,
+      password: 'Password123!',
+      roleId: roles.find((r) => r.name === 'CASHIER')!.id,
+      branchIds: [BRANCH],
+    });
     cashier = request.agent(app.getHttpServer());
     await cashier
       .post('/api/v1/auth/login')
@@ -137,16 +135,13 @@ run('Enrolled phones (e2e)', () => {
       name: string;
     }[];
     const em = `phone-user-${tag}@demo.local`;
-    await owner
-      .post('/api/v1/users')
-      .send({
-        name: `Phone ${tag}`,
-        email: em,
-        password: 'Password123!',
-        roleId: roles.find((r) => r.name === 'CASHIER')!.id,
-        branchIds: [BRANCH],
-      })
-      .expect(201);
+    await createStaff(app, owner, {
+      name: `Phone ${tag}`,
+      email: em,
+      password: 'Password123!',
+      roleId: roles.find((r) => r.name === 'CASHIER')!.id,
+      branchIds: [BRANCH],
+    });
     const did = `phone-${randomUUID()}`;
     const mine = request.agent(app.getHttpServer());
     await mine
@@ -195,9 +190,9 @@ run('Enrolled phones (e2e)', () => {
     expect((await cashier.get(`/api/v1/menu/items${q}`)).status).toBe(200);
     await owner
       .patch(`/api/v1/users/${u.id}`)
-      .send({ roleId: roles.find((r) => r.name === 'DELIVERY_STAFF')!.id })
+      .send({ roleId: roles.find((r) => r.name === 'KITCHEN_STAFF')!.id })
       .expect(200);
-    expect((await cashier.get(`/api/v1/menu/items${q}`)).status).toBe(403); // delivery staff cannot read the menu
+    expect((await cashier.get(`/api/v1/menu/items${q}`)).status).toBe(403); // RestroFlow kitchen staff cannot read the menu admin
   });
 });
 
@@ -235,16 +230,13 @@ run('Offline attendance events (e2e)', () => {
       name: string;
     }[];
     const em = `clock-${t2}@demo.local`;
-    await owner
-      .post('/api/v1/users')
-      .send({
-        name: `Clock ${t2}`,
-        email: em,
-        password: 'Password123!',
-        roleId: roles.find((r) => r.name === 'WAITER')!.id,
-        branchIds: [BRANCH],
-      })
-      .expect(201);
+    await createStaff(app, owner, {
+      name: `Clock ${t2}`,
+      email: em,
+      password: 'Password123!',
+      roleId: roles.find((r) => r.name === 'WAITER')!.id,
+      branchIds: [BRANCH],
+    });
     me = request.agent(app.getHttpServer());
     await me
       .post('/api/v1/auth/login')
