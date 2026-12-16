@@ -19,6 +19,7 @@ import {
   type CreateOrderDto,
   type RefundDto,
   type SessionUser,
+  permissionSatisfied,
   type TransferOrderItemsDto,
   type UpdateOrderDto,
   type UpdateOrderItemDto,
@@ -135,6 +136,21 @@ export function planKotGroups<T extends KotPlanItem>(
   return [...groups.values()];
 }
 
+/**
+ * Orders a person may see: all of them with orders.view.all, otherwise the
+ * ones they created and the ones on tables assigned to them (RestroFlow:
+ * waiters see only their own orders).
+ */
+export function orderVisibilityScope(
+  user: Pick<SessionUser, 'id' | 'permissions'>,
+): Prisma.OrderWhereInput | undefined {
+  if (permissionSatisfied(user.permissions, 'orders.view.all'))
+    return undefined;
+  return {
+    OR: [{ createdById: user.id }, { table: { assignedWaiterId: user.id } }],
+  };
+}
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -153,9 +169,18 @@ export class OrdersService {
     private readonly customers: CustomersService,
   ) {}
 
-  async listOpen(branchId: string, tableId?: string) {
+  async listOpen(
+    branchId: string,
+    tableId?: string,
+    scope?: Prisma.OrderWhereInput,
+  ) {
     return this.prisma.order.findMany({
-      where: { branchId, status: 'OPEN', ...(tableId ? { tableId } : {}) },
+      where: {
+        branchId,
+        status: 'OPEN',
+        ...(tableId ? { tableId } : {}),
+        ...(scope ? { AND: [scope] } : {}),
+      },
       include: {
         table: true,
         items: { include: { modifiers: true, comboComponents: true } },
@@ -163,6 +188,20 @@ export class OrdersService {
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  /**
+   * RestroFlow order ownership: without orders.view.all a person only reaches
+   * orders they created or orders on a table assigned to them. Answers 404,
+   * not 403, so other orders' existence is not revealed.
+   */
+  async assertOrderVisible(branchId: string, id: string, user: SessionUser) {
+    const scope = orderVisibilityScope(user);
+    if (!scope) return;
+    const visible = await this.prisma.order.count({
+      where: { id, branchId, AND: [scope] },
+    });
+    if (!visible) throw new NotFoundException('Order not found');
   }
 
   async getOrder(branchId: string, id: string) {
@@ -914,6 +953,7 @@ export class OrdersService {
       /** History tab: bill number or guest name contains this text. */
       q?: string;
     },
+    scope?: Prisma.OrderWhereInput,
   ) {
     const tab = filters.tab ?? 'active';
     const branchRow = await this.prisma.branch.findUnique({
@@ -951,6 +991,7 @@ export class OrdersService {
         ...statusWhere,
         ...(filters.channel ? { channel: filters.channel } : {}),
         ...(filters.type ? { type: filters.type as never } : {}),
+        ...(scope ? { AND: [scope] } : {}),
         ...(tab === 'history' && q
           ? {
               OR: [

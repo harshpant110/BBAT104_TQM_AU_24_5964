@@ -41,7 +41,7 @@ export class LedgerController {
     return this.branchAccess.assertAccess(u.restaurantId, branchId);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('budgets')
   async budgets(
     @CurrentUser() u: SessionUser,
@@ -52,7 +52,7 @@ export class LedgerController {
     return this.ledger.budgetVsActual(branchId, month);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @AuditAction('budget.saved', 'Budget')
   @Put('budgets')
   @UsePipes(new ZodValidationPipe(budgetSchema))
@@ -65,7 +65,7 @@ export class LedgerController {
     return this.ledger.setBudget(branchId, body);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @AuditAction('budget.deleted', 'Budget')
   @Delete('budgets/:id')
   async deleteBudget(
@@ -77,7 +77,7 @@ export class LedgerController {
     return this.ledger.deleteBudget(branchId, id);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('bank')
   async bank(
     @CurrentUser() u: SessionUser,
@@ -89,7 +89,7 @@ export class LedgerController {
     return this.ledger.reconciliation(branchId, from, to);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @AuditAction('bank.statement_imported', 'BankTransaction')
   @Post('bank/import')
   @UsePipes(new ZodValidationPipe(importSchema))
@@ -102,7 +102,7 @@ export class LedgerController {
     return this.ledger.importStatement(branchId, body.csv);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Post('bank/auto-match')
   async autoMatch(
     @CurrentUser() u: SessionUser,
@@ -112,7 +112,7 @@ export class LedgerController {
     return { matched: await this.ledger.autoMatch(branchId) };
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('bank/:id/candidates')
   async candidates(
     @CurrentUser() u: SessionUser,
@@ -123,7 +123,7 @@ export class LedgerController {
     return this.ledger.matchCandidates(branchId, id);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @AuditAction('bank.matched', 'BankTransaction')
   @Post('bank/:id/match')
   @UsePipes(new ZodValidationPipe(matchSchema))
@@ -137,7 +137,7 @@ export class LedgerController {
     return this.ledger.matchManually(branchId, id, body.expenseId);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @AuditAction('bank.status_changed', 'BankTransaction')
   @Patch('bank/:id')
   @UsePipes(new ZodValidationPipe(statusSchema))
@@ -151,7 +151,7 @@ export class LedgerController {
     return this.ledger.setBankStatus(branchId, id, body.status);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('balance-sheet')
   async balanceSheet(
     @CurrentUser() u: SessionUser,

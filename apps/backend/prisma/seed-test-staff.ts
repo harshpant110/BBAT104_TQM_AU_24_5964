@@ -1,4 +1,4 @@
-// Creates RestroFlow test staff (manager, cashier, two waiters, chef) on the
+// Creates RestroFlow test staff (manager, cashier, two waiters, kitchen) on the
 // restaurant that already exists. Development and QA only.
 //
 //   pnpm --filter @nodedr-restaurant/backend seed:test-staff

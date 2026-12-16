@@ -46,8 +46,42 @@ export const sessionUserSchema = z.object({
   roleId: z.string(),
   roleName: z.string(),
   permissions: z.array(z.string()),
+  /** Live Owner emergency access, when one is active (RestroFlow). */
+  emergencyAccess: z
+    .object({
+      id: z.string(),
+      permissions: z.array(z.string()),
+      expiresAt: z.string(),
+    })
+    .nullable()
+    .optional(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
+
+// Own password change (RestroFlow). Signs out every other session of the account.
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(200),
+    newPassword: z.string().min(8).max(200),
+  })
+  .refine((d) => d.newPassword !== d.currentPassword, {
+    message: "The new password must differ from the current one",
+    path: ["newPassword"],
+  });
+export type ChangePasswordDto = z.infer<typeof changePasswordSchema>;
+
+// Owner emergency access (RestroFlow). Bounds are enforced again on the server.
+export const activateEmergencyAccessSchema = z.object({
+  permissions: z.array(z.string().min(1)).min(1).max(20),
+  reason: z.string().trim().min(10).max(500),
+  durationMinutes: z.number().int().min(15).max(240),
+});
+export type ActivateEmergencyAccessDto = z.infer<typeof activateEmergencyAccessSchema>;
+
+export const endEmergencyAccessSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+});
+export type EndEmergencyAccessDto = z.infer<typeof endEmergencyAccessSchema>;
 
 export const twoFactorCodeSchema = z.object({ code: z.string().trim().min(6).max(20) });
 export const twoFactorDisableSchema = z.object({

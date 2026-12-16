@@ -15,6 +15,7 @@ import { AppModule } from '../src/app.module';
 import { OrdersService } from '../src/modules/orders/orders.service';
 import { stripeAdapter } from '../src/payment-gateways/adapters/stripe.adapter';
 import { GatewayPaymentsService } from '../src/payment-gateways/gateway-payments.service';
+import { grantLegacyFullAccess } from './restroflow-fixtures';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 const run = process.env.ORDER_DELETION_E2E ? describe : describe.skip;
@@ -105,6 +106,9 @@ run('Finished order deletion', () => {
         })
         .expect(201);
       user = (response.body as { user: SessionUser }).user;
+      // Hard deletion is granted to no role in RestroFlow; this suite still
+      // proves the legacy endpoint's safety checks for an account that has it.
+      await grantLegacyFullAccess(db, user.id);
     } finally {
       if (prior === undefined) delete process.env.ALLOW_PUBLIC_SIGNUP;
       else process.env.ALLOW_PUBLIC_SIGNUP = prior;

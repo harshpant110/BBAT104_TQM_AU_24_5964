@@ -89,16 +89,35 @@ run('Security audit regressions (e2e)', () => {
 
     beforeAll(async () => {
       // A custom role that may only manage staff and roles: not an owner, not an administrator.
+      // RestroFlow refuses this role through the API (roles.manage is
+      // Owner-only, users.manage only on the Owner and Manager roles), so it
+      // is built directly, as a pre-RestroFlow install could have it, to keep
+      // proving the ceiling holds for such a role.
+      await owner
+        .post('/api/v1/roles')
+        .send({
+          name: `STAFFMGR_${tag}`,
+          label: 'Staff manager',
+          permissionKeys: ['users.manage', 'roles.manage'],
+        })
+        .expect(400);
+      const ownerRow = await prisma.user.findUniqueOrThrow({
+        where: { id: ownerId },
+      });
+      const keys = await prisma.permission.findMany({
+        where: { key: { in: ['users.manage', 'roles.manage'] } },
+      });
       customRoleId = (
-        await owner
-          .post('/api/v1/roles')
-          .send({
+        await prisma.role.create({
+          data: {
+            restaurantId: ownerRow.restaurantId,
             name: `STAFFMGR_${tag}`,
             label: 'Staff manager',
-            permissionKeys: ['users.manage', 'roles.manage'],
-          })
-          .expect(201)
-      ).body.id;
+            isSystem: false,
+            permissions: { create: keys.map((k) => ({ permissionId: k.id })) },
+          },
+        })
+      ).id;
       const u = await mkUser('staffmgr', customRoleId);
       staffAdminId = u.id;
       staffAdmin = await login(u.email);
@@ -209,7 +228,9 @@ run('Security audit regressions (e2e)', () => {
       const sub = await staffAdmin.post('/api/v1/roles').send({
         name: `SUB_${tag}`,
         label: 'Sub',
-        permissionKeys: ['users.manage'],
+        // RestroFlow: users.manage and roles.manage only live on the Owner and
+        // Manager roles, so the only subset left for a custom role is empty.
+        permissionKeys: [],
       });
       expect(sub.status).toBe(201);
       const created = await staffAdmin.post('/api/v1/users').send({

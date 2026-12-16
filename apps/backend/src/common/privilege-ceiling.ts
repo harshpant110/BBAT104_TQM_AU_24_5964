@@ -1,5 +1,11 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import {
+  DEFAULT_ROLE_PERMISSIONS,
+  EMERGENCY_ELIGIBLE_PERMISSIONS,
+  MANAGER_TIER_PERMISSIONS,
+  OWNER_LOCKED_PERMISSIONS,
+  OWNER_RESERVED_PERMISSIONS,
+  STAFF_ACCOUNT_ROLES,
   permissionSatisfied,
   type SessionUser,
 } from '@nodedr-restaurant/types';
@@ -7,8 +13,14 @@ import {
 /**
  * Nobody can hand out, edit or take over more access than they hold themselves. Without this, a custom role that
  * only has "manage staff" or "manage roles" could promote itself to OWNER, reset the owner's password and 2FA,
- * or add every permission to its own role. `OWNER` is also reserved: only an owner may assign, edit or manage it
- * (an ADMINISTRATOR holds every permission, so the permission check alone would not stop that).
+ * or add every permission to its own role. `OWNER` is also reserved: only an owner may assign, edit or manage it.
+ *
+ * RestroFlow additions:
+ * - Account hierarchy: an account whose role can itself manage staff (a Manager) can only be created or managed
+ *   by someone holding `users.manage.managers` (the Owner). Managers manage Cashier, Waiter and Kitchen accounts.
+ * - The Owner (who holds the Owner-only `roles.manage` and `users.manage.managers`) is not capped by the
+ *   "no more than your own" rule: the Owner deliberately holds no day-to-day operational permissions, yet must be
+ *   able to manage every role and account.
  */
 export interface RoleForCeiling {
   name: string;
@@ -18,14 +30,27 @@ export interface RoleForCeiling {
 const DENIED =
   'You cannot do that to a role or account with more access than your own.';
 
+function holds(actor: SessionUser, key: string): boolean {
+  return permissionSatisfied(actor.permissions, key);
+}
+
+/** Holds both Owner-only management permissions: may manage any role or non-owner account. */
+export function isTopAuthority(actor: SessionUser): boolean {
+  return holds(actor, 'roles.manage') && holds(actor, 'users.manage.managers');
+}
+
 export function mayManageRole(
   actor: SessionUser,
   role: RoleForCeiling,
 ): boolean {
   if (role.name === 'OWNER' && actor.roleName !== 'OWNER') return false;
-  return role.permissions.every((p) =>
-    permissionSatisfied(actor.permissions, p.permission.key),
+  const keys = role.permissions.map((p) => p.permission.key);
+  const managerTier = keys.some((k) =>
+    (MANAGER_TIER_PERMISSIONS as readonly string[]).includes(k),
   );
+  if (managerTier && !holds(actor, 'users.manage.managers')) return false;
+  if (isTopAuthority(actor)) return true;
+  return keys.every((k) => permissionSatisfied(actor.permissions, k));
 }
 
 /** A staff account's reach: its role plus any permission granted to it directly (a still-live GRANT override). */
@@ -61,9 +86,60 @@ export function assertMayGrantKeys(
   actor: SessionUser,
   keys: readonly string[],
 ): void {
+  if (isTopAuthority(actor)) return;
   if (!keys.every((k) => permissionSatisfied(actor.permissions, k))) {
     throw new ForbiddenException(
       'You can only give a role permissions that you hold yourself.',
+    );
+  }
+}
+
+/**
+ * What a role's permission set may contain, whoever edits it:
+ * - Owner-only permissions stay on the Owner role, and the Owner role keeps its lock-out-protected ones.
+ * - Only the Owner and Manager roles may create and manage staff accounts.
+ * - The Owner role cannot permanently take everyday operational permissions; emergency access covers that,
+ *   time-limited and audited.
+ */
+export function assertRolePermissionsAllowed(
+  roleName: string,
+  keys: readonly string[],
+): void {
+  const has = (k: string) => keys.includes(k);
+  if (roleName === 'OWNER') {
+    const missing = OWNER_LOCKED_PERMISSIONS.filter((k) => !has(k));
+    if (missing.length) {
+      throw new BadRequestException(
+        `The Owner role must keep: ${missing.join(', ')}`,
+      );
+    }
+    const ownerDefault = DEFAULT_ROLE_PERMISSIONS.OWNER as readonly string[];
+    const operational = keys.filter(
+      (k) =>
+        (EMERGENCY_ELIGIBLE_PERMISSIONS as readonly string[]).includes(k) &&
+        !ownerDefault.includes(k),
+    );
+    if (operational.length) {
+      throw new BadRequestException(
+        `The Owner role cannot permanently hold operational permissions (${operational.join(', ')}). Use emergency access instead.`,
+      );
+    }
+    return;
+  }
+  const reserved = keys.filter((k) =>
+    (OWNER_RESERVED_PERMISSIONS as readonly string[]).includes(k),
+  );
+  if (reserved.length) {
+    throw new BadRequestException(
+      `Only the Owner role can hold: ${reserved.join(', ')}`,
+    );
+  }
+  if (
+    has('users.manage') &&
+    !(STAFF_ACCOUNT_ROLES as readonly string[]).includes(roleName)
+  ) {
+    throw new BadRequestException(
+      'Only the Owner and Manager roles can create and manage staff accounts.',
     );
   }
 }

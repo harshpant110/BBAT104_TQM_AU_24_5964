@@ -128,15 +128,34 @@ run('DENY overrides, implied permissions and the ceiling (e2e)', () => {
   });
 
   it('a limited staff manager cannot edit the overrides of a stronger account', async () => {
-    const role = await owner
+    // RestroFlow refuses such a role through the API (roles.manage is
+    // Owner-only; users.manage only on the Owner and Manager roles)...
+    await owner
       .post('/api/v1/roles')
       .send({
         name: `LIMITED_${tag}`.toUpperCase(),
         label: 'Limited manager',
         permissionKeys: ['users.manage', 'roles.manage', 'tables.view'],
       })
-      .expect(201);
-    roleId.LIMITED = role.body.id;
+      .expect(400);
+    // ...so build it directly, as a pre-RestroFlow install could have, and
+    // prove the ceiling still holds for it.
+    const me = await prisma.user.findFirstOrThrow({
+      where: { email: 'owner@demo.local' },
+    });
+    const keys = await prisma.permission.findMany({
+      where: { key: { in: ['users.manage', 'roles.manage', 'tables.view'] } },
+    });
+    const role = await prisma.role.create({
+      data: {
+        restaurantId: me.restaurantId,
+        name: `LIMITED_${tag}`.toUpperCase(),
+        label: 'Limited manager',
+        isSystem: false,
+        permissions: { create: keys.map((k) => ({ permissionId: k.id })) },
+      },
+    });
+    roleId.LIMITED = role.id;
     const manager = await makeUser('LIMITED', 'limited');
     const stronger = await makeUser('INVENTORY_MANAGER', 'stronger');
 

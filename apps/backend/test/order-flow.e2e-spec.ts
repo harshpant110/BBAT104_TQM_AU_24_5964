@@ -283,10 +283,20 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
       });
     });
 
-    it('can be answered by cashier / kitchen / waiter, not by accounting', async () => {
-      for (const who of [cashier, waiter]) {
+    it('can be answered by cashier / kitchen, not by accounting or a waiter it does not belong to', async () => {
+      {
         const o = await newOnline();
-        expect((await who.post(`/orders/${o.id}/accept${q}`)).status).toBe(201);
+        expect((await cashier.post(`/orders/${o.id}/accept${q}`)).status).toBe(
+          201,
+        );
+      }
+      {
+        // RestroFlow: a waiter reaches only their own orders and their
+        // assigned tables; someone else's order answers 404.
+        const o = await newOnline();
+        expect((await waiter.post(`/orders/${o.id}/accept${q}`)).status).toBe(
+          404,
+        );
       }
       const o = await newOnline();
       expect((await accountant.post(`/orders/${o.id}/accept${q}`)).status).toBe(

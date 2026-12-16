@@ -11,11 +11,13 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  changePasswordSchema,
   loginSchema,
   pinLoginSchema,
   registerSchema,
   twoFactorCodeSchema,
   twoFactorDisableSchema,
+  type ChangePasswordDto,
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import { Throttle } from '@nestjs/throttler';
@@ -103,6 +105,25 @@ export class AuthController {
     const { token, user } = await this.authService.pinLogin(body as never);
     this.setSessionCookie(res, token);
     return { user };
+  }
+
+  // Change my own password (RestroFlow); signs out my other sessions.
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('change-password')
+  async changePassword(
+    @CurrentUser() user: SessionUser,
+    @Body(new ZodValidationPipe(changePasswordSchema)) body: ChangePasswordDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { token, user: sessionUser } =
+      await this.authService.changeOwnPassword(
+        user.id,
+        body.currentPassword,
+        body.newPassword,
+      );
+    this.setSessionCookie(res, token);
+    return { user: sessionUser };
   }
 
   // Delete my own account; asks for the password again.

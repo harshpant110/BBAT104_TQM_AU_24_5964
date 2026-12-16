@@ -50,8 +50,15 @@ describe('privilege ceiling', () => {
         role('MANAGER', ['users.manage', 'backup.manage']),
       ),
     ).toBe(false);
+    expect(mayManageRole(staffAdmin, role('WAITER', ['menu.view']))).toBe(
+      false,
+    );
+    expect(mayManageRole(staffAdmin, role('WAITER', []))).toBe(true);
+  });
+  it('RestroFlow: an account that can itself manage staff needs users.manage.managers', () => {
+    // Previously a holder of users.manage could manage another users.manage role.
     expect(mayManageRole(staffAdmin, role('WAITER', ['users.manage']))).toBe(
-      true,
+      false,
     );
   });
   it('only grants keys the actor holds', () => {

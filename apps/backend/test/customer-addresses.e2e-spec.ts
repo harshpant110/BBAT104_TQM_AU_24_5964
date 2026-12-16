@@ -9,6 +9,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { grantLegacyFullAccess } from './restroflow-fixtures';
 import { PrismaService } from './../src/prisma/prisma.service';
 
 const run = process.env.ADDRESSES_E2E ? describe : describe.skip;
@@ -146,6 +147,11 @@ run('Customer addresses (e2e)', () => {
         branchName: 'Main',
       })
       .expect(201);
+    // RestroFlow: give this second owner the operational access the demo owner has.
+    await grantLegacyFullAccess(
+      prisma,
+      (await prisma.user.findFirstOrThrow({ where: { email } })).id,
+    );
     const other = request.agent(app.getHttpServer());
     await other
       .post('/api/v1/auth/login')

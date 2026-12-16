@@ -15,6 +15,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { grantLegacyFullAccess } from './restroflow-fixtures';
 import { PrismaService } from './../src/prisma/prisma.service';
 
 const run = process.env.BRANCH_SCOPE_E2E ? describe : describe.skip;
@@ -95,6 +96,8 @@ run('Branch scoping when branchId is missing or malformed (e2e)', () => {
     await prisma.userBranch.create({
       data: { userId: u.id, branchId: b.id },
     });
+    // RestroFlow: the demo owner's operational access comes from per-user grants, not the Owner role.
+    await grantLegacyFullAccess(prisma, u.id);
 
     attacker = request.agent(app.getHttpServer());
     await attacker

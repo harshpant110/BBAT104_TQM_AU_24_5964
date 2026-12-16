@@ -90,8 +90,14 @@ export const SALES_REPORT_KEYS: ReadonlySet<string> = new Set([
   'counts-variance',
 ]);
 
+export const FINANCIAL_REPORT_KEYS: ReadonlySet<string> = new Set([
+  'food-cost',
+]);
+
 export function reportPermission(key: string): string | undefined {
   if (key === 'production-variance') return 'production.report';
+  // Margins and food cost are financial results (RestroFlow: Owner-level).
+  if (FINANCIAL_REPORT_KEYS.has(key)) return 'reports.financial.view';
   if (SALES_REPORT_KEYS.has(key)) return 'dashboard.sales.view';
 }
 
