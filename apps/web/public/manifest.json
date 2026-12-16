@@ -1,16 +1,23 @@
 {
-  "name": "OrderRestro",
-  "short_name": "OrderRestro",
-  "description": "Offline-first restaurant management system — POS, tables, kitchen display, menu, inventory.",
-  "start_url": "/",
+  "name": "RestroFlow",
+  "short_name": "RestroFlow",
+  "description": "Restaurant billing and management: POS, tables, kitchen display, menu, inventory.",
+  "start_url": "/login",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone"],
+  "display_override": [
+    "window-controls-overlay",
+    "standalone"
+  ],
   "orientation": "any",
   "background_color": "#0f0f11",
-  "theme_color": "#6D4AFF",
+  "theme_color": "#C2410C",
   "lang": "en",
-  "categories": ["business", "food", "productivity"],
+  "categories": [
+    "business",
+    "food",
+    "productivity"
+  ],
   "icons": [
     {
       "src": "/icons/icon-192.png",
