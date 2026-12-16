@@ -95,8 +95,14 @@ run('Role permissions (e2e)', () => {
     body?: object,
   ) => (await agents[role][method](`/api/v1${path}`).send(body)).status;
 
-  it('only owner/admin/accountant/cashier can read dashboard revenue and trends', async () => {
-    for (const role of ['OWNER', 'ACCOUNTANT', 'CASHIER']) {
+  // RestroFlow: the Manager sees the sales and revenue overview (MGR-005).
+  it('only owner/manager/admin/accountant/cashier can read dashboard revenue and trends', async () => {
+    for (const role of [
+      'OWNER',
+      'ACCOUNTANT',
+      'CASHIER',
+      'RESTAURANT_MANAGER',
+    ]) {
       expect(await status(role, 'get', `/dashboard/summary${q}`)).toBe(200);
       expect(await status(role, 'get', `/dashboard/trends${q}`)).toBe(200);
     }
@@ -107,7 +113,6 @@ run('Role permissions (e2e)', () => {
       'BARTENDER',
       'DELIVERY_STAFF',
       'INVENTORY_MANAGER',
-      'RESTAURANT_MANAGER',
     ]) {
       expect(await status(role, 'get', `/dashboard/summary${q}`)).toBe(403);
       expect(await status(role, 'get', `/dashboard/trends${q}`)).toBe(403);
@@ -124,7 +129,7 @@ run('Role permissions (e2e)', () => {
     ).toBe(403);
     expect(
       await status(
-        'RESTAURANT_MANAGER',
+        'WAITER',
         'get',
         `/reports/tax${q}&from=2026-01-01&to=2026-12-31`,
       ),

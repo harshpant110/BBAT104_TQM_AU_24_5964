@@ -56,6 +56,11 @@ export const PERMISSIONS = [
   { key: "nfc.manage", label: "Manage NFC Table Tags & Table Ordering Mode", category: "Tables" },
   { key: "table.session", label: "Open & Close Table Sessions (guest ordering codes)", category: "Tables" },
   { key: "ratings.view", label: "View Customer Ratings", category: "CRM" },
+  // RestroFlow (phase 2). Additive: every key above keeps its meaning.
+  { key: "orders.view.all", label: "See Every Order (otherwise only own orders and assigned tables)", category: "Orders" },
+  { key: "users.manage.managers", label: "Manage Accounts That Can Themselves Manage Staff (Managers)", category: "Admin" },
+  { key: "payroll.manage", label: "Manage Pay Rates & Payroll", category: "Staff" },
+  { key: "emergency.activate", label: "Activate Temporary Emergency Access (Owner)", category: "Admin" },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number]["key"];
@@ -89,7 +94,7 @@ export function permissionSatisfied(held: readonly string[], required: string): 
 // Dashboard revenue/trends and the sales-total reports. Deliberately NOT
 // implied by sales.view (RESTAURANT_MANAGER holds that one).
 export const SALES_DASHBOARD_DEFAULT_ROLES = [
-  "OWNER", "ADMINISTRATOR", "ACCOUNTANT", "CASHIER",
+  "OWNER", "ADMINISTRATOR", "RESTAURANT_MANAGER", "ACCOUNTANT", "CASHIER",
 ] as const;
 
 export const STAFF_ROLES = [
@@ -109,29 +114,148 @@ export const STAFF_ROLES = [
 
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
-// Default permission bundles per role — seeded on first boot, but every
+// ---------------------------------------------------------------------------
+// RestroFlow role structure (phase 2)
+//
+// Five staff roles are offered: Owner, Manager, Cashier, Waiter and Kitchen.
+// The other OrderRestro system roles are RETIRED: still created (so existing
+// accounts and data keep working) but no longer offered for new assignments.
+// Role names are immutable identifiers; only their labels change.
+// ---------------------------------------------------------------------------
+export const ACTIVE_STAFF_ROLES = [
+  "OWNER", "RESTAURANT_MANAGER", "CASHIER", "WAITER", "KITCHEN_STAFF",
+] as const satisfies readonly StaffRole[];
+
+export const RETIRED_STAFF_ROLES = STAFF_ROLES.filter(
+  (r) => !(ACTIVE_STAFF_ROLES as readonly string[]).includes(r),
+) as StaffRole[];
+
+export const ROLE_LABELS: Record<StaffRole, string> = {
+  OWNER: "Owner",
+  RESTAURANT_MANAGER: "Manager",
+  CASHIER: "Cashier",
+  WAITER: "Waiter",
+  KITCHEN_STAFF: "Kitchen",
+  ADMINISTRATOR: "Administrator (retired)",
+  CHEF: "Chef (retired, use Kitchen)",
+  BARTENDER: "Bartender (retired, use Kitchen)",
+  DELIVERY_STAFF: "Delivery staff (retired)",
+  ACCOUNTANT: "Accountant (retired, use Cashier)",
+  INVENTORY_MANAGER: "Inventory manager (retired, use Manager)",
+  STOCK_JOURNAL_MANAGER: "Stock journal manager (retired, use Manager)",
+};
+
+/** Bumped when the RestroFlow default grants change in a way existing restaurants must receive once. */
+export const ROLE_PRESET_VERSION = 1;
+
+/**
+ * Permissions the Owner role can never lose, so a mistaken edit cannot remove
+ * every route back into staff, roles and critical settings.
+ */
+export const OWNER_LOCKED_PERMISSIONS = [
+  "roles.manage", "users.manage", "users.manage.managers", "settings.manage",
+  "audit_log.view", "backup.manage", "emergency.activate",
+] as const satisfies readonly PermissionKey[];
+
+/**
+ * Permissions only the Owner role may hold. They cannot be added to another
+ * role or granted to a person through an override.
+ */
+export const OWNER_RESERVED_PERMISSIONS = [
+  "roles.manage", "users.manage.managers", "settings.manage", "backup.manage",
+  "system.update", "emergency.activate",
+] as const satisfies readonly PermissionKey[];
+
+/**
+ * Owner emergency access: the only permissions an Owner can switch on for
+ * themselves, temporarily, to cover a shift. Everyday operations only - never
+ * staff, roles, security, settings, deletion or approval-limit permissions.
+ */
+export const EMERGENCY_ELIGIBLE_PERMISSIONS = [
+  "orders.create", "orders.edit", "orders.accept", "orders.cancel", "orders.view.all",
+  "bills.print", "discounts.apply", "refunds.process",
+  "tables.view", "table.session", "reservations.manage", "kds.manage",
+  "customers.manage",
+] as const satisfies readonly PermissionKey[];
+
+/** The only roles that may hold users.manage (create and manage staff accounts). */
+export const STAFF_ACCOUNT_ROLES = ["OWNER", "RESTAURANT_MANAGER"] as const;
+
+/** Permissions that make an account a staff manager; managing such an account needs users.manage.managers. */
+export const MANAGER_TIER_PERMISSIONS = [
+  "users.manage", "roles.manage", "users.manage.managers",
+] as const satisfies readonly PermissionKey[];
+
+export const EMERGENCY_MAX_MINUTES = 240;
+export const EMERGENCY_MIN_MINUTES = 15;
+
+// Default permission bundles per role - seeded on first boot, but every
 // permission remains individually toggleable afterward (stored per-role in
 // the DB, this is just the initial grant set).
+//
+// RestroFlow: the Owner is no longer granted every permission. The Owner
+// oversees (business figures, finance, staff, roles, critical settings,
+// audit) and does not run orders, billing or the kitchen; emergency access
+// covers the exception. orders.delete is granted to no role: financial
+// records are not deleted through the app.
+const OWNER_DEFAULT: PermissionKey[] = [
+  "sales.view", "dashboard.sales.view",
+  "menu.view", "tables.view", "allergens.view",
+  "reports.access", "reports.financial.view", "data.export", "production.report", "ratings.view",
+  "users.manage", "users.manage.managers", "roles.manage", "staff.manage", "payroll.manage",
+  "attendance.manage", "settings.manage", "audit_log.view", "backup.manage", "system.update",
+  "accounting.manage", "expenses.approve", "emergency.activate",
+];
+
+const CASHIER_DEFAULT: PermissionKey[] = [
+  "table.session", "orders.create", "orders.edit", "orders.accept", "orders.view.all",
+  "bills.print", "discounts.apply",
+  "sales.view", "customers.manage", "dashboard.sales.view",
+  "menu.view", "tables.view", "expenses.submit", "pettycash.manage",
+];
+
+// Waiters read the menu and floor plan and run their own orders; they cannot
+// edit either, see other waiters' orders, or see revenue.
+const WAITER_DEFAULT: PermissionKey[] = [
+  "table.session", "orders.create", "orders.edit", "orders.accept", "tables.view", "menu.view", "bills.print",
+];
+
+// Chefs, cooks and bar staff. No prices, customers, payments or finance.
+const KITCHEN_DEFAULT: PermissionKey[] = [
+  "kds.manage", "orders.accept",
+  "production.record", "production.post", "production.quality",
+];
+
+// Day-to-day operations, inventory, staff (Cashier/Waiter/Kitchen accounts
+// only), approvals, cash closing, expenses and operational reports. No P&L,
+// ledger, bank, budgets or payroll (reports.financial.view / payroll.manage),
+// roles or critical settings. Holds everything the team roles hold, so a Manager
+// can create and manage their accounts.
+const MANAGER_DEFAULT: PermissionKey[] = [
+  "sales.view", "dashboard.sales.view", "orders.create", "orders.edit", "orders.cancel", "orders.accept",
+  "orders.view.all", "discounts.apply", "discounts.unlimited", "bills.print", "tables.manage", "tables.view",
+  "menu.manage", "menu.view", "menu.price", "inventory.manage", "reports.access", "kds.manage",
+  "reservations.manage", "customers.manage", "refunds.process",
+  "attendance.manage", "staff.manage", "users.manage", "accounting.manage", "expenses.submit", "expenses.approve",
+  "pettycash.manage",
+  "marketing.manage", "operations.manage", "table.session", "ratings.view", "nfc.manage",
+  "allergens.view", "allergens.manage",
+];
+
+const ALL_KEYS = PERMISSIONS.map((p) => p.key);
+const withoutDelete = ALL_KEYS.filter((k) => k !== "orders.delete");
+
 export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, PermissionKey[]> = {
-  OWNER: PERMISSIONS.map((p) => p.key),
-  ADMINISTRATOR: PERMISSIONS.map((p) => p.key),
-  RESTAURANT_MANAGER: [
-    "sales.view", "orders.create", "orders.edit", "orders.cancel", "orders.accept",
-    "discounts.apply", "discounts.unlimited", "bills.print", "tables.manage", "tables.view", "menu.manage", "menu.view",
-    "inventory.manage", "reports.access", "kds.manage",
-    "reservations.manage", "customers.manage", "refunds.process",
-    "attendance.manage", "delivery.manage", "staff.manage", "accounting.manage", "marketing.manage", "operations.manage",
-    "menu.price", "table.session", "ratings.view", "nfc.manage",
-  ],
-  CASHIER: [
-    "table.session", "orders.create", "orders.edit", "orders.accept", "bills.print", "discounts.apply",
-    "sales.view", "customers.manage", "dashboard.sales.view",
-    "menu.view", "tables.view", "expenses.submit",
-  ],
-  // Waiters read the menu and floor plan and run orders; they cannot edit
-  // either, and have no revenue access.
-  WAITER: ["table.session", "orders.create", "orders.edit", "orders.accept", "tables.view", "menu.view", "bills.print"],
-  KITCHEN_STAFF: ["kds.manage", "orders.accept", "production.record", "production.post"],
+  OWNER: OWNER_DEFAULT,
+  RESTAURANT_MANAGER: MANAGER_DEFAULT,
+  CASHIER: CASHIER_DEFAULT,
+  WAITER: WAITER_DEFAULT,
+  KITCHEN_STAFF: KITCHEN_DEFAULT,
+  // Retired roles keep their OrderRestro grants so existing accounts behave
+  // exactly as before; they are not offered for new assignments.
+  ADMINISTRATOR: withoutDelete.filter(
+    (k) => !(OWNER_RESERVED_PERMISSIONS as readonly string[]).includes(k),
+  ),
   CHEF: ["kds.manage", "orders.accept", "menu.manage", "menu.view", "production.record", "production.post", "production.quality"],
   BARTENDER: ["orders.create", "orders.accept", "kds.manage", "menu.view", "tables.view"],
   DELIVERY_STAFF: ["orders.edit", "delivery.manage", "delivery.rider"],

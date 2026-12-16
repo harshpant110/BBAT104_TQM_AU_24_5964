@@ -3,6 +3,7 @@ import * as bcrypt from 'bcrypt';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSIONS,
+  ROLE_LABELS,
   STAFF_ROLES,
 } from '@nodedr-restaurant/types';
 
@@ -73,7 +74,7 @@ async function main() {
       create: {
         restaurantId: restaurant.id,
         name: roleName,
-        label: roleName.replace(/_/g, ' '),
+        label: ROLE_LABELS[roleName],
       },
     });
     roleByName.set(roleName, role.id);
@@ -121,6 +122,28 @@ async function main() {
     update: {},
     create: { userId: owner.id, branchId: branch.id },
   });
+
+  // RestroFlow: a real Owner holds no day-to-day operational permissions.
+  // This DEMO owner is the account the demo and the inherited end-to-end
+  // suites drive every module with, so it keeps full access through explicit,
+  // labelled per-user grants (never through the Owner role). Real installs
+  // are created by first-run setup and never run this seed.
+  const ownerRoleKeys = new Set<string>(DEFAULT_ROLE_PERMISSIONS.OWNER);
+  for (const permission of allPermissions) {
+    if (ownerRoleKeys.has(permission.key)) continue;
+    await prisma.userPermissionOverride.upsert({
+      where: {
+        userId_permissionId: { userId: owner.id, permissionId: permission.id },
+      },
+      update: { effect: 'GRANT', expiresAt: null },
+      create: {
+        userId: owner.id,
+        permissionId: permission.id,
+        effect: 'GRANT',
+        reason: 'Demo data: full access for the demo owner',
+      },
+    });
+  }
 
   console.log('Seeding floor + tables...');
   const floor = await prisma.floor.upsert({

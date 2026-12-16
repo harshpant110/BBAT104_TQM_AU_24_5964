@@ -37,6 +37,7 @@ import {
   type UpdateOrderDto,
   type UpdateOrderItemDto,
   type SessionUser,
+  permissionSatisfied,
 } from '@nodedr-restaurant/types';
 import { AuditAction } from '../../audit/audit-action';
 import { Auth } from '../../common/decorators/auth.decorator';
@@ -71,7 +72,7 @@ import {
   sendToBranchPrinter,
   type BranchPrinterTarget,
 } from './printer-transport';
-import { OrdersService } from './orders.service';
+import { OrdersService, orderVisibilityScope } from './orders.service';
 import { OrdersDuesService, type DuesStatus } from './orders-dues.service';
 import { buildKotHtml } from './kot.html';
 import { buildReceiptHtml } from './receipt.html';
@@ -229,14 +230,10 @@ function assertMayAdjust(user: SessionUser, adj: BillPreviewDto) {
   }
 }
 
-// Owners and administrators are never capped; other roles need the explicit
-// discounts.unlimited grant (roles saved before it existed do not have it).
+// Only the explicit discounts.unlimited grant lifts the cap (RestroFlow:
+// decided by permission, not by role name).
 function mayExceedDiscountCap(user: SessionUser): boolean {
-  return (
-    user.roleName === 'OWNER' ||
-    user.roleName === 'ADMINISTRATOR' ||
-    user.permissions.includes('discounts.unlimited')
-  );
+  return permissionSatisfied(user.permissions, 'discounts.unlimited');
 }
 
 @ApiTags('orders')
@@ -259,7 +256,11 @@ export class OrdersController {
     @Query('tableId') tableId?: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.ordersService.listOpen(branchId, tableId);
+    return this.ordersService.listOpen(
+      branchId,
+      tableId,
+      orderVisibilityScope(user),
+    );
   }
 
   @Auth('orders.create')
@@ -275,14 +276,18 @@ export class OrdersController {
     @Query('q') q?: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.ordersService.listForManagement(branchId, {
-      tab,
-      channel,
-      type,
-      from,
-      to,
-      q,
-    });
+    return this.ordersService.listForManagement(
+      branchId,
+      {
+        tab,
+        channel,
+        type,
+        from,
+        to,
+        q,
+      },
+      orderVisibilityScope(user),
+    );
   }
 
   // Customers who owe money on open bills (unpaid or part-paid), with each bill's payment history. Declared
@@ -328,6 +333,7 @@ export class OrdersController {
     @Param('id') id: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return this.ordersService.getOrder(branchId, id);
   }
 
@@ -353,6 +359,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const { items } = body as { items: never };
     return this.ordersService.addItems(branchId, id, items);
   }
@@ -367,6 +374,7 @@ export class OrdersController {
     @Param('id') id: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return {
       released: await this.ordersService.releaseHeldOrder(branchId, id),
     };
@@ -380,6 +388,7 @@ export class OrdersController {
     @Param('id') id: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return this.ordersService.acceptOrder(branchId, id, user.id);
   }
 
@@ -393,6 +402,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const { reason } = body as { reason: string };
     return this.ordersService.rejectOrder(branchId, id, user.id, reason);
   }
@@ -406,6 +416,7 @@ export class OrdersController {
     @Body() body?: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const { reason, confirmStarted, source } = cancelOrderSchema
       .partial()
       .parse(body ?? {});
@@ -429,6 +440,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return this.ordersService.updateOrder(
       branchId,
       id,
@@ -448,6 +460,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return this.ordersService.updateOrderItem(
       branchId,
       id,
@@ -468,6 +481,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return this.ordersService.removeOrderItem(
       branchId,
       id,
@@ -489,6 +503,12 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
+    await this.ordersService.assertOrderVisible(
+      branchId,
+      (body as TransferOrderItemsDto).targetOrderId,
+      user,
+    );
     return this.ordersService.transferOrderItems(
       branchId,
       id,
@@ -508,6 +528,7 @@ export class OrdersController {
     @Body() body: { couponCode?: string },
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     if (body?.couponCode && !user.permissions.includes('discounts.apply')) {
       throw new ForbiddenException('Missing permission to apply a coupon');
     }
@@ -525,6 +546,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const adj = body as BillPreviewDto;
     assertMayAdjust(user, adj);
     return this.ordersService.previewBill(branchId, id, adj);
@@ -540,6 +562,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const dto = body as CheckoutDto;
     assertMayAdjust(user, dto);
     // `bills.print` (required above) only covers settling a bill at its
@@ -583,6 +606,7 @@ export class OrdersController {
     @Res() res: Response,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const adj = billPreviewSchema.parse(query);
     assertMayAdjust(user, adj);
     const { order, overrides } = await this.ordersService.getBillForPrint(
@@ -632,6 +656,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const adj = body as BillPreviewDto;
     assertMayAdjust(user, adj);
     // 404s for an order outside this branch here, not on the public route.
@@ -661,6 +686,7 @@ export class OrdersController {
     @Res() res: Response,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const order = await this.ordersService.getReceiptData(branchId, id);
     const html = buildKotHtml({
       branchName: order.branch.name,
@@ -817,6 +843,7 @@ export class OrdersController {
     @Query() query: Record<string, string> = {},
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const adj = billPreviewSchema.parse(query);
     assertMayAdjust(user, adj);
     const { order, overrides } = await this.ordersService.getBillForPrint(
@@ -881,6 +908,7 @@ export class OrdersController {
     @Query('via') via?: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return this.kotPrint.printOrder(
       branchId,
       id,
@@ -940,6 +968,7 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return this.ordersService.refund(branchId, id, user.id, body as never);
   }
 
@@ -975,6 +1004,7 @@ export class OrdersController {
     @Body() body: SplitOrderDto,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     return this.ordersService.splitOrder(branchId, id, user.id, body);
   }
 
@@ -988,7 +1018,9 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
     const { sourceOrderId } = body as { sourceOrderId: string };
+    await this.ordersService.assertOrderVisible(branchId, sourceOrderId, user);
     return this.ordersService.mergeOrders(branchId, id, sourceOrderId);
   }
 }

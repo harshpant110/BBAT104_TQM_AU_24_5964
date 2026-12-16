@@ -49,6 +49,10 @@ model Restaurant {
   departments Department[]
   id          String       @id @default(cuid())
   name        String
+  // RestroFlow: last role preset applied to this restaurant's system roles
+  // (packages/types ROLE_PRESET_VERSION). Applied once, so later edits by the
+  // Owner are never overwritten.
+  rolePresetVersion Int @default(0)
   legalName   String?
   // The restaurant's own branding, shown in the app shell (sidebar header,
   // login screen) in place of the Nodedr OrderRestro product mark — this is
@@ -337,6 +341,9 @@ model Role {
   name      String
   label     String
   isSystem  Boolean  @default(true) // seeded default role vs. custom role
+  // RestroFlow: a retired system role is kept (its accounts keep working) but
+  // is no longer offered for new assignments.
+  retiredAt DateTime?
   createdAt DateTime @default(now())
 
   permissions RolePermission[]
@@ -424,6 +431,7 @@ model User {
   supplierPaymentsRecorded  SupplierPayment[]   @relation("SupplierPaymentRecordedBy")
 
   backupsTriggered Backup[] @relation("BackupTriggeredBy")
+  emergencyAccessGrants EmergencyAccessGrant[]
   reservationPayments ReservationPayment[] @relation("ReservationPaymentCreatedBy")
 
   staffApiKeys              StaffApiKey[]
@@ -4208,4 +4216,29 @@ model AllergenReview {
   nextReviewAt DateTime?
   @@index([revisionId, reviewedAt])
   @@map("allergen_reviews")
+}
+
+// RestroFlow: an Owner's temporary, self-activated operational access to
+// cover a shift. Never edited after creation except to end it; rows are kept
+// as history. Permissions apply only to interactive sessions, never to
+// staff API keys.
+model EmergencyAccessGrant {
+  id           String    @id @default(cuid())
+  restaurantId String
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permissions  String[]
+  reason       String
+  startsAt     DateTime  @default(now())
+  expiresAt    DateTime
+  endedAt      DateTime?
+  // "ended_by_owner" | "expired"
+  endedReason  String?
+  endNote      String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, endedAt])
+  @@index([restaurantId, createdAt])
+  @@index([endedAt, expiresAt])
+  @@map("emergency_access_grants")
 }

@@ -29,7 +29,7 @@ TEST_STAFF_PASSWORD='choose-8+-chars' pnpm --filter @nodedr-restaurant/backend s
 docker compose exec -e TEST_STAFF_PASSWORD='...' backend npx ts-node prisma/seed-test-staff.ts
 ```
 
-Accounts: `manager@`, `cashier@`, `waiter1@`, `waiter2@`, `chef@restroflow.test`.
+Accounts: `manager@`, `cashier@`, `waiter1@`, `waiter2@`, `chef@restroflow.test` (renamed to `kitchen@restroflow.test` in phase 2).
 Without `TEST_STAFF_PASSWORD` a random password is generated and printed once.
 `TEST_STAFF_RESET=true` resets the passwords of existing test accounts.
 Roles are the current OrderRestro system roles (RESTAURANT_MANAGER, CASHIER,

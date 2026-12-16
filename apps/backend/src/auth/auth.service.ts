@@ -13,6 +13,9 @@ import { Prisma } from '@prisma/client';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSIONS,
+  RETIRED_STAFF_ROLES,
+  ROLE_LABELS,
+  ROLE_PRESET_VERSION,
   STAFF_ROLES,
   TAX_REGIME_PRESETS,
   type LoginDto,
@@ -21,6 +24,7 @@ import {
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import * as bcrypt from 'bcrypt';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TwoFactorService } from './two-factor.service';
 import { SetupTokenService } from './setup-token.service';
@@ -30,7 +34,8 @@ import { AttemptLimiter } from './attempt-limiter';
 const SIGNUP_LOCK_KEY = 7_402_911_001;
 import {
   effectivePermissions,
-  permissionInclude,
+  emergencyAccessView,
+  sessionPermissionInclude as permissionInclude,
   type PermissionSource,
 } from './effective-permissions';
 
@@ -50,6 +55,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly twoFactor: TwoFactorService,
     private readonly setupToken: SetupTokenService,
+    private readonly audit: AuditService,
   ) {}
 
   private toSessionUser(user: {
@@ -59,6 +65,7 @@ export class AuthService {
     roleId: string;
     role: { name: string; permissions: { permission: { key: string } }[] };
     permissionOverrides?: PermissionSource['permissionOverrides'];
+    emergencyAccessGrants?: PermissionSource['emergencyAccessGrants'];
   }): SessionUser {
     return {
       id: user.id,
@@ -67,6 +74,7 @@ export class AuthService {
       roleId: user.roleId,
       roleName: user.role.name,
       permissions: effectivePermissions(user),
+      emergencyAccess: emergencyAccessView(user),
     };
   }
 
@@ -129,6 +137,47 @@ export class AuthService {
       }),
     ]);
     return { ok: true };
+  }
+
+  /**
+   * Change my own password (RestroFlow). The current password is required;
+   * every other session of this account is signed out, and this one gets a
+   * fresh session. The audit entry never contains either password.
+   */
+  async changeOwnPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: permissionInclude,
+    });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+    if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+    if (await bcrypt.compare(newPassword, user.passwordHash)) {
+      throw new BadRequestException(
+        'The new password must differ from the current one',
+      );
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash, sessionsValidFrom: new Date() },
+      include: permissionInclude,
+    });
+    await this.audit.record({
+      userId,
+      action: 'auth.password_changed',
+      entity: 'User',
+      entityId: userId,
+      metadata: { self: true, otherSessionsSignedOut: true },
+    });
+    return this.issueSession(updated);
   }
 
   async login(dto: LoginDto) {
@@ -267,6 +316,8 @@ export class AuthService {
       }
       const restaurant = await tx.restaurant.create({
         data: {
+          // Roles below are created straight from the RestroFlow defaults.
+          rolePresetVersion: ROLE_PRESET_VERSION,
           name: dto.restaurantName,
           currency: region?.currency,
           timezone: region?.timezone,
@@ -288,7 +339,10 @@ export class AuthService {
           data: {
             restaurantId: restaurant.id,
             name: roleName,
-            label: roleName.replace(/_/g, ' '),
+            label: ROLE_LABELS[roleName],
+            retiredAt: RETIRED_STAFF_ROLES.includes(roleName)
+              ? new Date()
+              : null,
           },
         });
         if (roleName === 'OWNER') ownerRoleId = role.id;

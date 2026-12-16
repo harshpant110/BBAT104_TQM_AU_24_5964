@@ -5,7 +5,8 @@ import type { SessionUser } from '@nodedr-restaurant/types';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import {
   effectivePermissions,
-  permissionInclude,
+  emergencyAccessView,
+  sessionPermissionInclude,
 } from './effective-permissions';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -53,7 +54,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: JwtPayload): Promise<SessionUser> {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      include: permissionInclude,
+      include: sessionPermissionInclude,
     });
 
     if (!user || !user.isActive) {
@@ -89,6 +90,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       roleId: user.roleId,
       roleName: user.role.name,
       permissions: effectivePermissions(user),
+      emergencyAccess: emergencyAccessView(user),
     };
   }
 }

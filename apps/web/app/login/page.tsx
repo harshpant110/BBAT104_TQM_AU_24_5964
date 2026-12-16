@@ -1,5 +1,7 @@
 "use client";
 
+import { NAV_ITEMS } from "@/components/layout/nav-items";
+import { landingHref } from "@/lib/route-access";
 import { loginSchema, type LoginDto } from "@nodedr-restaurant/types";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
@@ -43,10 +45,11 @@ export default function LoginPage() {
     setError(null);
     login.mutate(dto, {
       onSuccess: (data) => {
-        // A delivery rider has no back-office screens: open their deliveries.
-        const user = (data as { user?: { roleName?: string; permissions?: string[] } }).user;
-        const rider = user?.roleName === "DELIVERY_STAFF" && user.permissions?.includes("delivery.rider");
-        router.push(rider ? "/my-deliveries" : "/dashboard");
+        // RestroFlow: each role lands on its own workspace, decided by permissions
+        // (dashboard for Owner/Manager/Cashier, POS for waiters, KDS for the kitchen,
+        // deliveries for a rider).
+        const user = (data as { user?: { permissions?: string[] } }).user;
+        router.push(landingHref(user?.permissions ?? [], NAV_ITEMS) ?? "/dashboard");
       },
       onError: (err) => {
         if (err instanceof ApiError && err.message === "TWO_FACTOR_REQUIRED") {

@@ -446,7 +446,25 @@ run('Orders: tables, cancel, bill edits, KOT printing (e2e)', () => {
 
     it('waiter/cashier/manager may edit; kitchen staff may not', async () => {
       const order = await newOrder(undefined);
-      for (const role of ['WAITER', 'CASHIER', 'RESTAURANT_MANAGER']) {
+      // RestroFlow: a waiter edits only their own orders (or their tables').
+      const notTheirs = await api(agents.WAITER).patch(
+        `/orders/${order.id}${q}`,
+        { notes: 'not mine' },
+      );
+      expect(notTheirs.status).toBe(404);
+      const own = await api(agents.WAITER).post(`/orders${q}`, {
+        type: 'TAKEAWAY',
+        items: [{ menuItemId, quantity: 1, modifierIds: [] }],
+      });
+      expect(own.status).toBe(201);
+      expect(
+        (
+          await api(agents.WAITER).patch(`/orders/${own.body.id}${q}`, {
+            notes: 'by WAITER',
+          })
+        ).status,
+      ).toBe(200);
+      for (const role of ['CASHIER', 'RESTAURANT_MANAGER']) {
         const res = await api(agents[role]).patch(`/orders/${order.id}${q}`, {
           notes: `by ${role}`,
         });

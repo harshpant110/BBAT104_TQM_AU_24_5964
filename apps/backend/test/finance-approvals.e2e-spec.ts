@@ -236,12 +236,10 @@ run('Expense approvals and petty cash (e2e)', () => {
   });
 
   describe('petty cash box', () => {
-    it('a cashier cannot touch the box', async () => {
-      await cashier.get(`/api/v1/accounting/petty-cash${q}`).expect(403);
-      await cashier
-        .post(`/api/v1/accounting/petty-cash/topups${q}`)
-        .send({ amount: 10 })
-        .expect(403);
+    // RestroFlow: Accountant duties are consolidated into the Cashier, who
+    // keeps the petty cash box (approved role structure, 2026-12-16).
+    it('a cashier keeps the petty cash box', async () => {
+      await cashier.get(`/api/v1/accounting/petty-cash${q}`).expect(200);
     });
 
     it('top-up, voucher and count keep an exact balance (no float drift)', async () => {

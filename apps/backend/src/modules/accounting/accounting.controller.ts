@@ -122,7 +122,7 @@ export class AccountingController {
   }
 
   // Journal for an accountant: CSV or Excel, balanced vouchers. Needs the export permission as well.
-  @Auth('accounting.manage', 'data.export')
+  @Auth('accounting.manage', 'data.export', 'reports.financial.view')
   @AuditAction('accounting.exported', 'Journal')
   @Get('export/journal')
   async exportJournal(
@@ -198,7 +198,7 @@ export class AccountingController {
     return this.accounting.closeDay(branchId, u.id, body);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('profit-loss')
   async pnl(
     @CurrentUser() u: SessionUser,
@@ -222,7 +222,7 @@ export class AccountingController {
     return this.accounting.gstReport(branchId, from, to);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('branches')
   branches(
     @CurrentUser() u: SessionUser,

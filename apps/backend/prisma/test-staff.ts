@@ -17,8 +17,7 @@ export interface TestStaffSpec {
   roleName: string;
 }
 
-// Mapped to the roles OrderRestro already seeds. Phase 2 reshapes the role
-// set (Manager, Cashier, Waiter, Kitchen); this list moves with it.
+// One account per RestroFlow staff role (Manager, Cashier, Waiter, Kitchen).
 export const TEST_STAFF: readonly TestStaffSpec[] = [
   {
     key: 'manager',
@@ -45,10 +44,10 @@ export const TEST_STAFF: readonly TestStaffSpec[] = [
     roleName: 'WAITER',
   },
   {
-    key: 'chef',
-    name: 'Test Chef',
-    email: 'chef@restroflow.test',
-    roleName: 'CHEF',
+    key: 'kitchen',
+    name: 'Test Kitchen',
+    email: 'kitchen@restroflow.test',
+    roleName: 'KITCHEN_STAFF',
   },
 ];
 

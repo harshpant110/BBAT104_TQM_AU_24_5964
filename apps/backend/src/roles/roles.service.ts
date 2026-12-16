@@ -13,6 +13,7 @@ import { AuditService } from '../audit/audit.service';
 import {
   assertMayGrantKeys,
   assertMayManageRole,
+  assertRolePermissionsAllowed,
 } from '../common/privilege-ceiling';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -21,6 +22,7 @@ const SELECT = {
   name: true,
   label: true,
   isSystem: true,
+  retiredAt: true,
   createdAt: true,
   permissions: {
     select: {
@@ -57,6 +59,7 @@ export class RolesService {
     actor: SessionUser,
   ) {
     assertMayGrantKeys(actor, dto.permissionKeys);
+    assertRolePermissionsAllowed(dto.name, dto.permissionKeys);
     const permissions = await this.assertPermissionKeysValid(
       dto.permissionKeys,
     );
@@ -99,7 +102,10 @@ export class RolesService {
     const existing = await this.getForRestaurant(restaurantId, id);
     // You cannot edit a role that already holds more than you do (OWNER included), nor add what you do not hold.
     assertMayManageRole(actor, existing);
-    if (dto.permissionKeys) assertMayGrantKeys(actor, dto.permissionKeys);
+    if (dto.permissionKeys) {
+      assertMayGrantKeys(actor, dto.permissionKeys);
+      assertRolePermissionsAllowed(existing.name, dto.permissionKeys);
+    }
 
     const nextPermissions = dto.permissionKeys
       ? await this.assertPermissionKeysValid(dto.permissionKeys)

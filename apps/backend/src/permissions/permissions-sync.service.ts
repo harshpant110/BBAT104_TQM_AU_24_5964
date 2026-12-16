@@ -1,20 +1,18 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
+  ACTIVE_STAFF_ROLES,
   DEFAULT_ROLE_PERMISSIONS,
+  OWNER_LOCKED_PERMISSIONS,
+  OWNER_RESERVED_PERMISSIONS,
+  STAFF_ACCOUNT_ROLES,
   PERMISSIONS,
+  RETIRED_STAFF_ROLES,
+  ROLE_LABELS,
+  ROLE_PRESET_VERSION,
+  STAFF_ROLES,
   type StaffRole,
 } from '@nodedr-restaurant/types';
 import { PrismaService } from '../prisma/prisma.service';
-
-// Roles this deep are meant to always hold every permission that exists —
-// see DEFAULT_ROLE_PERMISSIONS in packages/types. RolePermission rows are
-// normally only granted once, at signup/seed time. When a later release
-// adds a new permission (e.g. kds.manage for the Kitchen Display module),
-// every restaurant that signed up *before* that release never gets it
-// backfilled — their OWNER silently loses access to the new nav tab/feature
-// until someone creates a brand-new account, which is exactly the bug
-// report this fixes: "Kitchen tab broken, but a new account worked".
-const ALWAYS_FULL_ACCESS_ROLES = ['OWNER', 'ADMINISTRATOR'] as const;
 
 // A permission that is new in a release can also be granted to the role that
 // should have it by default, but only at the moment it is first created - so an
@@ -35,11 +33,22 @@ const GRANT_WHEN_CREATED: Record<string, string[]> = {
   'table.session': ['RESTAURANT_MANAGER', 'CASHIER', 'WAITER'],
   'ratings.view': ['RESTAURANT_MANAGER'],
   'expenses.submit': ['CASHIER'],
+  'users.manage.managers': ['OWNER'],
+  'emergency.activate': ['OWNER'],
 };
 
-// System roles added after the first release. Restaurants that signed up earlier never got them, so they are
-// created here, once, with their default permissions (an existing role is left exactly as the admin set it).
-const ROLES_ADDED_LATER: StaffRole[] = ['STOCK_JOURNAL_MANAGER'];
+// RestroFlow keys that split an existing permission. When the key is first
+// created, every role that already held the old permission gets the new one
+// too, so existing roles (custom ones included) behave exactly as before
+// until the Owner changes them. WAITER is excluded from order visibility on
+// purpose: waiters see only their own orders.
+const GRANT_TO_HOLDERS_WHEN_CREATED: Record<
+  string,
+  { holders: string; except?: string[] }
+> = {
+  'orders.view.all': { holders: 'orders.create', except: ['WAITER'] },
+  'payroll.manage': { holders: 'staff.manage' },
+};
 
 @Injectable()
 export class PermissionsSyncService implements OnModuleInit {
@@ -63,8 +72,9 @@ export class PermissionsSyncService implements OnModuleInit {
         update: { label: permission.label, category: permission.category },
         create: permission,
       });
+      if (known.has(permission.key)) continue;
       const roleNames = GRANT_WHEN_CREATED[permission.key];
-      if (roleNames && !known.has(permission.key)) {
+      if (roleNames) {
         const roles = await this.prisma.role.findMany({
           where: { name: { in: roleNames } },
           select: { id: true },
@@ -77,31 +87,36 @@ export class PermissionsSyncService implements OnModuleInit {
           `Granted new permission ${permission.key} to ${roles.length} ${roleNames.join('/')} role(s)`,
         );
       }
+      const split = GRANT_TO_HOLDERS_WHEN_CREATED[permission.key];
+      if (split) {
+        const roles = await this.prisma.role.findMany({
+          where: {
+            name: { notIn: split.except ?? [] },
+            permissions: { some: { permission: { key: split.holders } } },
+          },
+          select: { id: true },
+        });
+        await this.prisma.rolePermission.createMany({
+          data: roles.map((r) => ({ roleId: r.id, permissionId: row.id })),
+          skipDuplicates: true,
+        });
+        this.logger.log(
+          `Granted new permission ${permission.key} to ${roles.length} role(s) holding ${split.holders}`,
+        );
+      }
     }
     const allPermissions = await this.prisma.permission.findMany();
 
     await this.createMissingRoles(allPermissions);
-
-    const roles = await this.prisma.role.findMany({
-      where: { name: { in: [...ALWAYS_FULL_ACCESS_ROLES] } },
-      include: { permissions: true },
-    });
-
-    for (const role of roles) {
-      const grantedIds = new Set(role.permissions.map((p) => p.permissionId));
-      const missing = allPermissions.filter((p) => !grantedIds.has(p.id));
-      if (missing.length === 0) continue;
-
-      await this.prisma.rolePermission.createMany({
-        data: missing.map((p) => ({ roleId: role.id, permissionId: p.id })),
-        skipDuplicates: true,
-      });
-      this.logger.log(
-        `Backfilled ${missing.length} new permission(s) onto role ${role.id} (${role.name})`,
-      );
-    }
+    await this.applyRolePreset(allPermissions);
+    await this.ensureOwnerLocks(allPermissions);
   }
 
+  /**
+   * Every system role exists in every restaurant. A role added in a later
+   * release is created once with its default permissions (an existing role is
+   * left exactly as the Owner set it); a retired one is created retired.
+   */
   private async createMissingRoles(
     allPermissions: { id: string; key: string }[],
   ) {
@@ -109,18 +124,23 @@ export class PermissionsSyncService implements OnModuleInit {
     const restaurants = await this.prisma.restaurant.findMany({
       select: { id: true },
     });
-    for (const name of ROLES_ADDED_LATER) {
-      for (const r of restaurants) {
-        const exists = await this.prisma.role.findUnique({
-          where: { restaurantId_name: { restaurantId: r.id, name } },
-          select: { id: true },
-        });
-        if (exists) continue;
+    for (const r of restaurants) {
+      const existing = new Set(
+        (
+          await this.prisma.role.findMany({
+            where: { restaurantId: r.id },
+            select: { name: true },
+          })
+        ).map((x) => x.name),
+      );
+      for (const name of STAFF_ROLES) {
+        if (existing.has(name)) continue;
         const role = await this.prisma.role.create({
           data: {
             restaurantId: r.id,
             name,
-            label: name.replace(/_/g, ' '),
+            label: ROLE_LABELS[name],
+            retiredAt: RETIRED_STAFF_ROLES.includes(name) ? new Date() : null,
           },
         });
         await this.prisma.rolePermission.createMany({
@@ -132,6 +152,140 @@ export class PermissionsSyncService implements OnModuleInit {
         });
         this.logger.log(`Created role ${name} for restaurant ${r.id}`);
       }
+    }
+  }
+
+  /**
+   * RestroFlow role preset, applied ONCE per restaurant (tracked by
+   * Restaurant.rolePresetVersion): the five active roles get the RestroFlow
+   * labels and default grants, the other system roles are marked retired
+   * (their accounts and grants are untouched). The before/after grants are
+   * written to the audit log. Later edits by the Owner are never overwritten.
+   */
+  private async applyRolePreset(allPermissions: { id: string; key: string }[]) {
+    const idByKey = new Map(allPermissions.map((p) => [p.key, p.id]));
+    const due = await this.prisma.restaurant.findMany({
+      where: { rolePresetVersion: { lt: ROLE_PRESET_VERSION } },
+      select: { id: true },
+    });
+    for (const r of due) {
+      await this.prisma.$transaction(async (tx) => {
+        const roles = await tx.role.findMany({
+          where: { restaurantId: r.id },
+          include: { permissions: { include: { permission: true } } },
+        });
+        const changes: Record<string, { before: string[]; after: string[] }> =
+          {};
+        const stripped: Record<string, string[]> = {};
+        for (const role of roles) {
+          const name = role.name as StaffRole;
+          // Owner-only permissions, and staff-account management outside the
+          // Owner and Manager roles, are removed from every other role
+          // (retired and custom roles included). Nothing else on them changes.
+          if (role.name !== 'OWNER') {
+            const keys = role.permissions.map((p) => p.permission.key);
+            const drop = keys.filter(
+              (k) =>
+                (OWNER_RESERVED_PERMISSIONS as readonly string[]).includes(k) ||
+                (k === 'users.manage' &&
+                  !(STAFF_ACCOUNT_ROLES as readonly string[]).includes(
+                    role.name,
+                  )),
+            );
+            if (drop.length) {
+              stripped[role.name] = drop;
+              await tx.rolePermission.deleteMany({
+                where: {
+                  roleId: role.id,
+                  permission: { key: { in: drop } },
+                },
+              });
+            }
+          }
+          if (!(STAFF_ROLES as readonly string[]).includes(role.name)) continue;
+          if ((ACTIVE_STAFF_ROLES as readonly string[]).includes(name)) {
+            const after = DEFAULT_ROLE_PERMISSIONS[name].filter((k) =>
+              idByKey.has(k),
+            );
+            changes[name] = {
+              before: role.permissions.map((p) => p.permission.key).sort(),
+              after: [...after].sort(),
+            };
+            await tx.rolePermission.deleteMany({ where: { roleId: role.id } });
+            await tx.rolePermission.createMany({
+              data: after.map((k) => ({
+                roleId: role.id,
+                permissionId: idByKey.get(k)!,
+              })),
+              skipDuplicates: true,
+            });
+            await tx.role.update({
+              where: { id: role.id },
+              data: { label: ROLE_LABELS[name], retiredAt: null },
+            });
+          } else if (!role.retiredAt) {
+            await tx.role.update({
+              where: { id: role.id },
+              data: { retiredAt: new Date(), label: ROLE_LABELS[name] },
+            });
+          }
+        }
+        // Attributed to the first active Owner so the entry is visible in the
+        // restaurant's audit log (entries are scoped through their user);
+        // metadata says the system made the change.
+        const owner = await tx.user.findFirst({
+          where: { restaurantId: r.id, role: { name: 'OWNER' } },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true },
+        });
+        await tx.auditLog.create({
+          data: {
+            userId: owner?.id ?? null,
+            action: 'roles.preset_applied',
+            entity: 'Restaurant',
+            entityId: r.id,
+            metadata: {
+              actor: 'system',
+              presetVersion: ROLE_PRESET_VERSION,
+              retired: RETIRED_STAFF_ROLES,
+              changes,
+              stripped,
+            },
+          },
+        });
+        await tx.restaurant.update({
+          where: { id: r.id },
+          data: { rolePresetVersion: ROLE_PRESET_VERSION },
+        });
+      });
+      this.logger.log(
+        `Applied RestroFlow role preset v${ROLE_PRESET_VERSION} to restaurant ${r.id}`,
+      );
+    }
+  }
+
+  /** Self-heal: the Owner role always holds the lock-out-protected permissions. */
+  private async ensureOwnerLocks(
+    allPermissions: { id: string; key: string }[],
+  ) {
+    const locked = allPermissions.filter((p) =>
+      (OWNER_LOCKED_PERMISSIONS as readonly string[]).includes(p.key),
+    );
+    const owners = await this.prisma.role.findMany({
+      where: { name: 'OWNER' },
+      include: { permissions: true },
+    });
+    for (const role of owners) {
+      const held = new Set(role.permissions.map((p) => p.permissionId));
+      const missing = locked.filter((p) => !held.has(p.id));
+      if (!missing.length) continue;
+      await this.prisma.rolePermission.createMany({
+        data: missing.map((p) => ({ roleId: role.id, permissionId: p.id })),
+        skipDuplicates: true,
+      });
+      this.logger.log(
+        `Restored ${missing.length} locked permission(s) on Owner role ${role.id}`,
+      );
     }
   }
 }

@@ -1,0 +1,271 @@
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  EMERGENCY_ELIGIBLE_PERMISSIONS,
+  MANAGER_TIER_PERMISSIONS,
+  OWNER_LOCKED_PERMISSIONS,
+  OWNER_RESERVED_PERMISSIONS,
+  PERMISSIONS,
+  permissionSatisfied,
+  type SessionUser,
+} from '@nodedr-restaurant/types';
+import {
+  assertMayGrantKeys,
+  assertRolePermissionsAllowed,
+  isTopAuthority,
+  mayManageRole,
+} from './privilege-ceiling';
+import {
+  effectivePermissions,
+  emergencyAccessView,
+} from '../auth/effective-permissions';
+
+const session = (roleName: string, permissions: string[]): SessionUser => ({
+  id: 'u',
+  restaurantId: 'r',
+  name: 'n',
+  roleId: 'x',
+  roleName,
+  permissions,
+});
+const role = (name: string, keys: readonly string[]) => ({
+  name,
+  permissions: keys.map((k) => ({ permission: { key: k } })),
+});
+const D = DEFAULT_ROLE_PERMISSIONS;
+const owner = session('OWNER', D.OWNER);
+const manager = session('RESTAURANT_MANAGER', D.RESTAURANT_MANAGER);
+const TEAM = ['CASHIER', 'WAITER', 'KITCHEN_STAFF'] as const;
+
+describe('RestroFlow default role permissions', () => {
+  it('every default key exists', () => {
+    const keys = new Set<string>(PERMISSIONS.map((p) => p.key));
+    for (const grants of Object.values(D)) {
+      for (const k of grants) expect(keys.has(k)).toBe(true);
+    }
+  });
+
+  it('the Owner holds no everyday operational permission', () => {
+    for (const k of [
+      'orders.create',
+      'orders.edit',
+      'orders.accept',
+      'orders.cancel',
+      'orders.view.all',
+      'bills.print',
+      'discounts.apply',
+      'refunds.process',
+      'kds.manage',
+      'tables.manage',
+      'table.session',
+      'reservations.manage',
+      'customers.manage',
+    ]) {
+      expect(permissionSatisfied(D.OWNER, k)).toBe(false);
+    }
+  });
+
+  it('the Owner holds every lock-out-protected permission', () => {
+    for (const k of OWNER_LOCKED_PERMISSIONS) expect(D.OWNER).toContain(k);
+  });
+
+  it('Owner-only permissions are held by no other active role', () => {
+    for (const r of ['RESTAURANT_MANAGER', ...TEAM] as const) {
+      for (const k of OWNER_RESERVED_PERMISSIONS) {
+        expect(D[r]).not.toContain(k);
+      }
+    }
+  });
+
+  it('no role is granted orders.delete (financial records are not deleted)', () => {
+    for (const grants of Object.values(D)) {
+      expect(grants).not.toContain('orders.delete');
+    }
+  });
+
+  it('only Owner and Manager can manage staff accounts', () => {
+    for (const r of TEAM) expect(D[r]).not.toContain('users.manage');
+    expect(D.RESTAURANT_MANAGER).toContain('users.manage');
+    expect(D.OWNER).toContain('users.manage');
+  });
+
+  it('Cashier (with accountant duties) has no owner-level financial reports or payroll', () => {
+    expect(permissionSatisfied(D.CASHIER, 'reports.financial.view')).toBe(
+      false,
+    );
+    expect(permissionSatisfied(D.CASHIER, 'payroll.manage')).toBe(false);
+    expect(permissionSatisfied(D.CASHIER, 'pettycash.manage')).toBe(true);
+  });
+
+  it('Manager has no P&L, payroll, roles or critical settings', () => {
+    for (const k of [
+      'reports.financial.view',
+      'payroll.manage',
+      'roles.manage',
+      'settings.manage',
+      'users.manage.managers',
+    ]) {
+      expect(permissionSatisfied(D.RESTAURANT_MANAGER, k)).toBe(false);
+    }
+  });
+
+  it('Waiters see only their own orders; Kitchen sees no prices, payments or customers', () => {
+    expect(D.WAITER).not.toContain('orders.view.all');
+    for (const k of [
+      'bills.print',
+      'customers.manage',
+      'orders.create',
+      'dashboard.sales.view',
+      'reports.access',
+    ]) {
+      expect(permissionSatisfied(D.KITCHEN_STAFF, k)).toBe(false);
+    }
+  });
+
+  it('emergency access never covers management, security or deletion', () => {
+    for (const k of [
+      ...OWNER_RESERVED_PERMISSIONS,
+      ...MANAGER_TIER_PERMISSIONS,
+      'orders.delete',
+      'discounts.unlimited',
+      'settings.manage',
+      'audit_log.view',
+    ]) {
+      expect(EMERGENCY_ELIGIBLE_PERMISSIONS as readonly string[]).not.toContain(
+        k,
+      );
+    }
+  });
+});
+
+describe('RestroFlow staff account hierarchy', () => {
+  it('Owner can manage Manager and team roles', () => {
+    expect(isTopAuthority(owner)).toBe(true);
+    expect(
+      mayManageRole(owner, role('RESTAURANT_MANAGER', D.RESTAURANT_MANAGER)),
+    ).toBe(true);
+    for (const r of TEAM)
+      expect(mayManageRole(owner, role(r, D[r]))).toBe(true);
+  });
+
+  it('Manager can manage Cashier, Waiter and Kitchen accounts', () => {
+    for (const r of TEAM) {
+      expect(mayManageRole(manager, role(r, D[r]))).toBe(true);
+    }
+  });
+
+  it('Manager cannot create or manage Owners or other Managers', () => {
+    expect(mayManageRole(manager, role('OWNER', D.OWNER))).toBe(false);
+    expect(
+      mayManageRole(manager, role('RESTAURANT_MANAGER', D.RESTAURANT_MANAGER)),
+    ).toBe(false);
+  });
+
+  it('Manager cannot grant permissions it does not hold', () => {
+    expect(() => assertMayGrantKeys(manager, ['payroll.manage'])).toThrow();
+  });
+
+  it('team roles cannot manage anyone', () => {
+    for (const r of TEAM) {
+      const actor = session(r, D[r]);
+      expect(isTopAuthority(actor)).toBe(false);
+    }
+  });
+});
+
+describe('role permission rules', () => {
+  it('Owner role must keep its locked permissions', () => {
+    expect(() =>
+      assertRolePermissionsAllowed(
+        'OWNER',
+        D.OWNER.filter((k) => k !== 'roles.manage'),
+      ),
+    ).toThrow(/must keep/);
+    expect(() => assertRolePermissionsAllowed('OWNER', D.OWNER)).not.toThrow();
+  });
+
+  it('Owner role cannot permanently take operational permissions', () => {
+    expect(() =>
+      assertRolePermissionsAllowed('OWNER', [...D.OWNER, 'orders.create']),
+    ).toThrow(/emergency access/);
+  });
+
+  it('Owner-only permissions cannot go on another role', () => {
+    expect(() =>
+      assertRolePermissionsAllowed('RESTAURANT_MANAGER', ['roles.manage']),
+    ).toThrow(/Only the Owner/);
+  });
+
+  it('only Owner and Manager roles may hold users.manage', () => {
+    expect(() =>
+      assertRolePermissionsAllowed('CASHIER', ['users.manage']),
+    ).toThrow(/Owner and Manager/);
+    expect(() =>
+      assertRolePermissionsAllowed('CUSTOM_SUPERVISOR', ['users.manage']),
+    ).toThrow(/Owner and Manager/);
+    expect(() =>
+      assertRolePermissionsAllowed('RESTAURANT_MANAGER', D.RESTAURANT_MANAGER),
+    ).not.toThrow();
+  });
+});
+
+describe('emergency access in effective permissions', () => {
+  const base = {
+    role: { permissions: D.OWNER.map((k) => ({ permission: { key: k } })) },
+  };
+  const now = new Date('2026-12-16T12:00:00Z');
+  const grant = (minutesLeft: number, keys: string[], ended = false) => ({
+    id: 'g',
+    permissions: keys,
+    expiresAt: new Date(now.getTime() + minutesLeft * 60_000),
+    endedAt: ended ? now : null,
+  });
+
+  it('adds the granted operational keys while live', () => {
+    const p = effectivePermissions(
+      { ...base, emergencyAccessGrants: [grant(30, ['orders.create'])] },
+      now,
+    );
+    expect(p).toContain('orders.create');
+    expect(
+      emergencyAccessView(
+        { emergencyAccessGrants: [grant(30, ['orders.create'])] },
+        now,
+      ),
+    ).toMatchObject({ id: 'g', permissions: ['orders.create'] });
+  });
+
+  it('adds nothing once expired or ended', () => {
+    for (const g of [
+      grant(-1, ['orders.create']),
+      grant(30, ['orders.create'], true),
+    ]) {
+      const p = effectivePermissions(
+        { ...base, emergencyAccessGrants: [g] },
+        now,
+      );
+      expect(p).not.toContain('orders.create');
+      expect(emergencyAccessView({ emergencyAccessGrants: [g] }, now)).toBe(
+        null,
+      );
+    }
+  });
+
+  it('ignores ineligible keys even if a stored row lists them', () => {
+    const p = effectivePermissions(
+      {
+        ...base,
+        emergencyAccessGrants: [
+          grant(30, ['orders.delete', 'discounts.unlimited', 'kds.manage']),
+        ],
+      },
+      now,
+    );
+    expect(p).toContain('kds.manage');
+    expect(p).not.toContain('orders.delete');
+    expect(p).not.toContain('discounts.unlimited');
+  });
+
+  it('is not applied when grants are not loaded (staff API keys)', () => {
+    expect(effectivePermissions(base, now)).not.toContain('orders.create');
+  });
+});
