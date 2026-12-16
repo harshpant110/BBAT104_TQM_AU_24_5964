@@ -490,5 +490,9 @@
   "site.takeawayText": "Ligue para pedir comida para viagem.",
   "site.veg": "Vegetariano",
   "site.viewMenu": "Ver cardápio",
-  "site.visit": "Onde estamos"
+  "site.visit": "Onde estamos",
+  "site.closedBanner": "Estamos temporariamente fechados até {date}.",
+  "site.closures": "Fechamentos temporários",
+  "site.closedFromTo": "De {from} a {to}",
+  "site.servedBetween": "Servido das {from} às {to}"
 }

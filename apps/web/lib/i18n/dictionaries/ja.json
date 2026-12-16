@@ -489,5 +489,9 @@
   "site.takeawayText": "テイクアウトのご注文はお電話でどうぞ。",
   "site.veg": "ベジタリアン",
   "site.viewMenu": "メニューを見る",
-  "site.visit": "アクセス"
+  "site.visit": "アクセス",
+  "site.closedBanner": "{date}まで臨時休業しています。",
+  "site.closures": "臨時休業",
+  "site.closedFromTo": "{from}〜{to}",
+  "site.servedBetween": "提供時間 {from}–{to}"
 }

@@ -489,5 +489,9 @@
   "site.takeawayText": "Rufen Sie uns an, um Essen zum Mitnehmen zu bestellen.",
   "site.veg": "Vegetarisch",
   "site.viewMenu": "Speisekarte ansehen",
-  "site.visit": "So finden Sie uns"
+  "site.visit": "So finden Sie uns",
+  "site.closedBanner": "Wir haben vorübergehend bis {date} geschlossen.",
+  "site.closures": "Vorübergehende Schließungen",
+  "site.closedFromTo": "{from} bis {to}",
+  "site.servedBetween": "Serviert {from}–{to}"
 }

@@ -490,5 +490,9 @@
   "site.takeawayText": "Appelez-nous pour commander à emporter.",
   "site.veg": "Végétarien",
   "site.viewMenu": "Voir la carte",
-  "site.visit": "Nous trouver"
+  "site.visit": "Nous trouver",
+  "site.closedBanner": "Nous sommes temporairement fermés jusqu'au {date}.",
+  "site.closures": "Fermetures temporaires",
+  "site.closedFromTo": "Du {from} au {to}",
+  "site.servedBetween": "Servi de {from} à {to}"
 }

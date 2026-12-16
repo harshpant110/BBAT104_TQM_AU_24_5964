@@ -489,5 +489,9 @@
   "site.takeawayText": "Позвоните нам, чтобы заказать еду навынос.",
   "site.veg": "Вегетарианское",
   "site.viewMenu": "Смотреть меню",
-  "site.visit": "Как нас найти"
+  "site.visit": "Как нас найти",
+  "site.closedBanner": "Мы временно закрыты до {date}.",
+  "site.closures": "Временное закрытие",
+  "site.closedFromTo": "С {from} по {to}",
+  "site.servedBetween": "Подаётся {from}–{to}"
 }

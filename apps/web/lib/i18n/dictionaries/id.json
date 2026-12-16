@@ -489,5 +489,9 @@
   "site.takeawayText": "Hubungi kami untuk memesan makanan bawa pulang.",
   "site.veg": "Vegetarian",
   "site.viewMenu": "Lihat menu",
-  "site.visit": "Temukan kami"
+  "site.visit": "Temukan kami",
+  "site.closedBanner": "Kami tutup sementara hingga {date}.",
+  "site.closures": "Penutupan sementara",
+  "site.closedFromTo": "{from} sampai {to}",
+  "site.servedBetween": "Disajikan {from}–{to}"
 }

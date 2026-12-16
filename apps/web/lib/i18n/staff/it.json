@@ -3951,7 +3951,6 @@
   "Add date": "Aggiungi data",
   "Food photographs": "Foto dei piatti",
   "Restaurant gallery": "Galleria del ristorante",
-  "JPEG, PNG, WebP or GIF, up to 5 MB each. Hidden photos stay here but are not shown on the website.": "JPEG, PNG, WebP o GIF, fino a 5 MB ciascuna. Le foto nascoste restano qui ma non compaiono sul sito.",
   "No photos yet.": "Ancora nessuna foto.",
   "Caption": "Didascalia",
   "Shown on website": "Visibile sul sito",
@@ -3959,5 +3958,15 @@
   "Move later": "Sposta dopo",
   "Delete photo": "Elimina foto",
   "Photo added": "Foto aggiunta",
-  "Based on OrderRestro by Raktim Ranjit (AGPL-3.0)": "Basato su OrderRestro di Raktim Ranjit (AGPL-3.0)"
+  "Based on OrderRestro by Raktim Ranjit (AGPL-3.0)": "Basato su OrderRestro di Raktim Ranjit (AGPL-3.0)",
+  "Choose the first and last day.": "Scegli il primo e l'ultimo giorno.",
+  "The last day must be on or after the first day.": "L'ultimo giorno deve essere uguale o successivo al primo.",
+  "Temporary closures": "Chiusure temporanee",
+  "Close for several days in a row, for example for renovation or a staff holiday. The website shows the restaurant as closed on those days.": "Chiudi per più giorni consecutivi, ad esempio per lavori o ferie del personale. Il sito web mostra il ristorante chiuso in quei giorni.",
+  "No temporary closures.": "Nessuna chiusura temporanea.",
+  "Remove closure": "Rimuovi chiusura",
+  "First day": "Primo giorno",
+  "Last day": "Ultimo giorno",
+  "Add closure": "Aggiungi chiusura",
+  "JPEG, PNG, WebP or GIF, up to 5 MB and at least 200 × 200 pixels. Photos are resized and camera details such as location are removed. Hidden photos stay here but are not shown on the website.": "JPEG, PNG, WebP o GIF, fino a 5 MB e di almeno 200 × 200 pixel. Le foto vengono ridimensionate e i dati della fotocamera, come la posizione, vengono rimossi. Le foto nascoste restano qui ma non compaiono sul sito web."
 }

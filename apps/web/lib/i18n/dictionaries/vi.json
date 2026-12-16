@@ -489,5 +489,9 @@
   "site.takeawayText": "Hãy gọi cho chúng tôi để đặt món mang đi.",
   "site.veg": "Món chay",
   "site.viewMenu": "Xem thực đơn",
-  "site.visit": "Tìm chúng tôi"
+  "site.visit": "Tìm chúng tôi",
+  "site.closedBanner": "Chúng tôi tạm đóng cửa đến {date}.",
+  "site.closures": "Tạm đóng cửa",
+  "site.closedFromTo": "Từ {from} đến {to}",
+  "site.servedBetween": "Phục vụ {from}–{to}"
 }

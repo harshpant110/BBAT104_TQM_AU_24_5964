@@ -489,5 +489,9 @@
   "site.takeawayText": "Call us to order food to take away.",
   "site.veg": "Vegetarian",
   "site.viewMenu": "View menu",
-  "site.visit": "Find us"
+  "site.visit": "Find us",
+  "site.closedBanner": "We are temporarily closed until {date}.",
+  "site.closures": "Temporary closures",
+  "site.closedFromTo": "{from} to {to}",
+  "site.servedBetween": "Served {from}–{to}"
 }

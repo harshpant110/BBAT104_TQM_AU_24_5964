@@ -489,5 +489,9 @@
   "site.takeawayText": "Paket sipariş için bizi arayın.",
   "site.veg": "Vejetaryen",
   "site.viewMenu": "Menüyü gör",
-  "site.visit": "Bizi bulun"
+  "site.visit": "Bizi bulun",
+  "site.closedBanner": "{date} tarihine kadar geçici olarak kapalıyız.",
+  "site.closures": "Geçici kapanışlar",
+  "site.closedFromTo": "{from} - {to}",
+  "site.servedBetween": "Servis saatleri {from}–{to}"
 }

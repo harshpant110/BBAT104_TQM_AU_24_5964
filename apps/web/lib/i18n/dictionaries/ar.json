@@ -489,5 +489,9 @@
   "site.takeawayText": "اتصل بنا لطلب طعام خارجي.",
   "site.veg": "نباتي",
   "site.viewMenu": "عرض القائمة",
-  "site.visit": "موقعنا"
+  "site.visit": "موقعنا",
+  "site.closedBanner": "نحن مغلقون مؤقتًا حتى {date}.",
+  "site.closures": "إغلاقات مؤقتة",
+  "site.closedFromTo": "من {from} إلى {to}",
+  "site.servedBetween": "يُقدَّم من {from} إلى {to}"
 }

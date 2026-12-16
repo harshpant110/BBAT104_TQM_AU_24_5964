@@ -489,5 +489,9 @@
   "site.takeawayText": "பார்சல் ஆர்டருக்கு எங்களை அழைக்கவும்.",
   "site.veg": "சைவம்",
   "site.viewMenu": "மெனுவைப் பார்க்கவும்",
-  "site.visit": "எங்களைக் கண்டறியவும்"
+  "site.visit": "எங்களைக் கண்டறியவும்",
+  "site.closedBanner": "{date} வரை தற்காலிகமாக மூடப்பட்டுள்ளோம்.",
+  "site.closures": "தற்காலிக மூடல்கள்",
+  "site.closedFromTo": "{from} முதல் {to} வரை",
+  "site.servedBetween": "{from}–{to} வரை பரிமாறப்படும்"
 }

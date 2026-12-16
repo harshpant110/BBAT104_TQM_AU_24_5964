@@ -9,6 +9,7 @@ import { UploadImage } from "@/components/ui/upload-image";
 import { formatCurrency } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
+import { addressLines, currentClosure, directionsUrl as buildDirectionsUrl, gridSrc, hasHours, telHref, todayIn, upcomingClosures, weeklyRows } from "@/lib/restaurant-website";
 import { usePublicMenu, usePublicRestaurant } from "./use-public-restaurant";
 
 const SOCIAL_NAMES: Record<string, string> = {
@@ -44,14 +45,20 @@ export function RestaurantWebsite() {
       </div>
     );
   }
-  const r = restaurant.data;
+  return <RestaurantWebsiteView r={restaurant.data} menu={menu.data} menuLoading={menu.isLoading} />;
+}
+
+/** The website for given data: no fetching, so it renders the same in the app and in tests. */
+export function RestaurantWebsiteView({ r, menu, menuLoading = false }: { r: PublicRestaurant; menu?: { currency: string; categories: PublicMenuCategory[] }; menuLoading?: boolean }) {
+  const { t } = useI18n();
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
       <SiteHeader r={r} />
+      <ClosureBanner r={r} />
       <main id="main-content">
         <Hero r={r} />
         <About r={r} />
-        <MenuSection data={menu.data} loading={menu.isLoading} />
+        <MenuSection data={menu} loading={menuLoading} />
         <Photos title={t("site.food")} photos={r.foodPhotos} id="food" />
         <Photos title={t("site.gallery")} photos={r.gallery} id="gallery" />
         <HoursAndVisit r={r} />
@@ -94,6 +101,19 @@ function SiteHeader({ r }: { r: PublicRestaurant }) {
         </div>
       </div>
     </header>
+  );
+}
+
+function ClosureBanner({ r }: { r: PublicRestaurant }) {
+  const { t, locale } = useI18n();
+  const closure = currentClosure(r.closures, todayIn(r.timezone));
+  if (!closure) return null;
+  const fmt = new Intl.DateTimeFormat(LOCALE_TAGS[locale], { day: "numeric", month: "long", timeZone: "UTC" });
+  return (
+    <div role="status" className="bg-amber-100 px-6 py-3 text-center text-sm font-medium text-amber-950">
+      {t("site.closedBanner", { date: fmt.format(new Date(`${closure.endsOn}T00:00:00Z`)) })}
+      {closure.note ? ` · ${closure.note}` : ""}
+    </div>
   );
 }
 
@@ -186,7 +206,7 @@ function MenuSection({ data, loading }: { data?: { currency: string; categories:
                     {c.items.map((i) => (
                       <li key={i.id} className="flex gap-4">
                         {i.imageUrl && (
-                          <UploadImage src={i.imageUrl} width={112} height={112} alt={i.name} className="h-28 w-28 shrink-0 rounded-xl object-cover" />
+                          <UploadImage src={i.thumbnailUrl ?? i.imageUrl} width={112} height={112} alt={i.name} className="h-28 w-28 shrink-0 rounded-xl object-cover" />
                         )}
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
                           <div className="flex items-baseline justify-between gap-3">
@@ -201,6 +221,9 @@ function MenuSection({ data, loading }: { data?: { currency: string; categories:
                             <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(i.price, data.currency, tag)}</span>
                           </div>
                           {i.description && <p className="text-sm text-stone-600">{i.description}</p>}
+                          {i.availableFrom && i.availableTo && (
+                            <p className="text-xs text-stone-500">{t("site.servedBetween", { from: i.availableFrom, to: i.availableTo })}</p>
+                          )}
                         </div>
                       </li>
                     ))}
@@ -228,7 +251,7 @@ function Photos({ title, photos, id }: { title: string; photos: PublicPhoto[]; i
           {photos.map((p) => (
             <li key={p.id}>
               <figure className="overflow-hidden rounded-xl bg-stone-200">
-                <UploadImage src={p.url} width={600} height={450} sizes="(min-width: 768px) 33vw, 50vw" alt={p.altText ?? p.caption ?? ""} className="aspect-[4/3] h-auto w-full object-cover" />
+                <UploadImage src={gridSrc(p)} width={600} height={450} sizes="(min-width: 768px) 33vw, 50vw" alt={p.altText ?? p.caption ?? ""} className="aspect-[4/3] h-auto w-full object-cover" />
                 {p.caption && <figcaption className="bg-white px-3 py-2 text-sm text-stone-600">{p.caption}</figcaption>}
               </figure>
             </li>
@@ -244,41 +267,47 @@ function weekdayNames(tag: string): string[] {
   return Array.from({ length: 7 }, (_, i) => fmt.format(new Date(Date.UTC(2023, 0, 1 + i))));
 }
 
-function addressLines(r: PublicRestaurant): string[] {
-  const a = r.address;
-  const cityLine = [a.postalCode, a.city].filter(Boolean).join(" ");
-  return [a.line1, a.line2, [cityLine, a.region].filter(Boolean).join(", "), a.country].filter((x): x is string => !!x);
-}
-
 function HoursAndVisit({ r }: { r: PublicRestaurant }) {
   const { t, locale } = useI18n();
   const tag = LOCALE_TAGS[locale];
   const days = weekdayNames(tag);
-  const order = [1, 2, 3, 4, 5, 6, 0];
   const lines = addressLines(r);
-  const mapsQuery = r.location ? `${r.location.latitude},${r.location.longitude}` : lines.join(", ");
-  const directionsUrl = mapsQuery ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(mapsQuery)}` : null;
+  const directionsUrl = buildDirectionsUrl(r);
+  const today = todayIn(r.timezone);
+  const closures = [currentClosure(r.closures, today), ...upcomingClosures(r.closures, today)].filter((c) => c !== null);
   const dateFmt = new Intl.DateTimeFormat(tag, { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" });
   return (
     <section id="visit" className="scroll-mt-20 bg-stone-900 py-20 text-stone-100">
       <div className="mx-auto grid max-w-6xl gap-12 px-6 md:grid-cols-2">
         <div>
           <h2 className="flex items-center gap-2 text-3xl font-semibold tracking-tight"><Clock className="h-6 w-6" aria-hidden /> {t("site.hours")}</h2>
-          {r.openingHours.length === 0 && r.specialHours.length === 0 ? (
+          {!hasHours(r) ? (
             <p className="mt-6 text-stone-400">{t("site.hoursEmpty")}</p>
           ) : (
             <>
               <dl className="mt-6 divide-y divide-stone-700">
-                {order.map((d) => {
-                  const ps = r.openingHours.filter((p) => p.dayOfWeek === d);
-                  return (
-                    <div key={d} className="flex justify-between gap-4 py-2">
-                      <dt className="text-stone-300">{days[d]}</dt>
-                      <dd className="text-right tabular-nums">{ps.length ? ps.map((p) => `${p.opensAt}–${p.closesAt}`).join(", ") : t("site.closed")}</dd>
-                    </div>
-                  );
-                })}
+                {weeklyRows(r.openingHours).map((row) => (
+                  <div key={row.dayOfWeek} className="flex justify-between gap-4 py-2">
+                    <dt className="text-stone-300">{days[row.dayOfWeek]}</dt>
+                    <dd className="text-right tabular-nums">{row.periods.length ? row.periods.join(", ") : t("site.closed")}</dd>
+                  </div>
+                ))}
               </dl>
+              {closures.length > 0 && (
+                <div className="mt-6">
+                  <h3 className="font-semibold text-amber-400">{t("site.closures")}</h3>
+                  <ul className="mt-2 space-y-1 text-sm">
+                    {closures.map((c) => (
+                      <li key={c.startsOn}>
+                        {c.startsOn === c.endsOn
+                          ? dateFmt.format(new Date(`${c.startsOn}T00:00:00Z`))
+                          : t("site.closedFromTo", { from: dateFmt.format(new Date(`${c.startsOn}T00:00:00Z`)), to: dateFmt.format(new Date(`${c.endsOn}T00:00:00Z`)) })}
+                        {c.note ? ` · ${c.note}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {r.specialHours.length > 0 && (
                 <div className="mt-6">
                   <h3 className="font-semibold text-amber-400">{t("site.specialHours")}</h3>
@@ -317,7 +346,7 @@ function HoursAndVisit({ r }: { r: PublicRestaurant }) {
 
 function ReserveAndTakeaway({ r }: { r: PublicRestaurant }) {
   const { t } = useI18n();
-  const call = r.phone ? `tel:${r.phone.replace(/[^+0-9]/g, "")}` : null;
+  const call = telHref(r.phone);
   const card = (icon: React.ReactNode, title: string, note: string | null, fallback: string) => (
     <div className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-6">
       <h3 className="flex items-center gap-2 text-xl font-semibold">{icon} {title}</h3>
@@ -350,7 +379,7 @@ function Contact({ r }: { r: PublicRestaurant }) {
           ) : (
             <ul className="mt-6 space-y-3 text-lg">
               {r.phone && (
-                <li><a href={`tel:${r.phone.replace(/[^+0-9]/g, "")}`} className="inline-flex items-center gap-3 hover:underline"><Phone className="h-5 w-5 text-amber-600" aria-hidden /> {r.phone}</a></li>
+                <li><a href={telHref(r.phone) ?? undefined} className="inline-flex items-center gap-3 hover:underline"><Phone className="h-5 w-5 text-amber-600" aria-hidden /> {r.phone}</a></li>
               )}
               {r.email && (
                 <li><a href={`mailto:${r.email}`} className="inline-flex items-center gap-3 hover:underline"><Mail className="h-5 w-5 text-amber-600" aria-hidden /> {r.email}</a></li>

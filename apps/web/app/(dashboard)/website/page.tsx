@@ -22,6 +22,8 @@ import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import {
   useAddPhoto,
   useDeletePhoto,
+  useAddClosure,
+  useDeleteClosure,
   useDeleteSpecialHours,
   useRestaurantProfile,
   useSaveHours,
@@ -84,6 +86,7 @@ export default function WebsitePage() {
           <ContentCard key={`c-${dataUpdatedAt}`} data={data} />
           <HoursCard key={`h-${dataUpdatedAt}`} data={data} />
           <SpecialHoursCard data={data} />
+          <ClosuresCard data={data} />
           <PhotosCard data={data} kind="FOOD" />
           <PhotosCard data={data} kind="GALLERY" />
         </>
@@ -401,6 +404,55 @@ function SpecialHoursCard({ data }: { data: RestaurantProfileView }) {
   );
 }
 
+function ClosuresCard({ data }: { data: RestaurantProfileView }) {
+  const { t } = useI18n();
+  const fail = useFail();
+  const add = useAddClosure();
+  const remove = useDeleteClosure();
+  const [startsOn, setStartsOn] = useState("");
+  const [endsOn, setEndsOn] = useState("");
+  const [note, setNote] = useState("");
+  const submit = () => {
+    if (!startsOn || !endsOn) return toast.error(t("Choose the first and last day."));
+    if (endsOn < startsOn) return toast.error(t("The last day must be on or after the first day."));
+    add.mutate(
+      { startsOn, endsOn, note },
+      { onSuccess: () => { toast.success(t("Saved")); setStartsOn(""); setEndsOn(""); setNote(""); }, onError: fail },
+    );
+  };
+  return (
+    <Section title={t("Temporary closures")} hint={t("Close for several days in a row, for example for renovation or a staff holiday. The website shows the restaurant as closed on those days.")}>
+      {data.closures.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("No temporary closures.")}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {data.closures.map((c) => (
+            <li key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm">
+              <span>
+                <span className="font-medium">{c.startsOn === c.endsOn ? c.startsOn : `${c.startsOn} – ${c.endsOn}`}</span>
+                {c.note ? ` · ${c.note}` : ""}
+              </span>
+              <Button type="button" variant="ghost" size="icon" aria-label={t("Remove closure")} onClick={() => remove.mutate(c.id, { onError: fail })}>
+                <Trash2 className="h-4 w-4" aria-hidden />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
+        <Field id="cl-from" label={t("First day")}><Input id="cl-from" type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} /></Field>
+        <Field id="cl-to" label={t("Last day")}><Input id="cl-to" type="date" value={endsOn} min={startsOn || undefined} onChange={(e) => setEndsOn(e.target.value)} /></Field>
+        <Field id="cl-note" label={t("Note for guests")}><Input id="cl-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} /></Field>
+      </div>
+      <div>
+        <Button type="button" variant="outline" onClick={submit} disabled={add.isPending}>
+          <Plus className="h-4 w-4" aria-hidden /> {t("Add closure")}
+        </Button>
+      </div>
+    </Section>
+  );
+}
+
 function PhotosCard({ data, kind }: { data: RestaurantProfileView; kind: "FOOD" | "GALLERY" }) {
   const { t } = useI18n();
   const fail = useFail();
@@ -419,7 +471,7 @@ function PhotosCard({ data, kind }: { data: RestaurantProfileView; kind: "FOOD" 
   return (
     <Section
       title={kind === "FOOD" ? t("Food photographs") : t("Restaurant gallery")}
-      hint={t("JPEG, PNG, WebP or GIF, up to 5 MB each. Hidden photos stay here but are not shown on the website.")}
+      hint={t("JPEG, PNG, WebP or GIF, up to 5 MB and at least 200 × 200 pixels. Photos are resized and camera details such as location are removed. Hidden photos stay here but are not shown on the website.")}
     >
       {photos.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("No photos yet.")}</p>
@@ -427,7 +479,7 @@ function PhotosCard({ data, kind }: { data: RestaurantProfileView; kind: "FOOD" 
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {photos.map((p, i) => (
             <li key={p.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-              <UploadImage src={p.url} width={320} height={200} alt={p.altText ?? p.caption ?? ""} className="h-40 w-full rounded-md object-cover" />
+              <UploadImage src={p.thumbnailUrl ?? p.url} width={320} height={200} alt={p.altText ?? p.caption ?? ""} className="h-40 w-full rounded-md object-cover" />
               <Input
                 aria-label={t("Caption")}
                 placeholder={t("Caption")}

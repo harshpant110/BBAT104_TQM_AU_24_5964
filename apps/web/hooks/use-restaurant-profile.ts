@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  ClosureDto,
   OpeningHoursDto,
   OpeningPeriod,
   PhotoUpdateDto,
@@ -16,6 +17,7 @@ export interface RestaurantPhoto {
   id: string;
   kind: "FOOD" | "GALLERY";
   url: string;
+  thumbnailUrl: string | null;
   caption: string | null;
   altText: string | null;
   sortOrder: number;
@@ -48,6 +50,7 @@ export interface RestaurantProfileView {
   } | null;
   openingHours: OpeningPeriod[];
   specialHours: { id: string; date: string; closed: boolean; opensAt: string | null; closesAt: string | null; note: string | null }[];
+  closures: { id: string; startsOn: string; endsOn: string; note: string | null }[];
   photos: RestaurantPhoto[];
 }
 
@@ -83,6 +86,10 @@ export const useSetSpecialHours = () =>
   useProfileMutation((dto: SpecialHoursDto) => api.post("/restaurant-profile/special-hours", dto));
 export const useDeleteSpecialHours = () =>
   useProfileMutation((id: string) => api.delete(`/restaurant-profile/special-hours/${id}`));
+export const useAddClosure = () =>
+  useProfileMutation((dto: ClosureDto) => api.post("/restaurant-profile/closures", dto));
+export const useDeleteClosure = () =>
+  useProfileMutation((id: string) => api.delete(`/restaurant-profile/closures/${id}`));
 export const useAddPhoto = () =>
   useProfileMutation(({ kind, file }: { kind: "FOOD" | "GALLERY"; file: File }) =>
     api.upload(`/restaurant-profile/photos?kind=${kind}`, file),

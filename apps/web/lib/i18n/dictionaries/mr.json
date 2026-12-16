@@ -489,5 +489,9 @@
   "site.takeawayText": "टेकअवे ऑर्डरसाठी आम्हाला कॉल करा.",
   "site.veg": "शाकाहारी",
   "site.viewMenu": "मेनू पहा",
-  "site.visit": "आम्हाला शोधा"
+  "site.visit": "आम्हाला शोधा",
+  "site.closedBanner": "आम्ही {date} पर्यंत तात्पुरते बंद आहोत.",
+  "site.closures": "तात्पुरती बंदी",
+  "site.closedFromTo": "{from} ते {to}",
+  "site.servedBetween": "{from}–{to} दरम्यान दिले जाते"
 }

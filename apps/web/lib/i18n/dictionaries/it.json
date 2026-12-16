@@ -489,5 +489,9 @@
   "site.takeawayText": "Chiamaci per ordinare da asporto.",
   "site.veg": "Vegetariano",
   "site.viewMenu": "Vedi il menù",
-  "site.visit": "Dove siamo"
+  "site.visit": "Dove siamo",
+  "site.closedBanner": "Siamo temporaneamente chiusi fino al {date}.",
+  "site.closures": "Chiusure temporanee",
+  "site.closedFromTo": "Dal {from} al {to}",
+  "site.servedBetween": "Servito dalle {from} alle {to}"
 }

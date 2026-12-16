@@ -489,5 +489,9 @@
   "site.takeawayText": "ٹیک اوے آرڈر کے لیے ہمیں کال کریں۔",
   "site.veg": "سبزی خور",
   "site.viewMenu": "مینو دیکھیں",
-  "site.visit": "ہمیں تلاش کریں"
+  "site.visit": "ہمیں تلاش کریں",
+  "site.closedBanner": "ہم {date} تک عارضی طور پر بند ہیں۔",
+  "site.closures": "عارضی بندش",
+  "site.closedFromTo": "{from} سے {to} تک",
+  "site.servedBetween": "{from}–{to} کے درمیان پیش کیا جاتا ہے"
 }

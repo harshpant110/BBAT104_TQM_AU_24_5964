@@ -489,5 +489,9 @@
   "site.takeawayText": "포장 주문은 전화로 문의해 주세요.",
   "site.veg": "채식",
   "site.viewMenu": "메뉴 보기",
-  "site.visit": "찾아오시는 길"
+  "site.visit": "찾아오시는 길",
+  "site.closedBanner": "{date}까지 임시 휴업합니다.",
+  "site.closures": "임시 휴업",
+  "site.closedFromTo": "{from}부터 {to}까지",
+  "site.servedBetween": "제공 시간 {from}–{to}"
 }

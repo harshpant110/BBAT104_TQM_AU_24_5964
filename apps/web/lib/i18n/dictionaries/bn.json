@@ -489,5 +489,9 @@
   "site.takeawayText": "টেকঅ্যাওয়ে অর্ডার করতে আমাদের কল করুন।",
   "site.veg": "নিরামিষ",
   "site.viewMenu": "মেনু দেখুন",
-  "site.visit": "আমাদের খুঁজুন"
+  "site.visit": "আমাদের খুঁজুন",
+  "site.closedBanner": "আমরা {date} পর্যন্ত সাময়িকভাবে বন্ধ।",
+  "site.closures": "সাময়িক বন্ধ",
+  "site.closedFromTo": "{from} থেকে {to}",
+  "site.servedBetween": "{from}–{to} পর্যন্ত পরিবেশন করা হয়"
 }

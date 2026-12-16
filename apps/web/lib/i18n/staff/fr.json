@@ -3951,7 +3951,6 @@
   "Add date": "Ajouter une date",
   "Food photographs": "Photos des plats",
   "Restaurant gallery": "Galerie du restaurant",
-  "JPEG, PNG, WebP or GIF, up to 5 MB each. Hidden photos stay here but are not shown on the website.": "JPEG, PNG, WebP ou GIF, 5 Mo maximum chacune. Les photos masquées restent ici mais ne sont pas affichées sur le site.",
   "No photos yet.": "Pas encore de photos.",
   "Caption": "Légende",
   "Shown on website": "Visible sur le site",
@@ -3959,5 +3958,15 @@
   "Move later": "Déplacer après",
   "Delete photo": "Supprimer la photo",
   "Photo added": "Photo ajoutée",
-  "Based on OrderRestro by Raktim Ranjit (AGPL-3.0)": "Basé sur OrderRestro de Raktim Ranjit (AGPL-3.0)"
+  "Based on OrderRestro by Raktim Ranjit (AGPL-3.0)": "Basé sur OrderRestro de Raktim Ranjit (AGPL-3.0)",
+  "Choose the first and last day.": "Choisissez le premier et le dernier jour.",
+  "The last day must be on or after the first day.": "Le dernier jour doit être identique ou postérieur au premier.",
+  "Temporary closures": "Fermetures temporaires",
+  "Close for several days in a row, for example for renovation or a staff holiday. The website shows the restaurant as closed on those days.": "Fermez plusieurs jours d'affilée, par exemple pour des travaux ou les congés du personnel. Le site web affiche le restaurant fermé ces jours-là.",
+  "No temporary closures.": "Aucune fermeture temporaire.",
+  "Remove closure": "Supprimer la fermeture",
+  "First day": "Premier jour",
+  "Last day": "Dernier jour",
+  "Add closure": "Ajouter une fermeture",
+  "JPEG, PNG, WebP or GIF, up to 5 MB and at least 200 × 200 pixels. Photos are resized and camera details such as location are removed. Hidden photos stay here but are not shown on the website.": "JPEG, PNG, WebP ou GIF, 5 Mo maximum et au moins 200 × 200 pixels. Les photos sont redimensionnées et les données de l'appareil, comme la position, sont supprimées. Les photos masquées restent ici mais n'apparaissent pas sur le site web."
 }
