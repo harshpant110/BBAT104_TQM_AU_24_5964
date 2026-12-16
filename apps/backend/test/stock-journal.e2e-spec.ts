@@ -10,6 +10,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { createStaff } from './restroflow-fixtures';
+import sharp from 'sharp';
 
 const run = process.env.JOURNAL_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -706,15 +707,18 @@ run('Stock journal, production and waste (e2e)', () => {
   });
 
   it('an optional waste photo is stored with the entry; a non-upload path is refused', async () => {
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-      'base64',
-    );
+    // RestroFlow: waste photos are internal files (staff-only path), and the
+    // upload must be a real picture of at least 64x64 pixels.
+    const png = await sharp({
+      create: { width: 200, height: 200, channels: 3, background: '#888' },
+    })
+      .png()
+      .toBuffer();
     const up = await owner
       .post(`/api/v1/inventory/waste/photo${q}`)
       .attach('file', png, { filename: 'bin.png', contentType: 'image/png' })
       .expect(201);
-    expect(up.body.url).toMatch(/^\/api\/uploads\//);
+    expect(up.body.url).toMatch(/^\/api\/v1\/internal-files\//);
     const w = await owner
       .post(`/api/v1/inventory/waste/entries${q}`)
       .send({

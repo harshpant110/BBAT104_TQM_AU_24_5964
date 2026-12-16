@@ -22,10 +22,11 @@ import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { BranchAccessService } from '../../common/services/branch-access.service';
+import { imageUploadOptions } from '../../common/upload/image-upload.config';
 import {
-  assertValidImageSignature,
-  imageUploadOptions,
-} from '../../common/upload/image-upload.config';
+  IMAGE_PRESETS,
+  processUploadedImage,
+} from '../../common/upload/image-processing';
 import { SettingsService } from './settings.service';
 
 @ApiTags('settings')
@@ -73,15 +74,14 @@ export class SettingsController {
   @Auth('settings.manage')
   @Post('restaurant/logo')
   @UseInterceptors(FileInterceptor('file', imageUploadOptions))
-  uploadRestaurantLogo(@UploadedFile() file?: Express.Multer.File) {
+  async uploadRestaurantLogo(@UploadedFile() file?: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
-    // See menu.controller.ts's uploadItemImage — same rationale for
-    // checking the bytes on disk before this URL is saved and served back
-    // publicly as the restaurant's branding.
-    assertValidImageSignature(file.path);
-    return { url: `/api/uploads/${file.filename}` };
+    // See menu.controller.ts's uploadItemImage: same pipeline (real bytes,
+    // dimensions, metadata stripped), stored as PNG to keep transparency.
+    const img = await processUploadedImage(file, IMAGE_PRESETS.logo);
+    return { url: img.url };
   }
 
   @Auth('settings.manage')

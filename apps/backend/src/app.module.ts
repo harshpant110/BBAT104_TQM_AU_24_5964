@@ -38,6 +38,7 @@ import { GiftCardsModule } from './modules/gift-cards/gift-cards.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { RestaurantProfileModule } from './modules/restaurant-profile/restaurant-profile.module';
+import { InternalFilesModule } from './modules/internal-files/internal-files.module';
 import { SyncModule } from './sync/sync.module';
 import { UsersModule } from './modules/users/users.module';
 import { PermissionsModule } from './permissions/permissions.module';
@@ -96,6 +97,7 @@ import { AllergensModule } from './modules/allergens/allergens.module';
     InventoryModule,
     SettingsModule,
     RestaurantProfileModule,
+    InternalFilesModule,
     SyncModule,
     VerifactuModule,
     AiModule,
