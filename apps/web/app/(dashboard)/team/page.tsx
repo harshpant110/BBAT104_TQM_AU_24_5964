@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBranch } from "@/hooks/use-branch";
+import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import {
   useHrActions,
   useLeave,
@@ -369,10 +370,14 @@ function TeamView() {
   const { t: translate } = useI18n();
   const { branchId } = useBranch();
   const params = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => {
+  const { data: me } = useCurrentUser();
+  // Payroll and pay rates are Owner-level (payroll.manage); schedules, leave and performance stay with staff.manage.
+  const visible = TABS.filter((x) => x !== "payroll" || hasPermission(me?.user, "payroll.manage"));
+  const [picked, setTab] = useState<Tab>(() => {
     const t = params.get("tab");
     return TABS.find((x) => x === t) ?? "schedule";
   });
+  const tab: Tab = visible.includes(picked) ? picked : "schedule";
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -380,7 +385,7 @@ function TeamView() {
         <p className="text-sm text-muted-foreground">{translate("Schedules, leave, payroll and performance")}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
+        {visible.map((t) => (
           <button
             key={t}
             type="button"

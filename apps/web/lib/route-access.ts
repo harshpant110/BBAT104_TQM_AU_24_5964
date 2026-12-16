@@ -30,3 +30,19 @@ export function canOpen(pathname: string, held: readonly string[], routes: reado
 export function firstAllowedHref(held: readonly string[], routes: readonly GatedRoute[]): string | undefined {
   return routes.find((r) => !r.permission || permissionSatisfied(held, r.permission))?.href;
 }
+
+/**
+ * RestroFlow role-based landing page, decided by permissions (not role names):
+ * the business or sales dashboard for those who may see it (Owner, Manager,
+ * Cashier), the POS for order-takers (Waiter), the Kitchen Display for the
+ * kitchen, otherwise the first screen the person may open.
+ */
+const LANDING_PREFERENCE = ["/dashboard", "/pos", "/kds", "/my-deliveries"] as const;
+
+export function landingHref(held: readonly string[], routes: readonly GatedRoute[]): string | undefined {
+  for (const href of LANDING_PREFERENCE) {
+    const route = routes.find((r) => r.href === href);
+    if (route && (!route.permission || permissionSatisfied(held, route.permission))) return href;
+  }
+  return firstAllowedHref(held, routes);
+}

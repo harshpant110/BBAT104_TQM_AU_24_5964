@@ -34,6 +34,7 @@ import { BalanceSheetTab, BankTab, BudgetsTab } from "@/components/accounting/fi
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 const TABS = ["expenses", "petty cash", "cash close", "profit & loss", "balance sheet", "budgets", "bank", "gst", "branches"] as const;
+const FINANCIAL_TABS: ReadonlySet<string> = new Set(["profit & loss", "balance sheet", "budgets", "bank", "branches"]);
 type Tab = (typeof TABS)[number];
 
 function monthRange() {
@@ -413,8 +414,15 @@ export default function AccountingPage() {
   const [tab, setTab] = useState<Tab>("expenses");
   const { data: me } = useCurrentUser();
   // Someone who may only submit expenses sees just that tab; the rest of accounting needs accounting.manage.
+  // P&L, balance sheet, budgets, bank and branch comparison are Owner-level financial reports (reports.financial.view).
   const visible = TABS.filter((t) =>
-    t === "expenses" ? true : t === "petty cash" ? hasPermission(me?.user, "pettycash.manage") : hasPermission(me?.user, "accounting.manage"),
+    t === "expenses"
+      ? true
+      : t === "petty cash"
+        ? hasPermission(me?.user, "pettycash.manage")
+        : FINANCIAL_TABS.has(t)
+          ? hasPermission(me?.user, "accounting.manage") && hasPermission(me?.user, "reports.financial.view")
+          : hasPermission(me?.user, "accounting.manage"),
   );
   return (
     <div className="flex flex-col gap-6">

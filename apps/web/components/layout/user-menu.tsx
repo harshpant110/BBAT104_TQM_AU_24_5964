@@ -3,7 +3,7 @@
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import type { SessionUser } from "@nodedr-restaurant/types";
-import { LogOut, Moon, Server, Sun, Trash2 } from "lucide-react";
+import { KeyRound, LogOut, Moon, Server, ShieldAlert, Sun, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
@@ -16,8 +16,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ChangePasswordDialog } from "@/components/layout/change-password-dialog";
 import { DeleteAccountDialog } from "@/components/layout/delete-account-dialog";
-import { useLogout } from "@/hooks/use-auth";
+import { EmergencyAccessDialog } from "@/components/layout/emergency-access-dialog";
+import { hasPermission, useLogout } from "@/hooks/use-auth";
 import { changeServer, isNativeApp } from "@/lib/native";
 
 function initials(name?: string) {
@@ -37,6 +39,9 @@ export function UserMenu({ user }: { user?: SessionUser }) {
   const logout = useLogout();
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [emergency, setEmergency] = useState(false);
+  const mayUseEmergency = hasPermission(user, "emergency.activate");
 
   return (
     <div className="flex items-center gap-2">
@@ -65,6 +70,16 @@ export function UserMenu({ user }: { user?: SessionUser }) {
             <p className="text-xs font-normal text-muted-foreground">{fmt.role(user?.roleName)}</p>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => setChangingPassword(true)}>
+            <KeyRound className="h-4 w-4" />
+            {t("Change password")}
+          </DropdownMenuItem>
+          {mayUseEmergency && !user?.emergencyAccess && (
+            <DropdownMenuItem onClick={() => setEmergency(true)}>
+              <ShieldAlert className="h-4 w-4" />
+              {t("Emergency access")}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onClick={() => logout.mutate(undefined, { onSuccess: () => router.push("/login") })}
           >
@@ -86,6 +101,8 @@ export function UserMenu({ user }: { user?: SessionUser }) {
         </DropdownMenuContent>
       </DropdownMenu>
       <DeleteAccountDialog open={deleting} onOpenChange={setDeleting} />
+      <ChangePasswordDialog open={changingPassword} onOpenChange={setChangingPassword} />
+      {mayUseEmergency && <EmergencyAccessDialog open={emergency} onOpenChange={setEmergency} />}
     </div>
   );
 }
