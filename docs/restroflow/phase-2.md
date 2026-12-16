@@ -99,6 +99,7 @@ Validated with `prisma migrate deploy` on an empty database and `prisma migrate 
 | `kds.manage` | E | ✓ |  |  | ✓ |
 | `reservations.manage` | E | ✓ |  |  |  |
 | `settings.manage` | ✓ |  |  |  |  |
+| `website.manage` (added in phase 3) | ✓ | ✓ |  |  |  |
 | `customers.manage` | E | ✓ | ✓ |  |  |
 | `audit_log.view` | ✓ |  |  |  |  |
 | `roles.manage` | ✓ |  |  |  |  |
