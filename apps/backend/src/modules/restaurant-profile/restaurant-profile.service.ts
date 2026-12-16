@@ -9,6 +9,8 @@ import {
 import { Prisma } from '@prisma/client';
 import {
   MAX_PHOTOS_PER_KIND,
+  PUBLIC_UPLOAD_URL,
+  type ClosureDto,
   PHOTO_KINDS,
   periodsOverlap,
   type OpeningHoursDto,
@@ -23,6 +25,10 @@ import {
 } from '@nodedr-restaurant/types';
 import { AuditService } from '../../audit/audit.service';
 import { uploadsDir } from '../../common/upload/image-upload.config';
+import {
+  thumbnailNameFor,
+  thumbnailUrlFor,
+} from '../../common/upload/image-processing';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toEffectiveInclusiveUnitPrice } from '../orders/pricing';
 import { isOpenAt } from './opening-hours';
@@ -33,6 +39,18 @@ type Tx = Prisma.TransactionClient | PrismaService;
 
 function dateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Only pictures from the public uploads folder (or an https address the
+ * owner typed) may appear in a public response. Anything else, such as an
+ * internal file path, is dropped rather than exposed.
+ */
+function publicImage(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (PUBLIC_UPLOAD_URL.test(url)) return url;
+  if (/^https:\/\/[^\s]+$/.test(url) && url.length <= 2000) return url;
+  return null;
 }
 
 function cleanLinks(links: SocialLinks | undefined): SocialLinks {
@@ -57,25 +75,34 @@ export class RestaurantProfileService {
 
   /** Everything the management screen needs (authenticated). */
   async get(restaurantId: string) {
-    const [restaurant, profile, hours, special, photos] = await Promise.all([
-      this.prisma.restaurant.findUniqueOrThrow({
-        where: { id: restaurantId },
-        select: { name: true, logoUrl: true, timezone: true, currency: true },
-      }),
-      this.prisma.restaurantProfile.findUnique({ where: { restaurantId } }),
-      this.prisma.restaurantOpeningHours.findMany({
-        where: { restaurantId },
-        orderBy: [{ dayOfWeek: 'asc' }, { sortOrder: 'asc' }],
-      }),
-      this.prisma.restaurantSpecialHours.findMany({
-        where: { restaurantId },
-        orderBy: { date: 'asc' },
-      }),
-      this.prisma.restaurantPhoto.findMany({
-        where: { restaurantId },
-        orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
-      }),
-    ]);
+    const [restaurant, profile, hours, special, photos, closures] =
+      await Promise.all([
+        this.prisma.restaurant.findUniqueOrThrow({
+          where: { id: restaurantId },
+          select: { name: true, logoUrl: true, timezone: true, currency: true },
+        }),
+        this.prisma.restaurantProfile.findUnique({ where: { restaurantId } }),
+        this.prisma.restaurantOpeningHours.findMany({
+          where: { restaurantId },
+          orderBy: [{ dayOfWeek: 'asc' }, { sortOrder: 'asc' }],
+        }),
+        this.prisma.restaurantSpecialHours.findMany({
+          where: { restaurantId },
+          orderBy: { date: 'asc' },
+        }),
+        this.prisma.restaurantPhoto.findMany({
+          where: { restaurantId },
+          orderBy: [
+            { kind: 'asc' },
+            { sortOrder: 'asc' },
+            { createdAt: 'asc' },
+          ],
+        }),
+        this.prisma.restaurantClosure.findMany({
+          where: { restaurantId },
+          orderBy: { startsOn: 'asc' },
+        }),
+      ]);
     return {
       ...restaurant,
       profile: profile ? this.profileView(profile) : null,
@@ -92,7 +119,16 @@ export class RestaurantProfileService {
         closesAt: s.closesAt,
         note: s.note,
       })),
-      photos,
+      closures: closures.map((c) => ({
+        id: c.id,
+        startsOn: dateKey(c.startsOn),
+        endsOn: dateKey(c.endsOn),
+        note: c.note,
+      })),
+      photos: photos.map((x) => ({
+        ...x,
+        thumbnailUrl: thumbnailUrlFor(x.url),
+      })),
     };
   }
 
@@ -145,7 +181,7 @@ export class RestaurantProfileService {
     const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
     const horizon = new Date(today.getTime() + 60 * 86_400_000);
     const yesterday = new Date(today.getTime() - 86_400_000);
-    const [p, hours, special, photos] = await Promise.all([
+    const [p, hours, special, photos, closures] = await Promise.all([
       this.prisma.restaurantProfile.findUnique({
         where: { restaurantId: r.id },
       }),
@@ -168,7 +204,20 @@ export class RestaurantProfileService {
           altText: true,
         },
       }),
+      this.prisma.restaurantClosure.findMany({
+        where: {
+          restaurantId: r.id,
+          endsOn: { gte: yesterday },
+          startsOn: { lte: horizon },
+        },
+        orderBy: { startsOn: 'asc' },
+      }),
     ]);
+    const closureRanges = closures.map((c) => ({
+      startsOn: dateKey(c.startsOn),
+      endsOn: dateKey(c.endsOn),
+      note: c.note,
+    }));
     const weekly = hours.map((h) => ({
       dayOfWeek: h.dayOfWeek,
       opensAt: h.opensAt,
@@ -183,7 +232,8 @@ export class RestaurantProfileService {
     }));
     const photo = (x: (typeof photos)[number]) => ({
       id: x.id,
-      url: x.url,
+      url: publicImage(x.url) ?? '',
+      thumbnailUrl: thumbnailUrlFor(x.url),
       caption: x.caption,
       altText: x.altText,
     });
@@ -191,8 +241,8 @@ export class RestaurantProfileService {
     const lng = p?.longitude == null ? null : Number(p.longitude);
     return {
       name: r.name,
-      logoUrl: r.logoUrl,
-      heroImageUrl: p?.heroImageUrl ?? null,
+      logoUrl: publicImage(r.logoUrl),
+      heroImageUrl: publicImage(p?.heroImageUrl),
       tagline: p?.tagline ?? null,
       about: p?.about ?? null,
       address: {
@@ -216,9 +266,16 @@ export class RestaurantProfileService {
       openingHours: weekly,
       // Yesterday is only needed for the open-now check; visitors see today onwards.
       specialHours: specialDays.filter((s) => s.date >= dateKey(today)),
-      openNow: isOpenAt(now, r.timezone, weekly, specialDays),
-      foodPhotos: photos.filter((x) => x.kind === 'FOOD').map(photo),
-      gallery: photos.filter((x) => x.kind === 'GALLERY').map(photo),
+      closures: closureRanges.filter((c) => c.endsOn >= dateKey(today)),
+      openNow: isOpenAt(now, r.timezone, weekly, specialDays, closureRanges),
+      foodPhotos: photos
+        .filter((x) => x.kind === 'FOOD')
+        .map(photo)
+        .filter((x) => x.url),
+      gallery: photos
+        .filter((x) => x.kind === 'GALLERY')
+        .map(photo)
+        .filter((x) => x.url),
     };
   }
 
@@ -257,6 +314,11 @@ export class RestaurantProfileService {
             taxRatePercent: true,
             isVeg: true,
             pausedUntil: true,
+            availableFrom: true,
+            availableTo: true,
+            isSeasonal: true,
+            seasonStart: true,
+            seasonEnd: true,
           },
         },
       },
@@ -268,12 +330,22 @@ export class RestaurantProfileService {
           id: c.id,
           name: c.name,
           items: c.items
+            // Paused items and seasonal items out of season are not offered.
             .filter((i) => !i.pausedUntil || i.pausedUntil <= now)
+            .filter(
+              (i) =>
+                !i.isSeasonal ||
+                ((!i.seasonStart || i.seasonStart <= now) &&
+                  (!i.seasonEnd || i.seasonEnd >= now)),
+            )
             .map((i) => ({
               id: i.id,
               name: i.name,
               description: i.description,
-              imageUrl: i.imageUrl,
+              imageUrl: publicImage(i.imageUrl),
+              thumbnailUrl: thumbnailUrlFor(i.imageUrl),
+              availableFrom: i.availableFrom ?? null,
+              availableTo: i.availableTo ?? null,
               price: toEffectiveInclusiveUnitPrice(
                 Number(i.price),
                 Number(i.taxRatePercent),
@@ -536,6 +608,66 @@ export class RestaurantProfileService {
     return this.get(restaurantId);
   }
 
+  // ------------------------------- temporary closures (Owner + Manager)
+
+  async addClosure(restaurantId: string, actorId: string, dto: ClosureDto) {
+    const startsOn = new Date(`${dto.startsOn}T00:00:00Z`);
+    const endsOn = new Date(`${dto.endsOn}T00:00:00Z`);
+    const count = await this.prisma.restaurantClosure.count({
+      where: { restaurantId, endsOn: { gte: new Date() } },
+    });
+    if (count >= 50) {
+      throw new BadRequestException(
+        'Too many upcoming closures. Remove one first.',
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const row = await tx.restaurantClosure.create({
+        data: { restaurantId, startsOn, endsOn, note: dto.note ?? null },
+      });
+      await this.audit.record(
+        {
+          userId: actorId,
+          action: 'restaurant_profile.closure_added',
+          entity: 'RestaurantClosure',
+          entityId: row.id,
+          metadata: {
+            startsOn: dto.startsOn,
+            endsOn: dto.endsOn,
+            note: dto.note ?? null,
+          },
+        },
+        tx,
+      );
+    });
+    return this.get(restaurantId);
+  }
+
+  async deleteClosure(restaurantId: string, actorId: string, id: string) {
+    const row = await this.prisma.restaurantClosure.findFirst({
+      where: { id, restaurantId },
+    });
+    if (!row) throw new NotFoundException('Closure not found');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.restaurantClosure.delete({ where: { id } });
+      await this.audit.record(
+        {
+          userId: actorId,
+          action: 'restaurant_profile.closure_removed',
+          entity: 'RestaurantClosure',
+          entityId: id,
+          metadata: {
+            startsOn: dateKey(row.startsOn),
+            endsOn: dateKey(row.endsOn),
+            note: row.note,
+          },
+        },
+        tx,
+      );
+    });
+    return this.get(restaurantId);
+  }
+
   // ------------------------------------------- photos (Owner + Manager)
 
   async addPhoto(
@@ -644,6 +776,23 @@ export class RestaurantProfileService {
 
   // ------------------------------------------------------- file hygiene
 
+  /** Deletes a raw multer upload that will not be used. */
+  discardUpload(path: string) {
+    try {
+      if (existsSync(path)) unlinkSync(path);
+    } catch {
+      /* already gone */
+    }
+  }
+
+  /** Refuses an unknown photo kind before any processing (and drops the upload). */
+  assertPhotoKind(kind: string, uploadPath: string) {
+    if (!(PHOTO_KINDS as readonly string[]).includes(kind)) {
+      this.discardUpload(uploadPath);
+      throw new BadRequestException('kind must be FOOD or GALLERY');
+    }
+  }
+
   /**
    * Deletes an uploaded file once nothing points at it any more (logo, hero,
    * website photos, menu item photos, waste photos, display ads). Files
@@ -667,11 +816,15 @@ export class RestaurantProfileService {
         db.displayAd.count({ where: { url } }),
       ]);
     if (restaurants + profiles + photos + items + waste + ads > 0) return;
-    const file = join(uploadsDir(), basename(m[1]));
-    try {
-      if (existsSync(file)) unlinkSync(file);
-    } catch (e) {
-      this.logger.warn(`Could not remove unused upload ${m[1]}: ${String(e)}`);
+    const name = basename(m[1]);
+    const thumb = thumbnailNameFor(name);
+    for (const n of thumb ? [name, thumb] : [name]) {
+      const file = join(uploadsDir(), n);
+      try {
+        if (existsSync(file)) unlinkSync(file);
+      } catch (e) {
+        this.logger.warn(`Could not remove unused upload ${n}: ${String(e)}`);
+      }
     }
   }
 }

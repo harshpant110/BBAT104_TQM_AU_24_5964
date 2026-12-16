@@ -133,6 +133,37 @@ export const specialHoursSchema = z
   });
 export type SpecialHoursDto = z.infer<typeof specialHoursSchema>;
 
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+  .refine((d) => {
+    const t = new Date(`${d}T00:00:00Z`);
+    return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+  }, "Not a real date");
+
+/** Longest temporary closure that can be entered at once. */
+export const MAX_CLOSURE_DAYS = 366;
+
+/** A temporary closure over one or more whole days (renovation, staff holiday...). Inclusive. */
+export const closureSchema = z
+  .object({
+    startsOn: isoDate,
+    endsOn: isoDate,
+    note: optionalText(200),
+  })
+  .strict()
+  .refine((v) => v.endsOn >= v.startsOn, {
+    message: "The last day must be on or after the first day",
+    path: ["endsOn"],
+  })
+  .refine(
+    (v) =>
+      (Date.parse(`${v.endsOn}T00:00:00Z`) - Date.parse(`${v.startsOn}T00:00:00Z`)) / 86_400_000 <
+      MAX_CLOSURE_DAYS,
+    { message: `A closure can last at most ${MAX_CLOSURE_DAYS} days`, path: ["endsOn"] },
+  );
+export type ClosureDto = z.infer<typeof closureSchema>;
+
 export const PHOTO_KINDS = ["FOOD", "GALLERY"] as const;
 export type PhotoKind = (typeof PHOTO_KINDS)[number];
 export const MAX_PHOTOS_PER_KIND = 60;
@@ -174,6 +205,8 @@ export function periodsOverlap(a: OpeningPeriod, b: OpeningPeriod): boolean {
 export interface PublicPhoto {
   id: string;
   url: string;
+  /** Small copy for grids; null for pictures uploaded before thumbnails existed. */
+  thumbnailUrl: string | null;
   caption: string | null;
   altText: string | null;
 }
@@ -203,6 +236,8 @@ export interface PublicRestaurant {
   currency: string;
   openingHours: OpeningPeriod[];
   specialHours: { date: string; closed: boolean; opensAt: string | null; closesAt: string | null; note: string | null }[];
+  /** Temporary closures that are running now or start within the next 60 days. */
+  closures: { startsOn: string; endsOn: string; note: string | null }[];
   openNow: boolean | null;
   foodPhotos: PublicPhoto[];
   gallery: PublicPhoto[];
@@ -214,7 +249,11 @@ export interface PublicMenuItem {
   description: string | null;
   price: string;
   imageUrl: string | null;
+  thumbnailUrl: string | null;
   isVeg: boolean | null;
+  /** Daily availability window ("HH:MM"), when the item is only served part of the day. */
+  availableFrom: string | null;
+  availableTo: string | null;
 }
 
 export interface PublicMenuCategory {

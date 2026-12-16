@@ -15,6 +15,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  closureSchema,
   openingHoursSchema,
   photoUpdateSchema,
   restaurantIdentitySchema,
@@ -25,10 +26,11 @@ import {
 import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { imageUploadOptions } from '../../common/upload/image-upload.config';
 import {
-  assertValidImageSignature,
-  imageUploadOptions,
-} from '../../common/upload/image-upload.config';
+  IMAGE_PRESETS,
+  processUploadedImage,
+} from '../../common/upload/image-processing';
 import { RestaurantProfileService } from './restaurant-profile.service';
 
 /**
@@ -70,14 +72,17 @@ export class RestaurantProfileController {
     @UploadedFile() file?: Express.Multer.File,
   ) {
     if (!file) throw new BadRequestException('No file uploaded');
-    // Bytes on disk must really be an image (deletes the file if not).
-    assertValidImageSignature(file.path);
-    const url = `/api/uploads/${file.filename}`;
     if (slot !== 'logo' && slot !== 'hero') {
-      await this.profile.removeUploadIfUnused(url);
+      this.profile.discardUpload(file.path);
       throw new BadRequestException('slot must be logo or hero');
     }
-    return this.profile.setImage(user.restaurantId, user.id, slot, url);
+    // Real image bytes, size and dimensions checked; metadata stripped;
+    // optimized copy stored (the original upload is deleted).
+    const img = await processUploadedImage(
+      file,
+      slot === 'logo' ? IMAGE_PRESETS.logo : IMAGE_PRESETS.photo,
+    );
+    return this.profile.setImage(user.restaurantId, user.id, slot, img.url);
   }
 
   @Auth('website.manage')
@@ -129,6 +134,21 @@ export class RestaurantProfileController {
   }
 
   @Auth('website.manage')
+  @Post('closures')
+  addClosure(
+    @CurrentUser() user: SessionUser,
+    @Body(new ZodValidationPipe(closureSchema)) body: unknown,
+  ) {
+    return this.profile.addClosure(user.restaurantId, user.id, body as never);
+  }
+
+  @Auth('website.manage')
+  @Delete('closures/:id')
+  deleteClosure(@CurrentUser() user: SessionUser, @Param('id') id: string) {
+    return this.profile.deleteClosure(user.restaurantId, user.id, id);
+  }
+
+  @Auth('website.manage')
   @Post('photos')
   @UseInterceptors(FileInterceptor('file', imageUploadOptions))
   async addPhoto(
@@ -137,13 +157,9 @@ export class RestaurantProfileController {
     @UploadedFile() file?: Express.Multer.File,
   ) {
     if (!file) throw new BadRequestException('No file uploaded');
-    assertValidImageSignature(file.path);
-    return this.profile.addPhoto(
-      user.restaurantId,
-      user.id,
-      kind,
-      `/api/uploads/${file.filename}`,
-    );
+    this.profile.assertPhotoKind(kind, file.path);
+    const img = await processUploadedImage(file, IMAGE_PRESETS.photo);
+    return this.profile.addPhoto(user.restaurantId, user.id, kind, img.url);
   }
 
   @Auth('website.manage')

@@ -1,4 +1,5 @@
 import {
+  closureSchema,
   openingHoursSchema,
   periodsOverlap,
   restaurantIdentitySchema,
@@ -163,6 +164,118 @@ describe('restaurant profile validation', () => {
     ).toBe(true);
     expect(
       restaurantIdentitySchema.safeParse({ currency: 'USD' }).success,
+    ).toBe(false);
+  });
+});
+
+describe('opening hours: closures and boundaries', () => {
+  // Wednesday lunch and dinner; Thursday is a weekly day off; Friday runs past midnight.
+  const weekly = [
+    { dayOfWeek: 3, opensAt: '12:00', closesAt: '15:00' },
+    { dayOfWeek: 3, opensAt: '19:00', closesAt: '23:00' },
+    { dayOfWeek: 5, opensAt: '18:00', closesAt: '02:00' },
+    { dayOfWeek: 6, opensAt: '10:00', closesAt: '14:00' },
+  ];
+
+  it('opens exactly at the opening minute', () => {
+    expect(isOpenAt(at('2026-12-16T06:30:00Z'), TZ, weekly, [])).toBe(true); // 12:00
+    expect(isOpenAt(at('2026-12-16T06:29:00Z'), TZ, weekly, [])).toBe(false); // 11:59
+  });
+
+  it('treats a weekday without periods as a weekly day off', () => {
+    expect(isOpenAt(at('2026-12-17T07:00:00Z'), TZ, weekly, [])).toBe(false); // Thu 12:30
+  });
+
+  it('a temporary closure closes every day in its range, inclusive', () => {
+    const closures = [{ startsOn: '2026-12-16', endsOn: '2026-12-19' }];
+    expect(isOpenAt(at('2026-12-16T06:45:00Z'), TZ, weekly, [], closures)).toBe(
+      false,
+    ); // first day
+    expect(isOpenAt(at('2026-12-19T05:00:00Z'), TZ, weekly, [], closures)).toBe(
+      false,
+    ); // last day, Sat 10:30
+    expect(isOpenAt(at('2026-12-23T06:45:00Z'), TZ, weekly, [], closures)).toBe(
+      true,
+    ); // next Wed
+  });
+
+  it("a closure starting today also ends last night's late period at midnight", () => {
+    // Friday 18:00-02:00, closure from Saturday: Saturday 01:00 is closed.
+    const closures = [{ startsOn: '2026-12-19', endsOn: '2026-12-19' }];
+    expect(isOpenAt(at('2026-12-18T19:30:00Z'), TZ, weekly, [])).toBe(true); // Sat 01:00, no closure
+    expect(isOpenAt(at('2026-12-18T19:30:00Z'), TZ, weekly, [], closures)).toBe(
+      false,
+    );
+    expect(isOpenAt(at('2026-12-18T18:00:00Z'), TZ, weekly, [], closures)).toBe(
+      true,
+    ); // Fri 23:30
+  });
+
+  it('a closure applies even when no weekly hours are set', () => {
+    const closures = [{ startsOn: '2026-12-16', endsOn: '2026-12-16' }];
+    expect(isOpenAt(at('2026-12-16T06:45:00Z'), TZ, [], [], closures)).toBe(
+      false,
+    );
+    expect(
+      isOpenAt(at('2026-12-17T06:45:00Z'), TZ, [], [], closures),
+    ).toBeNull();
+  });
+
+  it('uses the local date of the restaurant, not UTC, near midnight', () => {
+    // 2026-12-16T19:00Z is already Thursday 00:30 in India.
+    const closures = [{ startsOn: '2026-12-17', endsOn: '2026-12-17' }];
+    const wedLate = [{ dayOfWeek: 3, opensAt: '20:00', closesAt: '01:00' }];
+    expect(isOpenAt(at('2026-12-16T19:00:00Z'), TZ, wedLate, [])).toBe(true);
+    expect(
+      isOpenAt(at('2026-12-16T19:00:00Z'), TZ, wedLate, [], closures),
+    ).toBe(false);
+  });
+
+  it('follows daylight saving time in zones that have it', () => {
+    // London: 12:00-15:00 on Sundays. 2026-03-29 is the spring-forward Sunday (UTC+1 after 01:00 UTC).
+    const sunday = [{ dayOfWeek: 0, opensAt: '12:00', closesAt: '15:00' }];
+    expect(
+      isOpenAt(at('2026-03-29T11:30:00Z'), 'Europe/London', sunday, []),
+    ).toBe(true); // 12:30 BST
+    expect(
+      isOpenAt(at('2026-03-29T14:30:00Z'), 'Europe/London', sunday, []),
+    ).toBe(false); // 15:30 BST
+    expect(
+      isOpenAt(at('2026-03-22T14:30:00Z'), 'Europe/London', sunday, []),
+    ).toBe(true); // 14:30 GMT
+  });
+
+  it('a period ending at midnight is open until 23:59 and closed at 00:00', () => {
+    const toMidnight = [{ dayOfWeek: 3, opensAt: '18:00', closesAt: '00:00' }];
+    expect(isOpenAt(at('2026-12-16T18:29:00Z'), TZ, toMidnight, [])).toBe(true); // 23:59
+    expect(isOpenAt(at('2026-12-16T18:30:00Z'), TZ, toMidnight, [])).toBe(
+      false,
+    ); // Thu 00:00
+  });
+
+  it('validates closure ranges', () => {
+    expect(
+      closureSchema.safeParse({ startsOn: '2026-12-20', endsOn: '2026-12-24' })
+        .success,
+    ).toBe(true);
+    expect(
+      closureSchema.safeParse({ startsOn: '2026-12-24', endsOn: '2026-12-20' })
+        .success,
+    ).toBe(false);
+    expect(
+      closureSchema.safeParse({ startsOn: '2026-02-30', endsOn: '2026-03-02' })
+        .success,
+    ).toBe(false);
+    expect(
+      closureSchema.safeParse({ startsOn: '2026-01-01', endsOn: '2027-06-01' })
+        .success,
+    ).toBe(false);
+    expect(
+      closureSchema.safeParse({
+        startsOn: '2026-12-20',
+        endsOn: '2026-12-20',
+        extra: 1,
+      }).success,
     ).toBe(false);
   });
 });
