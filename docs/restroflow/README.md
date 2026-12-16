@@ -1,0 +1,34 @@
+# RestroFlow
+
+RestroFlow is a single-restaurant billing and management system built on
+OrderRestro v1.51.0 (AGPL-3.0). This folder records what RestroFlow changes on
+top of the upstream code, phase by phase. Upstream documentation elsewhere in
+`docs/` still describes the inherited features.
+
+## Branches
+
+| Branch / tag | Purpose |
+| --- | --- |
+| `main` | Verified releases only. Never committed to directly. |
+| `feature/restroflow-development` | All RestroFlow work. Merged into `main` after verification. |
+| `orderrestro-original` | Permanent, untouched backup of upstream v1.51.0 (`f755974`). |
+| tag `orderrestro-v1.51.0-original` | Same commit as the backup branch. |
+
+## Phases
+
+| # | Phase | Status |
+| --- | --- | --- |
+| 1 | Baseline and safety | Done (see [phase-1.md](phase-1.md)) |
+| 2 | Roles, permissions and sign-in | Next |
+| 3 | Single-restaurant setup, Restaurant Profile and branding | Planned |
+| 4 | Financial integrity and billing controls | Planned |
+| 5 | Role workspaces | Planned |
+| 6 | Restaurant website, dine-in, takeaway and customer accounts | Planned |
+
+## Rules that apply to every phase
+
+- Preserve existing features; retire by hiding or switching off, never by deleting data.
+- Database migrations are additive.
+- Financial records are never hard-deleted through the app.
+- Access is decided by permissions, not by role names.
+- Each phase ends with typecheck, lint, unit tests, backend e2e (real Postgres) and builds passing.
