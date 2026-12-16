@@ -7,6 +7,20 @@ details, phone, opening hours, story/about, food photos and gallery, menu presen
 a restaurant website landing page, and RestroFlow branding throughout the app.
 RestroFlow stays a single-restaurant system: no registration, onboarding or pricing pages.
 
+Follow-up requirements from Harsh (19:03 the same day) added: separation of public and
+internal images with authenticated access, image validation and optimization, temporary
+closures and boundary-safe open/closed status, stricter public API rules, and website
+rendering tests. They are covered in "Follow-up requirements" below.
+
+## Architectural conflicts found and how they were resolved
+
+| Requirement | Conflict in the existing code | Resolution |
+| --- | --- | --- |
+| Exactly one restaurant | The upstream schema is multi-tenant (a restaurant id on every table) and supports several branches. | Kept the schema (rewriting 140 tables is out of scope); the app behaves as one restaurant: sign-up closes after the first owner, there is one profile, no switching or registration UI. Branches are locations of the same restaurant; the website shows the first one's menu. |
+| Internal images need authentication | Every upload was written to one folder served publicly at `/api/uploads/`. | Internal files go to `UPLOADS_DIR/.private`, which the public file server never serves, and are read through an authenticated endpoint. Existing waste photos are moved automatically. |
+| Optimized images without heavy dependencies | No image library in the backend. | `sharp` (already in the monorepo lockfile through Next.js and already copied into the backend image, because the image installs the whole workspace) is now a declared backend dependency: no new package and no measurable image growth. |
+| Temporary closures | Only single special dates existed. | New additive table `restaurant_closures` (date ranges). |
+
 ## What changed for users
 
 - **Public website (`/`)**: once the restaurant is set up, the home page is the
@@ -36,6 +50,7 @@ RestroFlow stays a single-restaurant system: no registration, onboarding or pric
 | `restaurant_opening_hours` | Weekly periods: day of week, opens at, closes at ("HH:MM"). |
 | `restaurant_special_hours` | Dated overrides: closed all day or special hours, with a note. Unique per date. |
 | `restaurant_photos` | FOOD or GALLERY photos with caption, alt text, order and a published flag. |
+| `restaurant_closures` | Temporary closures over whole days (inclusive start and end date, note). Migration `20261216200000_restroflow_restaurant_closures`. |
 
 Name and logo stay on the existing `restaurants` table, so everything that already reads
 them (receipts, POS header, QR pages) keeps working. The migration only creates tables,
@@ -66,15 +81,23 @@ Management (`/api/v1/restaurant-profile`, signed in):
 | `PUT /hours` | `website.manage` |
 | `POST /special-hours`, `DELETE /special-hours/:id` | `website.manage` |
 | `POST /photos?kind=FOOD\|GALLERY`, `PATCH /photos/:id`, `DELETE /photos/:id` | `website.manage` |
+| `POST /closures`, `DELETE /closures/:id` | `website.manage` |
+
+Internal files (`/api/v1/internal-files/:name`, signed in): served only to a user holding the
+owning record's permission (`production.record` for waste photos) for a record in their own
+restaurant and a branch they can access. Responses are `Cache-Control: private, no-store`.
 
 Public (`/api/v1/public/restaurant`, no sign-in, throttled to 60 requests a minute):
 
 - `GET /`: an allow-listed view (name, logo, tagline, about, hero, address, phone,
-  email, coordinates, directions, social links, notes, weekly hours, special hours for
-  the next 60 days, open-now flag, published photos, currency and time zone). Nothing
+  email, coordinates, directions, social links, notes, weekly hours, special hours and
+  temporary closures for the next 60 days, open-now flag, published photos with
+  thumbnails, currency and time zone). Image fields only ever carry public upload paths
+  (or an https address); anything else is dropped. Nothing
   else from the restaurant, branch or settings rows is exposed.
-- `GET /menu`: active categories marked "show on website" with their active, unpaused
-  items: name, description, photo, tax-inclusive price and vegetarian flag.
+- `GET /menu`: active categories marked "show on website" with their active, unpaused,
+  in-season items: name, description, photo and thumbnail, tax-inclusive price,
+  vegetarian flag and daily availability window. No costs, SKUs, stock or notes.
 
 ## Security notes
 
@@ -93,6 +116,47 @@ Public (`/api/v1/public/restaurant`, no sign-in, throttled to 60 requests a minu
 - Search engines may index `/` (it is the restaurant's website); every other page keeps
   the `noindex` header from upstream.
 - Hidden (unpublished) photos never appear in the public API.
+
+## Follow-up requirements (Harsh, 19:03)
+
+**Image security.**
+- Public pictures (logo, hero, website photos, menu photos, customer-screen adverts) stay
+  under `/api/uploads/`. Internal files (today: waste evidence photos) are stored in
+  `UPLOADS_DIR/.private` and are never reachable by link: the static server refuses dot
+  paths after normalizing `..`, and a guard refuses any request mentioning the folder
+  (tested with encoded and traversal paths).
+- Internal files are served only by `/api/v1/internal-files/:name` to signed-in staff with
+  the owning record's permission, for a record they can see. A file name alone opens
+  nothing, and a file not yet attached to a record is not served.
+- Waste entries accept only internal photo paths.
+- At start-up, waste photos stored before this change are moved to the private folder and
+  their entries updated (copied instead of moved if a public record also uses the file).
+  Idempotent and tested. Backups include the private folder.
+- Public APIs drop any image path that is not a public upload.
+
+**Image optimization and validation.** Every uploaded picture (logo, hero, website photos,
+menu photos, waste photos) is checked by signature, fully decoded, size-checked (5 MB),
+and dimension-checked (minimum 200 px for website photos, 100 px for menu photos, 32 px for
+logos, 64 px for internal photos; maximum 10,000 px a side and 40 megapixels, which also
+blocks decompression bombs). It is turned upright, resized (website photos 1920 px, menu
+photos 1200 px, internal 1600 px, logos 1024 px), re-encoded as WebP quality 82 (logos as
+PNG to keep transparency), and stripped of all metadata including GPS location. Website and
+menu photos also get a thumbnail (480 px and 400 px) used in grids. The original upload is
+always deleted. Existing images are left untouched. Customer-screen adverts (which can be
+videos) keep the upstream checks.
+
+**Opening hours.** Several periods per day, weekly days off (a weekday with no periods),
+single-date special hours and multi-day temporary closures. Open/closed is computed in the
+restaurant's timezone: periods open at the opening minute and close at the closing minute;
+periods past midnight continue into the next day; a closure closes its whole days,
+including the early hours of a late period from the night before; daylight-saving changes
+follow the timezone. 9 new boundary tests (20 in total).
+
+**Website.** Shows a closure banner while a closure runs and lists upcoming closures with
+the hours. Rendering is covered by `lib/restaurant-website.test.ts` (7 unit tests) and the
+browser test `apps/web/e2e/restaurant-website.mjs` (empty states, every section with data,
+desktop and phone widths, banner, thumbnails, no internal paths, no marketing or sign-up
+text, Staff login link, API failure state).
 
 ## Branding decisions
 
@@ -118,11 +182,12 @@ because they point restaurant staff to the upstream author for support.
 | Check | Result |
 | --- | --- |
 | Backend typecheck | Clean |
-| Backend unit tests | 129 suites, 1,068 passed (13 skipped, as before); 11 new opening-hours tests |
-| Backend e2e (real Postgres 16) | 75 suites, 687 passed, plus 5 first-run tests; new `restaurant-profile.e2e-spec.ts` has 9 tests |
+| Backend unit tests | 129 suites, 1,077 passed (13 skipped, as before); 20 opening-hours tests |
+| Backend e2e (real Postgres 16) | 75 suites, 692 passed, plus 5 first-run tests; `restaurant-profile.e2e-spec.ts` has 14 tests |
 | Backend build (`nest build`) | OK |
 | Web typecheck | Clean |
-| Web unit tests | 151 passed, including the translation-coverage test |
+| Web unit tests | 158 passed, including the translation-coverage test and 7 website tests |
+| Website browser test (`e2e/restaurant-website.mjs`) | Passed against the production build |
 | Web lint | 0 errors (2 warnings that were already there) |
 | Web production build | OK |
 | Browser walkthrough on a fresh database | Owner set identity and hero; Manager saw identity read-only, saved story and hours, uploaded photos and built a menu; Cashier opening `/website` was sent to the POS; the public site showed all sections, the open/closed badge, special closures and the Staff login link; mobile layout checked. |
@@ -130,18 +195,27 @@ because they point restaurant staff to the upstream author for support.
 The new e2e suite covers: who can call each route, validation errors, audit entries,
 open-now with a special closure, disguised SVG uploads, hidden photos, file cleanup on
 replace and delete, the public allow-list, and menu filtering with tax-inclusive prices.
+The follow-up tests add: too small, too large and corrupted images refused; resizing,
+WebP output, metadata removal and thumbnails; temporary closures (permissions, validation,
+audit, open-now); internal files unreachable through the public path (four spellings),
+401 for guests, 403 without permission, 404 until a record owns the file, served to the
+right staff; internal paths never in the public menu; the start-up move of old waste
+photos; seasonal and availability filtering. The upstream waste-photo test now expects the
+internal path.
+
+A smoke run through the web proxy on a fresh database confirmed the same: public photo
+served as a 1920 px WebP, waste photo 404 on every public spelling, 401 for guests and 200
+for the manager once attached to an entry.
 
 Translations: 59 new staff strings in es, fr, it and pt, and 39 website strings in all
 20 guest languages.
 
 ## Known limitations
 
-- Uploaded images are stored as uploaded (within the existing size limit). The website
-  uses the Next.js image optimizer, which serves resized copies; server-side resizing
-  would add a native dependency, so it is left for later.
-- Waste-entry photos share the public uploads folder with menu and website images.
-  Their filenames are random, but moving private uploads behind authentication is on the
-  security backlog.
+- Images uploaded before this phase are not re-processed (no thumbnails, original
+  format); re-uploading one gives it the new treatment.
+- Animated GIFs are stored as their first frame.
+- Customer-screen adverts keep the upstream checks (signature and size) without resizing.
 - Reservations and takeaway on the website are call-to-action only. Online booking and
   guest takeaway checkout are phase 6.
 - The page title and description for search engines come from the backend at request
@@ -151,6 +225,12 @@ Translations: 59 new staff strings in es, fr, it and pt, and 39 website strings 
   but hold no permissions until a manager moves them.
 - The public website shows the menu of the first branch only, which matches the
   single-restaurant setup.
+
+## Remaining tasks
+
+- Decisions waiting on Harsh: delete the unused upstream marketing components and `/docs`
+  pages; confirm removing the upstream support links from the sidebar.
+- Phase 6: online reservations, guest takeaway checkout and customer accounts on the website.
 
 ## Next
 
