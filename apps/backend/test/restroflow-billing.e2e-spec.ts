@@ -413,13 +413,17 @@ run('RestroFlow billing controls (e2e)', () => {
       expect(audit.metadata).toMatchObject({ approvedById: ids.manager });
     });
 
-    it('a manager refunds above the limit without a second person', async () => {
+    it('a manager refunds above the limit without a second person (Harsh, 2026-12-17)', async () => {
       const id = await paidOrder();
       await call('manager', 'post', `/orders/${id}/refund${q}`, {
         amount: 100,
         method: 'CASH',
         reason: 'Order never arrived',
       }).expect(201);
+      const r = await prisma.refund.findFirstOrThrow({
+        where: { orderId: id },
+      });
+      expect(r).toMatchObject({ createdById: ids.manager, approvedById: null });
     });
 
     it('waiters and kitchen cannot refund; the approver list holds approvers only', async () => {
