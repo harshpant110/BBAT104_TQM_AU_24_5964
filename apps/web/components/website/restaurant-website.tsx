@@ -347,12 +347,23 @@ function HoursAndVisit({ r }: { r: PublicRestaurant }) {
 function ReserveAndTakeaway({ r }: { r: PublicRestaurant }) {
   const { t } = useI18n();
   const call = telHref(r.phone);
-  const card = (icon: React.ReactNode, title: string, note: string | null, fallback: string) => (
+  const card = (
+    icon: React.ReactNode,
+    title: string,
+    note: string | null,
+    fallback: string,
+    action?: { href: string; label: string },
+  ) => (
     <div className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-6">
       <h3 className="flex items-center gap-2 text-xl font-semibold">{icon} {title}</h3>
-      <p className="whitespace-pre-line text-stone-600">{note || fallback}</p>
+      {(note || !action) && <p className="whitespace-pre-line text-stone-600">{note || fallback}</p>}
+      {action && (
+        <Link href={action.href} className="mt-auto inline-flex w-fit items-center gap-2 rounded-full bg-amber-500 px-5 py-2.5 text-sm font-medium text-stone-950 hover:bg-amber-400">
+          {icon} {action.label}
+        </Link>
+      )}
       {call && (
-        <a href={call} className="mt-auto inline-flex w-fit items-center gap-2 rounded-full bg-stone-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-stone-800">
+        <a href={call} className={action ? "inline-flex w-fit items-center gap-2 text-sm font-medium text-stone-700 underline-offset-4 hover:underline" : "mt-auto inline-flex w-fit items-center gap-2 rounded-full bg-stone-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-stone-800"}>
           <Phone className="h-4 w-4" aria-hidden /> {t("site.call", { phone: r.phone ?? "" })}
         </a>
       )}
@@ -360,8 +371,8 @@ function ReserveAndTakeaway({ r }: { r: PublicRestaurant }) {
   );
   return (
     <section id="reserve" className="mx-auto grid max-w-6xl scroll-mt-20 gap-6 px-6 py-20 md:grid-cols-2">
-      {card(<CalendarDays className="h-5 w-5" aria-hidden />, t("site.reservations"), r.reservationsNote, r.phone ? t("site.reservationsText") : t("site.contactSoon"))}
-      {card(<ShoppingBag className="h-5 w-5" aria-hidden />, t("site.takeaway"), r.takeawayNote, r.phone ? t("site.takeawayText") : t("site.contactSoon"))}
+      {card(<CalendarDays className="h-5 w-5" aria-hidden />, t("site.reservations"), r.reservationsNote, r.phone ? t("site.reservationsText") : t("site.contactSoon"), r.onlineBooking ? { href: "/book", label: t("site.bookTable") } : undefined)}
+      {card(<ShoppingBag className="h-5 w-5" aria-hidden />, t("site.takeaway"), r.takeawayNote, r.phone ? t("site.takeawayText") : t("site.contactSoon"), r.onlineTakeaway ? { href: "/takeaway", label: t("site.orderTakeaway") } : undefined)}
     </section>
   );
 }

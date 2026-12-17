@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   Post,
+  Req,
   Res,
   UseGuards,
   UsePipes,
@@ -21,12 +22,13 @@ import {
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import { Throttle } from '@nestjs/throttler';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { Auth } from '../common/decorators/auth.decorator';
 import { AuthService } from './auth.service';
+import { idleTimeoutMs } from './jwt.strategy';
 import { TwoFactorService } from './two-factor.service';
 
 const SESSION_COOKIE = 'nodedr_session';
@@ -63,7 +65,7 @@ export class AuthController {
   ) {
     const { token, user } = await this.authService.register(body as never);
     this.setSessionCookie(res, token);
-    return { user };
+    return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
   // Tighter than the app-wide default (see register above) — login is a
@@ -77,7 +79,7 @@ export class AuthController {
   ) {
     const { token, user } = await this.authService.login(body as never);
     this.setSessionCookie(res, token);
-    return { user };
+    return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
   // Public demo only: no password. 404 unless the server runs in DEMO_MODE.
@@ -86,7 +88,7 @@ export class AuthController {
   async demoLogin(@Res({ passthrough: true }) res: Response) {
     const { token, user } = await this.authService.demoLogin();
     this.setSessionCookie(res, token);
-    return { user };
+    return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
   // Much tighter than login: a PIN is a short numeric secret (4-8 digits,
@@ -104,7 +106,7 @@ export class AuthController {
   ) {
     const { token, user } = await this.authService.pinLogin(body as never);
     this.setSessionCookie(res, token);
-    return { user };
+    return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
   // Change my own password (RestroFlow); signs out my other sessions.
@@ -123,7 +125,10 @@ export class AuthController {
         body.newPassword,
       );
     this.setSessionCookie(res, token);
-    return { user: sessionUser };
+    return {
+      user: sessionUser,
+      idleTimeoutMinutes: idleTimeoutMs() / 60_000,
+    };
   }
 
   // Delete my own account; asks for the password again.
@@ -204,7 +209,30 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Get('me')
   me(@CurrentUser() user: unknown) {
-    return { user };
+    return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
+  }
+
+  // RestroFlow staff idle timeout: called by the browser (at most about once a
+  // minute) when the person actually uses the screen. The guard has already
+  // rejected an idle, revoked or expired session.
+  @UseGuards(JwtAuthGuard)
+  @Post('activity')
+  async activity(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const touched = await this.authService.touchSession(
+      String(req.cookies?.[SESSION_COOKIE] ?? ''),
+    );
+    if (touched) {
+      res.cookie(SESSION_COOKIE, touched.token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isCookieSecure(),
+        maxAge: touched.maxAgeMs,
+      });
+    }
+    return { idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
   // Public and unauthenticated — the marketing/login page needs this before

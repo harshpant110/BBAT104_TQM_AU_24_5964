@@ -260,6 +260,7 @@ export class TableSessionsService {
     await this.prisma.tableSessionGrant.create({
       data: { sessionId: s.id, tokenHash: sha(token) },
     });
+    await this.auditJoin(tableId, s.id, 'join-qr');
     return { token, expiresAt: s.expiresAt };
   }
 
@@ -592,7 +593,19 @@ export class TableSessionsService {
       where: { id: s.id },
       data: { failedTries: 0 },
     });
+    await this.auditJoin(tableId, s.id, 'code');
     return { token, expiresAt: s.expiresAt };
+  }
+
+  // RestroFlow: every phone that joins a table leaves a trail, however it got in.
+  private auditJoin(tableId: string, sessionId: string, via: string) {
+    return this.audit.record({
+      userId: null,
+      action: 'table_session.joined',
+      entity: 'Table',
+      entityId: tableId,
+      metadata: { sessionId, via },
+    });
   }
 
   /**

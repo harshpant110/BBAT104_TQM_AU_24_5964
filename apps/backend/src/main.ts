@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import { deploymentSecretProblems } from './common/deployment-secrets';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -97,6 +98,12 @@ function resolveJwtSecret(): string {
 
 async function bootstrap() {
   process.env.JWT_SECRET = resolveJwtSecret();
+  const secrets = deploymentSecretProblems(process.env);
+  for (const w of secrets.warnings) console.warn(`SECURITY WARNING: ${w}`);
+  if (secrets.fatal.length) {
+    for (const f of secrets.fatal) console.error(`Refusing to start: ${f}`);
+    process.exit(1);
+  }
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true, // signed aggregator webhooks are verified against the exact bytes received
   });

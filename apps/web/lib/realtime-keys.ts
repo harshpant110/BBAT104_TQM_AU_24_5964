@@ -19,7 +19,10 @@ export function realtimeInvalidations(event: string, branchId: string): string[]
     case "order.deleted":
       // ["kds"]: incoming orders waiting to be accepted, and tickets that a
       // cancel/decline/payment changed, live on the kitchen screen too.
-      return [["dashboard"], ["floors", branchId], ["orders"], ["kds"], ["deliveries"], ["rider"]];
+      return [["dashboard"], ["floors", branchId], ["orders"], ["kds"], ["deliveries"], ["rider"], ["table-overview"]];
+    case "table.request":
+      // A guest pressed "call waiter" or "request bill" on the table QR page.
+      return [["table-requests"], ["table-overview"]];
     case "rider.assigned":
     case "rider.unassigned":
       return [["rider"], ["deliveries"]];
@@ -43,6 +46,7 @@ export const REALTIME_EVENTS = [
   "order.deleted",
   "reservation.created",
   "reservation.updated",
+  "table.request",
   "rider.assigned",
   "rider.unassigned",
 ] as const;

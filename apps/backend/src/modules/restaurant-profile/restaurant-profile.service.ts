@@ -213,6 +213,14 @@ export class RestaurantProfileService {
         orderBy: { startsOn: 'asc' },
       }),
     ]);
+    const primary = await this.prisma.branch.findFirst({
+      where: { restaurantId: r.id, isPrimary: true, isActive: true },
+      select: {
+        websiteTakeawayEnabled: true,
+        websiteBookingEnabled: true,
+        customerOrderingPaused: true,
+      },
+    });
     const closureRanges = closures.map((c) => ({
       startsOn: dateKey(c.startsOn),
       endsOn: dateKey(c.endsOn),
@@ -261,6 +269,10 @@ export class RestaurantProfileService {
       socialLinks: cleanLinks((p?.socialLinks ?? {}) as SocialLinks),
       reservationsNote: p?.reservationsNote ?? null,
       takeawayNote: p?.takeawayNote ?? null,
+      // RestroFlow phase 6: what the website can take online right now.
+      onlineTakeaway:
+        !!primary?.websiteTakeawayEnabled && !primary.customerOrderingPaused,
+      onlineBooking: !!primary?.websiteBookingEnabled,
       timezone: r.timezone,
       currency: r.currency,
       openingHours: weekly,

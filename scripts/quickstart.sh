@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# RESTROFLOW: NOT a RestroFlow install path. Upstream OrderRestro channel: it installs stock ghcr.io/raktim94 images (and, for CasaOS, the self-updater with the host docker.sock), which would replace RestroFlow. Kept unchanged for attribution/history only. Deploy RestroFlow with the root docker-compose.yml (docs/restroflow/operations.md).
 # Nodedr OrderRestro quickstart — macOS & Linux.
 #
 # Checks whether Docker is installed and running; installs it if not

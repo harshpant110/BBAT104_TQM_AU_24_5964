@@ -25,7 +25,7 @@ export function SidebarNav({
 
   return (
     <nav className={cn("flex flex-col gap-1", collapsed ? "px-2" : "px-3")}>
-      {NAV_ITEMS.filter((item) => !item.permission || hasPermission(user, item.permission)).map(
+      {NAV_ITEMS.filter((item) => !item.hidden && (!item.permission || hasPermission(user, item.permission))).map(
         (item) => {
           const isActive = pathname?.startsWith(item.href);
           const Icon = item.icon;

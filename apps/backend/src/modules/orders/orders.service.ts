@@ -325,7 +325,8 @@ export class OrdersService {
     dto: CreateOrderDto,
     options: {
       channel?: 'STAFF' | 'ONLINE';
-      requireAcceptance?: boolean;
+      /** 'ALWAYS' ignores the branch's auto-confirm (table-QR confirmation). */
+      requireAcceptance?: boolean | 'ALWAYS';
       clientRequestId?: string;
       integrationKeyId?: string;
       clientRequestHash?: string;
@@ -364,7 +365,10 @@ export class OrdersService {
     // Online orders wait for staff approval unless this branch auto-confirms them.
     let acceptance: 'NOT_REQUIRED' | 'PENDING' | 'ACCEPTED' = 'NOT_REQUIRED';
     if (options.requireAcceptance) {
-      acceptance = branch.autoConfirmOrders ? 'ACCEPTED' : 'PENDING';
+      acceptance =
+        branch.autoConfirmOrders && options.requireAcceptance !== 'ALWAYS'
+          ? 'ACCEPTED'
+          : 'PENDING';
     }
     const menuItemIds = [...new Set(dto.items.map((i) => i.menuItemId))];
     if (channel === 'ONLINE')

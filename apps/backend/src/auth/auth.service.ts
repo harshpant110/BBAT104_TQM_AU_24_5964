@@ -475,11 +475,36 @@ export class AuthService {
   ) {
     const sessionUser = this.toSessionUser(user);
     // `did` binds the session to one phone: JwtStrategy refuses it once that phone is removed.
+    const now = Date.now();
+    // `act` (last activity) turns on the staff idle timeout; phones are exempt.
     const token = await this.jwt.signAsync(
       deviceId
-        ? { sub: user.id, did: deviceId, ms: Date.now() }
-        : { sub: user.id, ms: Date.now() },
+        ? { sub: user.id, did: deviceId, ms: now }
+        : { sub: user.id, ms: now, act: now },
     );
     return { token, user: sessionUser };
+  }
+
+  /**
+   * RestroFlow: the browser reports real user activity (keyboard, pointer, touch). Re-signs the
+   * same session with a fresh `act`, keeping its issue time (revocation) and expiry (absolute
+   * lifetime). Background polling never calls this, so an unattended screen still times out.
+   * Returns null when the session has no idle timeout to extend.
+   */
+  async touchSession(token: string) {
+    const claims = await this.jwt.verifyAsync<{
+      sub: string;
+      ms?: number;
+      act?: number;
+      exp: number;
+    }>(token);
+    if (typeof claims.act !== 'number') return null;
+    const remaining = claims.exp - Math.floor(Date.now() / 1000);
+    if (remaining <= 0) return null;
+    const fresh = await this.jwt.signAsync(
+      { sub: claims.sub, ms: claims.ms, act: Date.now() },
+      { expiresIn: remaining },
+    );
+    return { token: fresh, maxAgeMs: remaining * 1000 };
   }
 }

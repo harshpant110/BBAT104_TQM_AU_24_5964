@@ -79,6 +79,8 @@ interface PublicStatus {
     paged: boolean;
     items?: { id: string; nameSnapshot: string; quantity: number; status: string }[];
   } | null;
+  // The table's running bill; only for a phone that joined the table session.
+  bill?: { subtotal: number; discount: number; tax: number; serviceCharge: number; total: number; paid: number; due: number };
   openRequests: ("WAITER" | "BILL")[];
 }
 
@@ -726,6 +728,32 @@ export default function PublicMenuPage({
                   </li>
                 ))}
               </ul>}
+              {status.bill && status.bill.total > 0 && (
+                <section className="mt-3 border-t border-border pt-3 text-sm" aria-label={t("order.bill.title")} data-testid="running-bill">
+                  <h3 className="font-medium text-foreground">{t("order.bill.title")}</h3>
+                  <dl className="mt-1 flex flex-col gap-1">
+                  {(
+                    [
+                      ["order.bill.subtotal", status.bill.subtotal],
+                      ["order.bill.discount", -status.bill.discount],
+                      ["order.serviceCharge", status.bill.serviceCharge],
+                      [data?.taxMode === "EXCLUSIVE" ? "order.bill.tax" : "order.bill.taxIncluded", status.bill.tax],
+                    ] as const
+                  )
+                    .filter(([, v]) => v !== 0)
+                    .map(([k, v]) => (
+                      <div key={k} className="flex justify-between text-muted-foreground"><dt>{t(k)}</dt><dd>{formatPrice(v)}</dd></div>
+                    ))}
+                  <div className="flex justify-between font-semibold text-foreground"><dt>{t("order.bill.total")}</dt><dd>{formatPrice(status.bill.total)}</dd></div>
+                  {status.bill.paid > 0 && (
+                    <>
+                      <div className="flex justify-between text-muted-foreground"><dt>{t("order.bill.paid")}</dt><dd>{formatPrice(status.bill.paid)}</dd></div>
+                      <div className="flex justify-between font-semibold text-foreground"><dt>{t("order.bill.due")}</dt><dd>{formatPrice(status.bill.due)}</dd></div>
+                    </>
+                  )}
+                  </dl>
+                </section>
+              )}
             </div>
           )}
           <div className="flex gap-3">

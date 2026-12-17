@@ -98,11 +98,11 @@ function OnlineOrdersCard({
   branch,
 }: {
   branchId: string | null;
-  branch: { autoConfirmOrders: boolean; autoConfirmReservations: boolean };
+  branch: { autoConfirmOrders: boolean; autoConfirmReservations: boolean; confirmQrOrders?: boolean; websiteTakeawayEnabled?: boolean; websiteBookingEnabled?: boolean };
 }) {
   const { t } = useI18n();
   const update = useUpdateBranchSettings(branchId);
-  const save = (dto: { autoConfirmOrders?: boolean; autoConfirmReservations?: boolean }) =>
+  const save = (dto: { autoConfirmOrders?: boolean; autoConfirmReservations?: boolean; confirmQrOrders?: boolean; websiteTakeawayEnabled?: boolean; websiteBookingEnabled?: boolean }) =>
     update.mutate(dto, {
       onSuccess: () => toast.success(t("Saved")),
       onError: (err) => toast.error(err instanceof Error ? err.message : t("Could not save")),
@@ -142,6 +142,48 @@ function OnlineOrdersCard({
           checked={branch.autoConfirmReservations}
           disabled={update.isPending}
           onCheckedChange={(v) => save({ autoConfirmReservations: v })}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+        <div className="flex flex-col gap-0.5">
+          <Label htmlFor="confirm-qr-orders">{t("Waiter confirms table QR orders")}</Label>
+          <p className="text-xs text-muted-foreground">
+            {t("On = a guest's first order from the table QR waits for a waiter to Accept it before it reaches the kitchen.")}
+          </p>
+        </div>
+        <Switch
+          id="confirm-qr-orders"
+          checked={!!branch.confirmQrOrders}
+          disabled={update.isPending}
+          onCheckedChange={(v) => save({ confirmQrOrders: v })}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+        <div className="flex flex-col gap-0.5">
+          <Label htmlFor="website-takeaway">{t("Takeaway orders from the website")}</Label>
+          <p className="text-xs text-muted-foreground">
+            {t("On = guests can order takeaway on your website without an account. Orders wait for staff to accept them unless online orders are auto-confirmed, and are paid at pickup.")}
+          </p>
+        </div>
+        <Switch
+          id="website-takeaway"
+          checked={!!branch.websiteTakeawayEnabled}
+          disabled={update.isPending}
+          onCheckedChange={(v) => save({ websiteTakeawayEnabled: v })}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+        <div className="flex flex-col gap-0.5">
+          <Label htmlFor="website-booking">{t("Table booking on the website")}</Label>
+          <p className="text-xs text-muted-foreground">
+            {t("On = guests can book a table on your website without an account, at half-hour times within your opening hours. Bookings follow the auto-confirm setting above.")}
+          </p>
+        </div>
+        <Switch
+          id="website-booking"
+          checked={!!branch.websiteBookingEnabled}
+          disabled={update.isPending}
+          onCheckedChange={(v) => save({ websiteBookingEnabled: v })}
         />
       </div>
     </Card>

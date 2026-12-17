@@ -232,6 +232,8 @@ export interface PublicRestaurant {
   socialLinks: SocialLinks;
   reservationsNote: string | null;
   takeawayNote: string | null;
+  onlineTakeaway?: boolean;
+  onlineBooking?: boolean;
   timezone: string;
   currency: string;
   openingHours: OpeningPeriod[];
