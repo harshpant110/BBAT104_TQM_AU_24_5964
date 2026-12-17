@@ -34,7 +34,7 @@ export interface RestaurantSettings {
   requireDiscountReason: boolean;
   /** RestroFlow approval limits: refunds and cancellations above these need an approver. */
   refundApprovalLimit?: string;
-  cancelApprovalLimit?: string | null;
+  cancelApprovalLimit?: string;
 }
 
 export interface BranchSettings {

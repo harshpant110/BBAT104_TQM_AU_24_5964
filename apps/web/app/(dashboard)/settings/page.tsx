@@ -214,7 +214,7 @@ function GeneralSettingsForm({
   const [requireReason, setRequireReason] = useState(!!restaurant.requireDiscountReason);
   const [refundLimit, setRefundLimit] = useState(String(Number(restaurant.refundApprovalLimit ?? 0)));
   const [cancelLimit, setCancelLimit] = useState(
-    restaurant.cancelApprovalLimit == null ? "" : String(Number(restaurant.cancelApprovalLimit)),
+    String(Number(restaurant.cancelApprovalLimit ?? 0)),
   );
   const logoInputRef = useRef<HTMLInputElement>(null);
   const uploadLogo = useUploadRestaurantLogo();
@@ -264,7 +264,7 @@ function GeneralSettingsForm({
         maxManualDiscountPercent: Math.min(Math.max(Number(maxDiscount) || 0, 0), 100),
         requireDiscountReason: requireReason,
         refundApprovalLimit: Math.max(Number(refundLimit) || 0, 0),
-        cancelApprovalLimit: cancelLimit.trim() === "" ? null : Math.max(Number(cancelLimit) || 0, 0),
+        cancelApprovalLimit: Math.max(Number(cancelLimit) || 0, 0),
       },
       {
         onSuccess: () => saveToast.success(t("Restaurant details saved")),
@@ -609,11 +609,10 @@ function GeneralSettingsForm({
                 min="0"
                 step="0.01"
                 value={cancelLimit}
-                placeholder={t("No limit")}
                 onChange={(e) => setCancelLimit(e.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                {t("Cancelling a bill worth more than this needs a manager's approval. Leave empty for no limit.")}
+                {t("Cancelling a bill worth more than this needs a manager's approval. 0 means every cancellation needs approval.")}
               </p>
             </div>
           </div>

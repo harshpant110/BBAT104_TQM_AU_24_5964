@@ -45,7 +45,7 @@ export const restaurantSettingsSchema = z.object({
   // Approval limits (RestroFlow phase 4). Refunds above refundApprovalLimit
   // and cancellations of bills above cancelApprovalLimit need an approver.
   refundApprovalLimit: z.coerce.number().min(0).max(100000000).optional(),
-  cancelApprovalLimit: z.coerce.number().min(0).max(100000000).nullable().optional(),
+  cancelApprovalLimit: z.coerce.number().min(0).max(100000000).optional(),
 });
 export type RestaurantSettingsDto = z.infer<typeof restaurantSettingsSchema>;
 
