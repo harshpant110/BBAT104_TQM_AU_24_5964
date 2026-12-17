@@ -493,5 +493,13 @@
   "site.closedBanner": "我们暂停营业至 {date}。",
   "site.closures": "临时停业",
   "site.closedFromTo": "{from} 至 {to}",
-  "site.servedBetween": "供应时间 {from}–{to}"
+  "site.servedBetween": "供应时间 {from}–{to}",
+  "order.bill.title": "本桌账单",
+  "order.bill.subtotal": "小计",
+  "order.bill.discount": "折扣",
+  "order.bill.tax": "税费",
+  "order.bill.taxIncluded": "税费（已含）",
+  "order.bill.total": "合计",
+  "order.bill.paid": "已付",
+  "order.bill.due": "待付"
 }

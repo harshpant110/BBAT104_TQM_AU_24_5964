@@ -493,5 +493,13 @@
   "site.closedBanner": "We are temporarily closed until {date}.",
   "site.closures": "Temporary closures",
   "site.closedFromTo": "{from} to {to}",
-  "site.servedBetween": "Served {from}–{to}"
+  "site.servedBetween": "Served {from}–{to}",
+  "order.bill.title": "Your table's bill",
+  "order.bill.subtotal": "Subtotal",
+  "order.bill.discount": "Discount",
+  "order.bill.tax": "Tax",
+  "order.bill.taxIncluded": "Tax (included)",
+  "order.bill.total": "Total",
+  "order.bill.paid": "Paid so far",
+  "order.bill.due": "Still to pay"
 }

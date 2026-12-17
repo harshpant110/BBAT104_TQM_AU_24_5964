@@ -493,5 +493,13 @@
   "site.closedBanner": "Wir haben vorübergehend bis {date} geschlossen.",
   "site.closures": "Vorübergehende Schließungen",
   "site.closedFromTo": "{from} bis {to}",
-  "site.servedBetween": "Serviert {from}–{to}"
+  "site.servedBetween": "Serviert {from}–{to}",
+  "order.bill.title": "Rechnung Ihres Tisches",
+  "order.bill.subtotal": "Zwischensumme",
+  "order.bill.discount": "Rabatt",
+  "order.bill.tax": "Steuer",
+  "order.bill.taxIncluded": "Steuer (enthalten)",
+  "order.bill.total": "Gesamt",
+  "order.bill.paid": "Bereits bezahlt",
+  "order.bill.due": "Noch zu zahlen"
 }

@@ -493,5 +493,13 @@
   "site.closedBanner": "نحن مغلقون مؤقتًا حتى {date}.",
   "site.closures": "إغلاقات مؤقتة",
   "site.closedFromTo": "من {from} إلى {to}",
-  "site.servedBetween": "يُقدَّم من {from} إلى {to}"
+  "site.servedBetween": "يُقدَّم من {from} إلى {to}",
+  "order.bill.title": "فاتورة طاولتك",
+  "order.bill.subtotal": "المجموع الفرعي",
+  "order.bill.discount": "خصم",
+  "order.bill.tax": "الضريبة",
+  "order.bill.taxIncluded": "الضريبة (مشمولة)",
+  "order.bill.total": "الإجمالي",
+  "order.bill.paid": "المدفوع حتى الآن",
+  "order.bill.due": "المتبقي للدفع"
 }

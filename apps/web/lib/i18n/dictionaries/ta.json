@@ -493,5 +493,13 @@
   "site.closedBanner": "{date} வரை தற்காலிகமாக மூடப்பட்டுள்ளோம்.",
   "site.closures": "தற்காலிக மூடல்கள்",
   "site.closedFromTo": "{from} முதல் {to} வரை",
-  "site.servedBetween": "{from}–{to} வரை பரிமாறப்படும்"
+  "site.servedBetween": "{from}–{to} வரை பரிமாறப்படும்",
+  "order.bill.title": "உங்கள் மேசையின் பில்",
+  "order.bill.subtotal": "துணைத் தொகை",
+  "order.bill.discount": "தள்ளுபடி",
+  "order.bill.tax": "வரி",
+  "order.bill.taxIncluded": "வரி (சேர்க்கப்பட்டது)",
+  "order.bill.total": "மொத்தம்",
+  "order.bill.paid": "இதுவரை செலுத்தியது",
+  "order.bill.due": "செலுத்த வேண்டியது"
 }

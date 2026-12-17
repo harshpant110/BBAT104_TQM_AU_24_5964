@@ -493,5 +493,13 @@
   "site.closedBanner": "Kami tutup sementara hingga {date}.",
   "site.closures": "Penutupan sementara",
   "site.closedFromTo": "{from} sampai {to}",
-  "site.servedBetween": "Disajikan {from}–{to}"
+  "site.servedBetween": "Disajikan {from}–{to}",
+  "order.bill.title": "Tagihan meja Anda",
+  "order.bill.subtotal": "Subtotal",
+  "order.bill.discount": "Diskon",
+  "order.bill.tax": "Pajak",
+  "order.bill.taxIncluded": "Pajak (termasuk)",
+  "order.bill.total": "Total",
+  "order.bill.paid": "Sudah dibayar",
+  "order.bill.due": "Sisa pembayaran"
 }

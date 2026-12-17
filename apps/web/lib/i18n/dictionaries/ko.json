@@ -493,5 +493,13 @@
   "site.closedBanner": "{date}까지 임시 휴업합니다.",
   "site.closures": "임시 휴업",
   "site.closedFromTo": "{from}부터 {to}까지",
-  "site.servedBetween": "제공 시간 {from}–{to}"
+  "site.servedBetween": "제공 시간 {from}–{to}",
+  "order.bill.title": "테이블 계산서",
+  "order.bill.subtotal": "소계",
+  "order.bill.discount": "할인",
+  "order.bill.tax": "세금",
+  "order.bill.taxIncluded": "세금(포함)",
+  "order.bill.total": "합계",
+  "order.bill.paid": "지금까지 결제",
+  "order.bill.due": "남은 금액"
 }

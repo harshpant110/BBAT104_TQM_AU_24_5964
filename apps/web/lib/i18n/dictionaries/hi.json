@@ -493,5 +493,13 @@
   "site.closedBanner": "हम {date} तक अस्थायी रूप से बंद हैं।",
   "site.closures": "अस्थायी बंदी",
   "site.closedFromTo": "{from} से {to} तक",
-  "site.servedBetween": "{from}–{to} के बीच परोसा जाता है"
+  "site.servedBetween": "{from}–{to} के बीच परोसा जाता है",
+  "order.bill.title": "आपकी टेबल का बिल",
+  "order.bill.subtotal": "उप-योग",
+  "order.bill.discount": "छूट",
+  "order.bill.tax": "कर",
+  "order.bill.taxIncluded": "कर (शामिल)",
+  "order.bill.total": "कुल",
+  "order.bill.paid": "अब तक भुगतान",
+  "order.bill.due": "बकाया"
 }

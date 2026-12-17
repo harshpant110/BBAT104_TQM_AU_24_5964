@@ -494,5 +494,13 @@
   "site.closedBanner": "Nous sommes temporairement fermés jusqu'au {date}.",
   "site.closures": "Fermetures temporaires",
   "site.closedFromTo": "Du {from} au {to}",
-  "site.servedBetween": "Servi de {from} à {to}"
+  "site.servedBetween": "Servi de {from} à {to}",
+  "order.bill.title": "L'addition de votre table",
+  "order.bill.subtotal": "Sous-total",
+  "order.bill.discount": "Remise",
+  "order.bill.tax": "Taxes",
+  "order.bill.taxIncluded": "Taxes (incluses)",
+  "order.bill.total": "Total",
+  "order.bill.paid": "Déjà payé",
+  "order.bill.due": "Reste à payer"
 }

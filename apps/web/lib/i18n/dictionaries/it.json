@@ -493,5 +493,13 @@
   "site.closedBanner": "Siamo temporaneamente chiusi fino al {date}.",
   "site.closures": "Chiusure temporanee",
   "site.closedFromTo": "Dal {from} al {to}",
-  "site.servedBetween": "Servito dalle {from} alle {to}"
+  "site.servedBetween": "Servito dalle {from} alle {to}",
+  "order.bill.title": "Il conto del tavolo",
+  "order.bill.subtotal": "Subtotale",
+  "order.bill.discount": "Sconto",
+  "order.bill.tax": "Imposte",
+  "order.bill.taxIncluded": "Imposte (incluse)",
+  "order.bill.total": "Totale",
+  "order.bill.paid": "Già pagato",
+  "order.bill.due": "Ancora da pagare"
 }

@@ -493,5 +493,13 @@
   "site.closedBanner": "Мы временно закрыты до {date}.",
   "site.closures": "Временное закрытие",
   "site.closedFromTo": "С {from} по {to}",
-  "site.servedBetween": "Подаётся {from}–{to}"
+  "site.servedBetween": "Подаётся {from}–{to}",
+  "order.bill.title": "Счёт вашего стола",
+  "order.bill.subtotal": "Подытог",
+  "order.bill.discount": "Скидка",
+  "order.bill.tax": "Налог",
+  "order.bill.taxIncluded": "Налог (включён)",
+  "order.bill.total": "Итого",
+  "order.bill.paid": "Уже оплачено",
+  "order.bill.due": "К оплате"
 }

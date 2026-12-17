@@ -493,5 +493,13 @@
   "site.closedBanner": "మేము {date} వరకు తాత్కాలికంగా మూసివేశాం.",
   "site.closures": "తాత్కాలిక మూసివేతలు",
   "site.closedFromTo": "{from} నుండి {to} వరకు",
-  "site.servedBetween": "{from}–{to} మధ్య వడ్డిస్తాం"
+  "site.servedBetween": "{from}–{to} మధ్య వడ్డిస్తాం",
+  "order.bill.title": "మీ టేబుల్ బిల్లు",
+  "order.bill.subtotal": "ఉప మొత్తం",
+  "order.bill.discount": "తగ్గింపు",
+  "order.bill.tax": "పన్ను",
+  "order.bill.taxIncluded": "పన్ను (చేర్చబడింది)",
+  "order.bill.total": "మొత్తం",
+  "order.bill.paid": "ఇప్పటివరకు చెల్లించినది",
+  "order.bill.due": "ఇంకా చెల్లించాల్సినది"
 }

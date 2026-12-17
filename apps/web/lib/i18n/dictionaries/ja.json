@@ -493,5 +493,13 @@
   "site.closedBanner": "{date}まで臨時休業しています。",
   "site.closures": "臨時休業",
   "site.closedFromTo": "{from}〜{to}",
-  "site.servedBetween": "提供時間 {from}–{to}"
+  "site.servedBetween": "提供時間 {from}–{to}",
+  "order.bill.title": "テーブルのお会計",
+  "order.bill.subtotal": "小計",
+  "order.bill.discount": "割引",
+  "order.bill.tax": "税",
+  "order.bill.taxIncluded": "税（込み）",
+  "order.bill.total": "合計",
+  "order.bill.paid": "支払済み",
+  "order.bill.due": "未払い額"
 }

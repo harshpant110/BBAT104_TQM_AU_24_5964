@@ -98,11 +98,11 @@ function OnlineOrdersCard({
   branch,
 }: {
   branchId: string | null;
-  branch: { autoConfirmOrders: boolean; autoConfirmReservations: boolean };
+  branch: { autoConfirmOrders: boolean; autoConfirmReservations: boolean; confirmQrOrders?: boolean };
 }) {
   const { t } = useI18n();
   const update = useUpdateBranchSettings(branchId);
-  const save = (dto: { autoConfirmOrders?: boolean; autoConfirmReservations?: boolean }) =>
+  const save = (dto: { autoConfirmOrders?: boolean; autoConfirmReservations?: boolean; confirmQrOrders?: boolean }) =>
     update.mutate(dto, {
       onSuccess: () => toast.success(t("Saved")),
       onError: (err) => toast.error(err instanceof Error ? err.message : t("Could not save")),
@@ -142,6 +142,20 @@ function OnlineOrdersCard({
           checked={branch.autoConfirmReservations}
           disabled={update.isPending}
           onCheckedChange={(v) => save({ autoConfirmReservations: v })}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+        <div className="flex flex-col gap-0.5">
+          <Label htmlFor="confirm-qr-orders">{t("Waiter confirms table QR orders")}</Label>
+          <p className="text-xs text-muted-foreground">
+            {t("On = a guest's first order from the table QR waits for a waiter to Accept it before it reaches the kitchen.")}
+          </p>
+        </div>
+        <Switch
+          id="confirm-qr-orders"
+          checked={!!branch.confirmQrOrders}
+          disabled={update.isPending}
+          onCheckedChange={(v) => save({ confirmQrOrders: v })}
         />
       </div>
     </Card>

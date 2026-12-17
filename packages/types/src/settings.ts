@@ -64,6 +64,8 @@ export const branchSettingsSchema = z.object({
   // Online order / table-booking handling (false = staff accept manually).
   autoConfirmOrders: z.boolean().optional(),
   autoConfirmReservations: z.boolean().optional(),
+  // RestroFlow: a new table-QR tab waits for a waiter's Accept.
+  confirmQrOrders: z.boolean().optional(),
   reservationEmailsEnabled: z.boolean().optional(),
   reservationRemindersEnabled: z.boolean().optional(),
   reservationReminderLeadHours: z.number().int().min(1).max(168).optional(),

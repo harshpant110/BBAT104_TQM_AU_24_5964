@@ -493,5 +493,13 @@
   "site.closedBanner": "ہم {date} تک عارضی طور پر بند ہیں۔",
   "site.closures": "عارضی بندش",
   "site.closedFromTo": "{from} سے {to} تک",
-  "site.servedBetween": "{from}–{to} کے درمیان پیش کیا جاتا ہے"
+  "site.servedBetween": "{from}–{to} کے درمیان پیش کیا جاتا ہے",
+  "order.bill.title": "آپ کی میز کا بل",
+  "order.bill.subtotal": "ذیلی کل",
+  "order.bill.discount": "رعایت",
+  "order.bill.tax": "ٹیکس",
+  "order.bill.taxIncluded": "ٹیکس (شامل)",
+  "order.bill.total": "کل",
+  "order.bill.paid": "اب تک ادا شدہ",
+  "order.bill.due": "باقی ادائیگی"
 }

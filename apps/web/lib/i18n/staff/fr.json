@@ -4164,5 +4164,7 @@
   "{count} without a waiter": "{count} sans serveur",
   "Could not change the waiter for {table}. Try again.": "Impossible de changer le serveur de {table}. Réessayez.",
   "No waiter": "Aucun serveur",
-  "Orders today": "Commandes du jour"
+  "Orders today": "Commandes du jour",
+  "Waiter confirms table QR orders": "Le serveur confirme les commandes QR de table",
+  "On = a guest's first order from the table QR waits for a waiter to Accept it before it reaches the kitchen.": "Activé = la première commande d'un client via le QR de la table attend qu'un serveur l'accepte avant d'arriver en cuisine."
 }

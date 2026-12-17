@@ -494,5 +494,13 @@
   "site.closedBanner": "Estamos cerrados temporalmente hasta el {date}.",
   "site.closures": "Cierres temporales",
   "site.closedFromTo": "Del {from} al {to}",
-  "site.servedBetween": "Se sirve de {from} a {to}"
+  "site.servedBetween": "Se sirve de {from} a {to}",
+  "order.bill.title": "La cuenta de su mesa",
+  "order.bill.subtotal": "Subtotal",
+  "order.bill.discount": "Descuento",
+  "order.bill.tax": "Impuestos",
+  "order.bill.taxIncluded": "Impuestos (incluidos)",
+  "order.bill.total": "Total",
+  "order.bill.paid": "Pagado hasta ahora",
+  "order.bill.due": "Pendiente de pago"
 }

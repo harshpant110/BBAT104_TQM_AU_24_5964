@@ -493,5 +493,13 @@
   "site.closedBanner": "আমরা {date} পর্যন্ত সাময়িকভাবে বন্ধ।",
   "site.closures": "সাময়িক বন্ধ",
   "site.closedFromTo": "{from} থেকে {to}",
-  "site.servedBetween": "{from}–{to} পর্যন্ত পরিবেশন করা হয়"
+  "site.servedBetween": "{from}–{to} পর্যন্ত পরিবেশন করা হয়",
+  "order.bill.title": "আপনার টেবিলের বিল",
+  "order.bill.subtotal": "উপমোট",
+  "order.bill.discount": "ছাড়",
+  "order.bill.tax": "কর",
+  "order.bill.taxIncluded": "কর (অন্তর্ভুক্ত)",
+  "order.bill.total": "মোট",
+  "order.bill.paid": "এ পর্যন্ত পরিশোধিত",
+  "order.bill.due": "বাকি পরিশোধ"
 }

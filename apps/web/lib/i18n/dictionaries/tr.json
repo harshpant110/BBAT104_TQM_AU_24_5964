@@ -493,5 +493,13 @@
   "site.closedBanner": "{date} tarihine kadar geçici olarak kapalıyız.",
   "site.closures": "Geçici kapanışlar",
   "site.closedFromTo": "{from} - {to}",
-  "site.servedBetween": "Servis saatleri {from}–{to}"
+  "site.servedBetween": "Servis saatleri {from}–{to}",
+  "order.bill.title": "Masanızın hesabı",
+  "order.bill.subtotal": "Ara toplam",
+  "order.bill.discount": "İndirim",
+  "order.bill.tax": "Vergi",
+  "order.bill.taxIncluded": "Vergi (dahil)",
+  "order.bill.total": "Toplam",
+  "order.bill.paid": "Şu ana kadar ödenen",
+  "order.bill.due": "Kalan ödeme"
 }

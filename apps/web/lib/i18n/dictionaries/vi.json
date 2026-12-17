@@ -493,5 +493,13 @@
   "site.closedBanner": "Chúng tôi tạm đóng cửa đến {date}.",
   "site.closures": "Tạm đóng cửa",
   "site.closedFromTo": "Từ {from} đến {to}",
-  "site.servedBetween": "Phục vụ {from}–{to}"
+  "site.servedBetween": "Phục vụ {from}–{to}",
+  "order.bill.title": "Hóa đơn của bàn",
+  "order.bill.subtotal": "Tạm tính",
+  "order.bill.discount": "Giảm giá",
+  "order.bill.tax": "Thuế",
+  "order.bill.taxIncluded": "Thuế (đã bao gồm)",
+  "order.bill.total": "Tổng cộng",
+  "order.bill.paid": "Đã thanh toán",
+  "order.bill.due": "Còn phải trả"
 }

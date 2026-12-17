@@ -493,5 +493,13 @@
   "site.closedBanner": "आम्ही {date} पर्यंत तात्पुरते बंद आहोत.",
   "site.closures": "तात्पुरती बंदी",
   "site.closedFromTo": "{from} ते {to}",
-  "site.servedBetween": "{from}–{to} दरम्यान दिले जाते"
+  "site.servedBetween": "{from}–{to} दरम्यान दिले जाते",
+  "order.bill.title": "तुमच्या टेबलचे बिल",
+  "order.bill.subtotal": "उप-एकूण",
+  "order.bill.discount": "सूट",
+  "order.bill.tax": "कर",
+  "order.bill.taxIncluded": "कर (समाविष्ट)",
+  "order.bill.total": "एकूण",
+  "order.bill.paid": "आतापर्यंत भरले",
+  "order.bill.due": "बाकी रक्कम"
 }
