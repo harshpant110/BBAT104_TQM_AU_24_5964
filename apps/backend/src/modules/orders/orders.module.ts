@@ -13,6 +13,7 @@ import { KotPrintService } from './kot-print.service';
 import { OrdersController } from './orders.controller';
 import { OrdersDuesService } from './orders-dues.service';
 import { ApprovalService } from './approval.service';
+import { BillHandoffService } from './bill-handoff.service';
 import { TillSummaryService } from './till-summary.service';
 import { BranchTimeService } from '../../common/services/branch-time.service';
 import { OrdersService } from './orders.service';
@@ -35,6 +36,7 @@ import { ScheduledOrdersService } from './scheduled-orders.service';
     OrdersService,
     ApprovalService,
     TillSummaryService,
+    BillHandoffService,
     BranchTimeService,
     OrdersDuesService,
     KotPrintService,

@@ -4533,6 +4533,7 @@ export class OrdersService {
           select: {
             id: true,
             orderNumber: true,
+            createdById: true,
             table: { select: { assignedWaiterId: true, number: true } },
           },
         },
@@ -4611,7 +4612,11 @@ export class OrdersService {
     // KOT's order carries a table only for dine-in; takeaway/delivery orders
     // have no table and therefore no assigned waiter to notify, which is
     // exactly the "skip silently if not set" case.
-    const assignedWaiterId = kot.order.table?.assignedWaiterId;
+    // RestroFlow: with no waiter assigned to the table (or no table, as on
+    // takeaway), the person who took the order is told instead.
+    const assignedWaiterId =
+      kot.order.table?.assignedWaiterId ??
+      (kot.order.createdById !== userId ? kot.order.createdById : null);
     if (target === 'READY' && assignedWaiterId) {
       try {
         await this.notifications.notifyUser(assignedWaiterId, branchId, {

@@ -419,14 +419,16 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  branches      UserBranch[]
-  waiterTables  Table[]        @relation("TableWaiter")
-  ordersCreated Order[]        @relation("OrderCreatedBy")
-  auditLogs     AuditLog[]
-  refundsIssued Refund[]
-  notifications Notification[] @relation("NotificationRecipient")
-  posDevices    PosDevice[]
-  deviceTokens  DeviceToken[]
+  branches       UserBranch[]
+  waiterTables   Table[]        @relation("TableWaiter")
+  ordersCreated  Order[]        @relation("OrderCreatedBy")
+  billsRequested Order[]        @relation("OrderBillRequestedBy")
+  billsTaken     Order[]        @relation("OrderBillTakenBy")
+  auditLogs      AuditLog[]
+  refundsIssued  Refund[]
+  notifications  Notification[] @relation("NotificationRecipient")
+  posDevices     PosDevice[]
+  deviceTokens   DeviceToken[]
 
   purchaseOrdersCreated   PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
   goodsReceiptsReceived   GoodsReceipt[]       @relation("GoodsReceiptReceivedBy")
@@ -1964,6 +1966,16 @@ model Order {
   updatedAt DateTime  @updatedAt
   billedAt  DateTime?
 
+  // RestroFlow waiter-to-cashier bill handoff: the waiter asks for the bill,
+  // a cashier takes it and settles it. Settlement itself stays behind
+  // payments.collect; these only route the work.
+  billRequestedAt   DateTime?
+  billRequestedById String?
+  billRequestedBy   User?     @relation("OrderBillRequestedBy", fields: [billRequestedById], references: [id], onDelete: SetNull)
+  billTakenAt       DateTime?
+  billTakenById     String?
+  billTakenBy       User?     @relation("OrderBillTakenBy", fields: [billTakenById], references: [id], onDelete: SetNull)
+
   items               OrderItem[]
   kots                Kot[]
   payments            Payment[]
@@ -1975,6 +1987,7 @@ model Order {
   @@unique([branchId, externalSource, externalOrderId])
   @@index([branchId, status])
   @@index([branchId, voidedAt])
+  @@index([branchId, billRequestedAt])
   @@index([branchId, deliveryStatus])
   @@index([integrationKeyId])
   @@map("orders")

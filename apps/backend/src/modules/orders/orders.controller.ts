@@ -43,6 +43,7 @@ import {
   permissionSatisfied,
 } from '@nodedr-restaurant/types';
 import { AuditAction } from '../../audit/audit-action';
+import { BillHandoffService } from './bill-handoff.service';
 import { TillSummaryService } from './till-summary.service';
 import { ApprovalService } from './approval.service';
 import { Auth } from '../../common/decorators/auth.decorator';
@@ -253,6 +254,7 @@ export class OrdersController {
     private readonly verifactu: VerifactuService,
     private readonly billShare: BillShareService,
     private readonly dues: OrdersDuesService,
+    private readonly billHandoff: BillHandoffService,
   ) {}
 
   @Auth('orders.create')
@@ -323,6 +325,30 @@ export class OrdersController {
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     return this.tillSummaryService.summary(branchId, date, user.id);
+  }
+
+  // RestroFlow bill handoff: open bills a waiter passed to the till, for the
+  // cashier's queue. Declared before ':id'.
+  @Auth('payments.collect')
+  @Get('bill-requests')
+  async billRequests(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.billHandoff.queue(branchId);
+  }
+
+  // The signed-in person's own orders today (a waiter's personal performance).
+  // Only orders they took. Declared before ':id'.
+  @Auth('orders.create')
+  @Get('my-stats')
+  async myStats(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.billHandoff.myStats(branchId, user.id);
   }
 
   // Customers who owe money on open bills (unpaid or part-paid), with each bill's payment history. Declared
@@ -556,6 +582,30 @@ export class OrdersController {
 
   // What discount checkout would apply right now (happy hour and/or a
   // coupon), so the bill screen shows the real amount due before paying.
+  // A waiter asks a cashier to settle this bill. Needs only order access:
+  // the money is still taken by someone holding payments.collect.
+  @Auth('orders.create')
+  @Post(':id/bill-request')
+  async requestBill(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.billHandoff.requestBill(branchId, id, user);
+  }
+
+  @Auth('payments.collect')
+  @Post(':id/bill-request/take')
+  async takeBill(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.billHandoff.takeBill(branchId, id, user);
+  }
+
   @Auth('bills.print')
   @Post(':id/discount-preview')
   async discountPreview(

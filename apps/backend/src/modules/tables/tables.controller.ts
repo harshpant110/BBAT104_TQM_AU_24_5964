@@ -32,6 +32,7 @@ import { BranchAccessService } from '../../common/services/branch-access.service
 import { TableLifecycleService } from './table-lifecycle.service';
 import { TableSessionsService } from './table-sessions.service';
 import { TablesService } from './tables.service';
+import { waiterScope } from './waiter-scope';
 
 @ApiTags('tables')
 @Controller('v1/tables')
@@ -50,7 +51,7 @@ export class TablesController {
     @Query('branchId') branchId: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.tablesService.listOpenRequests(branchId);
+    return this.tablesService.listOpenRequests(branchId, waiterScope(user));
   }
 
   @Auth('tables.view', 'orders.edit')
@@ -61,7 +62,7 @@ export class TablesController {
     @Param('id') id: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.tablesService.resolveRequest(branchId, id);
+    return this.tablesService.resolveRequest(branchId, id, waiterScope(user));
   }
 
   @Auth('tables.view')
@@ -196,7 +197,7 @@ export class TablesController {
     @Query('branchId') branchId: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.lifecycle.overview(branchId);
+    return this.lifecycle.overview(branchId, waiterScope(user));
   }
 
   @Auth('table.session')

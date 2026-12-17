@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { KotPrintService } from '../orders/kot-print.service';
 import { OrdersService } from '../orders/orders.service';
@@ -91,10 +92,14 @@ export class KdsService {
 
   // What a waiter or cashier may see of the kitchen: where each live ticket
   // is, with no customer contact details. Open to anyone who can take orders.
-  async progress(branchId: string) {
+  async progress(branchId: string, scope?: Prisma.OrderWhereInput) {
     const kots = await this.prisma.kot.findMany({
       where: {
-        order: { branchId, status: 'OPEN' },
+        order: {
+          branchId,
+          status: 'OPEN',
+          ...(scope ? { AND: [scope] } : {}),
+        },
         status: { notIn: ['CANCELLED', 'REJECTED'] },
       },
       select: {
