@@ -410,6 +410,42 @@ run('RestroFlow phase 5 role workspaces (e2e)', () => {
       ).toBeGreaterThanOrEqual(100);
     });
 
+    it('a waiter cannot take over a table (and its orders); only a manager assigns waiters', async () => {
+      await call('waiter2', 'patch', `/tables/${tables.a}/status${q}`, {
+        status: 'OCCUPIED',
+        assignedWaiterId: ids.waiter2,
+      }).expect(403);
+      await call('waiter2', 'patch', `/tables/${tables.a}/waiter${q}`, {
+        waiterId: ids.waiter2,
+      }).expect(403);
+      expect(await status('waiter2', `/orders/${a}${q}`)).toBe(404);
+      // the kitchen does not take orders, so it cannot be given a table
+      await call('manager', 'patch', `/tables/${tables.c}/waiter${q}`, {
+        waiterId: ids.kitchen,
+      }).expect(400);
+      const candidates = (
+        await call('manager', 'get', `/tables/waiters${q}`).expect(200)
+      ).body as { id: string }[];
+      expect(candidates.some((c) => c.id === ids.waiter1)).toBe(true);
+      expect(candidates.some((c) => c.id === ids.kitchen)).toBe(false);
+      expect(await status('waiter1', `/tables/waiters${q}`)).toBe(403);
+      await call('manager', 'patch', `/tables/${tables.c}/waiter${q}`, {
+        waiterId: ids.waiter2,
+      }).expect(200);
+      expect(
+        (await prisma.table.findUniqueOrThrow({ where: { id: tables.c } }))
+          .assignedWaiterId,
+      ).toBe(ids.waiter2);
+      await call('manager', 'patch', `/tables/${tables.c}/waiter${q}`, {
+        waiterId: null,
+      }).expect(200);
+      expect(
+        await prisma.auditLog.count({
+          where: { action: 'table.waiter_assigned', entityId: tables.c },
+        }),
+      ).toBe(2);
+    });
+
     it("my-stats counts only the caller's own orders", async () => {
       const w1 = (
         await call('waiter1', 'get', `/orders/my-stats${q}`).expect(200)

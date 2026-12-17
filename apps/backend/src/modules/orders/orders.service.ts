@@ -187,6 +187,13 @@ export class OrdersService {
         table: true,
         items: { include: { modifiers: true, comboComponents: true } },
         customer: true,
+        // RestroFlow: what has been received on each open bill (part-paid
+        // bills on the cashier workspace), net of refunds given while open.
+        payments: { select: { method: true, amount: true } },
+        refunds: {
+          where: { beforeSettlement: true },
+          select: { amount: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
