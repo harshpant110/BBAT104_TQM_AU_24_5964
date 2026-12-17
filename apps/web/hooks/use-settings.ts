@@ -32,6 +32,9 @@ export interface RestaurantSettings {
   onlinePriceAdjustValue: string;
   maxManualDiscountPercent: string;
   requireDiscountReason: boolean;
+  /** RestroFlow approval limits: refunds and cancellations above these need an approver. */
+  refundApprovalLimit?: string;
+  cancelApprovalLimit?: string | null;
 }
 
 export interface BranchSettings {

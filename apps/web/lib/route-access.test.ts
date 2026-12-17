@@ -27,12 +27,14 @@ test("default waiter: menu, tables, POS — not the dashboard", () => {
   assert.equal(firstAllowedHref(held, routes), "/pos");
 });
 
-test("only the default roles with sales access open the dashboard (RestroFlow adds the Manager)", () => {
+// RestroFlow phase 4: the Cashier no longer opens the business dashboard; the
+// till summary on Orders shows what they collected.
+test("only the default roles with sales access open the dashboard (RestroFlow: Owner and Manager, not Cashier)", () => {
   const allowed = Object.entries(DEFAULT_ROLE_PERMISSIONS)
     .filter(([, perms]) => canOpen("/dashboard", perms, routes))
     .map(([role]) => role)
     .sort();
-  assert.deepEqual(allowed, ["ACCOUNTANT", "ADMINISTRATOR", "CASHIER", "OWNER", "RESTAURANT_MANAGER"]);
+  assert.deepEqual(allowed, ["ACCOUNTANT", "ADMINISTRATOR", "OWNER", "RESTAURANT_MANAGER"]);
 });
 
 test("kitchen staff are sent to the KDS, not the dashboard", () => {

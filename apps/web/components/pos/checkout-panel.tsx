@@ -33,6 +33,12 @@ import { usePrintKot, usePrintOrderUsb, type PrintJobResult } from "@/hooks/use-
 import { useDeliveryActions, useDrivers } from "@/hooks/use-delivery";
 import { useDisplaySettings } from "@/hooks/use-settings";
 import { api, ApiError } from "@/lib/api";
+import {
+  ApprovalFields,
+  approvalPayload,
+  EMPTY_APPROVAL,
+  isApprovalRequired,
+} from "@/components/orders/approval-fields";
 import { discountSummary, parseMoney, planPayment } from "@/lib/bill";
 import { cn } from "@/lib/utils";
 import { publishDisplay } from "@/lib/customer-display";
@@ -138,6 +144,12 @@ export function CheckoutPanel({
   const { data: me } = useCurrentUser();
   const canEditRole = hasPermission(me?.user, "orders.edit");
   const canDiscount = hasPermission(me?.user, "discounts.apply");
+  // Printing the bill and taking the money are separate permissions: a waiter
+  // prints the bill for the guest, the cashier settles it.
+  const canCollect = hasPermission(me?.user, "payments.collect");
+  // A discount above the restaurant's limit: a manager approves it here.
+  const [needsApproval, setNeedsApproval] = useState(false);
+  const [approval, setApproval] = useState(EMPTY_APPROVAL);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [shareOrderId, setShareOrderId] = useState<string | null>(null);
@@ -333,12 +345,15 @@ export function CheckoutPanel({
       payments,
       allowPartial: plan.partial || undefined,
     };
+    const withApproval = needsApproval ? { ...dto, approval: approvalPayload(approval) } : dto;
     checkout.mutate(
-      { orderId: order.id, dto: { ...dto, requestId: requestIdFor(dto) } },
+      { orderId: order.id, dto: { ...withApproval, requestId: requestIdFor(dto) } },
       {
         onSuccess: (result) => {
           attempt.current = null;
           setAmountText("");
+          setNeedsApproval(false);
+          setApproval(EMPTY_APPROVAL);
           if (result.settlement.fullyPaid) {
             setCompleted(result);
             publishDisplay({ kind: "paid", total: Number(result.totalAmount), method });
@@ -350,8 +365,13 @@ export function CheckoutPanel({
             );
           }
         },
-        onError: (err) =>
-          toast.error(err instanceof ApiError ? err.message : t("Checkout failed")),
+        onError: (err) => {
+          if (isApprovalRequired(err) && !needsApproval) {
+            setNeedsApproval(true);
+            return;
+          }
+          toast.error(err instanceof ApiError ? err.message : t("Checkout failed"));
+        },
       },
     );
   };
@@ -519,7 +539,7 @@ export function CheckoutPanel({
           </Button>
           </div>
         </div>
-        {!locked && (
+        {!locked && canCollect && (
           <p className="mt-2 rounded-lg bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
             {t("No need to pay right now — use the buttons at the top to go back, and bill this one later from here or the Tables page.")}
           </p>
@@ -623,7 +643,10 @@ export function CheckoutPanel({
 
       {/* Express checkout: discount/tip/loyalty/coupon/gift-card live behind
           one expander so the common cash sale is Print → Complete payment.
-          Any already-entered adjustment keeps the section open. */}
+          Any already-entered adjustment keeps the section open.
+          Adjustments only apply when payment is taken, so staff without
+          payments.collect (waiters) do not see them. */}
+      {canCollect && (
       <button
         type="button"
         aria-expanded={adjustmentsOpen || !simpleMode}
@@ -638,7 +661,8 @@ export function CheckoutPanel({
         </span>
         <span aria-hidden>{adjustmentsOpen || !simpleMode ? "▾" : "▸"}</span>
       </button>
-      {(adjustmentsOpen || !simpleMode) && (
+      )}
+      {canCollect && (adjustmentsOpen || !simpleMode) && (
       <div className="flex flex-col gap-5">
       <div className="grid grid-cols-2 gap-4">
         <div className="flex flex-col gap-2">
@@ -807,6 +831,10 @@ export function CheckoutPanel({
           onRetry={() => void billQuery.refetch()}
           retrying={billQuery.isFetching}
         />
+      ) : !canCollect ? (
+        <p className="rounded-lg border border-border bg-secondary px-3 py-2 text-sm text-muted-foreground" role="note">
+          {t("A cashier takes payment for this bill. You can print the bill for the guest.")}
+        </p>
       ) : (
         <>
           {remainingDue > 0 && (
@@ -859,6 +887,10 @@ export function CheckoutPanel({
           )}
 
           {remainingDue > 0 && <OnlinePayment orderId={order.id} branchId={branchId} />}
+
+          {needsApproval && (
+            <ApprovalFields permission="discounts.unlimited" value={approval} onChange={setApproval} idPrefix="discount-approval" />
+          )}
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
             <Label htmlFor="split" className="text-xs text-muted-foreground">
@@ -930,10 +962,12 @@ export function CheckoutPanel({
             {phone ? t("Print bill / Save PDF") : t("Print bill")}
           </Button>
         )}
+        {canCollect && (
         <Button
           className="h-12 w-full text-base"
           disabled={
-            checkout.isPending || !bill || repricing || billQuery.isFetching || !plan.valid
+            checkout.isPending || !bill || repricing || billQuery.isFetching || !plan.valid ||
+            (needsApproval && !approvalPayload(approval))
           }
           onClick={handleCheckout}
         >
@@ -947,6 +981,7 @@ export function CheckoutPanel({
                   ? t("Complete payment · {formatCurrency}", { formatCurrency: fmt.currency(bill.totalDue) })
                   : t("Complete payment")}
         </Button>
+        )}
       </div>
       <BillShareDialog
         orderId={shareOrderId ?? ""}

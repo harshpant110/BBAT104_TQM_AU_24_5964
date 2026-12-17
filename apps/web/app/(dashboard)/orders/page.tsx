@@ -2,16 +2,15 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { type Translate, useI18n } from "@/lib/i18n/context";
-import { Clock, Trash2, X } from "lucide-react";
+import { Clock } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ScanOrderInput } from "@/components/orders/scan-order-input";
-import { DeleteOrdersDialog } from "@/components/orders/delete-orders-dialog";
+import { TillSummaryCard } from "@/components/orders/till-summary-card";
 import { ChannelBadge, TypeBadge } from "@/components/orders/channel-badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
@@ -80,26 +79,10 @@ function OrdersView() {
   const { data: pendingOrders } = useManagedOrders(branchId, "pending");
   const pendingCount = pendingOrders?.length ?? 0;
 
-  // Admin-only multi-select delete of finished transactions (History tab).
+  // RestroFlow: finished bills are voided one at a time from the bill itself
+  // (with a reason); the upstream multi-select delete is gone.
   const { data: me } = useCurrentUser();
-  const canDelete =
-    hasPermission(me?.user, "orders.delete") &&
-    ["OWNER", "ADMINISTRATOR"].includes(me?.user.roleName ?? "");
-  const selectable = canDelete && tab === "history";
-  const finished = (orders ?? []).filter((o) => o.status === "PAID" || o.status === "CANCELLED");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const visibleSelected = finished.filter((o) => selected.has(o.id)).map((o) => o.id);
-  const allSelected = finished.length > 0 && visibleSelected.length === finished.length;
-  const toggle = (id: string) =>
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  const toggleAll = () =>
-    setSelected(allSelected ? new Set() : new Set(finished.map((o) => o.id)));
+  const canCollect = hasPermission(me?.user, "payments.collect");
 
   return (
     <div className="flex flex-col gap-5">
@@ -110,14 +93,13 @@ function OrdersView() {
         </p>
       </div>
 
+      {canCollect && <TillSummaryCard branchId={branchId} />}
+
       <ScanOrderInput branchId={branchId} />
 
       <div className="flex flex-wrap gap-2">
         {TABS.map((t) => (
-          <button key={t.key} type="button" onClick={() => {
-              setTab(t.key);
-              setSelected(new Set());
-            }} className={chip(tab === t.key)}>
+          <button key={t.key} type="button" onClick={() => setTab(t.key)} className={chip(tab === t.key)}>
             {translate(t.label)}
             {t.key === "pending" && pendingCount > 0 && (
               <span className="ml-2 rounded-full bg-destructive px-1.5 text-xs text-destructive-foreground">
@@ -158,11 +140,6 @@ function OrdersView() {
         </div>
       )}
 
-      {selectable && finished.length > 0 && (
-        <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-          <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={translate("Select all transactions")} />{translate("Select all {count}", { count: finished.length })}</label>
-      )}
-
       <Card className="flex flex-col divide-y divide-border p-2">
         {isLoading ? (
           <div className="flex flex-col gap-2 p-4">
@@ -172,13 +149,7 @@ function OrdersView() {
           </div>
         ) : orders && orders.length > 0 ? (
           orders.map((o) => (
-            <OrderRow
-              key={o.id}
-              order={o}
-              selectable={selectable && (o.status === "PAID" || o.status === "CANCELLED")}
-              selected={selected.has(o.id)}
-              onToggle={() => toggle(o.id)}
-            />
+            <OrderRow key={o.id} order={o} />
           ))
         ) : (
           <div className="flex flex-col items-center gap-1 py-16 text-center">
@@ -192,64 +163,11 @@ function OrdersView() {
         )}
       </Card>
 
-      {/* Floating bar: transform/opacity only, instant under reduced motion */}
-      <div
-        aria-hidden={visibleSelected.length === 0}
-        className={cn(
-          "pointer-events-none fixed inset-x-0 bottom-6 z-40 flex justify-center px-4 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
-          visibleSelected.length > 0 ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0",
-        )}
-      >
-        <div
-          className={cn(
-            "flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2.5 shadow-[0_12px_32px_rgba(23,21,34,0.14)]",
-            visibleSelected.length > 0 && "pointer-events-auto",
-          )}
-        >
-          <span className="text-sm font-medium tabular-nums text-foreground" aria-live="polite">{translate("{count} selected", { count: visibleSelected.length })}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            tabIndex={visibleSelected.length > 0 ? 0 : -1}
-            onClick={() => setSelected(new Set())}
-          >
-            <X className="h-4 w-4" aria-hidden /> {translate("Clear")}
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            tabIndex={visibleSelected.length > 0 ? 0 : -1}
-            onClick={() => setConfirmOpen(true)}
-          >
-            <Trash2 className="h-4 w-4" aria-hidden /> {translate("Delete")}
-          </Button>
-        </div>
-      </div>
-
-      <DeleteOrdersDialog
-        branchId={branchId}
-        orderIds={visibleSelected}
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        onDeleted={() => setSelected(new Set())}
-      />
     </div>
   );
 }
 
-function OrderRow({
-  order,
-  selectable,
-  selected,
-  onToggle,
-}: {
-  order: ManagedOrder;
-  selectable: boolean;
-  selected: boolean;
-  onToggle: () => void;
-}) {
+function OrderRow({ order }: { order: ManagedOrder }) {
   const fmt = useStaffFormat();
   const { t } = useI18n();
   const name = order.guestName ?? order.customer?.name ?? t("Walk-in guest");
@@ -259,21 +177,7 @@ function OrderRow({
   const { branchId } = useBranch();
   const release = useReleaseOrder(branchId);
   return (
-    <div
-      className={cn(
-        "flex items-start gap-1 rounded-lg transition-colors duration-150 motion-reduce:transition-none",
-        selected && "bg-primary/5",
-      )}
-    >
-      {selectable && (
-        <div className="flex h-full items-center py-4 pl-4">
-          <Checkbox
-            checked={selected}
-            onCheckedChange={onToggle}
-            aria-label={t("Select transaction #{orderNumber}", { orderNumber: order.orderNumber })}
-          />
-        </div>
-      )}
+    <div className="flex items-start gap-1 rounded-lg">
     <div className="flex flex-1 items-start justify-between gap-4 rounded-lg px-4 py-3 transition hover:bg-secondary/50">
       <div
         role="button"
@@ -306,6 +210,9 @@ function OrderRow({
           {rejected && <Badge variant="secondary" className="font-normal">{t("Rejected")}</Badge>}
           {!rejected && order.status === "CANCELLED" && (
             <Badge variant="secondary" className="font-normal">{t("Cancelled")}</Badge>
+          )}
+          {order.voidedAt && (
+            <Badge variant="outline" className="border-destructive font-normal text-destructive">{t("Voided")}</Badge>
           )}
         </div>
         <span className="truncate text-xs text-muted-foreground">{summary}</span>

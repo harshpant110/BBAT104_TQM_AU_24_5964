@@ -194,12 +194,14 @@ export function useGatewayRefund(branchId: string | null) {
     mutationFn: (v: {
       paymentId: string;
       amount: number;
-      reason?: string;
+      reason: string;
+      approval?: { approverId: string; pin?: string; password?: string };
       returnedItems?: { orderItemId: string; quantity: number }[];
     }) =>
       api.post<{ ok: boolean; providerRefundId: string }>(`/gateway-payments/${v.paymentId}/refund?branchId=${branchId}`, {
         amount: v.amount,
         reason: v.reason,
+        approval: v.approval,
         returnedItems: v.returnedItems,
       }),
     onSettled: () => {

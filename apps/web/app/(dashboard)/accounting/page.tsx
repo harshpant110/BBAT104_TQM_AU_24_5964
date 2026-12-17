@@ -34,7 +34,9 @@ import { BalanceSheetTab, BankTab, BudgetsTab } from "@/components/accounting/fi
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 const TABS = ["expenses", "petty cash", "cash close", "profit & loss", "balance sheet", "budgets", "bank", "gst", "branches"] as const;
-const FINANCIAL_TABS: ReadonlySet<string> = new Set(["profit & loss", "balance sheet", "budgets", "bank", "branches"]);
+// GST returns (output tax, input credit, net payable) are Owner-level too (RestroFlow phase 4);
+// the Manager keeps the operational tax summary in Reports.
+const FINANCIAL_TABS: ReadonlySet<string> = new Set(["profit & loss", "balance sheet", "budgets", "bank", "gst", "branches"]);
 type Tab = (typeof TABS)[number];
 
 function monthRange() {
