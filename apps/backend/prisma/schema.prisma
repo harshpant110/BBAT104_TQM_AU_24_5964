@@ -114,9 +114,10 @@ model Restaurant {
   // refundApprovalLimit, or a cancellation of a bill worth more than
   // cancelApprovalLimit, needs refunds.approve / orders.cancel.approve: held by
   // the person doing it, or given on the spot by an approver's PIN or
-  // password. 0 = every refund needs an approver; null = no cancellation limit.
-  refundApprovalLimit Decimal  @default(0) @db.Decimal(12, 2)
-  cancelApprovalLimit Decimal? @db.Decimal(12, 2)
+  // password. 0 (the default for both) = every refund, and every
+  // cancellation of a bill with items, needs an approver. Never empty.
+  refundApprovalLimit Decimal @default(0) @db.Decimal(12, 2)
+  cancelApprovalLimit Decimal @default(0) @db.Decimal(12, 2)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2317,17 +2318,22 @@ model Refund {
   orderId String
   order   Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
-  amount          Decimal       @db.Decimal(12, 2)
-  reason          String?
-  method          PaymentMethod // how the refund was issued back to the guest
-  createdById     String
-  createdBy       User          @relation(fields: [createdById], references: [id])
+  amount           Decimal       @db.Decimal(12, 2)
+  reason           String?
+  method           PaymentMethod // how the refund was issued back to the guest
+  createdById      String
+  createdBy        User          @relation(fields: [createdById], references: [id])
   // Who authorized a refund above the refund limit (RestroFlow phase 4);
   // null when none was needed.
-  approvedById    String?
-  createdAt       DateTime      @default(now())
+  approvedById     String?
+  // RestroFlow: true when the money was refunded while the bill was still
+  // open (part-paid). Such a refund returns money actually received and puts
+  // that amount back on the balance due; it is not a refund of the settled
+  // bill, so the settled-bill refund cap and loyalty reversal ignore it.
+  beforeSettlement Boolean       @default(false)
+  createdAt        DateTime      @default(now())
   // Set when the refund was made on a phone offline: its event id, so a re-send never refunds twice.
-  clientRequestId String?       @unique
+  clientRequestId  String?       @unique
 
   stockReturns OrderItemStockReturn[]
 

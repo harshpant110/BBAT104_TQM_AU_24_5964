@@ -74,6 +74,7 @@ function build(opts: { zones?: boolean; pausedUntil?: Date } = {}) {
           })),
           kots: [],
           payments: [],
+          refunds: [],
         };
         orders.push(row);
         return row;

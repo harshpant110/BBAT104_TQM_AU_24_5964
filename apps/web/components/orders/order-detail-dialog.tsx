@@ -66,6 +66,15 @@ export function OrderDetailDialog({
   const customerName = order?.guestName ?? order?.customer?.name ?? t("Walk-in guest");
   const pending = order?.status === "OPEN" && order?.acceptance === "PENDING";
   const canCancel = order?.status === "OPEN" && !pending;
+  // Money held on an open (part-paid) bill: payments less refunds given back while it was open.
+  const receivedOnOpenBill =
+    order?.status === "OPEN"
+      ? Math.round(
+          ((order.payments ?? []).reduce((sum, p) => sum + Number(p.amount), 0) -
+            (order.refunds ?? []).filter((r) => r.beforeSettlement).reduce((sum, r) => sum + Number(r.amount), 0)) *
+            100,
+        ) / 100
+      : 0;
   const run = (fn: () => Promise<unknown>, done: string) =>
     fn().then(
       () => {
@@ -227,7 +236,12 @@ export function OrderDetailDialog({
                 {t("A paid bill is never edited or deleted. Correct it with a refund (each refund is recorded with its reason); a fully refunded bill can then be voided.")}
               </p>
             )}
-            {!order.voidedAt && (order.status === "PAID" || order.status === "CANCELLED") && (canRefund || canVoid) && (
+            {order.status === "OPEN" && receivedOnOpenBill > 0 && (
+              <p className="rounded-lg bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+                {t("Part-paid: {amount} received so far. A refund gives back money actually received and puts it back on the balance due.", { amount: fmt.currency(receivedOnOpenBill) })}
+              </p>
+            )}
+            {!order.voidedAt && (order.status === "PAID" || order.status === "CANCELLED" || (order.status === "OPEN" && receivedOnOpenBill > 0)) && (canRefund || canVoid) && (
               <div className="flex flex-wrap gap-2">
                 {canRefund && order.status === "PAID" && (
                   <RefundDialog
@@ -238,7 +252,16 @@ export function OrderDetailDialog({
                     label={t("Refund")}
                   />
                 )}
-                {canVoid && (
+                {canRefund && order.status === "OPEN" && receivedOnOpenBill > 0 && (
+                  <RefundDialog
+                    branchId={branchId}
+                    orderId={order.id}
+                    orderNumber={order.orderNumber}
+                    maxAmount={receivedOnOpenBill}
+                    label={t("Refund part payment")}
+                  />
+                )}
+                {canVoid && order.status !== "OPEN" && (
                   <Button variant="outline" className="h-11 border-destructive/40 text-destructive" onClick={() => setVoidOpen(true)}>
                     {t("Void bill")}
                   </Button>

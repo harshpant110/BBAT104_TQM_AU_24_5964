@@ -37,7 +37,14 @@ export class TillSummaryService {
       }),
       this.prisma.order.findMany({
         where: { branchId, status: 'OPEN', payments: { some: {} } },
-        select: { totalAmount: true, payments: { select: { amount: true } } },
+        select: {
+          totalAmount: true,
+          payments: { select: { amount: true } },
+          refunds: {
+            where: { beforeSettlement: true },
+            select: { amount: true },
+          },
+        },
       }),
     ]);
 
@@ -64,6 +71,17 @@ export class TillSummaryService {
     const refunded = round2(
       refunds.reduce((sum, r) => sum + Number(r.amount), 0),
     );
+    // Money refunded while a bill was open is owed again, and a bill whose
+    // payments were all refunded is no longer part-paid.
+    const partPaidNet = partPaid
+      .map((o) => ({
+        total: Number(o.totalAmount),
+        received: round2(
+          o.payments.reduce((s, p) => s + Number(p.amount), 0) -
+            o.refunds.reduce((s, r) => s + Number(r.amount), 0),
+        ),
+      }))
+      .filter((o) => o.received > 0);
     return {
       date,
       timezone: tz,
@@ -85,15 +103,9 @@ export class TillSummaryService {
       refunds: { count: refunds.length, amount: refunded },
       netCollected: round2(collected - refunded),
       partPaid: {
-        count: partPaid.length,
+        count: partPaidNet.length,
         balanceDue: round2(
-          partPaid.reduce(
-            (sum, o) =>
-              sum +
-              Number(o.totalAmount) -
-              o.payments.reduce((s, p) => s + Number(p.amount), 0),
-            0,
-          ),
+          partPaidNet.reduce((sum, o) => sum + o.total - o.received, 0),
         ),
       },
     };

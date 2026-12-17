@@ -217,6 +217,17 @@ export class OrdersService {
         },
         kots: { include: { items: true, station: true } },
         payments: true,
+        refunds: {
+          select: {
+            id: true,
+            amount: true,
+            method: true,
+            reason: true,
+            beforeSettlement: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
@@ -1285,7 +1296,15 @@ export class OrdersService {
           : 'Only an open order can be cancelled',
       );
     }
-    if (order.payments.length > 0) {
+    // RestroFlow: a part-paid bill can be cancelled once every payment on it
+    // has been refunded (the payments and refunds stay on record).
+    if (
+      order.payments.length > 0 &&
+      round2(
+        order.payments.reduce((sum, p) => sum + Number(p.amount), 0) -
+          (await this.refundedWhileOpen(this.prisma, orderId)),
+      ) > 0
+    ) {
       throw new BadRequestException(
         'This order already has a payment - refund it instead of cancelling',
       );
@@ -1312,7 +1331,9 @@ export class OrdersService {
       throw new BadRequestException('A reason is required');
     }
     // RestroFlow approval limit: cancelling a bill worth more than the
-    // restaurant's cancellation limit needs orders.cancel.approve.
+    // restaurant's cancellation limit needs orders.cancel.approve. The limit
+    // is never empty: 0 (the default) means every cancellation of a bill with
+    // items needs an approver, unless the person cancelling is one.
     let cancelApprovedById: string | null = null;
     if (options.actor) {
       const limit = (
@@ -1329,7 +1350,7 @@ export class OrdersService {
           })
         ).reduce((sum, i) => sum + Number(i.lineTotal), 0),
       );
-      if (limit !== null && value > Number(limit)) {
+      if (value > Number(limit)) {
         ({ approvedById: cancelApprovedById } = await this.approvals.authorize(
           options.actor,
           'orders.cancel.approve',
@@ -1340,12 +1361,29 @@ export class OrdersService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await this.assertOrderEditableInTx(tx, orderId);
+      // Lock the bill, then re-check that no money is held on it: a payment
+      // or refund can land between the first read and here. (Unlike other
+      // edits, a part-paid bill whose payments were all refunded can be
+      // cancelled; the status flip below still requires OPEN.)
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`;
+      const held = await tx.payment.aggregate({
+        where: { orderId },
+        _sum: { amount: true },
+      });
+      if (
+        round2(
+          Number(held._sum.amount ?? 0) -
+            (await this.refundedWhileOpen(tx, orderId)),
+        ) > 0
+      ) {
+        throw new BadRequestException(
+          'This order already has a payment - refund it instead of cancelling',
+        );
+      }
       const flipped = await tx.order.updateMany({
         where: {
           id: orderId,
           status: 'OPEN',
-          payments: { none: {} },
           ...(options.declineIncoming ? { acceptance: 'PENDING' } : {}),
         },
         data: {
@@ -1395,6 +1433,7 @@ export class OrdersService {
         kitchenStarted: alreadyStarted,
         ticketStatuses: statuses,
         total: order.totalAmount.toString(),
+        value: order.totalAmount.toString(),
         ...(cancelApprovedById ? { approvedById: cancelApprovedById } : {}),
       },
     });
@@ -2000,6 +2039,18 @@ export class OrdersService {
     };
   }
 
+  /** Money refunded on this bill while it was still open (part-paid). */
+  private async refundedWhileOpen(
+    db: Pick<Prisma.TransactionClient, 'refund'>,
+    orderId: string,
+  ): Promise<number> {
+    const agg = await db.refund.aggregate({
+      where: { orderId, beforeSettlement: true },
+      _sum: { amount: true },
+    });
+    return round2(Number(agg._sum.amount ?? 0));
+  }
+
   // Everything that decides what a bill comes to, from the order as it stands
   // plus what the cashier entered. Once a payment has been taken the figures
   // are locked to what was stored then (a later round of payments must settle
@@ -2020,9 +2071,12 @@ export class OrdersService {
       branch: Prisma.BranchGetPayload<{ include: { restaurant: true } }>;
       auto: Awaited<ReturnType<MarketingService['resolveCheckoutDiscount']>>;
     },
+    /** Money refunded while the bill was open (see Refund.beforeSettlement): back on the balance due. */
+    refundedWhileOpen = 0,
   ) {
     const paid = round2(
-      order.payments.reduce((sum, p) => sum + Number(p.amount), 0),
+      order.payments.reduce((sum, p) => sum + Number(p.amount), 0) -
+        refundedWhileOpen,
     );
     const locked = order.payments.length > 0;
     const asked =
@@ -2178,6 +2232,8 @@ export class OrdersService {
       order,
       adj,
       customerId,
+      undefined,
+      await this.refundedWhileOpen(this.prisma, orderId),
     );
     const entry = locked
       ? order.discountType
@@ -2313,6 +2369,8 @@ export class OrdersService {
       order,
       dto,
       effectiveCustomerId,
+      undefined,
+      await this.refundedWhileOpen(this.prisma, orderId),
     );
     let { bill, locked, paid, auto, pointsToRedeem } = firstBill;
     const preSubtotal = round2(
@@ -2378,6 +2436,9 @@ export class OrdersService {
           include: { items: true, payments: true, customer: true },
         });
         if (!freshOrder) throw new NotFoundException('Order not found');
+        // Read under the same lock as the payments: a part-payment refunded
+        // while the bill was open goes back on the balance due.
+        const refundedInTx = await this.refundedWhileOpen(tx, orderId);
         // The coupon and branch lookups were done before the transaction (see resolveBill). They depend on the
         // bill's subtotal, so if items were added or removed in between, ask the cashier to retry.
         if (
@@ -2400,6 +2461,7 @@ export class OrdersService {
                 auto: firstBill.auto,
               }
             : undefined,
+          refundedInTx,
         ));
         balance = round2(bill.totalDue - paid);
         const freshPayments = freshOrder.payments as Array<{
@@ -2422,7 +2484,8 @@ export class OrdersService {
           );
         }
         paidAlready = round2(
-          freshPayments.reduce((sum, p) => sum + Number(p.amount), 0),
+          freshPayments.reduce((sum, p) => sum + Number(p.amount), 0) -
+            refundedInTx,
         );
         balance = round2(bill.totalDue - paidAlready);
         let actualPointsRedeemed = order.loyaltyPointsRedeemed;
@@ -2703,7 +2766,13 @@ export class OrdersService {
         balanceAfter: settlement.balanceAfter,
         changeDue: settlement.changeDue,
         methods: settlement.payments.map((p) => `${p.method}:${p.amount}`),
-        ...(discountApprovedById ? { discountApprovedById } : {}),
+        ...(discountApprovedById
+          ? {
+              discountApprovedById,
+              discountAmount: bill.discountAmount,
+              discountReason: dto.discountReason ?? null,
+            }
+          : {}),
       },
     });
 
@@ -2752,7 +2821,10 @@ export class OrdersService {
       include: { payments: true, table: true },
     });
     const amountPaid = round2(
-      updated.payments.reduce((sum, p) => sum + Number(p.amount), 0),
+      updated.payments.reduce((sum, p) => sum + Number(p.amount), 0) -
+        (updated.status === 'PAID'
+          ? 0
+          : await this.refundedWhileOpen(this.prisma, orderId)),
     );
     const total = Number(updated.totalAmount);
     return {
@@ -3084,11 +3156,20 @@ export class OrdersService {
       where: { id: orderId, branchId },
     });
     if (!order) throw new NotFoundException('Order not found');
-    if (order.status !== 'PAID') {
-      throw new BadRequestException('Only a paid order can be refunded');
+    // RestroFlow: a part-paid bill (still OPEN, with money received) can be
+    // refunded too, up to the money actually received; see beforeSettlement.
+    if (order.status !== 'PAID' && order.status !== 'OPEN') {
+      throw new BadRequestException(
+        'Only a paid or part-paid bill can be refunded',
+      );
     }
     if (order.voidedAt) {
       throw new BadRequestException('This bill has been voided');
+    }
+    if (order.status === 'OPEN' && dto.method === 'GIFT_CARD') {
+      throw new BadRequestException(
+        'Money received on a bill that is still open is refunded by cash, card, UPI or store credit, not to a gift card',
+      );
     }
     // There is no wallet to credit on a walk-in bill. Refusing here is
     // essential: otherwise the Refund row is created, the refundable balance
@@ -3109,11 +3190,34 @@ export class OrdersService {
       // refundable. Without this, two simultaneous refund requests could
       // both read the same pre-refund `refundable` amount and together
       // refund more than the order was ever paid for.
-      await tx.order.update({
+      const locked = await tx.order.update({
         where: { id: orderId },
         data: { updatedAt: new Date() },
+        select: { status: true, voidedAt: true },
       });
-      const refunds = await tx.refund.findMany({ where: { orderId } });
+      // Re-checked under the lock: a checkout may have settled the bill, or a
+      // cancel/void finished it, since the first read.
+      if (locked.voidedAt) {
+        throw new BadRequestException('This bill has been voided');
+      }
+      if (locked.status !== 'PAID' && locked.status !== 'OPEN') {
+        throw new BadRequestException(
+          'Only a paid or part-paid bill can be refunded',
+        );
+      }
+      const openBill = locked.status === 'OPEN';
+      if (openBill && dto.method === 'GIFT_CARD') {
+        throw new BadRequestException(
+          'Money received on a bill that is still open is refunded by cash, card, UPI or store credit, not to a gift card',
+        );
+      }
+      const allRefunds = await tx.refund.findMany({ where: { orderId } });
+      // Refunds made while the bill was open returned money that was then
+      // collected again at settlement, so a settled bill's refund cap and
+      // loyalty reversal count only the refunds made after it was settled.
+      const refunds = openBill
+        ? allRefunds
+        : allRefunds.filter((r) => !r.beforeSettlement);
       const alreadyRefunded = round2(
         refunds.reduce((sum, r) => sum + Number(r.amount), 0),
       );
@@ -3145,10 +3249,30 @@ export class OrdersService {
       const moneyPaid = round2(
         Number(order.totalAmount) - Number(order.loyaltyDiscountAmount),
       );
-      const refundable = round2(moneyPaid - alreadyRefunded - held);
+      // An open bill: only the money actually received so far, less what was
+      // already given back, can be refunded. The rest of the bill was never
+      // paid and stays on the balance due.
+      const received = openBill
+        ? round2(
+            (
+              await tx.payment.findMany({
+                where: { orderId },
+                select: { amount: true },
+              })
+            ).reduce((sum, p) => sum + Number(p.amount), 0),
+          )
+        : moneyPaid;
+      const refundable = round2(received - alreadyRefunded - held);
+      if (openBill && refundable <= 0) {
+        throw new BadRequestException(
+          'No money has been received on this bill yet, so there is nothing to refund',
+        );
+      }
       if (dto.amount > refundable) {
         throw new BadRequestException(
-          `Cannot refund ${dto.amount} — only ${refundable} can be refunded in money on this order (loyalty points are returned as points)`,
+          openBill
+            ? `Cannot refund ${dto.amount} — only ${refundable} has been received on this open bill`
+            : `Cannot refund ${dto.amount} — only ${refundable} can be refunded in money on this order (loyalty points are returned as points)`,
         );
       }
 
@@ -3160,6 +3284,7 @@ export class OrdersService {
           method: dto.method,
           createdById: userId,
           approvedById: approvedById ?? null,
+          beforeSettlement: openBill,
           ...(clientRequestId ? { clientRequestId } : {}),
         },
       });
@@ -3188,18 +3313,23 @@ export class OrdersService {
           priorGiftCardRefunded,
         });
       }
-      await this.verifactu.recordRefund(tx, orderId, created.id, dto.amount);
-      await this.reverseRefundPoints(tx, {
-        branchId,
-        orderId,
-        customerId: order.customerId,
-        refundId: created.id,
-        refundAmount: dto.amount,
-        totalAmount: Number(order.totalAmount),
-        moneyPaid,
-        alreadyRefunded,
-        pointsRedeemed: order.loyaltyPointsRedeemed,
-      });
+      // An open bill has no issued invoice and has earned no points yet, so
+      // there is no fiscal credit note or loyalty reversal to record for it.
+      if (!openBill) {
+        await this.verifactu.recordRefund(tx, orderId, created.id, dto.amount);
+      }
+      if (!openBill)
+        await this.reverseRefundPoints(tx, {
+          branchId,
+          orderId,
+          customerId: order.customerId,
+          refundId: created.id,
+          refundAmount: dto.amount,
+          totalAmount: Number(order.totalAmount),
+          moneyPaid,
+          alreadyRefunded,
+          pointsRedeemed: order.loyaltyPointsRedeemed,
+        });
 
       // Money-only refunds never touch stock. Stock comes back only for the
       // units the staff member says were physically returned, capped at what
@@ -3302,6 +3432,7 @@ export class OrdersService {
         amount: dto.amount,
         method: dto.method,
         reason: dto.reason,
+        ...(refund.beforeSettlement ? { beforeSettlement: true } : {}),
         ...(approvedById ? { approvedById } : {}),
       },
     });
@@ -3311,8 +3442,9 @@ export class OrdersService {
 
   /**
    * RestroFlow approval limit for refunds: a refund larger than the
-   * restaurant's refund limit needs refunds.approve, held by the person
-   * refunding or given on the spot by an approver (PIN or password).
+   * restaurant's refund limit needs refunds.approve: held by the person
+   * refunding (Owner, Manager), or given on the spot by another approver's
+   * PIN or password. Nobody approves their own request.
    */
   async authorizeRefund(
     actor: Pick<SessionUser, 'id' | 'restaurantId' | 'permissions'>,
@@ -3326,6 +3458,8 @@ export class OrdersService {
     if (!branch) throw new NotFoundException('Branch not found');
     const limit = Number(branch.restaurant.refundApprovalLimit);
     if (dto.amount <= limit) return { approvedById: null };
+    // Holders of refunds.approve (Owner, Manager) refund directly (Harsh,
+    // 2026-12-17); anyone else needs another person's approval, never their own.
     return this.approvals.authorize(
       actor,
       'refunds.approve',

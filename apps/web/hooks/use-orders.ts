@@ -179,6 +179,8 @@ export interface OrderDetail {
   billedAt: string | null;
   table: { id: string; name: string | null; number: string } | null;
   customer: Customer | null;
+  /** Money taken on the bill, and refunds of it (RestroFlow: part-paid bills too). */
+  refunds?: { id: string; amount: string; method: string; reason: string | null; beforeSettlement: boolean; createdAt: string }[];
   items: {
     id: string;
     menuItemId: string;

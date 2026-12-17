@@ -3988,8 +3988,6 @@
   "Refunds without approval, up to": "Remboursements sans approbation, jusqu'à",
   "A larger refund needs a manager's approval at the till. 0 means every refund by a cashier needs approval.": "Un remboursement plus élevé nécessite l'approbation d'un responsable en caisse. 0 signifie que tout remboursement par un caissier doit être approuvé.",
   "Cancellations without approval, up to": "Annulations de commande sans approbation, jusqu'à",
-  "No limit": "Sans limite",
-  "Cancelling a bill worth more than this needs a manager's approval. Leave empty for no limit.": "Annuler une commande d'un montant supérieur nécessite l'approbation d'un responsable. Laissez vide pour aucune limite.",
   "Voided bills": "Additions annulées",
   "Date voided": "Date d'annulation",
   "Bill was": "L'addition était",
@@ -4001,5 +3999,8 @@
   "Take Payments (settle bills, record part payments)": "Encaisser (régler les additions, enregistrer les paiements partiels)",
   "Void Bills (mandatory reason; the record is kept)": "Annuler des additions (motif obligatoire ; l'enregistrement est conservé)",
   "Approve Refunds Above the Refund Limit": "Approuver les remboursements au-delà de la limite",
-  "Approve Cancellations Above the Cancellation Limit": "Approuver les annulations au-delà de la limite"
+  "Approve Cancellations Above the Cancellation Limit": "Approuver les annulations au-delà de la limite",
+  "Cancelling a bill worth more than this needs a manager's approval. 0 means every cancellation needs approval.": "Annuler une addition d'un montant supérieur nécessite l'approbation d'un responsable. 0 signifie que chaque annulation doit être approuvée.",
+  "Part-paid: {amount} received so far. A refund gives back money actually received and puts it back on the balance due.": "Payée en partie : {amount} reçu jusqu'ici. Un remboursement rend l'argent réellement reçu et le remet sur le solde dû.",
+  "Refund part payment": "Rembourser le paiement partiel"
 }

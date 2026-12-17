@@ -135,7 +135,14 @@ export class DashboardService {
             status: 'OPEN',
             payments: { some: {} },
           },
-          select: { totalAmount: true, payments: { select: { amount: true } } },
+          select: {
+            totalAmount: true,
+            payments: { select: { amount: true } },
+            refunds: {
+              where: { beforeSettlement: true },
+              select: { amount: true },
+            },
+          },
         }),
         has('inventory.manage')
           ? this.prisma.ingredient.findMany({
@@ -159,7 +166,10 @@ export class DashboardService {
       ]);
 
     const owed = pending.reduce((sum, o) => {
-      const paid = o.payments.reduce((p, x) => p + Number(x.amount), 0);
+      // Money refunded while the bill was open is owed again.
+      const paid =
+        o.payments.reduce((p, x) => p + Number(x.amount), 0) -
+        o.refunds.reduce((p, x) => p + Number(x.amount), 0);
       return sum + Math.max(Number(o.totalAmount) - paid, 0);
     }, 0);
     return {

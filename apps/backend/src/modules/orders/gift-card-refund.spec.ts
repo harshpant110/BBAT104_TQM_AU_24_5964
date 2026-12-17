@@ -15,7 +15,9 @@ function setup(
     ),
   };
   const tx: any = {
-    order: { update: jest.fn(async () => ({})) },
+    order: {
+      update: jest.fn(async () => ({ status: 'PAID', voidedAt: null })),
+    },
     refund: {
       findMany: jest.fn(async () => priorRefunds),
       create: jest.fn(async () => ({ id: 'ref1' })),

@@ -3988,8 +3988,6 @@
   "Refunds without approval, up to": "Reembolsos sem aprovação, até",
   "A larger refund needs a manager's approval at the till. 0 means every refund by a cashier needs approval.": "Um reembolso maior precisa da aprovação de um gerente no caixa. 0 significa que todo reembolso feito por um caixa precisa de aprovação.",
   "Cancellations without approval, up to": "Cancelamentos sem aprovação, até",
-  "No limit": "Sem limite",
-  "Cancelling a bill worth more than this needs a manager's approval. Leave empty for no limit.": "Cancelar uma conta de valor maior precisa da aprovação de um gerente. Deixe vazio para sem limite.",
   "Voided bills": "Contas anuladas",
   "Date voided": "Data da anulação",
   "Bill was": "A conta estava",
@@ -4001,5 +3999,8 @@
   "Take Payments (settle bills, record part payments)": "Receber pagamentos (quitar contas, registrar pagamentos parciais)",
   "Void Bills (mandatory reason; the record is kept)": "Anular contas (motivo obrigatório; o registro é mantido)",
   "Approve Refunds Above the Refund Limit": "Aprovar reembolsos acima do limite",
-  "Approve Cancellations Above the Cancellation Limit": "Aprovar cancelamentos acima do limite"
+  "Approve Cancellations Above the Cancellation Limit": "Aprovar cancelamentos acima do limite",
+  "Cancelling a bill worth more than this needs a manager's approval. 0 means every cancellation needs approval.": "Cancelar uma conta de valor maior precisa da aprovação de um gerente. 0 significa que todo cancelamento precisa de aprovação.",
+  "Part-paid: {amount} received so far. A refund gives back money actually received and puts it back on the balance due.": "Paga em parte: {amount} recebido até agora. Um reembolso devolve o dinheiro realmente recebido e o coloca de volta no saldo devedor.",
+  "Refund part payment": "Reembolsar pagamento parcial"
 }
