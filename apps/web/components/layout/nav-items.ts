@@ -10,6 +10,7 @@ import {
   Wrench,
   ChefHat,
   Globe,
+  House,
   LayoutDashboard,
   ClipboardList,
   LayoutGrid,
@@ -27,9 +28,14 @@ export interface NavItem {
   href: string;
   icon: LucideIcon;
   permission?: string;
+  /** Gates a sub-page by URL without adding a menu entry (reached from a workspace link). */
+  hidden?: boolean;
 }
 
 export const NAV_ITEMS: NavItem[] = [
+  // RestroFlow Phase 5: each role's home. No permission of its own: the page
+  // shows only the panels the person's permissions allow.
+  { labelKey: "Home", href: "/workspace", icon: House },
   { labelKey: "nav.dashboard", href: "/dashboard", icon: LayoutDashboard, permission: "dashboard.sales.view" },
   { labelKey: "nav.pos", href: "/pos", icon: ShoppingCart, permission: "orders.create" },
   { labelKey: "nav.orders", href: "/orders", icon: ClipboardList, permission: "orders.create" },
@@ -45,6 +51,8 @@ export const NAV_ITEMS: NavItem[] = [
   { labelKey: "nav.kds", href: "/kds", icon: ChefHat, permission: "kds.manage" },
   { labelKey: "nav.customers", href: "/customers", icon: UsersRound, permission: "customers.manage" },
   { labelKey: "nav.inventory", href: "/inventory", icon: Package, permission: "journal.manage" },
+  // RestroFlow Phase 5: the kitchen logs waste (production.record) without the rest of Inventory.
+  { labelKey: "Log waste", href: "/inventory/waste", icon: Package, permission: "production.record", hidden: true },
   { labelKey: "nav.myDeliveries", href: "/my-deliveries", icon: Bike, permission: "delivery.rider" },
   { labelKey: "nav.delivery", href: "/delivery", icon: Truck, permission: "delivery.manage" },
   { labelKey: "nav.team", href: "/team", icon: Users, permission: "staff.manage" },

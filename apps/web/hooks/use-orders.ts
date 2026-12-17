@@ -139,6 +139,14 @@ export interface OpenOrder {
   totalAmount: string;
   status: string;
   customer: Customer | null;
+  createdAt?: string;
+  guestName?: string | null;
+  table?: { id: string; number: string; name: string | null } | null;
+  /** RestroFlow: money received so far, and refunds given while the bill was open. */
+  payments?: { method: string; amount: string }[];
+  refunds?: { amount: string }[];
+  /** RestroFlow bill handoff: when a waiter asked the cashier to settle it. */
+  billRequestedAt?: string | null;
 }
 
 export type OrderChannel = "STAFF" | "ONLINE";

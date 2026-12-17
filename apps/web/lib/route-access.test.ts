@@ -64,3 +64,11 @@ test("a manage permission implies its view permission", () => {
   assert.equal(canOpen("/tables", ["tables.manage"], routes), true);
   assert.equal(canOpen("/menu", ["tables.manage"], routes), false);
 });
+
+// RestroFlow Phase 5: with the workspace in the navigation, everyone lands there.
+test("every default staff role lands on its workspace", () => {
+  const withHome = [{ href: "/workspace" }, ...routes];
+  for (const role of ["OWNER", "RESTAURANT_MANAGER", "CASHIER", "WAITER", "KITCHEN_STAFF"] as const) {
+    assert.equal(landingHref(DEFAULT_ROLE_PERMISSIONS[role], withHome), "/workspace", role);
+  }
+});

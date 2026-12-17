@@ -41,6 +41,10 @@ const MANAGEMENT_LANDING = ["/dashboard", "/pos", "/kds", "/my-deliveries"] as c
 const FLOOR_LANDING = ["/pos", "/kds", "/dashboard", "/my-deliveries"] as const;
 
 export function landingHref(held: readonly string[], routes: readonly GatedRoute[]): string | undefined {
+  // RestroFlow Phase 5: every staff member starts on their role workspace
+  // (/workspace picks Owner, Manager, Cashier, Waiter or Kitchen by permission).
+  const home = routes.find((r) => r.href === "/workspace");
+  if (home && (!home.permission || permissionSatisfied(held, home.permission))) return home.href;
   const order = permissionSatisfied(held, "reports.access") ? MANAGEMENT_LANDING : FLOOR_LANDING;
   for (const href of order) {
     const route = routes.find((r) => r.href === href);

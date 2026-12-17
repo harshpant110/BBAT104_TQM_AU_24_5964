@@ -52,7 +52,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (res.status === 204) return undefined as T;
-  return res.json();
+  // A handler that returns null (e.g. "not clocked in") answers 200 with an
+  // empty body, which res.json() would reject as a network failure.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
 }
 
 export const api = {
