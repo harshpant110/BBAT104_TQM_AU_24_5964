@@ -165,6 +165,7 @@ model Branch {
   bankTransactions  BankTransaction[]
   reportSchedules   ReportSchedule[]
   cashClosings      CashClosing[]
+  cashierShifts     CashierShift[]
   coupons           Coupon[]
   promotions        Promotion[]
   campaigns         Campaign[]
@@ -450,6 +451,7 @@ model User {
   payrollLines            PayrollLine[]
   expensesCreated         Expense[]
   pettyCashEntries        PettyCashEntry[]     @relation("PettyCashEntryBy")
+  cashierShifts           CashierShift[]       @relation("CashierShiftCashier")
   purchaseReturns         PurchaseReturn[]     @relation("PurchaseReturnBy")
 
   purchaseRequestsRequested PurchaseRequest[]   @relation("PurchaseRequestRequestedBy")
@@ -2703,6 +2705,68 @@ model CashClosing {
 
   @@unique([branchId, businessDate])
   @@map("cash_closings")
+}
+
+// RestroFlow: one cashier's till session. Cash collected, refunded and paid
+// out by that cashier between openedAt and closedAt is what the drawer should
+// hold. closedAt is fixed at the first submission; every count is an
+// immutable CashierShiftSubmission. A Manager/Owner (never the cashier)
+// approves or rejects; a rejected shift is corrected by a new submission.
+model CashierShift {
+  id           String             @id @default(cuid())
+  branchId     String
+  branch       Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  cashierId    String
+  cashier      User               @relation("CashierShiftCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  status       CashierShiftStatus @default(OPEN)
+  openingFloat Decimal            @db.Decimal(12, 2)
+  openedAt     DateTime           @default(now())
+  closedAt     DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  submissions CashierShiftSubmission[]
+
+  // One OPEN shift per cashier: partial unique index in the migration.
+  @@index([branchId, status])
+  @@index([cashierId, openedAt])
+  @@map("cashier_shifts")
+}
+
+model CashierShiftSubmission {
+  id      String       @id @default(cuid())
+  shiftId String
+  shift   CashierShift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  attempt Int
+
+  cashSales        Decimal  @db.Decimal(12, 2)
+  cashRefunds      Decimal  @db.Decimal(12, 2)
+  cashExpenses     Decimal  @db.Decimal(12, 2)
+  /// Till payouts still waiting for approval at count time (shown, not deducted).
+  pendingExpenses  Decimal  @default(0) @db.Decimal(12, 2)
+  expectedCash     Decimal  @db.Decimal(12, 2)
+  countedCash      Decimal  @db.Decimal(12, 2)
+  variance         Decimal  @db.Decimal(12, 2)
+  note             String?
+  correctionReason String? // required from the second attempt on
+  submittedById    String
+  submittedAt      DateTime @default(now())
+
+  status            CashierShiftStatus @default(SUBMITTED)
+  decidedById       String?
+  decidedAt         DateTime?
+  decisionReason    String?
+  investigationNote String?
+
+  @@unique([shiftId, attempt])
+  @@map("cashier_shift_submissions")
+}
+
+enum CashierShiftStatus {
+  OPEN
+  SUBMITTED
+  REJECTED
+  APPROVED
 }
 
 // ---------------------------------------------------------------------------

@@ -21,6 +21,28 @@ export const cashClosingSchema = z.object({
 });
 export type CashClosingDto = z.infer<typeof cashClosingSchema>;
 
+// RestroFlow: cashier shift closing (phase 8).
+const cashAmount = z.coerce
+  .number()
+  .min(0)
+  .max(10_000_000)
+  .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "At most 2 decimals");
+export const openShiftSchema = z.object({ openingFloat: cashAmount });
+export type OpenShiftDto = z.infer<typeof openShiftSchema>;
+export const submitShiftSchema = z.object({
+  countedCash: cashAmount,
+  note: z.string().trim().max(300).optional(),
+  // Required when recounting a rejected shift: what was corrected and why.
+  correctionReason: z.string().trim().max(300).optional(),
+});
+export type SubmitShiftDto = z.infer<typeof submitShiftSchema>;
+export const shiftDecisionSchema = z.object({
+  // Mandatory for a rejection, and for approving a count that does not match.
+  reason: z.string().trim().max(300).optional(),
+  investigationNote: z.string().trim().max(1000).optional(),
+});
+export type ShiftDecisionDto = z.infer<typeof shiftDecisionSchema>;
+
 export const expenseDecisionSchema = z.object({
   // Why it was rejected (required for a rejection) or any remark on an approval.
   note: z.string().trim().max(300).optional(),
