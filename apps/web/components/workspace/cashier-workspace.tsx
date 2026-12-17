@@ -11,6 +11,7 @@ import { useOpenOrders, type OpenOrder } from "@/hooks/use-orders";
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { ApprovalLimitsPanel, BillRequestsPanel, MyShiftPanel, OrderTypeBadge, Panel, Stat, StatGrid, WorkspaceHeader, tableLabel, useAgo } from "./shared";
+import { TillShiftPanel } from "./till-shift-panels";
 import type { WorkspaceContext } from "./types";
 
 /** Money received on an open bill, net of refunds given while it was open. */
@@ -52,6 +53,8 @@ export function CashierWorkspace({ branchId, can, meId }: WorkspaceContext) {
       </div>
 
       <TillSummaryCard branchId={branchId} />
+
+      {can("payments.collect") && <TillShiftPanel branchId={branchId} />}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <BillRequestsPanel branchId={branchId} meId={meId} />

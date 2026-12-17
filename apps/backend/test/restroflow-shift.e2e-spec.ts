@@ -11,6 +11,7 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { BranchTimeService } from './../src/common/services/branch-time.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 
 const run = process.env.RESTROFLOW_E2E ? describe : describe.skip;
@@ -558,11 +559,16 @@ run('RestroFlow cashier shift closing (e2e)', () => {
   });
 
   it('the branch day closing is unchanged and still sees all cash', async () => {
+    // The day closing works on the branch's own calendar day.
+    const tz = await app.get(BranchTimeService).tzForBranch(BRANCH);
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(
+      new Date(),
+    );
     const p = (
       await call(
         'manager',
         'get',
-        `/accounting/closing/preview${q}&date=${today}`,
+        `/accounting/closing/preview${q}&date=${day}`,
       ).expect(200)
     ).body;
     // Branch-wide: includes the other cashier's sale and the post-count sale too.

@@ -11,6 +11,7 @@ import { useStaff } from "@/hooks/use-staff";
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { ApprovalLimitsPanel, Panel, Stat, StatGrid, StaffOnShiftPanel, WorkspaceHeader, useAgo } from "./shared";
+import { ShiftApprovalsPanel, ShiftHistoryPanel } from "./till-shift-panels";
 import type { WorkspaceContext } from "./types";
 
 /**
@@ -19,7 +20,7 @@ import type { WorkspaceContext } from "./types";
  * panels: the Owner holds none of those permissions (emergency access is
  * separate and time-limited).
  */
-export function OwnerWorkspace({ branchId, can, today, monthStart }: WorkspaceContext) {
+export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: WorkspaceContext) {
   const { t } = useI18n();
   const fmt = useStaffFormat();
   const ago = useAgo();
@@ -88,6 +89,8 @@ export function OwnerWorkspace({ branchId, can, today, monthStart }: WorkspaceCo
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
+        {can("accounting.manage") && <ShiftApprovalsPanel branchId={branchId} meId={meId} />}
+        {can("reports.financial.view") && <ShiftHistoryPanel branchId={branchId} from={monthStart} to={today} />}
         {can("users.manage") && (
           <Panel title={t("Team")} icon={Users} href="/team" linkLabel={t("Manage staff")} query={staff} what={t("staff")}>
             {staff.data && (
