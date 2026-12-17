@@ -68,6 +68,8 @@ Validated with `prisma migrate deploy` on an empty database and `prisma migrate 
 
 ## Permission matrix (defaults)
 
+> Phase 4 changed this matrix: `payments.collect`, `orders.void`, `refunds.approve` and `orders.cancel.approve` were added, and the Cashier gained `refunds.process` and lost `dashboard.sales.view`. See [phase-4.md](phase-4.md#permission-matrix-changes-defaults).
+
 ✓ = the role holds it. E = the Owner can turn it on through emergency access. Blank = not held.
 `orders.delete` (hard delete) is held by no role; bills are voided instead (phase 4).
 
@@ -143,9 +145,9 @@ Validated with `prisma migrate deploy` on an empty database and `prisma migrate 
 
 | Item | Where |
 | --- | --- |
-| Waiters can still settle a bill (`bills.print` covers payment). Cashier owns payment settlement; waiters keep orders and assigned tables. Split `payments.collect` from bill printing and remove it from the Waiter role. | Phase 4 |
+| Waiters can still settle a bill (`bills.print` covers payment). Cashier owns payment settlement; waiters keep orders and assigned tables. Split `payments.collect` from bill printing and remove it from the Waiter role. | Done in phase 4 |
 | Idle-timeout sign-out for staff sessions. | Security backlog |
-| GST reports per the visibility split above. | Phase 4 |
+| GST reports per the visibility split above. | Done in phase 4 |
 
 ## Known limitations
 
