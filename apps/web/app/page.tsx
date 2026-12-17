@@ -1,58 +1,26 @@
-"use client";
+import type { Metadata } from "next";
+import { HomePage } from "@/components/website/home-page";
 
-import { MotionConfig } from "motion/react";
-import { AuthRedirectGate } from "@/components/marketing/auth-redirect-gate";
-import { ArchitectureWalkthrough } from "@/components/marketing/architecture-walkthrough";
-import { ClaimedLanding } from "@/components/marketing/claimed-landing";
-import { Features } from "@/components/marketing/features";
-import { Hero } from "@/components/marketing/hero";
-import { InstallSection } from "@/components/marketing/install-section";
-import { MarketingFooter } from "@/components/marketing/marketing-footer";
-import { MarketingNav } from "@/components/marketing/marketing-nav";
-import { ProductShowcase } from "@/components/marketing/product-showcase";
-import { SecuritySection } from "@/components/marketing/security-section";
-import { useSetupStatus } from "@/hooks/use-setup-status";
+// RestroFlow: the restaurant's public website. Unlike every staff page, it
+// may be indexed by search engines (see next.config.ts headers).
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:4001";
 
-export default function MarketingHomePage() {
-  const { data, isLoading } = useSetupStatus();
-
-  // Until we know: render nothing rather than flash the full sales pitch
-  // (or the minimal claimed view) and then swap it a moment later.
-  if (isLoading) {
-    return null;
+export async function generateMetadata(): Promise<Metadata> {
+  const robots = { index: true, follow: true };
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/v1/public/restaurant`, {
+      next: { revalidate: 300 },
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) return { robots };
+    const r = (await res.json()) as { name: string; tagline: string | null; about: string | null };
+    const description = r.tagline ?? r.about?.slice(0, 160) ?? undefined;
+    return { title: r.name, description, robots, openGraph: { title: r.name, description, type: "website" } };
+  } catch {
+    return { robots };
   }
+}
 
-  // This instance already has a restaurant registered — the public root is
-  // now a live business's front door, not an unclaimed install's sales
-  // page. Show only what a returning visitor actually needs.
-  if (data?.isSetup) {
-    return (
-      <div className="flex min-h-full flex-col">
-        <AuthRedirectGate />
-        <ClaimedLanding />
-      </div>
-    );
-  }
-
-  return (
-    // reducedMotion="user" makes every Motion animation on this page defer
-    // to the OS prefers-reduced-motion setting automatically (transforms
-    // swap for instant/opacity-only changes) instead of threading
-    // useReducedMotion() through every component individually.
-    <MotionConfig reducedMotion="user">
-      <div className="flex min-h-full flex-col">
-        <AuthRedirectGate />
-        <MarketingNav />
-        <main id="main-content">
-          <Hero />
-          <ProductShowcase />
-          <ArchitectureWalkthrough />
-          <Features />
-          <SecuritySection />
-          <InstallSection />
-        </main>
-        <MarketingFooter />
-      </div>
-    </MotionConfig>
-  );
+export default function Page() {
+  return <HomePage />;
 }

@@ -16,6 +16,7 @@ import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { OrdersService } from './../src/modules/orders/orders.service';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.SECAUDIT_E2E ? describe : describe.skip;
 const tag = randomUUID().slice(0, 6);
@@ -40,11 +41,14 @@ run('Security audit regressions (e2e)', () => {
   };
   const mkUser = async (name: string, roleId: string) => {
     const email = `${name}-${tag}@demo.local`;
-    const res = await owner
-      .post('/api/v1/users')
-      .send({ name, email, password: PW, roleId, branchIds: ['demo-branch'] })
-      .expect(201);
-    return { email, id: res.body.id as string };
+    const res = await createStaff(app, owner, {
+      name,
+      email,
+      password: PW,
+      roleId,
+      branchIds: ['demo-branch'],
+    });
+    return { email, id: res.body.id };
   };
 
   beforeAll(async () => {

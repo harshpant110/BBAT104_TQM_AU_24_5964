@@ -20,6 +20,7 @@ import { AuditService } from '../../audit/audit.service';
 import {
   assertMayManageRole,
   userCeilingSubject,
+  assertRoleAssignable,
 } from '../../common/privilege-ceiling';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -73,7 +74,7 @@ export class UsersService {
     dto: CreateStaffDto,
     actor: SessionUser,
   ) {
-    await this.assertRoleInRestaurant(restaurantId, dto.roleId);
+    await this.assertRoleInRestaurant(restaurantId, dto.roleId, true);
     assertMayManageRole(
       actor,
       await this.roleWithKeys(restaurantId, dto.roleId),
@@ -142,6 +143,7 @@ export class UsersService {
     if (dto.roleId && dto.roleId !== existing.roleId) {
       if (id === actor.id)
         throw new ForbiddenException('You cannot change your own role.');
+      await this.assertRoleInRestaurant(restaurantId, dto.roleId, true);
       assertMayManageRole(
         actor,
         await this.roleWithKeys(restaurantId, dto.roleId),
@@ -501,13 +503,18 @@ export class UsersService {
     });
   }
 
-  private async assertRoleInRestaurant(restaurantId: string, roleId: string) {
+  private async assertRoleInRestaurant(
+    restaurantId: string,
+    roleId: string,
+    assigning = false,
+  ) {
     const role = await this.prisma.role.findFirst({
       where: { id: roleId, restaurantId },
     });
     if (!role) {
       throw new BadRequestException('Role not found for this restaurant');
     }
+    if (assigning) assertRoleAssignable(role);
   }
 
   private async assertBranchesInRestaurant(

@@ -10,6 +10,7 @@ import {
 } from '@nodedr-restaurant/types';
 import {
   assertMayGrantKeys,
+  assertRoleAssignable,
   assertRolePermissionsAllowed,
   isTopAuthority,
   mayManageRole,
@@ -267,5 +268,32 @@ describe('emergency access in effective permissions', () => {
 
   it('is not applied when grants are not loaded (staff API keys)', () => {
     expect(effectivePermissions(base, now)).not.toContain('orders.create');
+  });
+});
+
+describe('RestroFlow corrections (Harsh 2026-12-16 18:16)', () => {
+  it('emergency access never includes discounts or refunds', () => {
+    for (const k of [
+      'discounts.apply',
+      'discounts.unlimited',
+      'refunds.process',
+    ]) {
+      expect(EMERGENCY_ELIGIBLE_PERMISSIONS as readonly string[]).not.toContain(
+        k,
+      );
+    }
+  });
+
+  it('a retired role cannot be assigned; an active one can', () => {
+    expect(() =>
+      assertRoleAssignable({
+        name: 'CHEF',
+        label: 'Chef',
+        retiredAt: new Date(),
+      }),
+    ).toThrow(/retired/);
+    expect(() =>
+      assertRoleAssignable({ name: 'KITCHEN_STAFF', retiredAt: null }),
+    ).not.toThrow();
   });
 });

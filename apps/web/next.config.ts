@@ -26,6 +26,11 @@ const SECURITY_HEADERS = [
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
 ];
 
+// RestroFlow: "/" is the restaurant's public website, which guests should be
+// able to find in search engines. Only that one page drops the noindex header;
+// every staff page, API call and upload keeps it.
+const WEBSITE_HEADERS = SECURITY_HEADERS.filter((h) => h.key !== "X-Robots-Tag");
+
 const nextConfig: NextConfig = {
   output: "standalone",
   images: {
@@ -47,7 +52,10 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/", headers: WEBSITE_HEADERS },
+      { source: "/:path+", headers: SECURITY_HEADERS },
+    ];
   },
   // socket.io's endpoint is literally "/socket.io/" — the backend 404s on the
   // slash-less form, so Next must not redirect it.

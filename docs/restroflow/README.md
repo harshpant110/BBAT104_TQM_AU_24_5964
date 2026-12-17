@@ -20,8 +20,8 @@ top of the upstream code, phase by phase. Upstream documentation elsewhere in
 | --- | --- | --- |
 | 1 | Baseline and safety | Done (see [phase-1.md](phase-1.md)) |
 | 2 | Roles, permissions and sign-in | Done (see [phase-2.md](phase-2.md)) |
-| 3 | Single-restaurant setup, Restaurant Profile and branding | Next |
-| 4 | Financial integrity and billing controls | Planned |
+| 3 | Single-restaurant setup, Restaurant Profile and branding | Done (see [phase-3.md](phase-3.md)) |
+| 4 | Financial integrity and billing controls | Next |
 | 5 | Role workspaces | Planned |
 | 6 | Restaurant website, dine-in, takeaway and customer accounts | Planned |
 

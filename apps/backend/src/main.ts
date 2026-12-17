@@ -9,7 +9,7 @@ import { dirname } from 'node:path';
 import { AppModule } from './app.module';
 import { configureJsonBodyParsers } from './common/json-body-parsers';
 import { noindexMiddleware } from './common/noindex.middleware';
-import { uploadsDir } from './common/upload/image-upload.config';
+import { serveUploads } from './common/upload/serve-uploads';
 
 // Known example/placeholder secrets that appear verbatim in this repo's own
 // .env.example, docker-compose.yml, and the CasaOS/ZimaOS app-store
@@ -139,7 +139,7 @@ async function bootstrap() {
     credentials: true,
   });
   app.setGlobalPrefix('api');
-  app.useStaticAssets(uploadsDir(), { prefix: '/api/uploads/' });
+  serveUploads(app);
 
   // Full route/schema map — genuinely useful in dev, but an unauthenticated
   // information-disclosure surface (every endpoint shape, DTO field, and
@@ -151,8 +151,10 @@ async function bootstrap() {
     process.env.ENABLE_SWAGGER === 'true'
   ) {
     const config = new DocumentBuilder()
-      .setTitle('Nodedr OrderRestro API')
-      .setDescription('REST API for the Nodedr OrderRestro management system')
+      .setTitle('RestroFlow API')
+      .setDescription(
+        'REST API for the RestroFlow restaurant management system (based on OrderRestro)',
+      )
       .setVersion('1.0')
       .addCookieAuth('nodedr_session')
       .addBearerAuth({ type: 'http', scheme: 'bearer' }, 'integration-key')
@@ -163,8 +165,6 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 4000;
   await app.listen(port);
-  console.log(
-    `Nodedr OrderRestro API listening on :${port} (docs at /api/docs)`,
-  );
+  console.log(`RestroFlow API listening on :${port} (docs at /api/docs)`);
 }
 void bootstrap();

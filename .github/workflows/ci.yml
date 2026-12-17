@@ -171,6 +171,10 @@ jobs:
           export FIRST_RUN_DATABASE_URL=postgresql://postgres:ci@localhost:5432/orr_first_run
           DATABASE_URL="$FIRST_RUN_DATABASE_URL" pnpm exec prisma migrate deploy
           DATABASE_URL="$FIRST_RUN_DATABASE_URL" FIRST_RUN_E2E=1 JWT_SECRET="$(openssl rand -hex 32)" pnpm exec jest --config ./test/jest-e2e.json --runInBand --testTimeout=60000 auth-first-run
+          # RestroFlow refuses a second restaurant or branch at the database level. The shared test
+          # database opts out (fixtures create extra tenants to prove isolation); the first-run database
+          # above and every real install keep the rule.
+          PGPASSWORD=ci psql -h localhost -U postgres -d orr -qc "ALTER DATABASE orr SET restroflow.allow_multiple_restaurants = 'on'"
           pnpm exec prisma db seed
       - name: Backend e2e tests (every opt-in flag on)
         working-directory: apps/backend

@@ -34,7 +34,9 @@ try {
   await page.close();
 
   // noindex: header and meta on instance pages; robots.txt does not disallow.
-  for (const path of ['/', '/login', '/signup', '/order/x', '/kiosk/x', '/track/x', '/bill/x', '/missing-page', '/manifest.json']) {
+  // RestroFlow: "/" is the restaurant's public website and may be indexed; every other page stays noindex.
+  assert.doesNotMatch((await fetch(`${base}/`)).headers.get('x-robots-tag') ?? '', /noindex/, '/ is indexable');
+  for (const path of ['/login', '/signup', '/order/x', '/kiosk/x', '/track/x', '/bill/x', '/missing-page', '/manifest.json']) {
     const res = await fetch(base + path);
     assert.match(res.headers.get('x-robots-tag') ?? '', /noindex/, `${path} noindex header`);
   }

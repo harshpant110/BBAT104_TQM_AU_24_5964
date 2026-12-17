@@ -10,6 +10,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.MFG_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -99,16 +100,13 @@ run('Manufacturing journal (e2e)', () => {
     }[];
     const mk = async (roleId: string, label: string) => {
       const email = `${label}-${tag}@demo.local`;
-      await owner
-        .post('/api/v1/users')
-        .send({
-          name: `${label} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      await createStaff(app, owner, {
+        name: `${label} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId,
+        branchIds: [BRANCH],
+      });
       const a = request.agent(app.getHttpServer());
       await a
         .post('/api/v1/auth/login')

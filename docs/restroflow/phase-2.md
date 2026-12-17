@@ -24,7 +24,7 @@ The Owner can turn on specific operational permissions for a short time, for exa
 
 | Rule (as approved) | How it is enforced |
 | --- | --- |
-| 1. Specific operational permissions only | The Owner picks from a fixed list: `orders.create`, `orders.edit`, `orders.accept`, `orders.cancel`, `orders.view.all`, `bills.print`, `discounts.apply`, `refunds.process`, `tables.view`, `table.session`, `reservations.manage`, `kds.manage`, `customers.manage`. Anything else is refused (400). |
+| 1. Specific operational permissions only | The Owner picks from a fixed list: `orders.create`, `orders.edit`, `orders.accept`, `orders.cancel`, `orders.view.all`, `bills.print` (bills and taking payment), `tables.view`, `table.session`, `reservations.manage`, `kds.manage`, `customers.manage`. Anything else is refused (400). Discounts and refunds are deliberately **not** on the list (Harsh, 2026-12-16): they stay separately authorised, with a reason and an audit entry. |
 | 2. Mandatory reason | At least 10 characters, at most 500. |
 | 3. Maximum 4 hours | Duration 15 to 240 minutes, checked by the shared schema and again by the service. |
 | 4. Automatic expiry | Permissions are recomputed on every request, and an expired grant is ignored at once. A job runs every minute and marks expired grants as ended. |
@@ -38,7 +38,7 @@ API: `GET /api/v1/auth/emergency-access`, `POST /api/v1/auth/emergency-access`, 
 ### Security implications
 
 1. **No second approver.** The Owner grants it to themselves. This matches the decision (the Owner is the top authority) and is made visible instead: every activation is in the audit log with its reason. Recommendation: show recent activations on the Owner dashboard (phase 5).
-2. **Money-moving permissions are on the list.** `discounts.apply` and `refunds.process` let an Owner in emergency mode change what a bill is worth. They are included because an emergency at the till needs them. Unlimited discounts (`discounts.unlimited`) are not. If Harsh prefers, these two can be removed from the list with a one-line change.
+2. **Discounts and refunds are excluded.** Emergency access covers orders, the POS, taking payment and normal billing. It cannot change what a bill is worth through a discount or a refund.
 3. **Expiry depends on the server clock.** It is not affected by the browser. A wrong server clock would shorten or lengthen the window.
 4. **An open session keeps the access until expiry or until the Owner ends it.** Signing out does not end it early; ending it does. Deactivating the Owner account ends all access immediately, as for any user.
 5. **It does not reach API keys or scheduled reports.** Those compute permissions without emergency grants, so a key created by the Owner cannot inherit emergency rights. A test covers this.
@@ -53,7 +53,7 @@ API: `GET /api/v1/auth/emergency-access`, `POST /api/v1/auth/emergency-access`, 
 - **Finance split.** Ledger, profit and loss, balance sheet, branch accounts, journal export, budgets and bank need `reports.financial.view` (Owner). Payroll needs `payroll.manage` (Owner). The cashier keeps billing, payments, discounts, expenses and petty cash. GST reports and period closing (`accounting.manage`) stay with Owner and Manager for now; whether the cashier should get GST filing is a phase 4 question.
 - **Discount cap.** Exceeding the discount cap now needs `discounts.unlimited`; it was also allowed by a role name before.
 - **Change own password.** `POST /api/v1/auth/change-password` and a dialog in the user menu. It needs the current password, signs out every other session, and is audited without the password.
-- **Landing page per role.** Owner, Manager and Cashier land on the dashboard (the cashier's shows the day's sales), Waiter on the POS, Kitchen on the KDS. A user who cannot open a page is sent to their landing page.
+- **Landing page per role.** Owner and Manager land on the dashboard; Cashier and Waiter on the POS (the cashier still reaches the order history and the day's sales from the menu); Kitchen on the KDS. An Owner in emergency access still lands on the dashboard. A user who cannot open a page is sent to their landing page.
 - **Test staff.** The chef account is now `kitchen@restroflow.test` in the Kitchen role.
 
 ## Migration
@@ -79,9 +79,9 @@ Validated with `prisma migrate deploy` on an empty database and `prisma migrate 
 | `orders.edit` | E | ✓ | ✓ | ✓ |  |
 | `orders.cancel` | E | ✓ |  |  |  |
 | `orders.accept` | E | ✓ | ✓ | ✓ | ✓ |
-| `discounts.apply` | E | ✓ | ✓ |  |  |
+| `discounts.apply` |  | ✓ | ✓ |  |  |
 | `discounts.unlimited` |  | ✓ |  |  |  |
-| `refunds.process` | E | ✓ |  |  |  |
+| `refunds.process` |  | ✓ |  |  |  |
 | `orders.delete` |  |  |  |  |  |
 | `bills.print` | E | ✓ | ✓ | ✓ |  |
 | `tables.view` | ✓ | ✓ | ✓ | ✓ |  |
@@ -99,6 +99,7 @@ Validated with `prisma migrate deploy` on an empty database and `prisma migrate 
 | `kds.manage` | E | ✓ |  |  | ✓ |
 | `reservations.manage` | E | ✓ |  |  |  |
 | `settings.manage` | ✓ |  |  |  |  |
+| `website.manage` (added in phase 3) | ✓ | ✓ |  |  |  |
 | `customers.manage` | E | ✓ | ✓ |  |  |
 | `audit_log.view` | ✓ |  |  |  |  |
 | `roles.manage` | ✓ |  |  |  |  |
@@ -129,9 +130,25 @@ Validated with `prisma migrate deploy` on an empty database and `prisma migrate 
 | `payroll.manage` | ✓ |  |  |  |  |
 | `emergency.activate` | ✓ |  |  |  |  |
 
+## Corrections after review (Harsh, 2026-12-16 18:16)
+
+- Discounts and refunds removed from the emergency access list.
+- Cashier lands on the POS.
+- **Retired roles cannot be assigned by any endpoint**: creating staff, editing staff and the AI assistant's staff tool all refuse them (400). Tests cover every retired role.
+- **Existing accounts on retired roles move to their successor** (role preset v2, runs once per restaurant): Chef and Bartender to Kitchen, Accountant to Cashier, Administrator, Inventory manager and Stock journal manager to Manager. The account keeps its id, orders, payments, audit history and per-user grants and denies; only its role changes, and each move is audited (`users.role_migrated`, old and new role). Delivery staff have no RestroFlow successor and stay on their retired role until the Owner moves or deactivates them. The v1 role reset does not run again, so later role edits are kept.
+  - Note: Inventory and Stock journal managers become Managers, which includes creating Cashier, Waiter and Kitchen accounts. Review those accounts after upgrading.
+- **GST and tax visibility** (full reports in phase 4): Cashier sees billing and tax-collection information; Manager sees operational sales and tax summaries; Owner has complete financial visibility and GST reporting.
+
+## Scheduled follow-ups
+
+| Item | Where |
+| --- | --- |
+| Waiters can still settle a bill (`bills.print` covers payment). Cashier owns payment settlement; waiters keep orders and assigned tables. Split `payments.collect` from bill printing and remove it from the Waiter role. | Phase 4 |
+| Idle-timeout sign-out for staff sessions. | Security backlog |
+| GST reports per the visibility split above. | Phase 4 |
+
 ## Known limitations
 
-- Retired roles can still be assigned through the API, for backward compatibility. The web pickers hide them.
-- Waiters keep `bills.print`, so they can still settle a bill. Splitting "collect payment" from "print bill" (WTR-056/057) is phase 4.
-- The idle-timeout sign-out is not done yet (phase 5).
+- Waiters keep `bills.print`, so they can still settle a bill until phase 4 (see Scheduled follow-ups).
+- The idle-timeout sign-out is on the security backlog.
 - The Docker image build was not checked here because this environment has no Docker daemon.

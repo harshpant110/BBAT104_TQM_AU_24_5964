@@ -9,6 +9,7 @@ import {
   Megaphone,
   Wrench,
   ChefHat,
+  Globe,
   LayoutDashboard,
   ClipboardList,
   LayoutGrid,
@@ -52,6 +53,7 @@ export const NAV_ITEMS: NavItem[] = [
   { labelKey: "nav.marketing", href: "/marketing", icon: Megaphone, permission: "marketing.manage" },
   { labelKey: "nav.operations", href: "/operations", icon: Wrench, permission: "operations.manage" },
   { labelKey: "nav.attendance", href: "/attendance", icon: Clock },
+  { labelKey: "Restaurant website", href: "/website", icon: Globe, permission: "website.manage" },
   { labelKey: "nav.settings", href: "/settings", icon: Settings, permission: "settings.manage" },
 ];
 
@@ -68,5 +70,5 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: "kitchen", labelKey: "nav.group.kitchen", icon: ChefHat, hrefs: ["/menu", "/allergens", "/kds", "/inventory"] },
   { id: "people", labelKey: "nav.group.people", icon: UsersRound, hrefs: ["/customers", "/delivery", "/my-deliveries"] },
   { id: "business", labelKey: "nav.group.business", icon: Landmark, hrefs: ["/accounting", "/reports", "/marketing"] },
-  { id: "admin", labelKey: "nav.group.admin", icon: Settings, hrefs: ["/team", "/attendance", "/operations", "/settings"] },
+  { id: "admin", labelKey: "nav.group.admin", icon: Settings, hrefs: ["/team", "/attendance", "/operations", "/website", "/settings"] },
 ];

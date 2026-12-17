@@ -143,3 +143,19 @@ export function assertRolePermissionsAllowed(
     );
   }
 }
+
+/**
+ * Retired roles (Administrator, Chef, Bartender, Accountant, ...) keep working
+ * for accounts already on them, but no endpoint may put anyone on one.
+ */
+export function assertRoleAssignable(role: {
+  name: string;
+  label?: string | null;
+  retiredAt?: Date | null;
+}): void {
+  if (role.retiredAt) {
+    throw new BadRequestException(
+      `The ${role.label ?? role.name} role is retired and cannot be assigned. Choose Manager, Cashier, Waiter or Kitchen.`,
+    );
+  }
+}

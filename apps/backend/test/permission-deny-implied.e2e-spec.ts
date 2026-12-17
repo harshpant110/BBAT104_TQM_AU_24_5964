@@ -14,6 +14,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.OVERRIDES_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -38,17 +39,14 @@ run('DENY overrides, implied permissions and the ceiling (e2e)', () => {
   };
   const makeUser = async (role: string, label: string) => {
     const email = `${label}-${tag}@demo.local`;
-    const res = await owner
-      .post('/api/v1/users')
-      .send({
-        name: `${label} ${tag}`,
-        email,
-        password: 'Password123!',
-        roleId: roleId[role],
-        branchIds: [BRANCH],
-      })
-      .expect(201);
-    return { id: res.body.id as string, agent: await login(email) };
+    const res = await createStaff(app, owner, {
+      name: `${label} ${tag}`,
+      email,
+      password: 'Password123!',
+      roleId: roleId[role],
+      branchIds: [BRANCH],
+    });
+    return { id: res.body.id, agent: await login(email) };
   };
   const setOverrides = (targetId: string, overrides: object[], as = owner) =>
     as

@@ -16,10 +16,11 @@ import {
   UsePipes,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { imageUploadOptions } from '../../common/upload/image-upload.config';
 import {
-  assertValidImageSignature,
-  imageUploadOptions,
-} from '../../common/upload/image-upload.config';
+  IMAGE_PRESETS,
+  processUploadedImage,
+} from '../../common/upload/image-processing';
 import { ApiTags } from '@nestjs/swagger';
 import {
   ingredientUnitSchema,
@@ -1190,10 +1191,17 @@ export class StockJournalController {
   @Auth('production.record')
   @Post('waste/photo')
   @UseInterceptors(FileInterceptor('file', imageUploadOptions))
-  wastePhoto(@UploadedFile() file?: Express.Multer.File) {
+  async wastePhoto(@UploadedFile() file?: Express.Multer.File) {
     if (!file) throw new BadRequestException('No file uploaded');
-    assertValidImageSignature(file.path);
-    return { url: `/api/uploads/${file.filename}` };
+    // Internal evidence: stored in the private folder, never on the public
+    // uploads path; read back only through the authenticated internal-files
+    // endpoint by staff who can see the waste entry.
+    const img = await processUploadedImage(
+      file,
+      IMAGE_PRESETS.internal,
+      'internal',
+    );
+    return { url: img.url };
   }
 
   @Auth('production.record')

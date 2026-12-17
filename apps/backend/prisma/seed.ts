@@ -58,6 +58,7 @@ async function main() {
     create: {
       id: 'demo-branch',
       restaurantId: restaurant.id,
+      isPrimary: true,
       name: 'Main Branch',
       address: '123 Demo Street',
     },
