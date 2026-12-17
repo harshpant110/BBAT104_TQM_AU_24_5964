@@ -1,6 +1,6 @@
 # Phase 6: Customer ordering and dine-in guest experience
 
-Status: baseline and plan (2026-12-17). The implementation report is added below as each step lands.
+Status: done (2026-12-17). The baseline and plan come first; the implementation report follows in sections 7 to 13.
 
 Dependency paths were traced with targeted `grep` and reading. Graphify is not installed in this environment (no CLI, no plugin).
 
@@ -52,3 +52,101 @@ There is no customer login today, so registered-customer features (booking histo
 3. **Guest service**: waiter call and bill request routing, running-bill maths, isolation.
 4. **Takeaway**: public takeaway endpoint and page, signed status page, website card links to it.
 5. **Customers**: public booking (availability, create, cancel), then customer accounts per the decision in section 5.
+
+Decision (Harsh, 2026-12-17): **no customer accounts for now.** Booking history, order history and the profile are deferred. Guests reach their own booking or order only through signed links.
+
+## 7. What was built
+
+| Step | Result | Commit |
+|---|---|---|
+| 1 to 3 | Phones on the same live table session share one tab and one bill. The guest status shows the table's **running bill** (subtotal, discount, service charge, tax, total, paid so far, still to pay), but only to session holders and as totals only. Waiter calls and bill requests notify the **table's assigned waiter** and managers; the waiter then hands the bill to the cashier queue built in phase 5. Joins by code and by join-QR are now audited (`table_session.joined`). New optional branch setting **"Waiter confirms table QR orders"**: a new QR tab waits for Accept before the kitchen sees it. | 57ee9f4 |
+| 4 | **Guest takeaway from the website** (`/takeaway`). It reuses the kiosk menu, option picker and basket, and adds search and a veg-only filter. Orders are ordinary `TAKEAWAY` orders on the primary branch: priced on the server, idempotent, waiting for staff acceptance unless online orders auto-confirm, kitchen through KOT/KDS, paid at pickup. Guests follow the order on a **signed status link** (`/takeaway/status/<token>`, 12 h) that shows waiting for confirmation, received, preparing, ready for pickup and collected. Off until the restaurant enables it in Settings. | 1386d50 |
+| 5 | **Table booking from the website** (`/book`). Half-hour slots come from the Restaurant Profile opening hours, honouring special hours and closures, last seating an hour before closing, an hour's notice and a 60-day horizon. Each slot gets a seat check against active bookings, and the existing online party-size rule applies. The server checks again that the time is an offered slot, then books through `ReservationsService` (auto-confirm, staff notification, email, manage/cancel link). The confirmation page links to the existing manage/cancel page. Off until enabled. | 1f2f41f |
+
+The website's Reservations and Takeaway cards link to `/book` and `/takeaway` only when each one is switched on.
+
+## 8. APIs, database and frontend
+
+**New public APIs** (no sign-in):
+- `GET v1/public/takeaway/menu` (60/min)
+- `POST v1/public/takeaway/order` (5/min)
+- `GET v1/public/takeaway/status/:token` (60/min)
+- `GET v1/public/booking/availability?date&guests` (30/min)
+- `POST v1/public/booking` (5/min)
+
+**Changed responses:**
+- `GET v1/public/menu/:qrToken/status` gains `bill` for session holders.
+- `GET v1/public/restaurant` gains `onlineTakeaway` and `onlineBooking`.
+
+**Settings** (`PATCH v1/settings/branch`, `settings.manage`): `confirmQrOrders`, `websiteTakeawayEnabled`, `websiteBookingEnabled`.
+
+**Migrations** (additive, all default `false`):
+- `20261217200000_restroflow_qr_order_confirmation`
+- `20261217210000_restroflow_website_takeaway`
+- `20261217220000_restroflow_website_booking`
+
+**Backend:**
+- `public/public-takeaway.*`
+- `public/public-booking.*`
+- `public/public-menu.service.ts` (shared tab, running bill, waiter routing)
+- `tables/table-sessions.service.ts` (join audit)
+- `orders/orders.service.ts` (`requireAcceptance: 'ALWAYS'`)
+- `restaurant-profile` (online flags)
+- `packages/types` (`publicTakeawayOrderSchema`, `publicBookingSchema`, settings)
+
+**Web:**
+- `app/takeaway`, `app/takeaway/status/[token]`, `app/book`
+- `components/takeaway/*`, `components/booking/booking-app.tsx`
+- QR page running bill
+- Settings switches
+- Website card links
+- Public dictionaries: 61 new keys in all 20 languages. Staff dictionaries (es/fr/it/pt): 3 settings strings.
+
+## 9. Order lifecycle
+
+| Mode | Lifecycle |
+|---|---|
+| Dine-in | A waiter seats the table and opens a session. Phones scan or join with the code. `QR_ORDER` rounds go on the table tab. With the confirmation setting on, a waiter accepts first. Then KOT/KDS (preparing, ready). The waiter serves. A guest's bill request goes to the waiter, who hands it to the cashier queue. The cashier settles, which closes the session. |
+| Takeaway | The guest orders on the website as an online `TAKEAWAY` order. Staff accept it (Incoming). Then KOT/KDS until ready. The guest collects, and the cashier settles at the till. |
+| Booking | The guest books a slot online. The reservation is RESERVED, or CONFIRMED with auto-confirm. Staff see it with a notification. The guest can cancel through the link while it is RESERVED or CONFIRMED. |
+
+## 10. Session and token security
+
+- **Table:** the opaque, rotatable QR token only identifies the table. Ordering also needs a session grant. Grants are random bearers stored as hashes; scan grants are bound to the phone. A grant dies with the session (close, clear, settle or expiry) and works on one table only.
+- **Takeaway link:** a JWT signed with the bill-share key (not the session key), expiring after 12 h. It is accepted only for website takeaway orders, so it can never be swapped with a delivery link or a QR order link (tested).
+- **Booking link:** the existing random `publicToken`. Contact details are never echoed back.
+- **Money:** nothing monetary or stateful from the client is read. Prices, tax, totals, acceptance and payment all come from the server.
+
+## 11. Tests
+
+| Check | Result |
+|---|---|
+| New e2e `restroflow-guest` | 29/29 |
+| Backend unit | 131 suites passed, 1 skipped; 1,088 tests passed, 13 skipped |
+| Backend e2e (full, all `*_E2E` flags) | 81 suites, 771 passed and 1 failed: the website allow-list test expected the old key list. It was updated for `onlineTakeaway`/`onlineBooking` and re-run: 14/14. First-run suite 5/5. |
+| Web unit | 162/162 |
+| Typecheck (backend, web) | clean |
+| Lint | backend clean; web 0 errors, 2 upstream warnings |
+| Web production build | OK |
+| Migration diff | only the known upstream `branch_courses.updatedAt` default |
+| Live throttle check | 429 after 5 takeaway orders, 5 bookings and 10 QR orders per minute |
+| Browser (iPhone 13 size) | Website takeaway: menu, basket, invalid phone, order, status, forged link. Website booking: slots, form, confirmation in the restaurant's time zone, manage page. No horizontal overflow, no page errors. Screenshots: `/mnt/project-files/restroflow/phase6/screenshots/`. |
+
+## 12. Deferred
+
+- Customer accounts, booking and order history, profile and data deletion (Harsh's decision).
+- Online payment with a real gateway: the flow exists upstream but is not verified with a provider, so cashier settlement stays.
+- Digital receipts for guests.
+- Guest cancellation of a pending order.
+- Per-item notes on the QR page (the API accepts them).
+- Re-confirming added rounds on an accepted QR tab.
+
+## 13. Limitations and risks
+
+- Guest pages poll (15 s) instead of using sockets.
+- Slot seating is a seat count, not table-shape fitting; staff assign tables when confirming.
+- A late period (for example 22:00 to 02:00) offers booking slots only until midnight.
+- The upstream manage/cancel page is English-only and shows times in the browser's time zone.
+- QR orders are attributed to the table's waiter, or else to the first staff member (upstream).
+- With `requireTableSession` switched off (default on), a printed QR alone can order.
+- Takeaway has no burst alert like the kiosk; it relies on the throttle and staff acceptance.

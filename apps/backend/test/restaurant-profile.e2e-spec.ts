@@ -478,6 +478,8 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
         'location',
         'logoUrl',
         'name',
+        'onlineBooking',
+        'onlineTakeaway',
         'openNow',
         'openingHours',
         'phone',
