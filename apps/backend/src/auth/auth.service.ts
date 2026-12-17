@@ -43,6 +43,14 @@ import {
 const PIN_MAX_FAILURES = 8;
 const PIN_WINDOW_MS = 15 * 60_000;
 
+/** Upstream's multi-restaurant sign-up switch, kept only for the test suite. */
+export function multiTenantSignupAllowed(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' &&
+    process.env.ALLOW_PUBLIC_SIGNUP === 'true'
+  );
+}
+
 @Injectable()
 export class AuthService {
   private readonly pinAttempts = new AttemptLimiter(
@@ -261,10 +269,13 @@ export class AuthService {
     // Sign-up is first-run setup. Once the server has a restaurant, anyone on
     // the network creating another would get an OWNER role - which carries the
     // instance-wide backup, update and sync permissions - so it stays closed
-    // unless the host opts in (ALLOW_PUBLIC_SIGNUP=true) to run several tenants.
+    // RestroFlow runs exactly one restaurant: the upstream multi-tenant opt-in
+    // (ALLOW_PUBLIC_SIGNUP=true) is honoured only by the automated test suite
+    // (NODE_ENV=test), whose fixtures create extra restaurants; the database
+    // refuses a second restaurant as well (migration 20261217090000).
     // The very first owner always needs the server-side setup token, so a
     // freshly exposed install cannot be claimed by whoever finds the URL.
-    const allowPublic = process.env.ALLOW_PUBLIC_SIGNUP === 'true';
+    const allowPublic = multiTenantSignupAllowed();
     const hasRestaurant = await this.hasAnyRestaurant();
     if (hasRestaurant && !allowPublic) {
       throw new ForbiddenException(
@@ -326,6 +337,7 @@ export class AuthService {
       const branch = await tx.branch.create({
         data: {
           restaurantId: restaurant.id,
+          isPrimary: true,
           name: dto.branchName,
           country: region?.country,
           taxRegime: region?.taxRegime,
@@ -384,7 +396,7 @@ export class AuthService {
   /** What the sign-up UI may know. Reveals nothing about the restaurant. */
   async signupState() {
     const isSetup = await this.hasAnyRestaurant();
-    const publicSignup = process.env.ALLOW_PUBLIC_SIGNUP === 'true';
+    const publicSignup = multiTenantSignupAllowed();
     return {
       isSetup,
       signupOpen: !isSetup || publicSignup,

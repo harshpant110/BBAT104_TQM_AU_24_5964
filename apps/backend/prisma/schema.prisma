@@ -136,6 +136,10 @@ model Restaurant {
 
 model Branch {
   id                String             @id @default(cuid())
+  // RestroFlow: the one branch the public website and other restaurant-wide
+  // views use. Exactly one per restaurant (partial unique index in the
+  // migration 20261217090000_restroflow_single_restaurant).
+  isPrimary         Boolean            @default(false)
   allergenConfig    AllergenConfig?
   allergenSubjects  AllergenSubject[]
   restaurantId      String

@@ -289,9 +289,9 @@ export class RestaurantProfileService {
     categories: PublicMenuCategory[];
   }> {
     const r = await this.theRestaurant();
+    // The explicitly designated primary branch (one per restaurant).
     const branch = await this.prisma.branch.findFirst({
-      where: { restaurantId: r.id },
-      orderBy: { createdAt: 'asc' },
+      where: { restaurantId: r.id, isPrimary: true },
       select: { id: true, taxMode: true },
     });
     if (!branch) return { currency: r.currency, categories: [] };
