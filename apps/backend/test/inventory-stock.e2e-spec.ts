@@ -270,6 +270,7 @@ run('Sales drive inventory (e2e)', () => {
       .send({
         amount: 100,
         method: 'CASH',
+        reason: 'Returned unopened',
         returnedItems: [{ orderItemId: lineId, quantity: 1 }],
       })
       .expect(201);

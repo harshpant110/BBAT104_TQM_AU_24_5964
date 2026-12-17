@@ -375,7 +375,7 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
             where: { id: restaurantId },
           })
         ).rolePresetVersion,
-      ).toBe(2);
+      ).toBe(3); // phase 4 preset (Cashier refunds, no dashboard) already applied
       await prisma.user.updateMany({
         where: { id: { in: Object.values(made) } },
         data: { isActive: false },

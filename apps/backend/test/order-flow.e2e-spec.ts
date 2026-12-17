@@ -845,7 +845,7 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
       expect((await detail(o.id)).payments).toHaveLength(1);
     });
 
-    it('kitchen cannot take payment; waiter can settle a bill but not discount it', async () => {
+    it('kitchen and waiter cannot take payment; waiter cannot discount', async () => {
       const o = await newDineIn(tables.D, [
         { menuItemId: item2Id, quantity: 2, modifierIds: [] },
       ]);
@@ -864,13 +864,15 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
           })
         ).status,
       ).toBe(403);
+      // RestroFlow phase 4: waiters print the bill but the cashier takes the
+      // payment (payments.collect).
       expect(
         (
           await waiter.post(`/orders/${o.id}/checkout${q}`, {
             payments: [{ method: 'CASH', amount: 100 }],
           })
         ).status,
-      ).toBe(201);
+      ).toBe(403);
     });
   });
 

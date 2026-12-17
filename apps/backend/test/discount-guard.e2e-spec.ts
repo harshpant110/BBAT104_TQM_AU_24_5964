@@ -141,7 +141,9 @@ run('Discount guardrails and payment recording (e2e)', () => {
       discountPercent: 20,
       payments: [{ method: 'CASH', amount: 280 }],
     });
-    expect(blocked.status).toBe(400);
+    // RestroFlow phase 4: above the cap the till asks for an approver.
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.code).toBe('APPROVAL_REQUIRED');
     expect(blocked.body.message).toMatch(/above 10%/);
     expect(
       (await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status,
@@ -162,7 +164,8 @@ run('Discount guardrails and payment recording (e2e)', () => {
       discountFlat: 100, // 28.6% of 350
       payments: [{ method: 'CASH', amount: 250 }],
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('APPROVAL_REQUIRED');
   });
 
   it('requires and stores a reason when configured', async () => {
