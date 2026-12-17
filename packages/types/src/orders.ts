@@ -208,6 +208,21 @@ export const kioskOrderSchema = z.object({
 });
 export type KioskOrderDto = z.infer<typeof kioskOrderSchema>;
 
+// RestroFlow phase 6: a guest takeaway order from the restaurant website. No
+// account; the contact is only so staff can call when it is ready. Prices,
+// tax and availability are always worked out on the server.
+export const publicTakeawayOrderSchema = z.object({
+  requestId: z.string().uuid(),
+  customerName: z.string().trim().min(1, "Please enter your name").max(60),
+  customerPhone: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9][0-9 -]{5,19}$/, "Please enter a valid phone number"),
+  notes: z.string().trim().max(200).optional(),
+  items: kioskOrderSchema.shape.items,
+});
+export type PublicTakeawayOrderDto = z.infer<typeof publicTakeawayOrderSchema>;
+
 // On-the-spot approval for a sensitive till action (RestroFlow phase 4): the
 // approver picks their name and confirms with their quick PIN or password.
 export const approvalSchema = z

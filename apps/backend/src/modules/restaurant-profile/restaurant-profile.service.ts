@@ -261,6 +261,17 @@ export class RestaurantProfileService {
       socialLinks: cleanLinks((p?.socialLinks ?? {}) as SocialLinks),
       reservationsNote: p?.reservationsNote ?? null,
       takeawayNote: p?.takeawayNote ?? null,
+      // RestroFlow phase 6: whether the website can take a takeaway order right now.
+      onlineTakeaway: !!(await this.prisma.branch.findFirst({
+        where: {
+          restaurantId: r.id,
+          isPrimary: true,
+          isActive: true,
+          websiteTakeawayEnabled: true,
+          customerOrderingPaused: false,
+        },
+        select: { id: true },
+      })),
       timezone: r.timezone,
       currency: r.currency,
       openingHours: weekly,

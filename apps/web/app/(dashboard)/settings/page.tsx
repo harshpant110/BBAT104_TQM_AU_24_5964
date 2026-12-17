@@ -98,11 +98,11 @@ function OnlineOrdersCard({
   branch,
 }: {
   branchId: string | null;
-  branch: { autoConfirmOrders: boolean; autoConfirmReservations: boolean; confirmQrOrders?: boolean };
+  branch: { autoConfirmOrders: boolean; autoConfirmReservations: boolean; confirmQrOrders?: boolean; websiteTakeawayEnabled?: boolean };
 }) {
   const { t } = useI18n();
   const update = useUpdateBranchSettings(branchId);
-  const save = (dto: { autoConfirmOrders?: boolean; autoConfirmReservations?: boolean; confirmQrOrders?: boolean }) =>
+  const save = (dto: { autoConfirmOrders?: boolean; autoConfirmReservations?: boolean; confirmQrOrders?: boolean; websiteTakeawayEnabled?: boolean }) =>
     update.mutate(dto, {
       onSuccess: () => toast.success(t("Saved")),
       onError: (err) => toast.error(err instanceof Error ? err.message : t("Could not save")),
@@ -156,6 +156,20 @@ function OnlineOrdersCard({
           checked={!!branch.confirmQrOrders}
           disabled={update.isPending}
           onCheckedChange={(v) => save({ confirmQrOrders: v })}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-4">
+        <div className="flex flex-col gap-0.5">
+          <Label htmlFor="website-takeaway">{t("Takeaway orders from the website")}</Label>
+          <p className="text-xs text-muted-foreground">
+            {t("On = guests can order takeaway on your website without an account. Orders wait for staff to accept them unless online orders are auto-confirmed, and are paid at pickup.")}
+          </p>
+        </div>
+        <Switch
+          id="website-takeaway"
+          checked={!!branch.websiteTakeawayEnabled}
+          disabled={update.isPending}
+          onCheckedChange={(v) => save({ websiteTakeawayEnabled: v })}
         />
       </div>
     </Card>

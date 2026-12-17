@@ -4166,5 +4166,7 @@
   "No waiter": "Sem garçom",
   "Orders today": "Pedidos de hoje",
   "Waiter confirms table QR orders": "O garçom confirma os pedidos por QR da mesa",
-  "On = a guest's first order from the table QR waits for a waiter to Accept it before it reaches the kitchen.": "Ligado = o primeiro pedido de um cliente pelo QR da mesa aguarda um garçom aceitá-lo antes de chegar à cozinha."
+  "On = a guest's first order from the table QR waits for a waiter to Accept it before it reaches the kitchen.": "Ligado = o primeiro pedido de um cliente pelo QR da mesa aguarda um garçom aceitá-lo antes de chegar à cozinha.",
+  "Takeaway orders from the website": "Pedidos para viagem pelo site",
+  "On = guests can order takeaway on your website without an account. Orders wait for staff to accept them unless online orders are auto-confirmed, and are paid at pickup.": "Ligado = os clientes podem pedir para viagem no seu site sem conta. Os pedidos aguardam a aceitação da equipe, a menos que os pedidos online sejam confirmados automaticamente, e são pagos na retirada."
 }

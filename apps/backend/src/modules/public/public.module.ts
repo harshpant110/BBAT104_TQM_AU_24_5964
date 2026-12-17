@@ -7,6 +7,8 @@ import { OrdersModule } from '../orders/orders.module';
 import { RatingsModule } from '../ratings/ratings.module';
 import { TablesModule } from '../tables/tables.module';
 import { PublicTrackController } from './public-track.controller';
+import { PublicTakeawayController } from './public-takeaway.controller';
+import { PublicTakeawayService } from './public-takeaway.service';
 import { PublicTrackService } from './public-track.service';
 import { PublicBillController } from './public-bill.controller';
 import { PublicBillService } from './public-bill.service';
@@ -35,6 +37,7 @@ import { ReservationsModule } from '../reservations/reservations.module';
     PublicBillController,
     PublicTrackController,
     PublicReservationsController,
+    PublicTakeawayController,
   ],
   providers: [
     PublicMenuService,
@@ -42,6 +45,7 @@ import { ReservationsModule } from '../reservations/reservations.module';
     PublicBillService,
     PublicTrackService,
     PublicReservationsService,
+    PublicTakeawayService,
   ],
 })
 export class PublicModule {}

@@ -13,6 +13,7 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { BillShareService } from './../src/modules/bill-share/bill-share.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 
 const run = process.env.RESTROFLOW_E2E ? describe : describe.skip;
@@ -235,7 +236,7 @@ run('RestroFlow phase 6 dine-in guest (e2e)', () => {
       });
       await prisma.branch.update({
         where: { id: BRANCH },
-        data: { confirmQrOrders: false },
+        data: { confirmQrOrders: false, websiteTakeawayEnabled: false },
       });
       await prisma.user.updateMany({
         where: { id: { in: Object.values(ids) } },
@@ -678,6 +679,183 @@ run('RestroFlow phase 6 dine-in guest (e2e)', () => {
         confirmQrOrders: false,
         autoConfirmOrders: false,
       }).expect(200);
+    });
+  });
+
+  describe('step 4: guest takeaway from the website', () => {
+    const tw = '/api/v1/public/takeaway';
+    const body = (over: Record<string, unknown> = {}) => ({
+      requestId: randomUUID(),
+      customerName: 'Meera',
+      customerPhone: '+91 98765 43210',
+      items: [{ menuItemId: dish, quantity: 1, modifierIds: [cheese] }],
+      ...over,
+    });
+    let token = '';
+    let orderNumber = '';
+
+    it('is off until the restaurant turns it on, and only a settings manager can', async () => {
+      await staff('owner', 'patch', `/settings/branch${q}`, {
+        websiteTakeawayEnabled: false,
+      }).expect(200);
+      const m = (await guest.get(`${tw}/menu`).expect(200)).body;
+      expect(m).toMatchObject({
+        open: false,
+        reason: 'DISABLED',
+        categories: [],
+      });
+      expect((await guest.post(`${tw}/order`).send(body())).status).toBe(400);
+      await staff('waiter1', 'patch', `/settings/branch${q}`, {
+        websiteTakeawayEnabled: true,
+      }).expect(403);
+      await staff('owner', 'patch', `/settings/branch${q}`, {
+        websiteTakeawayEnabled: true,
+      }).expect(200);
+      const on = (await guest.get(`${tw}/menu`).expect(200)).body;
+      expect(on.open).toBe(true);
+      const json = JSON.stringify(on);
+      expect(json).toContain('Extra cheese');
+      for (const banned of [
+        'costPrice',
+        'email',
+        'kioskToken',
+        'stockIngredient',
+      ])
+        expect(json).not.toContain(banned);
+    });
+
+    it('rejects bad contact details and baskets before anything is created', async () => {
+      const before = await prisma.order.count({
+        where: { type: 'TAKEAWAY', guestName: 'Meera' },
+      });
+      for (const bad of [
+        body({ customerPhone: 'call me' }),
+        body({ customerName: '' }),
+        body({ items: [] }),
+        body({ items: [{ menuItemId: dish, quantity: 99, modifierIds: [] }] }),
+        body({ requestId: 'not-a-uuid' }),
+      ])
+        expect((await guest.post(`${tw}/order`).send(bad)).status).toBe(400);
+      expect(
+        (
+          await guest.post(`${tw}/order`).send(
+            body({
+              items: [{ menuItemId: paused, quantity: 1, modifierIds: [] }],
+            }),
+          )
+        ).status,
+      ).toBeGreaterThanOrEqual(400);
+      expect(
+        await prisma.order.count({
+          where: { type: 'TAKEAWAY', guestName: 'Meera' },
+        }),
+      ).toBe(before);
+    });
+
+    it('creates one server-priced TAKEAWAY order that waits for staff; a retry returns the same order', async () => {
+      const b = body({ totalAmount: 1, price: 1, status: 'PAID' });
+      const r = await guest.post(`${tw}/order`).send(b).expect(201);
+      expect(r.body).toMatchObject({ acceptance: 'PENDING', total: 120 });
+      token = r.body.statusToken;
+      orderNumber = r.body.orderNumber;
+      const again = await guest.post(`${tw}/order`).send(b).expect(201);
+      expect(again.body.orderNumber).toBe(orderNumber);
+      const rows = await prisma.order.findMany({
+        where: { clientRequestId: `web-takeaway:${b.requestId}` },
+        include: { kots: true },
+      });
+      expect(rows).toHaveLength(1);
+      const o = rows[0];
+      expect(o).toMatchObject({
+        type: 'TAKEAWAY',
+        channel: 'ONLINE',
+        status: 'OPEN',
+        guestName: 'Meera',
+        customerId: null,
+        tableId: null,
+      });
+      expect(Number(o.totalAmount)).toBe(120);
+      expect(o.kots).toHaveLength(0); // not in the kitchen until accepted
+    });
+
+    it('the status link follows it to ready for pickup and shows nothing internal', async () => {
+      const st = async () =>
+        (await guest.get(`${tw}/status/${token}`).expect(200)).body as {
+          stage: string;
+          orderNumber: string;
+          total: number;
+        };
+      expect(await st()).toMatchObject({
+        stage: 'AWAITING_CONFIRMATION',
+        orderNumber,
+        total: 120,
+      });
+      const o = await prisma.order.findFirstOrThrow({
+        where: {
+          orderNumber,
+          type: 'TAKEAWAY',
+          clientRequestId: { startsWith: 'web-takeaway:' },
+        },
+      });
+      await staff('cashier', 'post', `/orders/${o.id}/accept${q}`).expect(201);
+      expect((await st()).stage).toBe('RECEIVED');
+      const kot = await prisma.kot.findFirstOrThrow({
+        where: { orderId: o.id },
+      });
+      for (const s of ['ACCEPTED', 'PREPARING'])
+        await staff('kitchen', 'patch', `/kds/tickets/${kot.id}/status${q}`, {
+          status: s,
+        }).expect(200);
+      expect((await st()).stage).toBe('PREPARING');
+      await staff('kitchen', 'patch', `/kds/tickets/${kot.id}/status${q}`, {
+        status: 'READY',
+      }).expect(200);
+      const ready = await st();
+      expect(ready.stage).toBe('READY');
+      const json = JSON.stringify(ready);
+      for (const banned of [
+        o.id,
+        'createdById',
+        'kots',
+        '98765',
+        'email',
+        'payments',
+      ])
+        expect(json).not.toContain(banned);
+      // the cashier settles it at pickup through the normal till
+      await staff('cashier', 'post', `/orders/${o.id}/checkout${q}`, {
+        requestId: randomUUID(),
+        payments: [{ method: 'CASH', amount: 120 }],
+      }).expect(201);
+      expect(
+        (await guest.get(`${tw}/status/${token}`).expect(200)).body.paid,
+      ).toBe(true);
+    });
+
+    it('a forged token, or a token for any other order, shows nothing', async () => {
+      await guest.get(`${tw}/status/not-a-token`).expect(401);
+      await guest.get(`${tw}/status/${token.slice(0, -2)}xx`).expect(401);
+      const qrTab = await prisma.order.findFirstOrThrow({
+        where: { tableId: tables.a.id },
+      });
+      const other = app.get(BillShareService).issueTrackToken(qrTab.id, BRANCH);
+      await guest.get(`${tw}/status/${other}`).expect(404);
+    });
+
+    it('the emergency pause stops new website orders', async () => {
+      await prisma.branch.update({
+        where: { id: BRANCH },
+        data: { customerOrderingPaused: true },
+      });
+      expect((await guest.get(`${tw}/menu`).expect(200)).body).toMatchObject({
+        open: false,
+        reason: 'PAUSED',
+      });
+      expect((await guest.post(`${tw}/order`).send(body())).status).toBe(400);
+      await prisma.branch.update({
+        where: { id: BRANCH },
+        data: { customerOrderingPaused: false, websiteTakeawayEnabled: false },
+      });
     });
   });
 
