@@ -859,6 +859,243 @@ run('RestroFlow phase 6 dine-in guest (e2e)', () => {
     });
   });
 
+  describe('step 5: table booking from the website (no account)', () => {
+    const bk = '/api/v1/public/booking';
+    let date = '';
+    let tz = '';
+    let savedHours: {
+      dayOfWeek: number;
+      opensAt: string;
+      closesAt: string;
+      sortOrder: number;
+    }[] = [];
+    let token = '';
+    const slotAt = async (time: string, guests = 2) => {
+      const a = (
+        await guest
+          .get(`${bk}/availability?date=${date}&guests=${guests}`)
+          .expect(200)
+      ).body as {
+        slots: { time: string; at: string; available: boolean }[];
+      };
+      return a.slots.find((x) => x.time === time)!;
+    };
+    const book = (over: Record<string, unknown>) =>
+      guest.post(bk).send({
+        requestId: randomUUID(),
+        customerName: 'Kiran',
+        phone: '+91 90000 11111',
+        guestCount: 2,
+        ...over,
+      });
+
+    beforeAll(async () => {
+      const r = await prisma.restaurant.findUniqueOrThrow({
+        where: { id: restaurantId },
+      });
+      tz = r.timezone;
+      savedHours = await prisma.restaurantOpeningHours.findMany({
+        where: { restaurantId },
+        select: {
+          dayOfWeek: true,
+          opensAt: true,
+          closesAt: true,
+          sortOrder: true,
+        },
+      });
+      await prisma.restaurantOpeningHours.deleteMany({
+        where: { restaurantId },
+      });
+      await prisma.restaurantOpeningHours.createMany({
+        data: [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+          restaurantId,
+          dayOfWeek: d,
+          opensAt: '12:00',
+          closesAt: '22:00',
+        })),
+      });
+      // a date a week ahead, in the restaurant's own calendar, with no special hours or closures
+      const local = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(
+        new Date(Date.now() + 7 * 86_400_000),
+      );
+      date = local;
+      const day = new Date(`${date}T00:00:00Z`);
+      await prisma.restaurantSpecialHours.deleteMany({
+        where: { restaurantId, date: day },
+      });
+      await prisma.restaurantClosure.deleteMany({
+        where: { restaurantId, startsOn: { lte: day }, endsOn: { gte: day } },
+      });
+    });
+    afterAll(async () => {
+      await prisma.restaurantOpeningHours.deleteMany({
+        where: { restaurantId },
+      });
+      if (savedHours.length)
+        await prisma.restaurantOpeningHours.createMany({
+          data: savedHours.map((h) => ({ ...h, restaurantId })),
+        });
+      await prisma.branch.update({
+        where: { id: BRANCH },
+        data: { websiteBookingEnabled: false },
+      });
+    });
+
+    it('is off until the restaurant turns it on', async () => {
+      await staff('owner', 'patch', `/settings/branch${q}`, {
+        websiteBookingEnabled: false,
+      }).expect(200);
+      expect(
+        (
+          await guest
+            .get(`${bk}/availability?date=${date}&guests=2`)
+            .expect(200)
+        ).body,
+      ).toMatchObject({ open: false, slots: [] });
+      expect(
+        (await book({ reservedAt: new Date().toISOString() })).status,
+      ).toBe(400);
+      await staff('waiter1', 'patch', `/settings/branch${q}`, {
+        websiteBookingEnabled: true,
+      }).expect(403);
+      await staff('owner', 'patch', `/settings/branch${q}`, {
+        websiteBookingEnabled: true,
+      }).expect(200);
+    });
+
+    it('offers half-hour slots from the opening hours, up to an hour before closing', async () => {
+      const a = (
+        await guest.get(`${bk}/availability?date=${date}&guests=2`).expect(200)
+      ).body;
+      expect(a.open).toBe(true);
+      const times = (a.slots as { time: string }[]).map((x) => x.time);
+      expect(times[0]).toBe('12:00');
+      expect(times[times.length - 1]).toBe('21:00');
+      expect(times).toHaveLength(19);
+      expect(
+        (a.slots as { available: boolean }[]).every((x) => x.available),
+      ).toBe(true);
+      // nothing in the past, and nothing beyond the booking horizon
+      expect(
+        (
+          await guest
+            .get(`${bk}/availability?date=2001-01-01&guests=2`)
+            .expect(200)
+        ).body.slots,
+      ).toEqual([]);
+      expect(
+        (
+          await guest
+            .get(`${bk}/availability?date=2999-01-01&guests=2`)
+            .expect(200)
+        ).body.slots,
+      ).toEqual([]);
+      // a party bigger than two tables is told to call
+      const big = (await slotAt('19:00', Number(a.maxGuests) + 1)).available;
+      expect(big).toBe(false);
+    });
+
+    it('books an offered slot once, notifies the floor, and hands the guest a manage link', async () => {
+      const at = (await slotAt('19:00')).at;
+      const requestId = randomUUID();
+      const r = await book({
+        requestId,
+        reservedAt: at,
+        email: 'kiran@example.test',
+        specialRequests: 'Window seat',
+      }).expect(201);
+      expect(['RESERVED', 'CONFIRMED']).toContain(r.body.status);
+      expect(r.body.token).toMatch(/^[0-9a-f-]{36}$/);
+      token = r.body.token;
+      const again = await book({
+        requestId,
+        reservedAt: at,
+        email: 'kiran@example.test',
+        specialRequests: 'Window seat',
+      }).expect(201);
+      expect(again.body.token).toBe(token);
+      const row = await prisma.reservation.findFirstOrThrow({
+        where: { publicToken: token },
+      });
+      expect(row).toMatchObject({
+        branchId: BRANCH,
+        channel: 'ONLINE',
+        guestCount: 2,
+        customerName: 'Kiran',
+        tableId: null,
+      });
+      expect(row.reservedAt.toISOString()).toBe(at);
+      expect(
+        await prisma.notification.count({
+          where: {
+            recipientUserId: ids.manager,
+            type: 'reservation.new',
+            entityId: row.id,
+          },
+        }),
+      ).toBe(1);
+    });
+
+    it('refuses times that are not offered: off the grid, too soon, closed, or for too many guests', async () => {
+      const at = new Date((await slotAt('19:00')).at);
+      expect(
+        (
+          await book({
+            reservedAt: new Date(at.getTime() + 10 * 60_000).toISOString(),
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await book({
+            reservedAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (
+          await book({
+            reservedAt: new Date(at.getTime() + 4 * 3_600_000).toISOString(),
+          })
+        ).status,
+      ).toBe(400); // 23:00, closed
+      expect(
+        (await book({ reservedAt: at.toISOString(), guestCount: 50 })).status,
+      ).toBe(400);
+      expect(
+        (await book({ reservedAt: at.toISOString(), phone: 'nope' })).status,
+      ).toBe(400);
+    });
+
+    it('the manage link shows only that booking and cancels it once; other tokens see nothing', async () => {
+      const v = (
+        await guest.get(`/api/v1/public/reservations/${token}`).expect(200)
+      ).body;
+      expect(v).toMatchObject({
+        customerName: 'Kiran',
+        guestCount: 2,
+        canCancel: true,
+      });
+      expect(JSON.stringify(v)).not.toContain('kiran@example.test');
+      expect(JSON.stringify(v)).not.toContain('90000');
+      await guest
+        .get(`/api/v1/public/reservations/${randomUUID()}`)
+        .expect(404);
+      await guest
+        .post(`/api/v1/public/reservations/${token}/cancel`)
+        .expect(201);
+      expect(
+        (await guest.get(`/api/v1/public/reservations/${token}`).expect(200))
+          .body.status,
+      ).toBe('CANCELLED');
+      await guest
+        .post(`/api/v1/public/reservations/${token}/cancel`)
+        .expect(400);
+      // guests never reach the staff booking list
+      await guest.get(`/api/v1/reservations${q}`).expect(401);
+    });
+  });
+
   it('guests cannot reach staff APIs at all', async () => {
     for (const path of [
       `/orders${q}`,

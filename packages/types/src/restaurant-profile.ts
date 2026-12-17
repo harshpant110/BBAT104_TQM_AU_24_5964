@@ -233,6 +233,7 @@ export interface PublicRestaurant {
   reservationsNote: string | null;
   takeawayNote: string | null;
   onlineTakeaway?: boolean;
+  onlineBooking?: boolean;
   timezone: string;
   currency: string;
   openingHours: OpeningPeriod[];

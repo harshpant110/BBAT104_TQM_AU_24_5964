@@ -28,6 +28,23 @@ export const createReservationSchema = z.object({
 });
 export type CreateReservationDto = z.infer<typeof createReservationSchema>;
 
+// RestroFlow phase 6: a table booking from the restaurant website (no
+// account). The time must be one of the slots the availability endpoint
+// offers; the server checks it again.
+export const publicBookingSchema = z.object({
+  requestId: z.string().uuid(),
+  customerName: z.string().trim().min(1, "Please enter your name").max(80),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9][0-9 -]{5,19}$/, "Please enter a valid phone number"),
+  email: z.string().trim().email().max(200).optional(),
+  guestCount: z.number().int().min(1).max(50),
+  reservedAt: z.coerce.date(),
+  specialRequests: z.string().trim().max(300).optional(),
+});
+export type PublicBookingDto = z.infer<typeof publicBookingSchema>;
+
 export const updateReservationStatusSchema = z.object({
   status: reservationStatusSchema,
 });

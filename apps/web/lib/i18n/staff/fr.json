@@ -4168,5 +4168,7 @@
   "Waiter confirms table QR orders": "Le serveur confirme les commandes QR de table",
   "On = a guest's first order from the table QR waits for a waiter to Accept it before it reaches the kitchen.": "Activé = la première commande d'un client via le QR de la table attend qu'un serveur l'accepte avant d'arriver en cuisine.",
   "Takeaway orders from the website": "Commandes à emporter depuis le site",
-  "On = guests can order takeaway on your website without an account. Orders wait for staff to accept them unless online orders are auto-confirmed, and are paid at pickup.": "Activé = les clients peuvent commander à emporter sur votre site sans compte. Les commandes attendent l'acceptation du personnel sauf si les commandes en ligne sont confirmées automatiquement, et se paient au retrait."
+  "On = guests can order takeaway on your website without an account. Orders wait for staff to accept them unless online orders are auto-confirmed, and are paid at pickup.": "Activé = les clients peuvent commander à emporter sur votre site sans compte. Les commandes attendent l'acceptation du personnel sauf si les commandes en ligne sont confirmées automatiquement, et se paient au retrait.",
+  "Table booking on the website": "Réservation de table sur le site",
+  "On = guests can book a table on your website without an account, at half-hour times within your opening hours. Bookings follow the auto-confirm setting above.": "Activé = les clients peuvent réserver une table sur votre site sans compte, par demi-heure pendant vos horaires. Les réservations suivent le réglage de confirmation automatique ci-dessus."
 }

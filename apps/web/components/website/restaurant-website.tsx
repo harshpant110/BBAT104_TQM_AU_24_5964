@@ -371,7 +371,7 @@ function ReserveAndTakeaway({ r }: { r: PublicRestaurant }) {
   );
   return (
     <section id="reserve" className="mx-auto grid max-w-6xl scroll-mt-20 gap-6 px-6 py-20 md:grid-cols-2">
-      {card(<CalendarDays className="h-5 w-5" aria-hidden />, t("site.reservations"), r.reservationsNote, r.phone ? t("site.reservationsText") : t("site.contactSoon"))}
+      {card(<CalendarDays className="h-5 w-5" aria-hidden />, t("site.reservations"), r.reservationsNote, r.phone ? t("site.reservationsText") : t("site.contactSoon"), r.onlineBooking ? { href: "/book", label: t("site.bookTable") } : undefined)}
       {card(<ShoppingBag className="h-5 w-5" aria-hidden />, t("site.takeaway"), r.takeawayNote, r.phone ? t("site.takeawayText") : t("site.contactSoon"), r.onlineTakeaway ? { href: "/takeaway", label: t("site.orderTakeaway") } : undefined)}
     </section>
   );

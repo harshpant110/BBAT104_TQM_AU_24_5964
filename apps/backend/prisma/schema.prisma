@@ -215,6 +215,8 @@ model Branch {
   confirmQrOrders         Boolean    @default(false)
   // RestroFlow: guest takeaway ordering on the restaurant website (off until the restaurant turns it on).
   websiteTakeawayEnabled  Boolean    @default(false)
+  // RestroFlow: table booking on the restaurant website (off until the restaurant turns it on).
+  websiteBookingEnabled   Boolean    @default(false)
   autoConfirmReservations Boolean    @default(false)
 
   // Reservation guest emails (#200/#232): confirmation + reminder emails
