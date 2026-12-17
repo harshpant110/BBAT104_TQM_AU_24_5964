@@ -192,6 +192,8 @@ function build(opts: { zones?: boolean; pausedUntil?: Date } = {}) {
     // Explicit customerId (set by the integrations flow itself) always wins;
     // phone resolution is covered by the customers service specs.
     { resolveForOrder } as never,
+
+    {} as never,
   );
   const service = new IntegrationsService(
     prisma,

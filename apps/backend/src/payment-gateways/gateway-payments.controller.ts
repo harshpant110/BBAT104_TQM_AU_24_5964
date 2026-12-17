@@ -15,13 +15,14 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import type { SessionUser } from '@nodedr-restaurant/types';
+import { approvalSchema, type SessionUser } from '@nodedr-restaurant/types';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuditAction } from '../audit/audit-action';
 import { Auth } from '../common/decorators/auth.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { OrdersService } from '../modules/orders/orders.service';
 import {
   GatewayPaymentsService,
   WebhookRejected,
@@ -45,7 +46,9 @@ const resolveRefundSchema = z.object({
 
 const refundSchema = z.object({
   amount: z.coerce.number().positive(),
-  reason: z.string().trim().max(200).optional(),
+  // RestroFlow: every refund records why it was given.
+  reason: z.string().trim().min(3).max(200),
+  approval: approvalSchema.optional(),
   returnedItems: z
     .array(
       z.object({
@@ -57,13 +60,17 @@ const refundSchema = z.object({
     .optional(),
 });
 
-// Taking payment is what checkout already needs: bills.print. Refunds need refunds.process.
+// Taking payment is what checkout needs: payments.collect. Looking at a bill's
+// gateway payments needs bills.print. Refunds need refunds.process.
 @ApiTags('payment-gateways')
 @Controller('v1')
 export class GatewayPaymentsController {
-  constructor(private readonly svc: GatewayPaymentsService) {}
+  constructor(
+    private readonly svc: GatewayPaymentsService,
+    private readonly orders: OrdersService,
+  ) {}
 
-  @Auth('bills.print')
+  @Auth('payments.collect')
   @AuditAction('gateway_payment.created', 'GatewayPayment')
   @Post('orders/:orderId/gateway-payments')
   @UsePipes(new ZodValidationPipe(createSchema))
@@ -126,16 +133,29 @@ export class GatewayPaymentsController {
   @AuditAction('gateway_payment.refunded', 'GatewayPayment')
   @Post('gateway-payments/:id/refund')
   @UsePipes(new ZodValidationPipe(refundSchema))
-  refund(
+  async refund(
     @CurrentUser() u: SessionUser,
     @Query('branchId') branchId: string,
     @Param('id') id: string,
     @Body() body: z.infer<typeof refundSchema>,
   ) {
-    return this.svc.refund(u.restaurantId, branchId, id, u.id, body);
+    // Same refund limit as cash refunds, checked before the provider is called.
+    const { approvedById } = await this.orders.authorizeRefund(
+      u,
+      branchId,
+      body,
+    );
+    return this.svc.refund(
+      u.restaurantId,
+      branchId,
+      id,
+      u.id,
+      body,
+      approvedById,
+    );
   }
 
-  @Auth('bills.print')
+  @Auth('payments.collect')
   @Post('gateway-payments/:id/refresh')
   refresh(
     @CurrentUser() u: SessionUser,

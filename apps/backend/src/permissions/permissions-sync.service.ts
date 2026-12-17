@@ -38,6 +38,10 @@ const GRANT_WHEN_CREATED: Record<string, string[]> = {
   'users.manage.managers': ['OWNER'],
   'emergency.activate': ['OWNER'],
   'website.manage': ['OWNER', 'RESTAURANT_MANAGER'],
+  // Phase 4 approvals: sensitive financial decisions stay with Owner and Manager.
+  'orders.void': ['OWNER', 'RESTAURANT_MANAGER'],
+  'refunds.approve': ['OWNER', 'RESTAURANT_MANAGER'],
+  'orders.cancel.approve': ['OWNER', 'RESTAURANT_MANAGER'],
 };
 
 // RestroFlow keys that split an existing permission. When the key is first
@@ -51,6 +55,20 @@ const GRANT_TO_HOLDERS_WHEN_CREATED: Record<
 > = {
   'orders.view.all': { holders: 'orders.create', except: ['WAITER'] },
   'payroll.manage': { holders: 'staff.manage' },
+  // Phase 4: taking payment was part of bills.print. Every role that could
+  // print bills keeps taking payments, except Waiters (Cashiers settle bills).
+  'payments.collect': { holders: 'bills.print', except: ['WAITER'] },
+};
+
+/**
+ * Preset v3 (phase 4), applied once per restaurant: the Cashier role takes
+ * refunds (within the refund limit) and loses the business dashboard, whose
+ * place is taken by the till summary. Nothing else changes.
+ */
+const PRESET_V3: Partial<
+  Record<StaffRole, { add: string[]; remove: string[] }>
+> = {
+  CASHIER: { add: ['refunds.process'], remove: ['dashboard.sales.view'] },
 };
 
 @Injectable()
@@ -187,6 +205,9 @@ export class PermissionsSyncService implements OnModuleInit {
         if (r.rolePresetVersion < 2) {
           await this.moveRetiredRoleAccounts(tx, r.id, owner?.id ?? null);
         }
+        if (r.rolePresetVersion < 3) {
+          await this.presetV3(tx, r.id, owner?.id ?? null, idByKey);
+        }
         await tx.restaurant.update({
           where: { id: r.id },
           data: { rolePresetVersion: ROLE_PRESET_VERSION },
@@ -322,6 +343,49 @@ export class PermissionsSyncService implements OnModuleInit {
           changes,
           stripped,
         },
+      },
+    });
+  }
+
+  private async presetV3(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    ownerId: string | null,
+    idByKey: Map<string, string>,
+  ) {
+    const changes: Record<string, { added: string[]; removed: string[] }> = {};
+    for (const [name, change] of Object.entries(PRESET_V3)) {
+      const role = await tx.role.findFirst({
+        where: { restaurantId, name },
+        include: { permissions: { include: { permission: true } } },
+      });
+      if (!role) continue;
+      const held = new Set(role.permissions.map((p) => p.permission.key));
+      const added = change.add.filter((k) => !held.has(k) && idByKey.has(k));
+      const removed = change.remove.filter((k) => held.has(k));
+      if (added.length) {
+        await tx.rolePermission.createMany({
+          data: added.map((k) => ({
+            roleId: role.id,
+            permissionId: idByKey.get(k)!,
+          })),
+          skipDuplicates: true,
+        });
+      }
+      if (removed.length) {
+        await tx.rolePermission.deleteMany({
+          where: { roleId: role.id, permission: { key: { in: removed } } },
+        });
+      }
+      if (added.length || removed.length) changes[name] = { added, removed };
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: ownerId,
+        action: 'roles.preset_applied',
+        entity: 'Restaurant',
+        entityId: restaurantId,
+        metadata: { actor: 'system', presetVersion: 3, changes },
       },
     });
   }

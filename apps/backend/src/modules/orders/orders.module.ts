@@ -12,6 +12,9 @@ import { VerifactuModule } from '../verifactu/verifactu.module';
 import { KotPrintService } from './kot-print.service';
 import { OrdersController } from './orders.controller';
 import { OrdersDuesService } from './orders-dues.service';
+import { ApprovalService } from './approval.service';
+import { TillSummaryService } from './till-summary.service';
+import { BranchTimeService } from '../../common/services/branch-time.service';
 import { OrdersService } from './orders.service';
 import { ScheduledOrdersService } from './scheduled-orders.service';
 
@@ -30,11 +33,14 @@ import { ScheduledOrdersService } from './scheduled-orders.service';
   controllers: [OrdersController],
   providers: [
     OrdersService,
+    ApprovalService,
+    TillSummaryService,
+    BranchTimeService,
     OrdersDuesService,
     KotPrintService,
     ScheduledOrdersService,
     BranchAccessService,
   ],
-  exports: [OrdersService, KotPrintService],
+  exports: [OrdersService, KotPrintService, ApprovalService],
 })
 export class OrdersModule {}

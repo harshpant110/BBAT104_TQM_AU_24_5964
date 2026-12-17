@@ -257,6 +257,25 @@ export function settlePayments(args: {
  * and are not subject to the cap. Throws when the discount is over the cap for
  * someone without the override, or when a reason is required but missing.
  */
+/** True when a manual discount is above the restaurant's cap (RestroFlow approval check). */
+export function manualDiscountExceedsCap(args: {
+  subtotal: number;
+  discountPercent?: number;
+  discountFlat?: number;
+  maxPercent: number;
+}): boolean {
+  const entry = manualDiscountEntry(
+    args.discountPercent ?? 0,
+    args.discountFlat ?? 0,
+  );
+  if (!entry) return false;
+  const percent =
+    entry.type === 'PERCENT'
+      ? entry.value
+      : discountPercentOf(args.subtotal, entry.value);
+  return percent > args.maxPercent;
+}
+
 export function assertManualDiscountAllowed(args: {
   subtotal: number;
   discountPercent?: number;

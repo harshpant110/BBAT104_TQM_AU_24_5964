@@ -297,3 +297,59 @@ describe('RestroFlow corrections (Harsh 2026-12-16 18:16)', () => {
     ).not.toThrow();
   });
 });
+
+describe('RestroFlow phase 4 billing permissions', () => {
+  it('waiters print bills but never take payment', () => {
+    expect(D.WAITER).toContain('bills.print');
+    expect(permissionSatisfied(D.WAITER, 'payments.collect')).toBe(false);
+  });
+
+  it('Cashier and Manager take payments; Owner and Kitchen do not', () => {
+    expect(D.CASHIER).toContain('payments.collect');
+    expect(D.RESTAURANT_MANAGER).toContain('payments.collect');
+    expect(permissionSatisfied(D.OWNER, 'payments.collect')).toBe(false);
+    expect(permissionSatisfied(D.KITCHEN_STAFF, 'payments.collect')).toBe(
+      false,
+    );
+  });
+
+  it('Cashier refunds within the limit and has no business dashboard', () => {
+    expect(D.CASHIER).toContain('refunds.process');
+    for (const k of [
+      'refunds.approve',
+      'orders.void',
+      'orders.cancel.approve',
+      'discounts.unlimited',
+      'dashboard.sales.view',
+      'reports.access',
+      'reports.financial.view',
+    ]) {
+      expect(permissionSatisfied(D.CASHIER, k)).toBe(false);
+    }
+  });
+
+  it('only Owner and Manager approve or void', () => {
+    for (const k of [
+      'orders.void',
+      'refunds.approve',
+      'orders.cancel.approve',
+    ]) {
+      expect(D.OWNER).toContain(k);
+      expect(D.RESTAURANT_MANAGER).toContain(k);
+      for (const r of TEAM) expect(D[r]).not.toContain(k);
+    }
+  });
+
+  it('emergency access covers taking payments, never voids or approvals', () => {
+    const e = EMERGENCY_ELIGIBLE_PERMISSIONS as readonly string[];
+    expect(e).toContain('payments.collect');
+    for (const k of [
+      'orders.void',
+      'refunds.approve',
+      'orders.cancel.approve',
+      'refunds.process',
+    ]) {
+      expect(e).not.toContain(k);
+    }
+  });
+});
