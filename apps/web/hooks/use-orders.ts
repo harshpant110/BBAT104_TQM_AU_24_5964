@@ -2,6 +2,7 @@
 
 import type {
   AddOrderItemsDto,
+  ApprovalDto,
   CheckoutDto,
   CreateOrderDto,
   KotStatusDto,
@@ -148,6 +149,9 @@ export interface OrderDetail {
   id: string;
   orderNumber: string;
   type: string;
+  /** RestroFlow void: set when the bill was voided; the record stays. */
+  voidedAt?: string | null;
+  voidReason?: string | null;
   status: string;
   channel: OrderChannel;
   acceptance: AcceptanceStatus;
@@ -175,6 +179,8 @@ export interface OrderDetail {
   billedAt: string | null;
   table: { id: string; name: string | null; number: string } | null;
   customer: Customer | null;
+  /** Money taken on the bill, and refunds of it (RestroFlow: part-paid bills too). */
+  refunds?: { id: string; amount: string; method: string; reason: string | null; beforeSettlement: boolean; createdAt: string }[];
   items: {
     id: string;
     menuItemId: string;
@@ -222,6 +228,8 @@ export interface ManagedOrder {
   orderNumber: string;
   type: string;
   status: string;
+  /** Set when the bill was voided (RestroFlow); the record stays. */
+  voidedAt?: string | null;
   channel: OrderChannel;
   acceptance: AcceptanceStatus;
   payIntent?: "CASH" | "ONLINE" | null;
@@ -352,12 +360,14 @@ export function useCancelOrder(branchId: string | null) {
       reason,
       source,
       confirmStarted,
+      approval,
     }: {
       orderId: string;
       reason: string;
       source?: "STAFF" | "CUSTOMER";
       confirmStarted?: boolean;
-    }) => api.post<CreatedOrder>(`/orders/${orderId}/cancel?branchId=${branchId}`, { reason, source, confirmStarted }),
+      approval?: ApprovalDto;
+    }) => api.post<CreatedOrder>(`/orders/${orderId}/cancel?branchId=${branchId}`, { reason, source, confirmStarted, approval }),
     onSuccess: () => invalidateBillViews(queryClient, branchId),
   });
 }
@@ -398,16 +408,53 @@ export function useRefundOrder(branchId: string | null) {
   });
 }
 
-export function useDeleteOrders(branchId: string | null) {
+// RestroFlow: finished bills are voided, never deleted. The record stays.
+export function useVoidOrder(branchId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (dto: { orderIds: string[]; password: string }) =>
-      api.post<{ deleted: number }>(`/orders/delete-bulk?branchId=${branchId}`, dto),
+    mutationFn: ({ orderId, reason }: { orderId: string; reason: string }) =>
+      api.post<{ id: string; voidedAt: string; voidReason: string }>(`/orders/${orderId}/void?branchId=${branchId}`, { reason }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["orders"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["reports"] });
     },
+  });
+}
+
+export type ApprovalPermission = "refunds.approve" | "orders.cancel.approve" | "discounts.unlimited";
+
+/** Staff who may approve a refund, cancellation or discount above the limits (names only). */
+export function useApprovers(permission: ApprovalPermission, enabled: boolean) {
+  return useQuery({
+    queryKey: ["orders", "approvers", permission],
+    queryFn: () => api.get<{ id: string; name: string; hasPin: boolean }[]>(`/orders/approvers?permission=${permission}`),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export interface TillSummary {
+  date: string;
+  timezone: string;
+  collected: number;
+  collectedByYou: number;
+  byMethod: { method: string; count: number; amount: number; mine: number }[];
+  billsSettled: number;
+  billsVoided: number;
+  salesSettled: number;
+  taxCollected: number;
+  refunds: { count: number; amount: number };
+  netCollected: number;
+  partPaid: { count: number; balanceDue: number };
+}
+
+/** The cashier's day at the till. */
+export function useTillSummary(branchId: string | null, date: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["orders", "till-summary", branchId, date ?? "today"],
+    queryFn: () => api.get<TillSummary>(`/orders/till-summary?branchId=${branchId}${date ? `&date=${date}` : ""}`),
+    enabled: enabled && !!branchId,
+    refetchInterval: 60_000,
   });
 }
 

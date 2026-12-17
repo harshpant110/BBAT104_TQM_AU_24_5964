@@ -210,7 +210,10 @@ export class AccountingController {
     return this.accounting.profitAndLoss(branchId, from, to);
   }
 
-  @Auth('accounting.manage')
+  // Full GST reporting (output tax, input credit, net payable) is the
+  // Owner's (RestroFlow phase 4 GST split). The Manager keeps the
+  // operational tax summary report; the Cashier sees tax on each bill.
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('gst')
   async gst(
     @CurrentUser() u: SessionUser,

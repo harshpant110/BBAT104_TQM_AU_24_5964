@@ -223,14 +223,68 @@ Translations: 59 new staff strings in es, fr, it and pt, and 39 website strings 
 - The mobile app is still the upstream OrderRestro app.
 - Accounts on the retired Delivery role stay on it (no successor role); they can sign in
   but hold no permissions until a manager moves them.
-- The public website shows the menu of the first branch only, which matches the
-  single-restaurant setup.
+- The public website shows the menu of the primary branch (see Final verification).
 
 ## Remaining tasks
 
-- Decisions waiting on Harsh: delete the unused upstream marketing components and `/docs`
-  pages; confirm removing the upstream support links from the sidebar.
+- Dependency and route audit before deleting the unused marketing components and `/docs`.
 - Phase 6: online reservations, guest takeaway checkout and customer accounts on the website.
+
+## Final verification (Harsh, 2026-12-17)
+
+Commits f28646f, 62acb63, 56fa6a0, 0494fb5 on `feature/restroflow-development`.
+
+**Decisions recorded.** The upstream marketing components and `/docs` pages stay in the
+repository, unused by `/` and not linked from the website or customer navigation (`/docs`
+is only linked from the staff API-keys settings page). Removal waits for a dependency and
+route audit. Removing the upstream "Contact support" and author links from the staff
+sidebar is approved; the AGPL-3.0 attribution and licence notices stay.
+
+**Single restaurant, enforced by the database.** Migration
+`20261217090000_restroflow_single_restaurant` adds BEFORE INSERT triggers that refuse a
+second restaurant or a second branch (`check_violation`, serialized with an advisory lock
+so two concurrent inserts cannot both pass). Existing rows are untouched. There is no API
+for creating branches or restaurants (both routes answer 404, tested), the public
+multi-restaurant sign-up switch is ignored outside the test environment (tested with
+`NODE_ENV=production` and `ALLOW_PUBLIC_SIGNUP=true`: sign-up stays closed and register
+answers 403), and the branch switcher shows a plain label when there is one branch. Test
+databases opt out with `ALTER DATABASE ... SET restroflow.allow_multiple_restaurants = 'on'`
+because the inherited OrderRestro suites create their own restaurants; the CI workflow
+does the same. Production never sets it.
+
+**Primary branch.** `Branch.isPrimary` (partial unique index: at most one per restaurant)
+marks the branch the public website shows. The migration marks the oldest branch of each
+restaurant; first-time setup and the seed mark theirs. The public menu reads only the
+primary branch; there is no "first branch" fallback any more.
+
+**Private images.** Re-verified in the full e2e run: internal files unreachable on every
+public spelling, 401 for guests, 403 without the record's permission, 404 until a record
+owns the file; old waste photos move to the private folder at start-up.
+
+**Sharp in the real production image.** GitHub Actions workflow
+`.github/workflows/restroflow-backend-image.yml` builds the actual backend Dockerfile
+(Alpine, not pushed anywhere) and runs the image pipeline inside it. Run 49975004083
+passed: sharp 0.35.5 with libvips 8.18.7 loads, a 3000 × 2000 upload becomes a 1920 px WebP
+with a thumbnail and no metadata, and an internal photo lands in the private folder.
+
+**Image size, measured.** Same run: current image 375 MB, baseline (e373d4f) 375 MB,
+difference 22 kB. The sharp and libvips packages take 19.9 MB, but they were already in
+the image before (Next.js depends on sharp and the Dockerfile installs the whole
+workspace). The earlier "about 20 MB" figure was the size of sharp itself and would only
+apply if it had not been there already; the actual growth is 22 kB.
+
+**Backups.** New e2e test with the real backup service (pg_dump, tar, pg_restore) and an
+in-memory storage bucket: the archive contains `.private/`, and a restore brings both the
+public and the private file back, the private one still private.
+
+**Tests.** Full backend e2e 77 suites, 698 tests passed after one fix (the new backup test
+left backup rows behind, which made `backup-schedule` refuse to start; it now cleans up),
+first-run 5/5, backend unit 1,077, web 158, lint and typecheck clean, backend and web
+production builds OK.
+
+**Still not verified here.** No Docker daemon in the development container, so the image
+checks run only in GitHub Actions. A legacy install that already has several branches keeps
+them (the dropdown stays for that case) and must mark its primary branch.
 
 ## Next
 

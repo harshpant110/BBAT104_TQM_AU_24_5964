@@ -50,16 +50,11 @@ function allowed(
 
 describe('dashboard sales policy', () => {
   // RestroFlow: the Manager sees the sales and revenue overview (MGR-005).
-  const sales = [
-    'ACCOUNTANT',
-    'ADMINISTRATOR',
-    'CASHIER',
-    'OWNER',
-    'RESTAURANT_MANAGER',
-  ];
+  // Phase 4: the Cashier does not (the till summary covers their day).
+  const sales = ['ACCOUNTANT', 'ADMINISTRATOR', 'OWNER', 'RESTAURANT_MANAGER'];
 
   it.each(['getSummary', 'getTrends'])(
-    '%s is open only to owner/manager/admin/accountant/cashier by default',
+    '%s is open only to owner/manager/admin/accountant by default',
     (method) => {
       const ok = STAFF_ROLES.filter((r) =>
         allowed(r, DashboardController, method),
@@ -69,6 +64,7 @@ describe('dashboard sales policy', () => {
   );
 
   it.each([
+    'CASHIER',
     'WAITER',
     'KITCHEN_STAFF',
     'CHEF',

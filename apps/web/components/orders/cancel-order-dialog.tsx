@@ -16,6 +16,12 @@ import { Label } from "@/components/ui/label";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useCancelOrder } from "@/hooks/use-orders";
 import { ApiError } from "@/lib/api";
+import {
+  ApprovalFields,
+  approvalPayload,
+  EMPTY_APPROVAL,
+  isApprovalRequired,
+} from "@/components/orders/approval-fields";
 
 const REASONS = ["Guest left", "Wrong order", "Duplicate order", "Out of stock"];
 
@@ -43,6 +49,9 @@ export function CancelOrderDialog({
   const [startedWarning, setStartedWarning] = useState<string | null>(null);
   const cancel = useCancelOrder(branchId);
   const [error, setError] = useState<string | null>(null);
+  // Shown once the server says the bill is above the cancellation limit.
+  const [needsApproval, setNeedsApproval] = useState(false);
+  const [approval, setApproval] = useState(EMPTY_APPROVAL);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,6 +62,7 @@ export function CancelOrderDialog({
         reason: reason.trim(),
         source: byGuest ? "CUSTOMER" : "STAFF",
         confirmStarted: startedWarning ? true : undefined,
+        approval: approvalPayload(approval),
       },
       {
         onSuccess: () => {
@@ -65,6 +75,10 @@ export function CancelOrderDialog({
         onError: (err) => {
           if (err instanceof ApiError && err.code === "KITCHEN_STARTED") {
             setStartedWarning(err.message);
+            return;
+          }
+          if (isApprovalRequired(err) && !needsApproval) {
+            setNeedsApproval(true);
             return;
           }
           setError(err instanceof ApiError ? err.message : t("Could not cancel the order. Try again."));
@@ -80,6 +94,8 @@ export function CancelOrderDialog({
         if (!next) {
           setError(null);
           setStartedWarning(null);
+          setNeedsApproval(false);
+          setApproval(EMPTY_APPROVAL);
         }
         onOpenChange(next);
       }}
@@ -125,6 +141,9 @@ export function CancelOrderDialog({
               {startedWarning}
             </p>
           )}
+          {needsApproval && (
+            <ApprovalFields permission="orders.cancel.approve" value={approval} onChange={setApproval} idPrefix="cancel-approval" />
+          )}
           {error && (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
@@ -138,7 +157,7 @@ export function CancelOrderDialog({
               type="submit"
               variant="destructive"
               className="h-11"
-              disabled={cancel.isPending || reason.trim().length === 0}
+              disabled={cancel.isPending || reason.trim().length === 0 || (needsApproval && !approvalPayload(approval))}
             >
               {cancel.isPending ? t("Cancelling…") : startedWarning ? t("Cancel anyway") : t("Cancel order")}
             </Button>

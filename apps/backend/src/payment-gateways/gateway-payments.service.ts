@@ -583,6 +583,7 @@ export class GatewayPaymentsService {
       reason?: string;
       returnedItems?: RefundDto['returnedItems'];
     },
+    approvedById: string | null = null,
   ) {
     const p = await this.prisma.gatewayPayment.findFirst({
       where: { id: gatewayPaymentId, restaurantId, branchId },
@@ -756,6 +757,7 @@ export class GatewayPaymentsService {
         },
         undefined,
         row.id, // OrdersService links the reservation in its own transaction.
+        approvedById,
       );
       await this.prisma.gatewayRefund.update({
         where: { id: row.id },

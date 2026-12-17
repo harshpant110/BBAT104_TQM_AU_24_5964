@@ -17,6 +17,8 @@ import type {
   TableStatusDto,
   TableUpdateDto,
 } from '@nodedr-restaurant/types';
+import type { Prisma } from '@prisma/client';
+import type { WaiterScope } from './waiter-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 
@@ -455,17 +457,28 @@ export class TablesService {
   }
 
   /** Open guest requests (call waiter / bring bill) for a branch. */
-  listOpenRequests(branchId: string) {
+  // A waiter (scope set) sees calls from their own tables and from tables
+  // nobody is assigned to, so an unassigned table's call is still answered.
+  private requestScope(scope?: WaiterScope): Prisma.TableRequestWhereInput {
+    if (!scope) return {};
+    return {
+      table: {
+        OR: [{ assignedWaiterId: scope.userId }, { assignedWaiterId: null }],
+      },
+    };
+  }
+
+  listOpenRequests(branchId: string, scope?: WaiterScope) {
     return this.prisma.tableRequest.findMany({
-      where: { branchId, resolvedAt: null },
+      where: { branchId, resolvedAt: null, ...this.requestScope(scope) },
       include: { table: { select: { id: true, number: true, name: true } } },
       orderBy: { createdAt: 'asc' },
     });
   }
 
-  async resolveRequest(branchId: string, id: string) {
+  async resolveRequest(branchId: string, id: string, scope?: WaiterScope) {
     const request = await this.prisma.tableRequest.findFirst({
-      where: { id, branchId },
+      where: { id, branchId, ...this.requestScope(scope) },
     });
     if (!request) throw new NotFoundException('Request not found');
     const updated = await this.prisma.tableRequest.update({

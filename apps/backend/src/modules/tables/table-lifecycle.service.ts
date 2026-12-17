@@ -6,6 +6,7 @@ import {
   type TableLifecycleState,
 } from '@nodedr-restaurant/types';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { WaiterScope } from './waiter-scope';
 
 const SETTLED_WINDOW_MS = 15 * 60_000;
 const IN_FLIGHT_MS = 30 * 60_000;
@@ -19,7 +20,12 @@ const IN_FLIGHT_MS = 30 * 60_000;
 export class TableLifecycleService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async overview(branchId: string) {
+  /**
+   * With a waiter scope, every table's state is kept (a waiter needs to see
+   * free tables) but the bill total and guest count are only given for the
+   * waiter's own tables: assigned to them or carrying an open order they took.
+   */
+  async overview(branchId: string, scope?: WaiterScope) {
     const now = Date.now();
     const tables = await this.prisma.table.findMany({
       where: { floor: { branchId }, hidden: false },
@@ -28,6 +34,7 @@ export class TableLifecycleService {
         number: true,
         name: true,
         capacity: true,
+        assignedWaiterId: true,
         floor: { select: { id: true, name: true } },
       },
       orderBy: [{ floor: { name: 'asc' } }, { number: 'asc' }],
@@ -39,6 +46,7 @@ export class TableLifecycleService {
         select: {
           id: true,
           tableId: true,
+          createdById: true,
           totalAmount: true,
           heldForPayment: true,
           payIntent: true,
@@ -137,20 +145,28 @@ export class TableLifecycleService {
         ...mine.map((o) => o.updatedAt.getTime()),
         session?.openedAt.getTime() ?? 0,
       );
+      const own =
+        !scope ||
+        t.assignedWaiterId === scope.userId ||
+        mine.some((o) => o.createdById === scope.userId);
       return {
         id: t.id,
         number: t.number,
         name: t.name,
         capacity: t.capacity,
+        assignedToMe: !!scope && t.assignedWaiterId === scope.userId,
+        visible: own,
         floorId: t.floor.id,
         floor: t.floor.name,
         state: reading.state,
         reasons: reading.reasons,
         orderCount: mine.length,
-        billTotal: mine
-          .reduce((sum, o) => sum + Number(o.totalAmount), 0)
-          .toFixed(2),
-        guestCount: new Set(mine.map((o) => o.guestName).filter(Boolean)).size,
+        billTotal: own
+          ? mine.reduce((sum, o) => sum + Number(o.totalAmount), 0).toFixed(2)
+          : null,
+        guestCount: own
+          ? new Set(mine.map((o) => o.guestName).filter(Boolean)).size
+          : null,
         sessionOpenedAt: session?.openedAt ?? null,
         openedVia: session?.openedVia ?? null,
         lastActivityAt: last ? new Date(last) : null,

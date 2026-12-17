@@ -51,6 +51,11 @@ export class StandaloneBooksService {
     });
     if (done) return { status: 'duplicate', refundId: done.id };
     const order = await this.orderOfSale(branchId, dto.saleId);
+    // The refund limit applies to phone refunds too. A phone cannot carry an
+    // approver's PIN, so a larger refund is refused and redone at a till.
+    const { approvedById } = await this.orders.authorizeRefund(user, branchId, {
+      amount: dto.amount,
+    });
     try {
       const r = (await this.orders.refund(
         branchId,
@@ -64,6 +69,8 @@ export class StandaloneBooksService {
             : 'Refunded on a phone',
         },
         dto.idempotencyKey,
+        undefined,
+        approvedById,
       )) as { id?: string };
       return {
         status: 'created',

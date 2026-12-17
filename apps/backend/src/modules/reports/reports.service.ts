@@ -33,6 +33,9 @@ export const REPORT_CATALOG = [
   { key: 'slow-movers', title: 'Slow movers', group: 'Sales' },
   { key: 'payment-methods', title: 'Payment methods', group: 'Sales' },
   { key: 'discounts', title: 'Discounts & coupons', group: 'Sales' },
+  // RestroFlow phase 4: voided bills and refunds, each with its reason and who did it.
+  { key: 'voids', title: 'Voided bills', group: 'Sales' },
+  { key: 'refunds', title: 'Refunds', group: 'Sales' },
   { key: 'tax', title: 'Tax (GST) summary', group: 'Tax' },
   { key: 'peak-hours', title: 'Peak hours', group: 'Analytics' },
   { key: 'food-cost', title: 'Food cost & margins', group: 'Analytics' },
@@ -77,6 +80,8 @@ export const SALES_REPORT_KEYS: ReadonlySet<string> = new Set([
   'slow-movers',
   'payment-methods',
   'discounts',
+  'voids',
+  'refunds',
   'tax',
   'peak-hours',
   'food-cost',
@@ -132,6 +137,17 @@ export class ReportsService {
     private readonly time: BranchTimeService,
     private readonly accounting: AccountingService,
   ) {}
+
+  /** Display names for user ids (staff who voided or approved). */
+  private async userNames(ids: string[]): Promise<Map<string, string>> {
+    const wanted = [...new Set(ids.filter(Boolean))];
+    if (!wanted.length) return new Map();
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: wanted } },
+      select: { id: true, name: true },
+    });
+    return new Map(users.map((u) => [u.id, u.name]));
+  }
 
   /**
    * One bill, read-only, for people who may view sales reports but cannot take orders (an accountant opening a
@@ -415,6 +431,8 @@ export class ReportsService {
             createdBy: { select: { name: true } },
             payments: { select: { method: true } },
             refunds: { select: { amount: true } },
+            voidedAt: true,
+            voidReason: true,
           },
           orderBy: { billedAt: 'asc' },
           take: INVOICE_ROW_CAP + 1,
@@ -438,6 +456,8 @@ export class ReportsService {
             round2(Number(o.totalAmount)),
             round2(refunded),
             o.createdBy?.name ?? '',
+            // RestroFlow: a voided bill stays in the day book, marked.
+            o.voidedAt ? `Voided: ${o.voidReason ?? ''}` : '',
           ];
         });
         return {
@@ -456,6 +476,7 @@ export class ReportsService {
               'Total',
               'Refunded',
               'Billed by',
+              'Void',
             ],
             rows,
             [
@@ -472,9 +493,121 @@ export class ReportsService {
               sumCol(rows, 10),
               sumCol(rows, 11),
               '',
+              '',
             ],
           ),
           rowOrderIds: orders.map((o) => o.id),
+        };
+      }
+
+      case 'voids': {
+        const orders = await this.prisma.order.findMany({
+          where: { branchId, voidedAt: range },
+          select: {
+            id: true,
+            orderNumber: true,
+            status: true,
+            voidedAt: true,
+            voidReason: true,
+            voidedById: true,
+            totalAmount: true,
+            payments: { select: { amount: true } },
+            refunds: { select: { amount: true } },
+          },
+          orderBy: { voidedAt: 'asc' },
+          take: INVOICE_ROW_CAP,
+        });
+        const names = await this.userNames(
+          orders.map((o) => o.voidedById ?? ''),
+        );
+        const rows: CsvValue[][] = orders.map((o) => [
+          localDate(o.voidedAt!, tz),
+          o.orderNumber,
+          o.status === 'PAID' ? 'paid, refunded' : 'cancelled',
+          round2(Number(o.totalAmount)),
+          round2(o.payments.reduce((a, p) => a + Number(p.amount), 0)),
+          round2(o.refunds.reduce((a, r) => a + Number(r.amount), 0)),
+          o.voidReason ?? '',
+          names.get(o.voidedById ?? '') ?? '',
+        ]);
+        return {
+          ...out(
+            [
+              'Date voided',
+              'Bill no.',
+              'Bill was',
+              'Bill total',
+              'Paid',
+              'Refunded',
+              'Reason',
+              'Voided by',
+            ],
+            rows,
+            [
+              'Total',
+              `${rows.length} bills`,
+              '',
+              sumCol(rows, 3),
+              sumCol(rows, 4),
+              sumCol(rows, 5),
+              '',
+              '',
+            ],
+          ),
+          rowOrderIds: orders.map((o) => o.id),
+        };
+      }
+
+      case 'refunds': {
+        const refunds = await this.prisma.refund.findMany({
+          where: { createdAt: range, order: { branchId } },
+          select: {
+            createdAt: true,
+            amount: true,
+            method: true,
+            reason: true,
+            approvedById: true,
+            createdBy: { select: { name: true } },
+            order: { select: { id: true, orderNumber: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+          take: INVOICE_ROW_CAP,
+        });
+        const names = await this.userNames(
+          refunds.map((r) => r.approvedById ?? ''),
+        );
+        const rows: CsvValue[][] = refunds.map((r) => [
+          localDate(r.createdAt, tz),
+          r.order.orderNumber,
+          round2(Number(r.amount)),
+          r.method,
+          r.reason ?? '',
+          r.createdBy?.name ?? '',
+          names.get(r.approvedById ?? '') ?? '',
+        ]);
+        return {
+          ...out(
+            [
+              'Date',
+              'Bill no.',
+              'Amount',
+              'Refunded as',
+              'Reason',
+              'Refunded by',
+              'Approved by',
+            ],
+            rows,
+            [
+              'Total',
+              `${rows.length} refunds`,
+              sumCol(rows, 2),
+              '',
+              '',
+              '',
+              '',
+            ],
+          ),
+          rowOrderIds: refunds.map((r) => r.order.id),
         };
       }
 

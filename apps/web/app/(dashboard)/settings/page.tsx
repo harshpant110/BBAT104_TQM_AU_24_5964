@@ -212,6 +212,10 @@ function GeneralSettingsForm({
   const [adjustValue, setAdjustValue] = useState(String(Math.abs(initialAdjust)));
   const [maxDiscount, setMaxDiscount] = useState(String(Number(restaurant.maxManualDiscountPercent ?? 100)));
   const [requireReason, setRequireReason] = useState(!!restaurant.requireDiscountReason);
+  const [refundLimit, setRefundLimit] = useState(String(Number(restaurant.refundApprovalLimit ?? 0)));
+  const [cancelLimit, setCancelLimit] = useState(
+    String(Number(restaurant.cancelApprovalLimit ?? 0)),
+  );
   const logoInputRef = useRef<HTMLInputElement>(null);
   const uploadLogo = useUploadRestaurantLogo();
 
@@ -259,6 +263,8 @@ function GeneralSettingsForm({
         onlinePriceAdjustValue: (adjustDir === "cheaper" ? -1 : 1) * Math.abs(Number(adjustValue) || 0),
         maxManualDiscountPercent: Math.min(Math.max(Number(maxDiscount) || 0, 0), 100),
         requireDiscountReason: requireReason,
+        refundApprovalLimit: Math.max(Number(refundLimit) || 0, 0),
+        cancelApprovalLimit: Math.max(Number(cancelLimit) || 0, 0),
       },
       {
         onSuccess: () => saveToast.success(t("Restaurant details saved")),
@@ -578,6 +584,37 @@ function GeneralSettingsForm({
               />
               {t("Require a reason for every discount")}
             </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="r-refund-limit">{t("Refunds without approval, up to")}</Label>
+              <Input
+                id="r-refund-limit"
+                type="number"
+                min="0"
+                step="0.01"
+                value={refundLimit}
+                onChange={(e) => setRefundLimit(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t("A larger refund needs a manager's approval at the till. 0 means every refund by a cashier needs approval.")}
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="r-cancel-limit">{t("Cancellations without approval, up to")}</Label>
+              <Input
+                id="r-cancel-limit"
+                type="number"
+                min="0"
+                step="0.01"
+                value={cancelLimit}
+                onChange={(e) => setCancelLimit(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t("Cancelling a bill worth more than this needs a manager's approval. 0 means every cancellation needs approval.")}
+              </p>
+            </div>
           </div>
 
           {(() => {

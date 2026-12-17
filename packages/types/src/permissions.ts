@@ -16,6 +16,12 @@ export const PERMISSIONS = [
   { key: "refunds.process", label: "Process Refunds", category: "Orders" },
   { key: "orders.delete", label: "Delete Past Transactions (admin password)", category: "Orders" },
   { key: "bills.print", label: "Print Bills", category: "Orders" },
+  // RestroFlow phase 4: taking money is separate from printing a bill, so a
+  // waiter can print the bill for the guest while a cashier takes payment.
+  { key: "payments.collect", label: "Take Payments (settle bills, record part payments)", category: "Orders" },
+  { key: "orders.void", label: "Void Bills (mandatory reason; the record is kept)", category: "Orders" },
+  { key: "refunds.approve", label: "Approve Refunds Above the Refund Limit", category: "Orders" },
+  { key: "orders.cancel.approve", label: "Approve Cancellations Above the Cancellation Limit", category: "Orders" },
   { key: "tables.view", label: "View Floors & Tables (read-only)", category: "Tables" },
   { key: "tables.manage", label: "Manage Tables", category: "Tables" },
   { key: "menu.view", label: "View Menu (read-only)", category: "Menu" },
@@ -147,7 +153,7 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
 };
 
 /** Bumped when the RestroFlow default grants change in a way existing restaurants must receive once. */
-export const ROLE_PRESET_VERSION = 2;
+export const ROLE_PRESET_VERSION = 3;
 
 /**
  * Where accounts on a retired role move (preset v2), following the merges
@@ -188,7 +194,7 @@ export const OWNER_RESERVED_PERMISSIONS = [
  */
 export const EMERGENCY_ELIGIBLE_PERMISSIONS = [
   "orders.create", "orders.edit", "orders.accept", "orders.cancel", "orders.view.all",
-  "bills.print",
+  "bills.print", "payments.collect",
   "tables.view", "table.session", "reservations.manage", "kds.manage",
   "customers.manage",
 ] as const satisfies readonly PermissionKey[];
@@ -220,17 +226,24 @@ const OWNER_DEFAULT: PermissionKey[] = [
   "users.manage", "users.manage.managers", "roles.manage", "staff.manage", "payroll.manage",
   "attendance.manage", "settings.manage", "audit_log.view", "backup.manage", "system.update",
   "accounting.manage", "expenses.approve", "emergency.activate", "website.manage",
+  // Sensitive approvals (phase 4): voiding a bill, and approving refunds or
+  // cancellations above the limits the Owner sets.
+  "orders.void", "refunds.approve", "orders.cancel.approve",
 ];
 
+// Billing, payments, part payments, refunds (up to the refund limit),
+// discounts (up to the discount cap) and receipts. No business dashboard or
+// sales reports: the till summary shows what the cashier collected.
 const CASHIER_DEFAULT: PermissionKey[] = [
   "table.session", "orders.create", "orders.edit", "orders.accept", "orders.view.all",
-  "bills.print", "discounts.apply",
-  "sales.view", "customers.manage", "dashboard.sales.view",
+  "bills.print", "payments.collect", "discounts.apply", "refunds.process",
+  "sales.view", "customers.manage",
   "menu.view", "tables.view", "expenses.submit", "pettycash.manage",
 ];
 
 // Waiters read the menu and floor plan and run their own orders; they cannot
-// edit either, see other waiters' orders, or see revenue.
+// edit either, see other waiters' orders, or see revenue. They print the bill
+// for the guest (bills.print) but do not take payment (no payments.collect).
 const WAITER_DEFAULT: PermissionKey[] = [
   "table.session", "orders.create", "orders.edit", "orders.accept", "tables.view", "menu.view", "bills.print",
 ];
@@ -248,9 +261,10 @@ const KITCHEN_DEFAULT: PermissionKey[] = [
 // can create and manage their accounts.
 const MANAGER_DEFAULT: PermissionKey[] = [
   "sales.view", "dashboard.sales.view", "orders.create", "orders.edit", "orders.cancel", "orders.accept",
-  "orders.view.all", "discounts.apply", "discounts.unlimited", "bills.print", "tables.manage", "tables.view",
+  "orders.view.all", "discounts.apply", "discounts.unlimited", "bills.print", "payments.collect", "tables.manage", "tables.view",
   "menu.manage", "menu.view", "menu.price", "inventory.manage", "reports.access", "kds.manage",
   "reservations.manage", "customers.manage", "refunds.process",
+  "orders.void", "refunds.approve", "orders.cancel.approve",
   "attendance.manage", "staff.manage", "users.manage", "accounting.manage", "expenses.submit", "expenses.approve",
   "pettycash.manage",
   "marketing.manage", "operations.manage", "table.session", "ratings.view", "nfc.manage",

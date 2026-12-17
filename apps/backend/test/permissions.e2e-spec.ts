@@ -94,17 +94,14 @@ run('Role permissions (e2e)', () => {
   ) => (await agents[role][method](`/api/v1${path}`).send(body)).status;
 
   // RestroFlow: the Manager sees the sales and revenue overview (MGR-005).
-  it('only owner/manager/admin/accountant/cashier can read dashboard revenue and trends', async () => {
-    for (const role of [
-      'OWNER',
-      'ACCOUNTANT',
-      'CASHIER',
-      'RESTAURANT_MANAGER',
-    ]) {
+  // Phase 4: the Cashier does not (the till summary covers their day).
+  it('only owner/manager/admin/accountant can read dashboard revenue and trends', async () => {
+    for (const role of ['OWNER', 'ACCOUNTANT', 'RESTAURANT_MANAGER']) {
       expect(await status(role, 'get', `/dashboard/summary${q}`)).toBe(200);
       expect(await status(role, 'get', `/dashboard/trends${q}`)).toBe(200);
     }
     for (const role of [
+      'CASHIER',
       'WAITER',
       'KITCHEN_STAFF',
       'CHEF',

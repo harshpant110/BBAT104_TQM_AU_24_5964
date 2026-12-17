@@ -265,8 +265,10 @@ export class StandaloneService {
           name: u.name,
           role: u.role.label || u.role.name,
           // May approve discounts, refunds and cash on a shared phone.
+          // RestroFlow: approving is refunds.approve, not refunds.process
+          // (Cashiers process refunds but never approve them).
           manager:
-            permissionSatisfied(perms, 'refunds.process') ||
+            permissionSatisfied(perms, 'refunds.approve') ||
             permissionSatisfied(perms, 'discounts.unlimited'),
         };
       }),

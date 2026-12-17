@@ -74,6 +74,7 @@ function build(opts: { zones?: boolean; pausedUntil?: Date } = {}) {
           })),
           kots: [],
           payments: [],
+          refunds: [],
         };
         orders.push(row);
         return row;
@@ -192,6 +193,8 @@ function build(opts: { zones?: boolean; pausedUntil?: Date } = {}) {
     // Explicit customerId (set by the integrations flow itself) always wins;
     // phone resolution is covered by the customers service specs.
     { resolveForOrder } as never,
+
+    {} as never,
   );
   const service = new IntegrationsService(
     prisma,

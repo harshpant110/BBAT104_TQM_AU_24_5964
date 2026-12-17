@@ -15,7 +15,8 @@ import { QueryError } from "@/components/ui/query-error";
 import { CancelOrderDialog, useCanCancelOrders } from "@/components/orders/cancel-order-dialog";
 import { DeliveryWhere } from "@/components/orders/delivery-where";
 import { EditBillDialog } from "@/components/orders/edit-bill-dialog";
-import { DeleteOrdersDialog } from "@/components/orders/delete-orders-dialog";
+import { VoidOrderDialog } from "@/components/orders/void-order-dialog";
+import { RefundDialog } from "@/components/orders/refund-dialog";
 import { SplitBillDialog } from "@/components/orders/split-bill-dialog";
 import { TransferItemsDialog } from "@/components/orders/transfer-items-dialog";
 import { openEntity } from "@/lib/entity-events";
@@ -56,15 +57,24 @@ export function OrderDetailDialog({
   const [declineOpen, setDeclineOpen] = useState(false);
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [voidOpen, setVoidOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
-  // Same rule as the Orders page: permission AND an admin role; the server re-checks the password.
-  const canDeleteFinished =
-    hasPermission(me?.user, "orders.delete") && ["OWNER", "ADMINISTRATOR"].includes(me?.user.roleName ?? "");
+  // RestroFlow: finished bills are voided (with a reason), never deleted.
+  const canVoid = hasPermission(me?.user, "orders.void");
+  const canRefund = hasPermission(me?.user, "refunds.process");
   const customerName = order?.guestName ?? order?.customer?.name ?? t("Walk-in guest");
   const pending = order?.status === "OPEN" && order?.acceptance === "PENDING";
   const canCancel = order?.status === "OPEN" && !pending;
+  // Money held on an open (part-paid) bill: payments less refunds given back while it was open.
+  const receivedOnOpenBill =
+    order?.status === "OPEN"
+      ? Math.round(
+          ((order.payments ?? []).reduce((sum, p) => sum + Number(p.amount), 0) -
+            (order.refunds ?? []).filter((r) => r.beforeSettlement).reduce((sum, r) => sum + Number(r.amount), 0)) *
+            100,
+        ) / 100
+      : 0;
   const run = (fn: () => Promise<unknown>, done: string) =>
     fn().then(
       () => {
@@ -216,15 +226,47 @@ export function OrderDetailDialog({
                 {order.cancelReason ? `: ${order.cancelReason}` : ""}
               </p>
             )}
-            {order.status === "PAID" && (
-              <p className="rounded-lg bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-                {t("To correct this paid bill, issue a refund from the Dashboard. Bills with payment or refund history stay on record.")}
+            {order.voidedAt && (
+              <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {t("Voided: {reason}", { reason: order.voidReason ?? "" })}
               </p>
             )}
-            {canDeleteFinished && order.payments.length === 0 && (order.status === "PAID" || order.status === "CANCELLED") && (
-              <Button variant="outline" className="border-destructive/40 text-destructive" onClick={() => setDeleteOpen(true)}>
-                {t("Delete this bill (admin)")}
-              </Button>
+            {order.status === "PAID" && !order.voidedAt && (
+              <p className="rounded-lg bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+                {t("A paid bill is never edited or deleted. Correct it with a refund (each refund is recorded with its reason); a fully refunded bill can then be voided.")}
+              </p>
+            )}
+            {order.status === "OPEN" && receivedOnOpenBill > 0 && (
+              <p className="rounded-lg bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+                {t("Part-paid: {amount} received so far. A refund gives back money actually received and puts it back on the balance due.", { amount: fmt.currency(receivedOnOpenBill) })}
+              </p>
+            )}
+            {!order.voidedAt && (order.status === "PAID" || order.status === "CANCELLED" || (order.status === "OPEN" && receivedOnOpenBill > 0)) && (canRefund || canVoid) && (
+              <div className="flex flex-wrap gap-2">
+                {canRefund && order.status === "PAID" && (
+                  <RefundDialog
+                    branchId={branchId}
+                    orderId={order.id}
+                    orderNumber={order.orderNumber}
+                    maxAmount={Number(order.totalAmount)}
+                    label={t("Refund")}
+                  />
+                )}
+                {canRefund && order.status === "OPEN" && receivedOnOpenBill > 0 && (
+                  <RefundDialog
+                    branchId={branchId}
+                    orderId={order.id}
+                    orderNumber={order.orderNumber}
+                    maxAmount={receivedOnOpenBill}
+                    label={t("Refund part payment")}
+                  />
+                )}
+                {canVoid && order.status !== "OPEN" && (
+                  <Button variant="outline" className="h-11 border-destructive/40 text-destructive" onClick={() => setVoidOpen(true)}>
+                    {t("Void bill")}
+                  </Button>
+                )}
+              </div>
             )}
             {canCancel && (
               <div className="flex gap-2">
@@ -299,12 +341,13 @@ export function OrderDetailDialog({
                     openEntity("Order", targetId);
                   }}
                 />
-                <DeleteOrdersDialog
+                <VoidOrderDialog
                   branchId={branchId}
-                  orderIds={[order.id]}
-                  open={deleteOpen}
-                  onOpenChange={setDeleteOpen}
-                  onDeleted={() => onOpenChange(false)}
+                  orderId={order.id}
+                  orderNumber={order.orderNumber}
+                  open={voidOpen}
+                  onOpenChange={setVoidOpen}
+                  onVoided={() => onOpenChange(false)}
                 />
                 <ReasonDialog
                   open={declineOpen}

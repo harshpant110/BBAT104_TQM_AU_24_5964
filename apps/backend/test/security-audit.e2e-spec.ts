@@ -515,7 +515,19 @@ run('Security audit regressions (e2e)', () => {
       });
 
     it('a waiter cannot sell below the menu price or type a discount, and nothing is recorded', async () => {
-      const w = await login((await mkUser('wtr', roles.WAITER)).email);
+      const waiter = await mkUser('wtr', roles.WAITER);
+      // RestroFlow phase 4: waiters no longer take payment at all (see the
+      // next test). The price guard is still proven for a waiter the Owner
+      // has allowed to take payments, who holds no discount permission.
+      await prisma.userPermissionOverride.create({
+        data: {
+          user: { connect: { id: waiter.id } },
+          permission: { connect: { key: 'payments.collect' } },
+          effect: 'GRANT',
+          reason: 'test',
+        },
+      });
+      const w = await login(waiter.email);
       for (const [n, over, price] of [
         [1, {}, 0],
         [2, {}, dish.price - 1],
@@ -532,6 +544,12 @@ run('Security audit regressions (e2e)', () => {
         (await post(w, 5, {}, dish.price).expect(201)).body.results[0].status,
       ).toBe('created');
       expect(await sold(5)).toBe(1);
+    });
+
+    it('a waiter without payments.collect cannot record a phone sale (RestroFlow)', async () => {
+      const w = await login((await mkUser('wtr2', roles.WAITER)).email);
+      expect((await post(w, 6, {}, dish.price)).status).toBe(403);
+      expect(await sold(6)).toBe(0);
     });
 
     it('when the restaurant requires a discount reason, the phone must supply one: the server no longer invents it', async () => {

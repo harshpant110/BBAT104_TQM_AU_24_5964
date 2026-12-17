@@ -4,6 +4,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  GoneException,
   Param,
   Patch,
   Post,
@@ -20,8 +21,10 @@ import {
   checkoutSchema,
   createOrderSchema,
   cancelOrderSchema,
-  deleteOrdersSchema,
   mergeOrdersSchema,
+  voidOrderSchema,
+  type VoidOrderDto,
+  type RefundDto,
   splitOrderSchema,
   type SplitOrderDto,
   refundSchema,
@@ -40,6 +43,9 @@ import {
   permissionSatisfied,
 } from '@nodedr-restaurant/types';
 import { AuditAction } from '../../audit/audit-action';
+import { BillHandoffService } from './bill-handoff.service';
+import { TillSummaryService } from './till-summary.service';
+import { ApprovalService } from './approval.service';
 import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -240,12 +246,15 @@ function mayExceedDiscountCap(user: SessionUser): boolean {
 @Controller('v1/orders')
 export class OrdersController {
   constructor(
+    private readonly approvalService: ApprovalService,
+    private readonly tillSummaryService: TillSummaryService,
     private readonly ordersService: OrdersService,
     private readonly branchAccess: BranchAccessService,
     private readonly kotPrint: KotPrintService,
     private readonly verifactu: VerifactuService,
     private readonly billShare: BillShareService,
     private readonly dues: OrdersDuesService,
+    private readonly billHandoff: BillHandoffService,
   ) {}
 
   @Auth('orders.create')
@@ -288,6 +297,58 @@ export class OrdersController {
       },
       orderVisibilityScope(user),
     );
+  }
+
+  // Who can approve a refund, cancellation or discount above the limits, for
+  // the approver picker at the till (names only). Declared before ':id'.
+  @Auth()
+  @Get('approvers')
+  async approvers(
+    @CurrentUser() user: SessionUser,
+    @Query('permission') permission: string,
+  ) {
+    return this.approvalService.approvers(
+      user.restaurantId,
+      permission,
+      user.id,
+    );
+  }
+
+  // The cashier's day at the till: collections by method, tax on settled
+  // bills, refunds and part-paid bills. Declared before ':id'.
+  @Auth('payments.collect')
+  @Get('till-summary')
+  async tillSummary(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Query('date') date?: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.tillSummaryService.summary(branchId, date, user.id);
+  }
+
+  // RestroFlow bill handoff: open bills a waiter passed to the till, for the
+  // cashier's queue. Declared before ':id'.
+  @Auth('payments.collect')
+  @Get('bill-requests')
+  async billRequests(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.billHandoff.queue(branchId);
+  }
+
+  // The signed-in person's own orders today (a waiter's personal performance).
+  // Only orders they took. Declared before ':id'.
+  @Auth('orders.create')
+  @Get('my-stats')
+  async myStats(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.billHandoff.myStats(branchId, user.id);
   }
 
   // Customers who owe money on open bills (unpaid or part-paid), with each bill's payment history. Declared
@@ -417,12 +478,14 @@ export class OrdersController {
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     await this.ordersService.assertOrderVisible(branchId, id, user);
-    const { reason, confirmStarted, source } = cancelOrderSchema
+    const { reason, confirmStarted, source, approval } = cancelOrderSchema
       .partial()
       .parse(body ?? {});
     return this.ordersService.cancelOrder(branchId, id, user.id, reason, {
       confirmStarted,
       source,
+      approval,
+      actor: user,
     });
   }
 
@@ -519,6 +582,30 @@ export class OrdersController {
 
   // What discount checkout would apply right now (happy hour and/or a
   // coupon), so the bill screen shows the real amount due before paying.
+  // A waiter asks a cashier to settle this bill. Needs only order access:
+  // the money is still taken by someone holding payments.collect.
+  @Auth('orders.create')
+  @Post(':id/bill-request')
+  async requestBill(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.billHandoff.requestBill(branchId, id, user);
+  }
+
+  @Auth('payments.collect')
+  @Post(':id/bill-request/take')
+  async takeBill(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.billHandoff.takeBill(branchId, id, user);
+  }
+
   @Auth('bills.print')
   @Post(':id/discount-preview')
   async discountPreview(
@@ -552,7 +639,9 @@ export class OrdersController {
     return this.ordersService.previewBill(branchId, id, adj);
   }
 
-  @Auth('bills.print')
+  // Taking money needs payments.collect (phase 4): a waiter can print the
+  // bill (bills.print) but the cashier settles it.
+  @Auth('payments.collect')
   @Post(':id/checkout')
   @UsePipes(new ZodValidationPipe(checkoutSchema))
   async checkout(
@@ -565,7 +654,7 @@ export class OrdersController {
     await this.ordersService.assertOrderVisible(branchId, id, user);
     const dto = body as CheckoutDto;
     assertMayAdjust(user, dto);
-    // `bills.print` (required above) only covers settling a bill at its
+    // `payments.collect` (required above) only covers settling a bill at its
     // already-priced total — discounting it further is a distinct,
     // separately-grantable permission (see packages/types/src/permissions.ts;
     // WAITER holds bills.print but not discounts.apply by default). Without
@@ -589,6 +678,7 @@ export class OrdersController {
       user.id,
       dto,
       mayExceedDiscountCap(user),
+      user,
     );
   }
 
@@ -969,27 +1059,53 @@ export class OrdersController {
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     await this.ordersService.assertOrderVisible(branchId, id, user);
-    return this.ordersService.refund(branchId, id, user.id, body as never);
+    const dto = body as RefundDto;
+    // Above the restaurant's refund limit, refunds.approve is needed: held by
+    // the person refunding or given on the spot by an approver.
+    const { approvedById } = await this.ordersService.authorizeRefund(
+      user,
+      branchId,
+      dto,
+    );
+    return this.ordersService.refund(
+      branchId,
+      id,
+      user.id,
+      dto,
+      undefined,
+      undefined,
+      approvedById,
+    );
   }
 
+  // RestroFlow: financial records are never deleted through the app. The
+  // upstream bulk delete is switched off (410 Gone); a finished bill is voided
+  // instead (POST :id/void), which keeps the record and its history.
   @Auth('orders.delete')
   @Post('delete-bulk')
-  @UsePipes(new ZodValidationPipe(deleteOrdersSchema))
-  async deleteBulk(
+  deleteBulk() {
+    throw new GoneException(
+      'Bills are no longer deleted. Void the bill instead: the record is kept with the reason.',
+    );
+  }
+
+  @Auth('orders.void')
+  @Post(':id/void')
+  @UsePipes(new ZodValidationPipe(voidOrderSchema))
+  async voidOrder(
     @CurrentUser() user: SessionUser,
     @Query('branchId') branchId: string,
+    @Param('id') id: string,
     @Body() body: unknown,
   ) {
+    // Voiding is a sensitive approval (Owner, Manager): any bill of the
+    // branch, not only the person's own orders.
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    const { orderIds, password } = body as {
-      orderIds: string[];
-      password: string;
-    };
-    return this.ordersService.deleteFinishedOrders(
+    return this.ordersService.voidOrder(
       branchId,
-      user,
-      orderIds,
-      password,
+      id,
+      user.id,
+      (body as VoidOrderDto).reason,
     );
   }
 

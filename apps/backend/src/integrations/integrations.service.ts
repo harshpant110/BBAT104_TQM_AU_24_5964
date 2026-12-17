@@ -33,6 +33,7 @@ const OWN_ORDER_INCLUDE = {
   customer: { select: { name: true, phone: true, email: true } },
   kots: { select: { status: true } },
   payments: { select: { amount: true } },
+  refunds: { where: { beforeSettlement: true }, select: { amount: true } },
 } satisfies Prisma.OrderInclude;
 
 type OwnOrder = Prisma.OrderGetPayload<{ include: typeof OWN_ORDER_INCLUDE }>;
@@ -566,7 +567,10 @@ export class IntegrationsService {
           Math.round(
             (subtotal - discount + deliveryFee + serviceCharge) * 100,
           ) / 100,
-        paid: order.payments.reduce((sum, p) => sum + Number(p.amount), 0),
+        // Money actually held: refunds made while the bill was open come off.
+        paid:
+          order.payments.reduce((sum, p) => sum + Number(p.amount), 0) -
+          order.refunds.reduce((sum, r) => sum + Number(r.amount), 0),
       },
       fulfillment:
         order.type === 'DELIVERY'

@@ -67,6 +67,22 @@ run('Dashboard attention figures (e2e)', () => {
         branchIds: [BRANCH],
       })
       .expect(201);
+    // RestroFlow phase 4: the Cashier role no longer opens the business
+    // dashboard. These tests need a dashboard user without other permissions,
+    // so this cashier is given dashboard.sales.view, as an Owner could.
+    const db = app.get(PrismaService);
+    await db.userPermissionOverride.create({
+      data: {
+        user: {
+          connect: {
+            id: (await db.user.findFirstOrThrow({ where: { email } })).id,
+          },
+        },
+        permission: { connect: { key: 'dashboard.sales.view' } },
+        effect: 'GRANT',
+        reason: 'test',
+      },
+    });
     cashier = request.agent(app.getHttpServer());
     await cashier
       .post('/api/v1/auth/login')
@@ -299,6 +315,22 @@ run('Dashboard layout preferences (e2e)', () => {
         branchIds: [BRANCH],
       })
       .expect(201);
+    // RestroFlow phase 4: the Cashier role no longer opens the business
+    // dashboard. These tests need a dashboard user without other permissions,
+    // so this cashier is given dashboard.sales.view, as an Owner could.
+    const db = app.get(PrismaService);
+    await db.userPermissionOverride.create({
+      data: {
+        user: {
+          connect: {
+            id: (await db.user.findFirstOrThrow({ where: { email } })).id,
+          },
+        },
+        permission: { connect: { key: 'dashboard.sales.view' } },
+        effect: 'GRANT',
+        reason: 'test',
+      },
+    });
     cashier = request.agent(app.getHttpServer());
     await cashier
       .post('/api/v1/auth/login')

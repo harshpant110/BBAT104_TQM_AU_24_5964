@@ -738,7 +738,8 @@ export class McpToolsBuilder {
           required: ['branchId', 'from', 'to'],
         },
         readOnly: true,
-        requiredPermission: 'accounting.manage',
+        // Owner-level financial report (RestroFlow), as on the REST route.
+        requiredPermission: 'reports.financial.view',
         handler: async (args) => {
           const branchId = args.string('branchId');
           await this.assertBranch(actor, branchId);
@@ -766,7 +767,8 @@ export class McpToolsBuilder {
           required: ['branchId', 'from', 'to'],
         },
         readOnly: true,
-        requiredPermission: 'accounting.manage',
+        // Owner-level financial report (RestroFlow), as on the REST route.
+        requiredPermission: 'reports.financial.view',
         handler: async (args) => {
           const branchId = args.string('branchId');
           await this.assertBranch(actor, branchId);
@@ -1244,6 +1246,9 @@ export class McpToolsBuilder {
                 source: args.optionalBoolean('guestRequested')
                   ? 'CUSTOMER'
                   : 'STAFF',
+                // Above the cancellation limit this needs orders.cancel.approve
+                // (there is no on-the-spot approval through MCP).
+                actor,
               },
             ),
           );
@@ -1253,7 +1258,7 @@ export class McpToolsBuilder {
         name: 'refund_order',
         title: 'Refund order',
         description:
-          'Refund some or all of a PAID order. Amount cannot exceed what remains refundable.',
+          'Refund some or all of a PAID order. Amount cannot exceed what remains refundable. A reason is required; refunds above the restaurant refund limit need the refunds.approve permission.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -1263,7 +1268,7 @@ export class McpToolsBuilder {
             method: { type: 'string', enum: PAYMENT_METHOD_VALUES },
             reason: { type: 'string' },
           },
-          required: ['branchId', 'orderId', 'amount', 'method'],
+          required: ['branchId', 'orderId', 'amount', 'method', 'reason'],
         },
         readOnly: false,
         requiredPermission: 'refunds.process',
@@ -1276,16 +1281,25 @@ export class McpToolsBuilder {
               `Invalid method "${method}". Must be one of: ${PAYMENT_METHOD_VALUES.join(', ')}`,
             );
           }
+          const dto = {
+            amount: args.positiveMoney('amount'),
+            method: method as never,
+            reason: args.string('reason'),
+          };
+          const { approvedById } = await this.orders.authorizeRefund(
+            actor,
+            branchId,
+            dto,
+          );
           return json(
             await this.orders.refund(
               branchId,
               args.string('orderId'),
               actor.id,
-              {
-                amount: args.positiveMoney('amount'),
-                method: method as never,
-                reason: args.optionalString('reason'),
-              },
+              dto,
+              undefined,
+              undefined,
+              approvedById,
             ),
           );
         },

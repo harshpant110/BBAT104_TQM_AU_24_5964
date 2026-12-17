@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ForbiddenException,
   Controller,
   Get,
   Param,
@@ -16,6 +17,7 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   branchSettingsSchema,
   restaurantSettingsSchema,
+  permissionSatisfied,
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import { Auth } from '../../common/decorators/auth.decorator';
@@ -45,6 +47,29 @@ export class SettingsController {
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     return this.settingsService.getDisplay(user.restaurantId, branchId);
+  }
+
+  /**
+   * RestroFlow: the refund, cancellation and discount limits, read-only, for
+   * anyone who works under them or approves against them (Manager, Cashier).
+   * Changing them stays with settings.manage (Owner).
+   */
+  @Auth()
+  @Get('approval-limits')
+  approvalLimits(@CurrentUser() user: SessionUser) {
+    const allowed = [
+      'settings.manage',
+      'refunds.process',
+      'refunds.approve',
+      'payments.collect',
+      'orders.cancel',
+      'orders.cancel.approve',
+      'discounts.apply',
+    ].some((p) => permissionSatisfied(user.permissions, p));
+    if (!allowed) {
+      throw new ForbiddenException('You do not have access to this');
+    }
+    return this.settingsService.approvalLimits(user.restaurantId);
   }
 
   @Auth('settings.manage')

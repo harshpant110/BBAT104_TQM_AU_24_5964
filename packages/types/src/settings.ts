@@ -42,6 +42,10 @@ export const restaurantSettingsSchema = z.object({
   onlinePriceAdjustValue: z.coerce.number().min(-100000).max(100000).optional(),
   maxManualDiscountPercent: z.coerce.number().min(0).max(100).optional(),
   requireDiscountReason: z.boolean().optional(),
+  // Approval limits (RestroFlow phase 4). Refunds above refundApprovalLimit
+  // and cancellations of bills above cancelApprovalLimit need an approver.
+  refundApprovalLimit: z.coerce.number().min(0).max(100000000).optional(),
+  cancelApprovalLimit: z.coerce.number().min(0).max(100000000).optional(),
 });
 export type RestaurantSettingsDto = z.infer<typeof restaurantSettingsSchema>;
 

@@ -24,6 +24,12 @@ import { useRefundOrder } from "@/hooks/use-orders";
 import { useGatewayRefund, useOrderGatewayPayments } from "@/hooks/use-payment-gateways";
 import { fromMinorUnits } from "@/lib/money-units";
 import { api, ApiError } from "@/lib/api";
+import {
+  ApprovalFields,
+  approvalPayload,
+  EMPTY_APPROVAL,
+  isApprovalRequired,
+} from "@/components/orders/approval-fields";
 
 const METHODS: PaymentMethodDto[] = ["CASH", "CARD", "UPI", "OTHER", "STORE_CREDIT"];
 
@@ -32,11 +38,14 @@ export function RefundDialog({
   orderId,
   orderNumber,
   maxAmount,
+  label,
 }: {
   branchId: string | null;
   orderId: string;
   orderNumber: string;
   maxAmount: number;
+  /** Show a labelled button instead of the icon (used on the bill itself). */
+  label?: string;
 }) {
   const fmt = useStaffFormat();
   const { t } = useI18n();
@@ -44,6 +53,16 @@ export function RefundDialog({
   const [rawAmount, setAmount] = useState(String(maxAmount));
   const [method, setMethod] = useState<PaymentMethodDto>("CASH");
   const [reason, setReason] = useState("");
+  // Shown once the server says the refund is above the refund limit.
+  const [needsApproval, setNeedsApproval] = useState(false);
+  const [approval, setApproval] = useState(EMPTY_APPROVAL);
+  const onRefundError = (err: unknown) => {
+    if (isApprovalRequired(err) && !needsApproval) {
+      setNeedsApproval(true);
+      return;
+    }
+    toast.error(err instanceof ApiError ? err.message : t("Refund failed"));
+  };
   const refund = useRefundOrder(branchId);
   const gatewayRefund = useGatewayRefund(branchId);
   // An online payment that can be sent back to the customer's own card/UPI.
@@ -74,13 +93,13 @@ export function RefundDialog({
     e.preventDefault();
     if (useGateway && online) {
       gatewayRefund.mutate(
-        { paymentId: online.id, amount: Number(amount), reason: reason || undefined, returnedItems: returnedItems() },
+        { paymentId: online.id, amount: Number(amount), reason: reason.trim(), approval: approvalPayload(approval), returnedItems: returnedItems() },
         {
           onSuccess: () => {
             toast.success(t("Sent {amount} back to the customer's original payment on order #{orderNumber}", { amount, orderNumber }));
             setOpen(false);
           },
-          onError: (err) => toast.error(err instanceof ApiError ? err.message : t("Refund failed")),
+          onError: onRefundError,
         },
       );
       return;
@@ -91,7 +110,8 @@ export function RefundDialog({
         dto: {
           amount: Number(amount),
           method,
-          reason: reason || undefined,
+          reason: reason.trim(),
+          approval: approvalPayload(approval),
           returnedItems: Object.entries(returned)
             .filter(([, quantity]) => quantity > 0)
             .map(([orderItemId, quantity]) => ({ orderItemId, quantity })),
@@ -102,18 +122,33 @@ export function RefundDialog({
           toast.success(t("Refunded {amount} on order #{orderNumber}", { amount, orderNumber }));
           setOpen(false);
         },
-        onError: (err) => toast.error(err instanceof ApiError ? err.message : t("Refund failed")),
+        onError: onRefundError,
       },
     );
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          setNeedsApproval(false);
+          setApproval(EMPTY_APPROVAL);
+        }
+        setOpen(next);
+      }}
+    >
       <DialogTrigger
         render={
-          <Button variant="ghost" size="icon" aria-label={t("Refund order {orderNumber}", { orderNumber })} title={t("Refund")} className="h-8 w-8 text-muted-foreground hover:text-destructive">
-            <RotateCcw className="h-3.5 w-3.5" />
-          </Button>
+          label ? (
+            <Button variant="outline" className="h-11">
+              <RotateCcw className="h-4 w-4" /> {label}
+            </Button>
+          ) : (
+            <Button variant="ghost" size="icon" aria-label={t("Refund order {orderNumber}", { orderNumber })} title={t("Refund")} className="h-8 w-8 text-muted-foreground hover:text-destructive">
+              <RotateCcw className="h-3.5 w-3.5" />
+            </Button>
+          )
         }
       />
       <DialogContent className="sm:max-w-md">
@@ -154,8 +189,16 @@ export function RefundDialog({
             </div>
           )}
           <div className="flex flex-col gap-2">
-            <Label htmlFor="refund-reason">{t("Reason (optional)")}</Label>
-            <Input id="refund-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Label htmlFor="refund-reason">{t("Reason")}</Label>
+            <Input
+              id="refund-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              minLength={3}
+              maxLength={200}
+              required
+              placeholder={t("Why is this refund given?")}
+            />
           </div>
           {order && order.items.length > 0 && (
             <fieldset className="flex flex-col gap-2 rounded-lg border border-border p-3">
@@ -184,8 +227,11 @@ export function RefundDialog({
               ))}
             </fieldset>
           )}
+          {needsApproval && (
+            <ApprovalFields permission="refunds.approve" value={approval} onChange={setApproval} idPrefix="refund-approval" />
+          )}
           <DialogFooter>
-            <Button type="submit" variant="destructive" disabled={pending}>
+            <Button type="submit" variant="destructive" disabled={pending || reason.trim().length < 3 || (needsApproval && !approvalPayload(approval))}>
               {pending ? t("Refunding…") : useGateway ? t("Refund {amount} to the original payment", { amount }) : t("Issue refund")}
             </Button>
           </DialogFooter>

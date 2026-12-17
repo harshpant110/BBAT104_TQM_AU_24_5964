@@ -125,6 +125,7 @@ describe('refunding through the gateway', () => {
       expect.objectContaining({ amount: 50, method: 'OTHER' }),
       undefined,
       'gr1',
+      null,
     );
     // The refund link is committed by OrdersService in the same transaction
     // as the local Refund; this update only records the provider result.
