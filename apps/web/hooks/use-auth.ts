@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 export function useCurrentUser() {
   return useQuery({
     queryKey: ["auth", "me"],
-    queryFn: () => api.get<{ user: SessionUser }>("/auth/me"),
+    queryFn: () => api.get<{ user: SessionUser; idleTimeoutMinutes?: number }>("/auth/me"),
     retry: false,
   });
 }

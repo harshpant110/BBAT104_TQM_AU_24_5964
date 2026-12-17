@@ -1,4 +1,4 @@
-import { isRevoked } from '../auth/jwt.strategy';
+import { isIdleExpired, isRevoked } from '../auth/jwt.strategy';
 import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -59,13 +59,18 @@ export class RealtimeGateway
       const token = this.extractSessionCookie(client);
       if (!token) throw new Error('No session cookie');
 
-      const payload = this.jwt.verify<{ sub: string; ms?: number }>(token);
+      const payload = this.jwt.verify<{
+        sub: string;
+        ms?: number;
+        act?: number;
+      }>(token);
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
       });
       if (!user || !user.isActive) throw new Error('Session no longer valid');
       if (isRevoked(payload.ms, user.sessionsValidFrom))
         throw new Error('Session was revoked');
+      if (isIdleExpired(payload.act)) throw new Error('Session idle');
 
       const branchId = client.handshake.query.branchId;
       if (typeof branchId !== 'string' || !branchId) {

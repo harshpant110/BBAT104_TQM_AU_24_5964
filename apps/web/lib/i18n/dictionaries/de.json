@@ -554,5 +554,6 @@
   "book.requested": "Reservierungsanfrage erhalten",
   "book.waitConfirm": "Das Restaurant bestätigt sie in Kürze.",
   "book.keepLink": "Speichern Sie den Link unten: nur damit können Sie die Reservierung online ansehen oder stornieren.",
-  "book.manage": "Reservierung ansehen oder stornieren"
+  "book.manage": "Reservierung ansehen oder stornieren",
+  "login.signedOutIdle": "Sie wurden abgemeldet, weil dieser Bildschirm eine Weile nicht benutzt wurde. Bitte melden Sie sich erneut an."
 }

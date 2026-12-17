@@ -7,9 +7,9 @@ const API_BASE = "/api/v1";
 const PUBLIC_PREFIXES = ["/auth/", "/public/", "/display/", "/setup"];
 const isPublicCall = (path: string) => PUBLIC_PREFIXES.some((p) => path.startsWith(p));
 
-let onUnauthorized: (() => void) | null = null;
-/** Lets the app shell override the fallback (e.g. React Query cache cleanup). */
-export function setUnauthorizedHandler(fn: (() => void) | null) {
+let onUnauthorized: ((code?: string) => void) | null = null;
+/** Lets the app shell override the fallback (e.g. React Query cache cleanup). Gets the server's error code (SESSION_IDLE, ...). */
+export function setUnauthorizedHandler(fn: ((code?: string) => void) | null) {
   onUnauthorized = fn;
 }
 
@@ -45,8 +45,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
       // The JWT can expire mid-shift. Without this, every query fails 401 but
       // the shell keeps rendering the last cached user and the operator is
       // stuck in error states until they manually navigate to sign-in.
-      if (onUnauthorized) onUnauthorized();
-      else window.location.replace("/login");
+      if (onUnauthorized) onUnauthorized(body.code);
+      else window.location.replace(body.code === "SESSION_IDLE" ? "/login?reason=idle" : "/login");
     }
     throw new ApiError(body.message ?? "Request failed", res.status, body.issues, body.code, body.pausedItems);
   }

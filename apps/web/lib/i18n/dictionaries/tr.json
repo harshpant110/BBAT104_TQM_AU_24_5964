@@ -554,5 +554,6 @@
   "book.requested": "Rezervasyon talebi alındı",
   "book.waitConfirm": "Restoran kısa süre içinde onaylayacak.",
   "book.keepLink": "Aşağıdaki bağlantıyı saklayın: rezervasyonu online görmenin veya iptal etmenin tek yolu budur.",
-  "book.manage": "Rezervasyonu gör veya iptal et"
+  "book.manage": "Rezervasyonu gör veya iptal et",
+  "login.signedOutIdle": "Bu ekran bir süre kullanılmadığı için oturumunuz kapatıldı. Lütfen yeniden giriş yapın."
 }

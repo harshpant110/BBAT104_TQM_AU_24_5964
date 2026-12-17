@@ -59,6 +59,7 @@ import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { BranchAccessService } from '../../common/services/branch-access.service';
+import { AuditService } from '../../audit/audit.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toCsv } from '../reports/csv';
 import { allowedUnits } from './units';
@@ -143,6 +144,7 @@ export class StockJournalController {
     private readonly recipes: RecipesService,
     private readonly prodReports: ProductionReportsService,
     private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
     private readonly entries: StockJournalEntriesService,
     private readonly branchAccess: BranchAccessService,
   ) {}
@@ -1089,7 +1091,26 @@ export class StockJournalController {
     )
     body: { enabled?: boolean; requireTableSession?: boolean },
   ) {
-    return this.mfg.setEnabled(u.restaurantId, body);
+    const before = await this.prisma.restaurant.findUniqueOrThrow({
+      where: { id: u.restaurantId },
+      select: { requireTableSession: true },
+    });
+    const result = await this.mfg.setEnabled(u.restaurantId, body);
+    // RestroFlow: turning table sessions off lets anyone holding a static QR
+    // code order to that table, so every change of it is on the audit trail.
+    if (result.requireTableSession !== before.requireTableSession) {
+      await this.audit.record({
+        userId: u.id,
+        action: 'security.table_session_requirement_changed',
+        entity: 'Restaurant',
+        entityId: u.restaurantId,
+        metadata: {
+          from: before.requireTableSession,
+          to: result.requireTableSession,
+        },
+      });
+    }
+    return result;
   }
 
   @Auth('production.record')

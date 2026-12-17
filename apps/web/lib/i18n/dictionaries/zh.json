@@ -554,5 +554,6 @@
   "book.requested": "已收到订座请求",
   "book.waitConfirm": "餐厅将很快确认。",
   "book.keepLink": "请保存下方链接：这是在线查看或取消此预订的唯一方式。",
-  "book.manage": "查看或取消预订"
+  "book.manage": "查看或取消预订",
+  "login.signedOutIdle": "由于此屏幕一段时间未使用，您已退出登录。请重新登录。"
 }

@@ -6,7 +6,7 @@ import { loginSchema, type LoginDto } from "@nodedr-restaurant/types";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useForm } from "react-hook-form";
 import { AlertCircle } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
@@ -35,6 +35,12 @@ export default function LoginPage() {
   // Shown inline under the form (a toast vanishes before it can be read).
   const [error, setError] = useState<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
+  // RestroFlow: the staff shell sends an idle-timed-out screen here with ?reason=idle.
+  const idleNotice = useSyncExternalStore(
+    () => () => undefined,
+    () => new URLSearchParams(window.location.search).get("reason") === "idle",
+    () => false,
+  );
   const {
     register,
     handleSubmit,
@@ -93,6 +99,11 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
+          {idleNotice && !error && (
+            <p role="status" data-testid="idle-notice" className="rounded-lg border border-border bg-muted px-3 py-2.5 text-sm text-foreground">
+              {t("login.signedOutIdle")}
+            </p>
+          )}
           <div className="flex flex-col gap-2">
             <Label htmlFor="email">{t("login.identifier")}</Label>
             <Input

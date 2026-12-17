@@ -554,5 +554,6 @@
   "book.requested": "Booking request received",
   "book.waitConfirm": "The restaurant will confirm it shortly.",
   "book.keepLink": "Save the link below: it is the only way to view or cancel this booking online.",
-  "book.manage": "View or cancel this booking"
+  "book.manage": "View or cancel this booking",
+  "login.signedOutIdle": "You were signed out because this screen was not used for a while. Please sign in again."
 }

@@ -554,5 +554,6 @@
   "book.requested": "Permintaan pemesanan diterima",
   "book.waitConfirm": "Restoran akan segera mengonfirmasi.",
   "book.keepLink": "Simpan tautan di bawah: hanya itu cara melihat atau membatalkan pemesanan ini online.",
-  "book.manage": "Lihat atau batalkan pemesanan"
+  "book.manage": "Lihat atau batalkan pemesanan",
+  "login.signedOutIdle": "Anda telah keluar karena layar ini tidak digunakan selama beberapa waktu. Silakan masuk lagi."
 }

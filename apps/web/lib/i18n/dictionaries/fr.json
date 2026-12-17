@@ -555,5 +555,6 @@
   "book.requested": "Demande de réservation reçue",
   "book.waitConfirm": "Le restaurant la confirmera sous peu.",
   "book.keepLink": "Gardez le lien ci-dessous : c'est le seul moyen de voir ou d'annuler cette réservation en ligne.",
-  "book.manage": "Voir ou annuler la réservation"
+  "book.manage": "Voir ou annuler la réservation",
+  "login.signedOutIdle": "Vous avez été déconnecté, car cet écran n'a pas été utilisé pendant un moment. Veuillez vous reconnecter."
 }

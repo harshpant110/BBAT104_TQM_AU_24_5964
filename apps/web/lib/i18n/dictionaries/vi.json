@@ -554,5 +554,6 @@
   "book.requested": "Đã nhận yêu cầu đặt bàn",
   "book.waitConfirm": "Nhà hàng sẽ sớm xác nhận.",
   "book.keepLink": "Hãy lưu liên kết bên dưới: đó là cách duy nhất để xem hoặc hủy đặt bàn trực tuyến.",
-  "book.manage": "Xem hoặc hủy đặt bàn"
+  "book.manage": "Xem hoặc hủy đặt bàn",
+  "login.signedOutIdle": "Bạn đã bị đăng xuất vì màn hình này không được dùng trong một thời gian. Vui lòng đăng nhập lại."
 }
