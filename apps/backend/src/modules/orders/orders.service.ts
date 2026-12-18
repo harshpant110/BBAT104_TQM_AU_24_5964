@@ -49,6 +49,7 @@ import {
   affordableLoyaltyPoints,
   computeBill,
   itemDiscountsByLine,
+  sameDiscount,
   assertManualDiscountAllowed,
   manualDiscountExceedsCap,
   discountPercentOf,
@@ -148,8 +149,18 @@ export function orderVisibilityScope(
 ): Prisma.OrderWhereInput | undefined {
   if (permissionSatisfied(user.permissions, 'orders.view.all'))
     return undefined;
+  // Once a Manager reassigns an order, only the new waiter has it (RestroFlow phase 9).
   return {
-    OR: [{ createdById: user.id }, { table: { assignedWaiterId: user.id } }],
+    OR: [
+      { waiterId: user.id },
+      {
+        waiterId: null,
+        OR: [
+          { createdById: user.id },
+          { table: { assignedWaiterId: user.id } },
+        ],
+      },
+    ],
   };
 }
 
@@ -212,6 +223,65 @@ export class OrdersService {
       where: { id, branchId, AND: [scope] },
     });
     if (!visible) throw new NotFoundException('Order not found');
+  }
+
+  /**
+   * RestroFlow phase 9: hand one order to another waiter (tables.manage). The previous waiter loses
+   * it at once; who created it is never rewritten; the change and its reason are audited.
+   */
+  async reassignWaiter(
+    branchId: string,
+    orderId: string,
+    waiterId: string,
+    reason: string,
+    actorId: string,
+  ) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, branchId },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        waiterId: true,
+        createdById: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status !== 'OPEN') {
+      throw new BadRequestException(
+        'Only an open order can move to another waiter',
+      );
+    }
+    const ok = await this.prisma.user.count({
+      where: {
+        id: waiterId,
+        isActive: true,
+        branches: { some: { branchId } },
+        role: {
+          permissions: { some: { permission: { key: 'orders.create' } } },
+        },
+      },
+    });
+    if (!ok) {
+      throw new BadRequestException(
+        'Choose an active member of this branch who takes orders',
+      );
+    }
+    const from = order.waiterId ?? order.createdById;
+    if (from === waiterId) return { id: orderId, waiterId };
+    await this.prisma.order.update({
+      where: { id: orderId },
+      data: { waiterId },
+    });
+    await this.audit.record({
+      userId: actorId,
+      action: 'order.waiter_reassigned',
+      entity: 'Order',
+      entityId: orderId,
+      metadata: { orderNumber: order.orderNumber, from, to: waiterId, reason },
+    });
+    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    return { id: orderId, waiterId };
   }
 
   async getOrder(branchId: string, id: string) {
@@ -2400,6 +2470,7 @@ export class OrdersService {
     );
     // Only the first payment fixes the discount; later part-payments reuse it.
     let discountApprovedById: string | null = null;
+    let usedRequestId: string | null = null;
     // RestroFlow: staff take cash only inside their own open till shift (Owner setting).
     if (
       approvalActor &&
@@ -2447,6 +2518,39 @@ export class OrdersService {
       // on the spot (RestroFlow phase 4).
       // Without an approval this answers APPROVAL_REQUIRED, so the till can
       // ask for one.
+      if (
+        !mayExceedCap &&
+        approvalActor &&
+        dto.approvalRequestId &&
+        manualDiscountExceedsCap(capArgs)
+      ) {
+        // RestroFlow phase 9: an approved request from the queue, for exactly this discount.
+        const req = await this.prisma.approvalRequest.findFirst({
+          where: {
+            id: dto.approvalRequestId,
+            orderId,
+            kind: 'DISCOUNT',
+            requestedById: userId,
+            status: 'APPROVED',
+          },
+        });
+        if (!req?.decidedById) {
+          throw new ForbiddenException({
+            message: 'This discount has not been approved',
+            code: 'APPROVAL_REQUIRED',
+          });
+        }
+        if (!sameDiscount(req.details as never, dto)) {
+          throw new BadRequestException(
+            'The discount differs from the one that was approved. Ask again.',
+          );
+        }
+        discountApprovedById = req.decidedById;
+        usedRequestId = req.id;
+        // The request's reason stands as the discount reason.
+        dto.discountReason ??= req.reason;
+        mayExceedCap = true;
+      }
       if (!mayExceedCap && approvalActor && manualDiscountExceedsCap(capArgs)) {
         ({ approvedById: discountApprovedById } =
           await this.approvals.authorize(
@@ -2670,8 +2774,9 @@ export class OrdersService {
               discountAmount: bill.discountAmount,
               discountType: entry?.type ?? null,
               discountValue: entry?.value ?? null,
-              discountReason: entry
-                ? (dto.discountReason?.trim() ?? null)
+              discountReason:
+                entry || dto.itemDiscounts?.length
+                  ? (dto.discountReason?.trim() ?? null)
                 : null,
               taxAmount: bill.taxAmount,
               serviceChargeAmount: bill.serviceChargeAmount,
@@ -2683,6 +2788,16 @@ export class OrdersService {
               totalAmount: bill.totalDue,
             };
 
+        if (usedRequestId) {
+          // Used once: a second checkout with the same approval is refused.
+          const used = await tx.approvalRequest.updateMany({
+            where: { id: usedRequestId, status: 'APPROVED' },
+            data: { status: 'USED', usedAt: new Date() },
+          });
+          if (used.count !== 1) {
+            throw new ConflictException('This approval was already used');
+          }
+        }
         if (!locked) {
           for (const d of dto.itemDiscounts ?? []) {
             await tx.orderItem.update({

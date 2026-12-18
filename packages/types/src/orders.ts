@@ -299,6 +299,8 @@ export const checkoutSchema = z.object({
   requestId: z.string().min(8).max(64).optional(),
   // Approval for a discount above the restaurant's discount cap.
   approval: approvalSchema.optional(),
+  // ...or an approved request from the queue (RestroFlow phase 9), used once.
+  approvalRequestId: z.string().min(1).optional(),
 });
 export type CheckoutDto = z.infer<typeof checkoutSchema>;
 
@@ -437,3 +439,32 @@ export type RejectOrderDto = z.infer<typeof rejectOrderSchema>;
 
 export const publicRequestSchema = z.object({ type: z.enum(["WAITER", "BILL"]) });
 export type PublicRequestDto = z.infer<typeof publicRequestSchema>;
+
+// RestroFlow phase 9: approval requests (queue) and per-order waiter reassignment.
+export const createApprovalRequestSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("DISCOUNT"),
+    orderId: z.string().min(1),
+    reason: z.string().trim().min(1).max(300),
+    discountPercent: billAdjustmentFields.discountPercent,
+    discountFlat: billAdjustmentFields.discountFlat,
+    itemDiscounts: billAdjustmentFields.itemDiscounts,
+  }),
+  z.object({
+    kind: z.literal("CANCEL"),
+    orderId: z.string().min(1),
+    reason: z.string().trim().min(1).max(300),
+  }),
+]);
+export type CreateApprovalRequestDto = z.infer<typeof createApprovalRequestSchema>;
+
+export const decideApprovalRequestSchema = z.object({
+  reason: z.string().trim().max(300).optional(),
+});
+export type DecideApprovalRequestDto = z.infer<typeof decideApprovalRequestSchema>;
+
+export const reassignOrderWaiterSchema = z.object({
+  waiterId: z.string().min(1),
+  reason: z.string().trim().min(1).max(300),
+});
+export type ReassignOrderWaiterDto = z.infer<typeof reassignOrderWaiterSchema>;

@@ -47,6 +47,7 @@ export class TableLifecycleService {
           id: true,
           tableId: true,
           createdById: true,
+          waiterId: true,
           totalAmount: true,
           heldForPayment: true,
           payIntent: true,
@@ -148,7 +149,7 @@ export class TableLifecycleService {
       const own =
         !scope ||
         t.assignedWaiterId === scope.userId ||
-        mine.some((o) => o.createdById === scope.userId);
+        mine.some((o) => (o.waiterId ?? o.createdById) === scope.userId);
       return {
         id: t.id,
         number: t.number,

@@ -21,6 +21,8 @@ import {
   checkoutSchema,
   createOrderSchema,
   cancelOrderSchema,
+  reassignOrderWaiterSchema,
+  type ReassignOrderWaiterDto,
   mergeOrdersSchema,
   voidOrderSchema,
   type VoidOrderDto,
@@ -467,6 +469,26 @@ export class OrdersController {
     await this.ordersService.assertOrderVisible(branchId, id, user);
     const { reason } = body as { reason: string };
     return this.ordersService.rejectOrder(branchId, id, user.id, reason);
+  }
+
+  // RestroFlow phase 9: hand one order to another waiter (same permission as table assignment).
+  @Auth('tables.manage')
+  @Patch(':id/waiter')
+  async reassignWaiter(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reassignOrderWaiterSchema))
+    body: ReassignOrderWaiterDto,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.ordersService.reassignWaiter(
+      branchId,
+      id,
+      body.waiterId,
+      body.reason,
+      user.id,
+    );
   }
 
   @Auth('orders.cancel')

@@ -364,3 +364,22 @@ export function itemDiscountsByLine(
   }
   return items.map((i) => byId.get(i.id) ?? 0);
 }
+
+export type DiscountDetails = {
+  discountPercent?: number;
+  discountFlat?: number;
+  itemDiscounts?: { orderItemId: string; amount: number }[];
+};
+
+/** Same discount, whatever order the item lines were typed in (approval request vs checkout). */
+export function sameDiscount(a: DiscountDetails, b: DiscountDetails): boolean {
+  const norm = (d: DiscountDetails) =>
+    JSON.stringify({
+      p: round2(d.discountPercent ?? 0),
+      f: round2(d.discountFlat ?? 0),
+      i: [...(d.itemDiscounts ?? [])]
+        .map((x) => `${x.orderItemId}:${round2(x.amount)}`)
+        .sort(),
+    });
+  return norm(a) === norm(b);
+}
