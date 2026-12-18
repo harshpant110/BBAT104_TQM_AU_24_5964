@@ -13,6 +13,7 @@ import {
   assertCanViewReport,
   canViewReport,
   REPORT_CATALOG,
+  CUSTOMER_REPORT_KEYS,
   SALES_REPORT_KEYS,
 } from '../../modules/reports/reports.service';
 
@@ -156,11 +157,18 @@ describe('sales reports', () => {
     );
   });
 
-  it('are available to accountants and cashiers', () => {
+  it('are available to accountants (customer reports need customers.manage)', () => {
     for (const key of SALES_REPORT_KEYS) {
       expect(canViewReport(DEFAULT_ROLE_PERMISSIONS.ACCOUNTANT, key)).toBe(
-        true,
+        !CUSTOMER_REPORT_KEYS.has(key),
       );
+    }
+    // RestroFlow OWN-041: the Owner never sees customer reports; the Manager does.
+    for (const key of CUSTOMER_REPORT_KEYS) {
+      expect(canViewReport(DEFAULT_ROLE_PERMISSIONS.OWNER, key)).toBe(false);
+      expect(
+        canViewReport(DEFAULT_ROLE_PERMISSIONS.RESTAURANT_MANAGER, key),
+      ).toBe(true);
     }
   });
 

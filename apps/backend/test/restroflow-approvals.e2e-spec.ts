@@ -447,7 +447,7 @@ run('RestroFlow phase 9 approval queue and waiter reassignment (e2e)', () => {
           await call(who, 'get', `/reports/discounts${range}`).expect(200)
         ).body as { columns: string[]; rows: unknown[][] };
         expect(d.columns).toEqual(
-          expect.arrayContaining(['Reason', 'Given by']) as unknown as string[],
+          expect.arrayContaining(['Reason', 'Given by']),
         );
         expect(
           d.rows.some(
