@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryError } from "@/components/ui/query-error";
 import { CancelOrderDialog, useCanCancelOrders } from "@/components/orders/cancel-order-dialog";
+import { AskCancelButton, ChangeWaiterButton } from "@/components/orders/order-requests";
 import { DeliveryWhere } from "@/components/orders/delivery-where";
 import { EditBillDialog } from "@/components/orders/edit-bill-dialog";
 import { VoidOrderDialog } from "@/components/orders/void-order-dialog";
@@ -53,6 +54,8 @@ export function OrderDetailDialog({
   const { data: me } = useCurrentUser();
   const canEditRole = hasPermission(me?.user, "orders.edit");
   const canAnswer = hasPermission(me?.user, "orders.accept");
+  const canAskCancel = hasPermission(me?.user, "orders.create");
+  const canReassign = hasPermission(me?.user, "tables.manage");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
   const router = useRouter();
@@ -289,11 +292,18 @@ export function OrderDetailDialog({
                   <Button variant="destructive" className="flex-1" onClick={() => setCancelOpen(true)}>
                     <X className="mr-1.5 h-4 w-4" /> {t("Cancel order")}
                   </Button>
+                ) : canAskCancel ? (
+                  <AskCancelButton branchId={branchId} orderId={order.id} />
                 ) : (
                   <p className="flex-1 self-center text-xs text-muted-foreground">
                     {t("Cancelling needs a manager — ask one to cancel this order.")}
                   </p>
                 )}
+              </div>
+            )}
+            {canCancel && canReassign && order.channel !== "ONLINE" && (
+              <div className="flex gap-2">
+                <ChangeWaiterButton branchId={branchId} orderId={order.id} currentWaiterId={order.waiterId ?? order.createdById} />
               </div>
             )}
             {order && (

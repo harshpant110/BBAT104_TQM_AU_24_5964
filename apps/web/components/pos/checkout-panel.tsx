@@ -19,6 +19,8 @@ import { CustomerPicker } from "@/components/pos/customer-picker";
 import type { Customer } from "@/hooks/use-customers";
 import { lookupGiftCard } from "@/hooks/use-gift-cards";
 import { CancelOrderDialog, useCanCancelOrders } from "@/components/orders/cancel-order-dialog";
+import { RequestStatusNote, requestErrorText } from "@/components/orders/order-requests";
+import { useCreateApprovalRequest, useMyApprovalRequests } from "@/hooks/use-approval-requests";
 import { EditBillDialog } from "@/components/orders/edit-bill-dialog";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import {
@@ -152,6 +154,11 @@ export function CheckoutPanel({
   // A discount above the restaurant's limit: a manager approves it here.
   const [needsApproval, setNeedsApproval] = useState(false);
   const [approval, setApproval] = useState(EMPTY_APPROVAL);
+  // RestroFlow MGR-006: or send the discount to the manager queue and use it once approved.
+  const myRequests = useMyApprovalRequests(canCollect && canDiscount ? branchId : null, order.id);
+  const discountRequest = myRequests.data?.find((r) => r.kind === "DISCOUNT" && r.status !== "WITHDRAWN" && r.status !== "USED");
+  const approvedRequest = discountRequest?.status === "APPROVED" ? discountRequest : undefined;
+  const askManager = useCreateApprovalRequest(branchId);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [shareOrderId, setShareOrderId] = useState<string | null>(null);
@@ -353,7 +360,12 @@ export function CheckoutPanel({
       payments,
       allowPartial: plan.partial || undefined,
     };
-    const withApproval = needsApproval ? { ...dto, approval: approvalPayload(approval) } : dto;
+    const withApproval =
+      approvedRequest && !locked
+        ? { ...dto, approvalRequestId: approvedRequest.id }
+        : needsApproval
+          ? { ...dto, approval: approvalPayload(approval) }
+          : dto;
     checkout.mutate(
       { orderId: order.id, dto: { ...withApproval, requestId: requestIdFor(dto) } },
       {
@@ -929,8 +941,39 @@ export function CheckoutPanel({
 
           {remainingDue > 0 && <OnlinePayment orderId={order.id} branchId={branchId} />}
 
-          {needsApproval && (
+          {needsApproval && !approvedRequest && (
             <ApprovalFields permission="discounts.unlimited" value={approval} onChange={setApproval} idPrefix="discount-approval" />
+          )}
+          {!locked && <RequestStatusNote request={discountRequest} />}
+          {needsApproval && !locked && discountRequest?.status !== "PENDING" && !approvedRequest && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              disabled={askManager.isPending}
+              onClick={() => {
+                if (!discountReason.trim()) {
+                  toast.error(t("Give a reason for the discount first."));
+                  return;
+                }
+                askManager.mutate(
+                  {
+                    kind: "DISCOUNT",
+                    orderId: order.id,
+                    reason: discountReason.trim(),
+                    discountPercent: "discountPercent" in settled ? settled.discountPercent : undefined,
+                    discountFlat: "discountFlat" in settled ? settled.discountFlat : undefined,
+                    itemDiscounts: settled.itemDiscounts,
+                  },
+                  {
+                    onSuccess: () => toast.success(t("Sent to a manager. You can take payment once it is approved.")),
+                    onError: (err) => toast.error(requestErrorText(t, err)),
+                  },
+                );
+              }}
+            >
+              {t("Send to a manager instead")}
+            </Button>
           )}
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
@@ -1008,7 +1051,7 @@ export function CheckoutPanel({
           className="h-12 w-full text-base"
           disabled={
             checkout.isPending || !bill || repricing || billQuery.isFetching || !plan.valid ||
-            (needsApproval && !approvalPayload(approval))
+            (needsApproval && !approvedRequest && !approvalPayload(approval))
           }
           onClick={handleCheckout}
         >

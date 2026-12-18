@@ -161,6 +161,9 @@ export interface OrderDetail {
   voidedAt?: string | null;
   voidReason?: string | null;
   status: string;
+  /** RestroFlow: who took the order, and the waiter it now belongs to (when reassigned). */
+  createdById?: string | null;
+  waiterId?: string | null;
   channel: OrderChannel;
   acceptance: AcceptanceStatus;
   payIntent?: "CASH" | "ONLINE" | null;
