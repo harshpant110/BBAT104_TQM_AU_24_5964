@@ -70,6 +70,13 @@ export const changePasswordSchema = z
   });
 export type ChangePasswordDto = z.infer<typeof changePasswordSchema>;
 
+// Own basic profile (RestroFlow ALL-006). Email and role stay with Owner/Manager.
+export const updateOwnProfileSchema = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  phone: z.string().trim().max(30).nullable().optional(),
+});
+export type UpdateOwnProfileDto = z.infer<typeof updateOwnProfileSchema>;
+
 // Owner emergency access (RestroFlow). Bounds are enforced again on the server.
 export const activateEmergencyAccessSchema = z.object({
   permissions: z.array(z.string().min(1)).min(1).max(20),

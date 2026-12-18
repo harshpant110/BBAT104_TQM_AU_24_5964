@@ -188,6 +188,46 @@ export class AuthService {
     return this.issueSession(updated);
   }
 
+  ownProfile(userId: string) {
+    return this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { id: true, name: true, email: true, phone: true },
+    });
+  }
+
+  /** Change my own name and phone (RestroFlow ALL-006). Email, role and limits stay with managers. */
+  async updateOwnProfile(
+    userId: string,
+    dto: { name: string; phone?: string | null },
+  ) {
+    const before = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, phone: true, isActive: true },
+    });
+    if (!before?.isActive) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+    const phone = dto.phone === undefined ? before.phone : dto.phone || null;
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { name: dto.name, phone },
+      select: { id: true, name: true, email: true, phone: true },
+    });
+    const changed = (['name', 'phone'] as const).filter(
+      (k) => before[k] !== updated[k],
+    );
+    if (changed.length) {
+      await this.audit.record({
+        userId,
+        action: 'user.profile_updated',
+        entity: 'User',
+        entityId: userId,
+        metadata: { self: true, changed },
+      });
+    }
+    return updated;
+  }
+
   async login(dto: LoginDto) {
     const include = permissionInclude;
     const id = dto.email.trim();

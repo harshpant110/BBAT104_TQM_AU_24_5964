@@ -12,7 +12,7 @@ function build(status = 'CONFIRMED') {
     guestCount: 4,
     reservedAt: new Date(Date.now() + 3 * 60 * 60 * 1000),
     status,
-    branch: { name: 'Demo Bistro' },
+    branch: { name: 'Demo Bistro', restaurant: { timezone: 'Asia/Kolkata' } },
   };
   const prisma = {
     reservation: {
@@ -40,6 +40,7 @@ describe('PublicReservationsService', () => {
       customerName: 'Ada Lovelace',
       guestCount: 4,
       reservedAt: expect.any(Date),
+      timezone: 'Asia/Kolkata',
       status: 'CONFIRMED',
       canCancel: true,
     });

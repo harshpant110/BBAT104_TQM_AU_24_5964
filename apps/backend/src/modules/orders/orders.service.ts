@@ -1322,7 +1322,8 @@ export class OrdersService {
   async cancelOrder(
     branchId: string,
     orderId: string,
-    userId: string,
+    // null: the guest cancelled their own online order (no staff account).
+    userId: string | null,
     reason?: string,
     options: {
       source?: 'STAFF' | 'CUSTOMER';
@@ -1349,7 +1350,7 @@ export class OrdersService {
   private async withdrawOrder(
     branchId: string,
     orderId: string,
-    userId: string,
+    userId: string | null,
     options: {
       reason?: string;
       source: 'STAFF' | 'CUSTOMER' | 'KITCHEN_REJECTED' | 'ONLINE_DECLINED';
@@ -2777,7 +2778,7 @@ export class OrdersService {
               discountReason:
                 entry || dto.itemDiscounts?.length
                   ? (dto.discountReason?.trim() ?? null)
-                : null,
+                  : null,
               taxAmount: bill.taxAmount,
               serviceChargeAmount: bill.serviceChargeAmount,
               couponCode: auto.couponCode ?? null,

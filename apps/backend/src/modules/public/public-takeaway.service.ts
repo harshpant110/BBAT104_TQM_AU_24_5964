@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -197,7 +198,9 @@ export class PublicTakeawayService {
           where: { status: { not: 'CANCELLED' } },
           select: { nameSnapshot: true, quantity: true, lineTotal: true },
         },
+        billedAt: true,
         kots: { select: { status: true } },
+        _count: { select: { payments: true } },
         branch: {
           select: {
             name: true,
@@ -215,6 +218,8 @@ export class PublicTakeawayService {
       placedAt: o.createdAt,
       stage: takeawayStage(o),
       paid: o.status === 'PAID',
+      paidAt: o.status === 'PAID' ? o.billedAt : null,
+      canCancel: guestMayCancel(o),
       currency: o.branch.restaurant.currency,
       restaurant: o.branch.restaurant.name,
       restaurantPhone: o.branch.phone,
@@ -230,6 +235,60 @@ export class PublicTakeawayService {
       serviceCharge: Number(o.serviceChargeAmount),
       total: Number(o.totalAmount),
     };
+  }
+
+  /**
+   * RestroFlow: the guest cancels their own online takeaway while nothing is
+   * paid and the kitchen has not started it. Same audited path as staff
+   * cancellations (source CUSTOMER, no staff user); the record stays.
+   */
+  async cancel(token: string, reason?: string) {
+    const { orderId, branchId } = this.links.verifyTrackToken(token);
+    const o = await this.prisma.order.findFirst({
+      where: {
+        id: orderId,
+        branchId,
+        type: 'TAKEAWAY',
+        clientRequestId: { startsWith: KEY_PREFIX },
+      },
+      select: {
+        status: true,
+        acceptance: true,
+        kots: { select: { status: true } },
+        _count: { select: { payments: true } },
+      },
+    });
+    if (!o) throw new NotFoundException('Order not found');
+    if (!guestMayCancel(o)) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'CANNOT_CANCEL',
+        message:
+          'This order can no longer be cancelled online. Please call the restaurant.',
+      });
+    }
+    const note = reason?.trim();
+    try {
+      // No confirmStarted: if the kitchen started meanwhile, this refuses.
+      await this.ordersService.cancelOrder(
+        branchId,
+        orderId,
+        null,
+        note
+          ? `Cancelled by the guest online: ${note}`
+          : 'Cancelled by the guest online',
+        { source: 'CUSTOMER' },
+      );
+    } catch (e) {
+      if (e instanceof NotFoundException) throw e;
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'CANNOT_CANCEL',
+        message:
+          'This order can no longer be cancelled online. Please call the restaurant.',
+      });
+    }
+    return this.status(token);
   }
 
   private findByRequestId(branchId: string, clientRequestId: string) {
@@ -262,6 +321,21 @@ export class PublicTakeawayService {
 }
 
 /** One honest line for the guest, derived only from server state. */
+/** Open, unpaid and the kitchen has not started (or the restaurant has not accepted yet). */
+export function guestMayCancel(o: {
+  status: string;
+  acceptance: string;
+  kots: { status: string }[];
+  _count: { payments: number };
+}): boolean {
+  return (
+    o.status === 'OPEN' &&
+    o.acceptance !== 'REJECTED' &&
+    o._count.payments === 0 &&
+    !o.kots.some((k) => ['PREPARING', 'READY', 'SERVED'].includes(k.status))
+  );
+}
+
 export function takeawayStage(o: {
   status: string;
   acceptance: string;

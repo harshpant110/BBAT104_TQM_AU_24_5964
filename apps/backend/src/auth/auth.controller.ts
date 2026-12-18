@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Req,
   Res,
@@ -18,7 +19,9 @@ import {
   registerSchema,
   twoFactorCodeSchema,
   twoFactorDisableSchema,
+  updateOwnProfileSchema,
   type ChangePasswordDto,
+  type UpdateOwnProfileDto,
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import { Throttle } from '@nestjs/throttler';
@@ -129,6 +132,24 @@ export class AuthController {
       user: sessionUser,
       idleTimeoutMinutes: idleTimeoutMs() / 60_000,
     };
+  }
+
+  // My own basic profile (RestroFlow ALL-006).
+  @UseGuards(JwtAuthGuard)
+  @Get('profile')
+  profile(@CurrentUser() user: SessionUser) {
+    return this.authService.ownProfile(user.id);
+  }
+
+  // Edit my own name and phone (RestroFlow ALL-006); audited.
+  @UseGuards(JwtAuthGuard)
+  @Patch('profile')
+  updateProfile(
+    @CurrentUser() user: SessionUser,
+    @Body(new ZodValidationPipe(updateOwnProfileSchema))
+    body: UpdateOwnProfileDto,
+  ) {
+    return this.authService.updateOwnProfile(user.id, body);
   }
 
   // Delete my own account; asks for the password again.

@@ -256,6 +256,41 @@ export class MenuController {
     return this.menuService.updateItem(branchId, id, user.id, body as never);
   }
 
+  // RestroFlow KIT-016: kitchen staff mark a dish unavailable (and back) without
+  // seeing prices or editing the menu. Same audited pause as the menu screen.
+  @Auth('kds.manage')
+  @Get('kitchen/availability')
+  async kitchenAvailability(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    if (typeof branchId !== 'string' || !branchId)
+      throw new BadRequestException('branchId is required');
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.menuService.kitchenAvailability(branchId);
+  }
+
+  @Auth('kds.manage')
+  @Patch('kitchen/items/:id/pause')
+  @UsePipes(new ZodValidationPipe(menuItemPauseSchema))
+  async kitchenPause(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body() body: MenuItemPauseDto,
+  ) {
+    if (typeof branchId !== 'string' || !branchId)
+      throw new BadRequestException('branchId is required');
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    const item = await this.menuService.setItemPause(
+      branchId,
+      id,
+      user.id,
+      body,
+    );
+    return { id: item.id, pausedUntil: item.pausedUntil };
+  }
+
   @Auth('menu.manage')
   @Patch('items/:id/pause')
   @UsePipes(new ZodValidationPipe(menuItemPauseSchema))

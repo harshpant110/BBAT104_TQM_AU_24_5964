@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   Param,
   Post,
   Query,
@@ -19,7 +20,9 @@ import {
   expenseSchema,
   type CashClosingDto,
   type ExpenseDto,
+  voidExpenseSchema,
   type SessionUser,
+  type VoidExpenseDto,
 } from '@nodedr-restaurant/types';
 import { Auth } from '../../common/decorators/auth.decorator';
 import { AuditAction } from '../../audit/audit-action';
@@ -147,16 +150,25 @@ export class AccountingController {
     res.send(body);
   }
 
+  // RestroFlow ALL-010: expenses are never deleted (410); they are voided with a reason.
   @Auth('accounting.manage')
-  @AuditAction('expense.deleted', 'Expense')
   @Delete('expenses/:id')
-  async deleteExpense(
+  deleteExpense() {
+    throw new GoneException(
+      'Expenses are no longer deleted. Void the expense instead: the record is kept with the reason.',
+    );
+  }
+
+  @Auth('accounting.manage')
+  @Post('expenses/:id/void')
+  async voidExpense(
     @CurrentUser() u: SessionUser,
     @Query('branchId') branchId: string,
     @Param('id') id: string,
+    @Body(new ZodValidationPipe(voidExpenseSchema)) body: VoidExpenseDto,
   ) {
     await this.access(u, branchId);
-    return this.accounting.deleteExpense(branchId, id);
+    return this.accounting.voidExpense(branchId, id, u.id, body.reason);
   }
 
   @Auth('accounting.manage')

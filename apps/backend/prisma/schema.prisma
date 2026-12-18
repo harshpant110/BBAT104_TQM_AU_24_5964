@@ -2642,6 +2642,10 @@ model Expense {
   decidedById  String?
   decidedAt    DateTime?
   decisionNote String?
+  // RestroFlow ALL-010: expenses are voided with a reason, never deleted.
+  voidedAt     DateTime?
+  voidedById   String?
+  voidReason   String?
 
   createdById     String
   createdBy       User     @relation(fields: [createdById], references: [id])
@@ -2660,6 +2664,7 @@ enum ExpenseStatus {
   PENDING
   APPROVED
   REJECTED
+  VOIDED // RestroFlow: replaces deletion; the record stays with its reason
 }
 
 enum PettyCashKind {

@@ -10,7 +10,7 @@ export interface ExpenseRow {
   amount: string;
   note: string | null;
   paidFromCash: boolean;
-  status: "PENDING" | "APPROVED" | "REJECTED";
+  status: "PENDING" | "APPROVED" | "REJECTED" | "VOIDED";
   decisionNote: string | null;
   createdBy?: { id: string; name: string };
 }
@@ -207,8 +207,10 @@ export function useAccountingActions(branchId: string | null) {
         api.post(`/accounting/expenses/${id}/${approve ? "approve" : "reject"}?${q(branchId)}`, { note }),
       onSuccess: done,
     }),
-    deleteExpense: useMutation({
-      mutationFn: (id: string) => api.delete(`/accounting/expenses/${id}?${q(branchId)}`),
+    // RestroFlow ALL-010: expenses are voided with a reason, never deleted.
+    voidExpense: useMutation({
+      mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+        api.post(`/accounting/expenses/${id}/void?${q(branchId)}`, { reason }),
       onSuccess: done,
     }),
     closeDay: useMutation({

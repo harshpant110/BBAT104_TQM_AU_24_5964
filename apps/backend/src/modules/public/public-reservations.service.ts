@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { storedTimeZone } from '../../common/time';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ReservationsService } from '../reservations/reservations.service';
 
@@ -26,7 +27,11 @@ export class PublicReservationsService {
     }
     const reservation = await this.prisma.reservation.findFirst({
       where: { publicToken: token },
-      include: { branch: { select: { name: true } } },
+      include: {
+        branch: {
+          select: { name: true, restaurant: { select: { timezone: true } } },
+        },
+      },
     });
     if (!reservation) throw new NotFoundException('Reservation not found');
     return reservation;
@@ -39,6 +44,8 @@ export class PublicReservationsService {
       customerName: r.customerName,
       guestCount: r.guestCount,
       reservedAt: r.reservedAt,
+      // RestroFlow: shown in the restaurant's time zone, not the phone's.
+      timezone: storedTimeZone(r.branch.restaurant.timezone),
       status: r.status,
       canCancel: r.status === 'RESERVED' || r.status === 'CONFIRMED',
     };

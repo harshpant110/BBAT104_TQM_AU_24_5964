@@ -290,6 +290,24 @@ export class MenuService {
     return updated;
   }
 
+  /** Active dishes with their pause, without prices (kitchen view). */
+  kitchenAvailability(branchId: string) {
+    return this.prisma.menuItem.findMany({
+      where: { branchId, isActive: true },
+      select: {
+        id: true,
+        name: true,
+        pausedUntil: true,
+        category: { select: { name: true } },
+      },
+      orderBy: [
+        { category: { sortOrder: 'asc' } },
+        { sortOrder: 'asc' },
+        { name: 'asc' },
+      ],
+    });
+  }
+
   async setItemPause(
     branchId: string,
     id: string,

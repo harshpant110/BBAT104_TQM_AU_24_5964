@@ -211,6 +211,12 @@ export type KioskOrderDto = z.infer<typeof kioskOrderSchema>;
 // RestroFlow phase 6: a guest takeaway order from the restaurant website. No
 // account; the contact is only so staff can call when it is ready. Prices,
 // tax and availability are always worked out on the server.
+// RestroFlow: a guest cancels their own online takeaway (signed link).
+export const publicTakeawayCancelSchema = z.strictObject({
+  reason: z.string().trim().max(200).optional(),
+});
+export type PublicTakeawayCancelDto = z.infer<typeof publicTakeawayCancelSchema>;
+
 export const publicTakeawayOrderSchema = z.object({
   requestId: z.string().uuid(),
   customerName: z.string().trim().min(1, "Please enter your name").max(60),

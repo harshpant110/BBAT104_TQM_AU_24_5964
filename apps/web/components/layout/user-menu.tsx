@@ -3,7 +3,7 @@
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import type { SessionUser } from "@nodedr-restaurant/types";
-import { KeyRound, LogOut, Moon, Server, ShieldAlert, Sun, Trash2 } from "lucide-react";
+import { KeyRound, LogOut, Moon, Server, ShieldAlert, Sun, Trash2, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChangePasswordDialog } from "@/components/layout/change-password-dialog";
+import { ProfileDialog } from "@/components/layout/profile-dialog";
 import { DeleteAccountDialog } from "@/components/layout/delete-account-dialog";
 import { EmergencyAccessDialog } from "@/components/layout/emergency-access-dialog";
 import { hasPermission, useLogout } from "@/hooks/use-auth";
@@ -40,6 +41,7 @@ export function UserMenu({ user }: { user?: SessionUser }) {
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [emergency, setEmergency] = useState(false);
   const mayUseEmergency = hasPermission(user, "emergency.activate");
 
@@ -70,6 +72,10 @@ export function UserMenu({ user }: { user?: SessionUser }) {
             <p className="text-xs font-normal text-muted-foreground">{fmt.role(user?.roleName)}</p>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => setProfileOpen(true)}>
+            <UserRound className="h-4 w-4" />
+            {t("My profile")}
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setChangingPassword(true)}>
             <KeyRound className="h-4 w-4" />
             {t("Change password")}
@@ -102,6 +108,7 @@ export function UserMenu({ user }: { user?: SessionUser }) {
       </DropdownMenu>
       <DeleteAccountDialog open={deleting} onOpenChange={setDeleting} />
       <ChangePasswordDialog open={changingPassword} onOpenChange={setChangingPassword} />
+      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
       {mayUseEmergency && <EmergencyAccessDialog open={emergency} onOpenChange={setEmergency} />}
     </div>
   );
