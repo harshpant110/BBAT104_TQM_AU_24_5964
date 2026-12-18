@@ -254,6 +254,7 @@ function GeneralSettingsForm({
   const [adjustValue, setAdjustValue] = useState(String(Math.abs(initialAdjust)));
   const [maxDiscount, setMaxDiscount] = useState(String(Number(restaurant.maxManualDiscountPercent ?? 100)));
   const [requireReason, setRequireReason] = useState(!!restaurant.requireDiscountReason);
+  const [requireTillShift, setRequireTillShift] = useState(restaurant.requireTillShiftForCash !== false);
   const [refundLimit, setRefundLimit] = useState(String(Number(restaurant.refundApprovalLimit ?? 0)));
   const [cancelLimit, setCancelLimit] = useState(
     String(Number(restaurant.cancelApprovalLimit ?? 0)),
@@ -305,6 +306,7 @@ function GeneralSettingsForm({
         onlinePriceAdjustValue: (adjustDir === "cheaper" ? -1 : 1) * Math.abs(Number(adjustValue) || 0),
         maxManualDiscountPercent: Math.min(Math.max(Number(maxDiscount) || 0, 0), 100),
         requireDiscountReason: requireReason,
+        requireTillShiftForCash: requireTillShift,
         refundApprovalLimit: Math.max(Number(refundLimit) || 0, 0),
         cancelApprovalLimit: Math.max(Number(cancelLimit) || 0, 0),
       },
@@ -625,6 +627,15 @@ function GeneralSettingsForm({
                 onChange={(e) => setRequireReason(e.target.checked)}
               />
               {t("Require a reason for every discount")}
+            </label>
+            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={requireTillShift}
+                onChange={(e) => setRequireTillShift(e.target.checked)}
+              />
+              {t("Cash can only be taken inside an open till shift")}
             </label>
           </div>
 

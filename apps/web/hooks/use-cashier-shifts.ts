@@ -8,6 +8,13 @@ import { api } from "@/lib/api";
 
 export type ShiftStatus = "OPEN" | "SUBMITTED" | "REJECTED" | "APPROVED";
 
+export interface SettlementSummary {
+  payments: { method: string; amount: number; count: number }[];
+  refunds: { method: string; amount: number; count: number }[];
+  discounts: { count: number; amount: number };
+  cancelled: { count: number; amount: number };
+}
+
 export interface ShiftFigures {
   openingFloat: number;
   cashSales: number;
@@ -15,6 +22,7 @@ export interface ShiftFigures {
   cashExpenses: number;
   pendingExpenses: number;
   expectedCash: number;
+  summary?: SettlementSummary | null;
 }
 
 export interface ShiftSubmission {
@@ -24,6 +32,7 @@ export interface ShiftSubmission {
   cashRefunds: number;
   cashExpenses: number;
   pendingExpenses: number;
+  summary?: SettlementSummary | null;
   expectedCash: number;
   countedCash: number;
   variance: number;

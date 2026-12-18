@@ -122,6 +122,8 @@ export function CheckoutPanel({
   const [discountMode, setDiscountMode] = useState<"PERCENT" | "FLAT">("PERCENT");
   const [discountValue, setDiscountValue] = useState("0");
   const [discountReason, setDiscountReason] = useState("");
+  // RestroFlow: currency discount per bill line (order item id -> amount typed).
+  const [itemDisc, setItemDisc] = useState<Record<string, string>>({});
   const [tipAmount, setTipAmount] = useState("0");
   const [pointsToRedeem, setPointsToRedeem] = useState("0");
   const [giftCardCode, setGiftCardCode] = useState("");
@@ -210,8 +212,14 @@ export function CheckoutPanel({
       tipAmount: Number(tipAmount) || 0,
       loyaltyPointsToRedeem: Math.max(0, Math.floor(Number(pointsToRedeem) || 0)),
       couponCode: appliedCoupon || undefined,
+      itemDiscounts: (() => {
+        const list = Object.entries(itemDisc)
+          .map(([orderItemId, v]) => ({ orderItemId, amount: Number(v) || 0 }))
+          .filter((d) => d.amount > 0);
+        return list.length ? list : undefined;
+      })(),
     }),
-    [discountMode, discountValue, tipAmount, pointsToRedeem, appliedCoupon],
+    [discountMode, discountValue, tipAmount, pointsToRedeem, appliedCoupon, itemDisc],
   );
   const settled = useDebounced(adjustments);
   // Once any payment is on the bill the server fixes its figures and refuses
@@ -338,7 +346,7 @@ export function CheckoutPanel({
     const dto = {
       customerId: customer?.id,
       ...(locked ? {} : settled),
-      ...(!locked && Number(discountValue) > 0 && discountReason.trim()
+      ...(!locked && (Number(discountValue) > 0 || !!settled.itemDiscounts) && discountReason.trim()
         ? { discountReason: discountReason.trim() }
         : {}),
       giftCardCode: giftCardBalance !== null ? giftCardCode : undefined,
@@ -370,16 +378,24 @@ export function CheckoutPanel({
             setNeedsApproval(true);
             return;
           }
+          if (err instanceof ApiError && err.code === "TILL_SHIFT_REQUIRED") {
+            toast.error(t("Open your till shift on the Home screen before taking cash."));
+            return;
+          }
           toast.error(err instanceof ApiError ? err.message : t("Checkout failed"));
         },
       },
     );
   };
 
-  const printBill = () => branchId && openReceiptPrint(t, order.id, branchId, { ...(locked ? {} : settled), locale: fmt.localeTag });
+  // A printed bill is a URL: item discounts travel as JSON text.
+  const printable = locked
+    ? {}
+    : { ...settled, itemDiscounts: settled.itemDiscounts ? JSON.stringify(settled.itemDiscounts) : undefined };
+  const printBill = () => branchId && openReceiptPrint(t, order.id, branchId, { ...printable, locale: fmt.localeTag });
   const printBillThermal = () =>
     printUsb.mutate(
-      { orderId: order.id, adjustments: locked ? {} : settled },
+      { orderId: order.id, adjustments: printable },
       {
         onSuccess: onPrinted,
         onError: (err) =>
@@ -717,7 +733,7 @@ export function CheckoutPanel({
           {!canDiscount && (
             <p className="text-[11px] text-muted-foreground">{t("Your role cannot apply discounts.")}</p>
           )}
-          {canDiscount && !locked && Number(discountValue) > 0 && (
+          {canDiscount && !locked && (Number(discountValue) > 0 || !!adjustments.itemDiscounts) && (
             <Input
               aria-label={t("Discount reason")}
               placeholder={t("Reason for discount")}
@@ -728,6 +744,31 @@ export function CheckoutPanel({
             />
           )}
         </div>
+        {canDiscount && !locked && (live?.items.length ?? 0) > 0 && (
+          <details className="col-span-2 rounded-lg border border-border px-3 py-2" open={!!adjustments.itemDiscounts}>
+            <summary className="cursor-pointer text-sm font-medium text-foreground">{t("Discount on an item")}</summary>
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {live!.items.map((i) => (
+                <li key={i.id} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate text-foreground">
+                    {i.quantity} × {i.nameSnapshot}
+                    <span className="ml-2 text-xs text-muted-foreground">{fmt.currency(i.lineTotal)}</span>
+                  </span>
+                  <Input
+                    aria-label={t("Discount on {item}", { item: i.nameSnapshot })}
+                    type="number"
+                    min="0"
+                    max={Number(i.lineTotal)}
+                    inputMode="decimal"
+                    className="h-9 w-28"
+                    value={itemDisc[i.id] ?? ""}
+                    onChange={(e) => setItemDisc((m) => ({ ...m, [i.id]: e.target.value }))}
+                  />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         <div className="flex flex-col gap-2">
           <Label htmlFor="tip">{t("Tip")}</Label>
           <Input

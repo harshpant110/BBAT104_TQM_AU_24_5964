@@ -11,6 +11,8 @@ export interface StaffMember {
   phone: string | null;
   isActive: boolean;
   createdAt: string;
+  discountLimitPercent?: string | null;
+  discountLimitAmount?: string | null;
   roleId: string;
   role: { id: string; name: string; label: string };
   branches: { branch: { id: string; name: string } }[];

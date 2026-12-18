@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Banknote, ClipboardCheck, History } from "lucide-react";
+import { Banknote, ClipboardCheck, Download, History } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,10 +14,12 @@ import {
   useShiftDetail,
   useShiftList,
   useSubmitShift,
+  type SettlementSummary,
   type ShiftFigures,
   type ShiftStatus,
   type ShiftSubmission,
 } from "@/hooks/use-cashier-shifts";
+import { useOpenOrders } from "@/hooks/use-orders";
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/context";
@@ -111,6 +113,7 @@ function Breakdown({ f }: { f: ShiftFigures }) {
       ))}
       <dt className="font-medium text-foreground">{t("Expected in drawer")}</dt>
       <dd className="text-right font-semibold tabular-nums text-foreground">{fmt.currency(f.expectedCash)}</dd>
+      {f.summary && <SettlementRows s={f.summary} />}
       {f.pendingExpenses > 0 && (
         <dd className="col-span-2 text-xs text-warning">
           {t("{amount} of cash payouts still wait for approval and are not deducted yet.", {
@@ -119,6 +122,49 @@ function Breakdown({ f }: { f: ShiftFigures }) {
         </dd>
       )}
     </dl>
+  );
+}
+
+const METHOD_LABELS: Record<string, string> = {
+  CASH: "Cash", CARD: "Card", UPI: "UPI", WALLET: "Wallet", BANK_TRANSFER: "Bank transfer",
+  GIFT_CARD: "Gift card", STORE_CREDIT: "Store credit", OTHER: "Other",
+};
+
+/** The rest of the settlement: every payment method, refunds, discounts and cancellations. */
+function SettlementRows({ s }: { s: SettlementSummary }) {
+  const { t } = useI18n();
+  const fmt = useStaffFormat();
+  const label = (m: string) => t(METHOD_LABELS[m] ?? m);
+  const rows: [string, string][] = [
+    ...s.payments.map((p): [string, string] => [t("Taken by {method}", { method: label(p.method) }), fmt.currency(p.amount)]),
+    ...s.refunds.map((r): [string, string] => [t("Refunded by {method}", { method: label(r.method) }), fmt.currency(0 - r.amount)]),
+    [t("Discounts on {count} bills", { count: s.discounts.count }), fmt.currency(s.discounts.amount)],
+    [t("{count} bills cancelled", { count: s.cancelled.count }), fmt.currency(s.cancelled.amount)],
+  ];
+  return (
+    <>
+      <dt className="col-span-2 mt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("Settlement")}</dt>
+      {rows.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-muted-foreground">{k}</dt>
+          <dd className="text-right tabular-nums text-foreground">{v}</dd>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function CsvLink({ id }: { id: string }) {
+  const { t } = useI18n();
+  return (
+    <a
+      href={`/api/v1/cashier-shifts/${id}/settlement.csv`}
+      download={`till-shift-${id}.csv`}
+      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+    >
+      <Download className="h-3 w-3" aria-hidden />
+      {t("Download settlement")}
+    </a>
   );
 }
 
@@ -138,6 +184,7 @@ export function TillShiftPanel({ branchId }: { branchId: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const shift = q.data?.shift ?? null;
   const last = shift?.submissions.at(-1);
+  const openBills = (useOpenOrders(shift?.status === "OPEN" ? branchId : null).data ?? []).filter((o) => o.status === "OPEN").length;
   const rejected = shift?.status === "REJECTED";
 
   const onOpen = () => {
@@ -220,6 +267,11 @@ export function TillShiftPanel({ branchId }: { branchId: string | null }) {
         <>
           <p className="text-xs text-muted-foreground">{t("Opened {when}", { when: when(shift.openedAt) })}</p>
           <Breakdown f={shift.live} />
+          {openBills > 0 && (
+            <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground">
+              {t("Before closing: {count} bills are still open in this branch. Settle or hand them over first.", { count: openBills })}
+            </p>
+          )}
           {countForm}
         </>
       )}
@@ -229,6 +281,7 @@ export function TillShiftPanel({ branchId }: { branchId: string | null }) {
             {t("{opened} to {closed}", { opened: when(shift.openedAt), closed: when(shift.closedAt) })}
           </p>
           <CountFigures s={last} />
+          <CsvLink id={shift.id} />
           {shift.status === "SUBMITTED" && (
             <>
               <p className="text-sm text-muted-foreground">{t("A manager will check your count. You can open your next shift meanwhile.")}</p>
@@ -346,6 +399,7 @@ export function ShiftApprovalsPanel({ branchId, meId }: { branchId: string | nul
                   {detail.data.submissions.at(-1) && (
                     <Breakdown f={{ ...detail.data.submissions.at(-1)!, openingFloat: detail.data.openingFloat }} />
                   )}
+                  <CsvLink id={r.id} />
                   <div className="flex flex-col gap-1">
                     <Label htmlFor={`reason-${r.id}`}>{l.variance === 0 ? t("Reason (needed to reject)") : t("Reason (needed)")}</Label>
                     <Textarea id={`reason-${r.id}`} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -408,9 +462,12 @@ export function ShiftHistoryPanel({ branchId, from, to }: { branchId: string | n
                 {r.latest?.decisionReason ? ` · ${r.latest.decisionReason}` : ""}
               </span>
             </span>
-            {r.latest && (
-              <Badge variant={r.latest.variance === 0 ? "outline" : "destructive"}>{fmt.currency(r.latest.variance)}</Badge>
-            )}
+            <span className="flex items-center gap-3">
+              {r.latest && <CsvLink id={r.id} />}
+              {r.latest && (
+                <Badge variant={r.latest.variance === 0 ? "outline" : "destructive"}>{fmt.currency(r.latest.variance)}</Badge>
+              )}
+            </span>
           </li>
         ))}
       </ul>

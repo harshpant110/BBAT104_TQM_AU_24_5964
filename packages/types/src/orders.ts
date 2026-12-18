@@ -245,15 +245,25 @@ const billAdjustmentFields = {
   loyaltyPointsToRedeem: z.coerce.number().int().min(0).optional(),
   couponCode: z.string().trim().min(3).max(24).optional(),
   // RestroFlow: currency discounts on single lines of the bill.
-  itemDiscounts: z
+  // A printed bill carries them in its URL as JSON text.
+  itemDiscounts: z.preprocess(
+    (v) => {
+      if (typeof v !== "string") return v;
+      try {
+        return JSON.parse(v) as unknown;
+      } catch {
+        return v;
+      }
+    },
+    z
     .array(
       z.object({
         orderItemId: z.string().min(1),
         amount: z.coerce.number().positive(),
       }),
     )
-    .max(200)
-    .optional(),
+    .max(200),
+  ).optional(),
 };
 
 export const billPreviewSchema = z.object({
