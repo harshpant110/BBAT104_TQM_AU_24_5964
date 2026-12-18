@@ -473,6 +473,17 @@ run('RestroFlow phase 9 approval queue and waiter reassignment (e2e)', () => {
         expect(
           (await call(who, 'get', `/reports/cancellations${range}`)).status,
         ).toBe(403);
+      // OWN-041: the Owner does not see customer identity or customer counts.
+      for (const key of ['customers', 'retention']) {
+        expect(
+          (await call('owner', 'get', `/reports/${key}${range}`)).status,
+        ).toBe(403);
+        await call('manager', 'get', `/reports/${key}${range}`).expect(200);
+      }
+      const catalog = (await call('owner', 'get', `/reports${q}`).expect(200))
+        .body as { key: string }[];
+      expect(catalog.map((c) => c.key)).not.toContain('customers');
+      expect(catalog.map((c) => c.key)).toContain('cancellations');
     });
   });
 });

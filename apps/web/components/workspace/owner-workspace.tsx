@@ -15,6 +15,7 @@ import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { localDate } from "@/lib/report-dates";
 import { ApprovalLimitsPanel, Panel, Stat, StatGrid, StaffOnShiftPanel, WorkspaceHeader, useAgo } from "./shared";
+import { ApprovalRequestsPanel } from "./approval-requests-panel";
 import { ShiftApprovalsPanel, ShiftHistoryPanel } from "./till-shift-panels";
 import type { WorkspaceContext } from "./types";
 
@@ -115,6 +116,7 @@ export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: Works
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
+        {(can("discounts.unlimited") || can("orders.cancel.approve")) && <ApprovalRequestsPanel branchId={branchId} meId={meId} />}
         {can("accounting.manage") && <ShiftApprovalsPanel branchId={branchId} meId={meId} />}
         {can("reports.financial.view") && <ShiftHistoryPanel branchId={branchId} from={period.from} to={period.to} />}
         {can("users.manage") && (

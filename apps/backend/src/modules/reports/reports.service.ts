@@ -105,6 +105,11 @@ const CANCEL_SOURCE_LABEL: Record<string, string> = {
   ONLINE_DECLINED: 'Declined online order',
 };
 
+export const CUSTOMER_REPORT_KEYS: ReadonlySet<string> = new Set([
+  'customers',
+  'retention',
+]);
+
 export const FINANCIAL_REPORT_KEYS: ReadonlySet<string> = new Set([
   'food-cost',
 ]);
@@ -121,6 +126,13 @@ export function canViewReport(
   key: string,
 ): boolean {
   const permission = reportPermission(key);
+  // RestroFlow OWN-041: customer identity and customer counts stay with the
+  // people who look after customers (customers.manage), not the Owner's dashboard.
+  if (
+    CUSTOMER_REPORT_KEYS.has(key) &&
+    !permissionSatisfied(permissions, 'customers.manage')
+  )
+    return false;
   return !permission || permissionSatisfied(permissions, permission);
 }
 
