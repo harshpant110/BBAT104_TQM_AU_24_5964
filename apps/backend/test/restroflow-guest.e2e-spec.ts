@@ -832,6 +832,87 @@ run('RestroFlow phase 6 dine-in guest (e2e)', () => {
       ).toBe(true);
     });
 
+    it('a paid order shows when it was paid (the receipt) and cannot be cancelled by the guest', async () => {
+      const st = (await guest.get(`${tw}/status/${token}`).expect(200)).body;
+      expect(st.canCancel).toBe(false);
+      expect(new Date(st.paidAt).getTime()).toBeGreaterThan(0);
+      const r = await guest.post(`${tw}/status/${token}/cancel`).send({});
+      expect(r.status).toBe(409);
+      expect(r.body.code).toBe('CANNOT_CANCEL');
+    });
+
+    it('the guest cancels a waiting order once; after the kitchen starts only a call can', async () => {
+      const place = async () =>
+        (await guest.post(`${tw}/order`).send(body()).expect(201)).body
+          .statusToken as string;
+      const t1 = await place();
+      expect(
+        (await guest.get(`${tw}/status/${t1}`).expect(200)).body.canCancel,
+      ).toBe(true);
+      await guest
+        .post(`${tw}/status/${t1}/cancel`)
+        .send({ reason: 'x'.repeat(201) })
+        .expect(400);
+      await guest
+        .post(`${tw}/status/${t1}/cancel`)
+        .send({ reason: 'Plans changed', status: 'PAID' })
+        .expect(400);
+      const done = (
+        await guest
+          .post(`${tw}/status/${t1}/cancel`)
+          .send({ reason: 'Plans changed' })
+          .expect(200)
+      ).body;
+      expect(done).toMatchObject({ stage: 'CANCELLED', canCancel: false });
+      const { orderId } = app.get(BillShareService).verifyTrackToken(t1);
+      const o = await prisma.order.findUniqueOrThrow({
+        where: { id: orderId },
+      });
+      expect(o).toMatchObject({
+        status: 'CANCELLED',
+        cancelSource: 'CUSTOMER',
+        cancelledById: null,
+        cancelReason: 'Cancelled by the guest online: Plans changed',
+      });
+      const log = await prisma.auditLog.findFirstOrThrow({
+        where: { action: 'order.cancelled', entityId: orderId },
+      });
+      expect(log.userId).toBeNull();
+      expect(
+        (await guest.post(`${tw}/status/${t1}/cancel`).send({})).status,
+      ).toBe(409);
+
+      const t2 = await place();
+      const { orderId: id2 } = app.get(BillShareService).verifyTrackToken(t2);
+      await staff('cashier', 'post', `/orders/${id2}/accept${q}`).expect(201);
+      // accepted but not started: still cancellable
+      expect(
+        (await guest.get(`${tw}/status/${t2}`).expect(200)).body.canCancel,
+      ).toBe(true);
+      const kot = await prisma.kot.findFirstOrThrow({
+        where: { orderId: id2 },
+      });
+      for (const s of ['ACCEPTED', 'PREPARING'])
+        await staff('kitchen', 'patch', `/kds/tickets/${kot.id}/status${q}`, {
+          status: s,
+        }).expect(200);
+      expect(
+        (await guest.get(`${tw}/status/${t2}`).expect(200)).body.canCancel,
+      ).toBe(false);
+      expect(
+        (await guest.post(`${tw}/status/${t2}/cancel`).send({})).status,
+      ).toBe(409);
+      expect(
+        (await prisma.order.findUniqueOrThrow({ where: { id: id2 } })).status,
+      ).toBe('OPEN');
+      await guest.post(`${tw}/status/not-a-token/cancel`).send({}).expect(401);
+      // tidy: staff cancel the started order
+      await staff('manager', 'post', `/orders/${id2}/cancel${q}`, {
+        reason: 'test tidy',
+        confirmStarted: true,
+      }).expect(201);
+    });
+
     it('a forged token, or a token for any other order, shows nothing', async () => {
       await guest.get(`${tw}/status/not-a-token`).expect(401);
       await guest.get(`${tw}/status/${token.slice(0, -2)}xx`).expect(401);
@@ -1076,6 +1157,12 @@ run('RestroFlow phase 6 dine-in guest (e2e)', () => {
         guestCount: 2,
         canCancel: true,
       });
+      // RestroFlow phase 9: the page formats the time in the restaurant's zone.
+      const { restaurant } = await prisma.branch.findUniqueOrThrow({
+        where: { id: BRANCH },
+        include: { restaurant: true },
+      });
+      expect(v.timezone).toBe(restaurant.timezone || 'UTC');
       expect(JSON.stringify(v)).not.toContain('kiran@example.test');
       expect(JSON.stringify(v)).not.toContain('90000');
       await guest

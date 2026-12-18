@@ -1,8 +1,18 @@
-import { Body, Controller, Get, Param, Post, UsePipes } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  UsePipes,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
+  publicTakeawayCancelSchema,
   publicTakeawayOrderSchema,
+  type PublicTakeawayCancelDto,
   type PublicTakeawayOrderDto,
 } from '@nodedr-restaurant/types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -27,6 +37,18 @@ export class PublicTakeawayController {
   @UsePipes(new ZodValidationPipe(publicTakeawayOrderSchema))
   order(@Body() body: unknown) {
     return this.takeaway.createOrder(body as PublicTakeawayOrderDto);
+  }
+
+  // RestroFlow: the guest cancels while the kitchen has not started; signed link only.
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('status/:token/cancel')
+  @HttpCode(200)
+  cancel(
+    @Param('token') token: string,
+    @Body(new ZodValidationPipe(publicTakeawayCancelSchema))
+    body: PublicTakeawayCancelDto,
+  ) {
+    return this.takeaway.cancel(token, body.reason);
   }
 
   @Throttle({ default: { limit: 60, ttl: 60_000 } })

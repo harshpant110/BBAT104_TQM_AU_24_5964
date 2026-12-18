@@ -1,7 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, ChefHat, Clock, Phone, ShoppingBag, XCircle } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { CheckCircle2, ChefHat, Clock, Phone, Printer, ShoppingBag, XCircle } from "lucide-react";
 import Link from "next/link";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,6 +18,9 @@ interface TakeawayStatusView {
   name: string | null;
   stage: Stage;
   paid: boolean;
+  /** RestroFlow: when it was paid (the receipt), and whether the guest may still cancel. */
+  paidAt?: string | null;
+  canCancel?: boolean;
   currency: string;
   restaurant: string;
   restaurantPhone: string | null;
@@ -41,6 +45,16 @@ export function TakeawayStatus({ token }: { token: string }) {
     retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2,
     // Polling keeps the page live without a socket for anonymous guests.
     refetchInterval: (query) => (query.state.data && FINAL.has(query.state.data.stage) ? false : 15_000),
+  });
+  const qc = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const cancel = useMutation({
+    mutationFn: () => api.post<TakeawayStatusView>(`/public/takeaway/status/${encodeURIComponent(token)}/cancel`, {}),
+    onSuccess: (view) => {
+      qc.setQueryData(["public-takeaway-status", token], view);
+      setConfirming(false);
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: ["public-takeaway-status", token] }),
   });
   const o = q.data;
   const fmt = (n: number) => formatCurrency(n, o?.currency, LOCALE_TAGS[locale]);
@@ -85,6 +99,11 @@ export function TakeawayStatus({ token }: { token: string }) {
             </ol>
           )}
           <p className="mt-3 text-sm text-muted-foreground">{o.paid ? t("takeaway.paid") : bad ? "" : t("takeaway.payAtPickup")}</p>
+          {o.paid && o.paidAt && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t("takeaway.paidAt", { when: new Date(o.paidAt).toLocaleString(LOCALE_TAGS[locale], { dateStyle: "medium", timeStyle: "short" }) })}
+            </p>
+          )}
           {!FINAL.has(o.stage) && <p className="mt-1 text-xs text-muted-foreground">{t("takeaway.keepLink")}</p>}
         </section>
 
@@ -113,6 +132,45 @@ export function TakeawayStatus({ token }: { token: string }) {
             <div className="flex justify-between font-semibold"><dt>{t("order.bill.total")}</dt><dd className="tabular-nums">{fmt(o.total)}</dd></div>
           </dl>
         </section>
+
+        {o.paid && (
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-border px-5 py-2.5 text-sm font-medium hover:bg-muted print:hidden"
+          >
+            <Printer className="h-4 w-4" aria-hidden /> {t("takeaway.printReceipt")}
+          </button>
+        )}
+
+        {o.canCancel && !confirming && (
+          <button
+            type="button"
+            onClick={() => { cancel.reset(); setConfirming(true); }}
+            className="inline-flex items-center justify-center rounded-full border border-destructive/40 px-5 py-2.5 text-sm font-medium text-destructive hover:bg-destructive/5 print:hidden"
+          >
+            {t("takeaway.cancel")}
+          </button>
+        )}
+        {(confirming || cancel.isError) && (
+          <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 print:hidden" aria-live="polite">
+            {cancel.isError ? (
+              <p role="alert" className="text-sm text-destructive">{t("takeaway.cancelFailed")}</p>
+            ) : (
+              <>
+                <p className="text-sm">{t("takeaway.cancelConfirm")}</p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={cancel.isPending} onClick={() => cancel.mutate()} className="rounded-full bg-destructive px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
+                    {cancel.isPending ? t("guest.cancelling") : t("guest.yesCancel")}
+                  </button>
+                  <button type="button" disabled={cancel.isPending} onClick={() => setConfirming(false)} className="rounded-full border border-border px-4 py-2 text-sm font-medium">
+                    {t("takeaway.cancelKeep")}
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        )}
 
         {tel && (
           <a href={tel} className="inline-flex items-center justify-center gap-2 rounded-full border border-border px-5 py-2.5 text-sm font-medium hover:bg-muted">
