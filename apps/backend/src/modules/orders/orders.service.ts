@@ -48,6 +48,7 @@ import { joinOrderNotes } from './order-notes';
 import {
   affordableLoyaltyPoints,
   computeBill,
+  itemDiscountsByLine,
   assertManualDiscountAllowed,
   manualDiscountExceedsCap,
   discountPercentOf,
@@ -2095,6 +2096,7 @@ export class OrdersService {
       (adj.discountFlat ?? 0) > 0 ||
       (adj.tipAmount ?? 0) > 0 ||
       (adj.loyaltyPointsToRedeem ?? 0) > 0 ||
+      (adj.itemDiscounts?.length ?? 0) > 0 ||
       !!adj.couponCode;
 
     if (locked) {
@@ -2144,6 +2146,7 @@ export class OrdersService {
         taxRatePercent: Number(item.taxRateSnapshot),
       }),
     );
+    const lineDiscounts = itemDiscountsByLine(order.items, adj.itemDiscounts);
     // Coupon / happy-hour discount, worked out on the bill's own subtotal and
     // added to any manual discount. A bad coupon code throws here, before
     // anything is charged.
@@ -2168,6 +2171,7 @@ export class OrdersService {
     const pointValue = Number(branch.restaurant.loyaltyPointValue);
     const beforeLoyalty = computeBill({
       lines,
+      lineDiscounts,
       discountPercent: adj.discountPercent,
       discountFlat: adj.discountFlat,
       autoDiscount: auto.amount,
@@ -2187,6 +2191,7 @@ export class OrdersService {
     );
     const bill = computeBill({
       lines,
+      lineDiscounts,
       discountPercent: adj.discountPercent,
       discountFlat: adj.discountFlat,
       autoDiscount: auto.amount,
@@ -2395,12 +2400,47 @@ export class OrdersService {
     );
     // Only the first payment fixes the discount; later part-payments reuse it.
     let discountApprovedById: string | null = null;
+    // RestroFlow: staff take cash only inside their own open till shift (Owner setting).
+    if (
+      approvalActor &&
+      branch.restaurant.requireTillShiftForCash &&
+      dto.payments.some((p) => p.method === 'CASH')
+    ) {
+      const open = await this.prisma.cashierShift.count({
+        where: { cashierId: userId, branchId, status: 'OPEN' },
+      });
+      if (!open) {
+        throw new ConflictException({
+          message: 'Open your till shift before taking cash',
+          code: 'TILL_SHIFT_REQUIRED',
+        });
+      }
+    }
     if (!locked) {
+      const me = approvalActor
+        ? await this.prisma.user.findUnique({
+            where: { id: userId },
+            select: { discountLimitPercent: true, discountLimitAmount: true },
+          })
+        : null;
+      const restaurantCap = Number(branch.restaurant.maxManualDiscountPercent);
       const capArgs = {
         subtotal: bill.subtotal,
         discountPercent: dto.discountPercent,
         discountFlat: dto.discountFlat,
-        maxPercent: Number(branch.restaurant.maxManualDiscountPercent),
+        itemDiscount: (dto.itemDiscounts ?? []).reduce(
+          (sum, d) => round2(sum + d.amount),
+          0,
+        ),
+        // A personal limit can only be tighter than the restaurant cap.
+        maxPercent:
+          me?.discountLimitPercent != null
+            ? Math.min(restaurantCap, Number(me.discountLimitPercent))
+            : restaurantCap,
+        maxAmount:
+          me?.discountLimitAmount != null
+            ? Number(me.discountLimitAmount)
+            : null,
       };
       let mayExceedCap = mayExceedDiscountCap;
       // Above the cap, an approver holding discounts.unlimited can allow it
@@ -2419,7 +2459,9 @@ export class OrdersService {
       }
       assertManualDiscountAllowed({
         ...capArgs,
-        requireReason: branch.restaurant.requireDiscountReason,
+        // An exceptional (approved) discount always needs a reason.
+        requireReason:
+          branch.restaurant.requireDiscountReason || !!discountApprovedById,
         reason: dto.discountReason,
         mayExceedCap,
       });
@@ -2640,6 +2682,15 @@ export class OrdersService {
               tipAmount: bill.tipAmount,
               totalAmount: bill.totalDue,
             };
+
+        if (!locked) {
+          for (const d of dto.itemDiscounts ?? []) {
+            await tx.orderItem.update({
+              where: { id: d.orderItemId },
+              data: { discountAmount: round2(d.amount) },
+            });
+          }
+        }
 
         if (!settlement.fullyPaid) {
           await tx.order.update({

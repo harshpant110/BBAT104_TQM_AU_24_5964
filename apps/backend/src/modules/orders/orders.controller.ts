@@ -227,6 +227,7 @@ function assertMayAdjust(user: SessionUser, adj: BillPreviewDto) {
   if (
     ((adj.discountPercent ?? 0) > 0 ||
       (adj.discountFlat ?? 0) > 0 ||
+      (adj.itemDiscounts?.length ?? 0) > 0 ||
       !!adj.couponCode) &&
     !user.permissions.includes('discounts.apply')
   ) {
@@ -665,6 +666,7 @@ export class OrdersController {
     if (
       ((dto.discountPercent ?? 0) > 0 ||
         (dto.discountFlat ?? 0) > 0 ||
+        (dto.itemDiscounts?.length ?? 0) > 0 ||
         !!dto.couponCode) &&
       !user.permissions.includes('discounts.apply')
     ) {

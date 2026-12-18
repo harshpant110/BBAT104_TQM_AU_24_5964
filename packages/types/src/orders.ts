@@ -244,6 +244,16 @@ const billAdjustmentFields = {
   tipAmount: z.coerce.number().min(0).optional(),
   loyaltyPointsToRedeem: z.coerce.number().int().min(0).optional(),
   couponCode: z.string().trim().min(3).max(24).optional(),
+  // RestroFlow: currency discounts on single lines of the bill.
+  itemDiscounts: z
+    .array(
+      z.object({
+        orderItemId: z.string().min(1),
+        amount: z.coerce.number().positive(),
+      }),
+    )
+    .max(200)
+    .optional(),
 };
 
 export const billPreviewSchema = z.object({

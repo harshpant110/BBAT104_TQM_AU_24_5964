@@ -14,6 +14,8 @@ import { computeOrderTotals, round2, type PricedLine } from './pricing';
 
 export interface BillInput {
   lines: PricedLine[];
+  /** Item-level discounts in currency, one per line (same order as `lines`). */
+  lineDiscounts?: number[];
   /** Manual percentage discount entered by the cashier. */
   discountPercent?: number;
   /** Manual flat discount entered by the cashier. */
@@ -47,8 +49,26 @@ export interface Bill {
 }
 
 export function computeBill(input: BillInput): Bill {
+  // RestroFlow: an item discount lowers that line's taxable value at the line's own tax
+  // rate; any bill-level discount then applies to what is left. Subtotal stays gross.
+  let itemDiscount = 0;
+  const lines = input.lines.map((l, i) => {
+    const d = round2(input.lineDiscounts?.[i] ?? 0);
+    if (d < 0 || d > l.lineTotal) {
+      throw new BadRequestException(
+        'An item discount cannot be more than the item',
+      );
+    }
+    if (d === 0) return l;
+    itemDiscount = round2(itemDiscount + d);
+    const lineTotal = round2(l.lineTotal - d);
+    return {
+      lineTotal,
+      taxAmount: round2((l.taxAmount * lineTotal) / l.lineTotal),
+    };
+  });
   const totals = computeOrderTotals(
-    input.lines,
+    lines,
     input.discountPercent ?? 0,
     (input.discountFlat ?? 0) + (input.autoDiscount ?? 0),
     input.serviceChargePercent ?? 0,
@@ -69,10 +89,12 @@ export function computeBill(input: BillInput): Bill {
             totals.subtotal,
         )
       : 0;
+  const subtotal = round2(totals.subtotal + itemDiscount);
+  const discountAmount = round2(totals.discountAmount + itemDiscount);
   return {
-    subtotal: totals.subtotal,
-    discountAmount: totals.discountAmount,
-    discountPercent: discountPercentOf(totals.subtotal, totals.discountAmount),
+    subtotal,
+    discountAmount,
+    discountPercent: discountPercentOf(subtotal, discountAmount),
     taxAmount,
     loyaltyDiscountAmount,
     tipAmount,
@@ -258,22 +280,45 @@ export function settlePayments(args: {
  * someone without the override, or when a reason is required but missing.
  */
 /** True when a manual discount is above the restaurant's cap (RestroFlow approval check). */
-export function manualDiscountExceedsCap(args: {
+/**
+ * The whole manual discount (item discounts + the bill-level entry) as a currency amount
+ * and a percent of the gross subtotal. A bill-level percent applies after item discounts.
+ */
+export function manualDiscountTotal(args: {
   subtotal: number;
   discountPercent?: number;
   discountFlat?: number;
-  maxPercent: number;
-}): boolean {
+  itemDiscount?: number;
+}): { amount: number; percent: number } {
+  const items = round2(args.itemDiscount ?? 0);
   const entry = manualDiscountEntry(
     args.discountPercent ?? 0,
     args.discountFlat ?? 0,
   );
-  if (!entry) return false;
-  const percent =
-    entry.type === 'PERCENT'
-      ? entry.value
-      : discountPercentOf(args.subtotal, entry.value);
-  return percent > args.maxPercent;
+  const rest = Math.max(args.subtotal - items, 0);
+  const bill = !entry
+    ? 0
+    : entry.type === 'PERCENT'
+      ? round2((rest * entry.value) / 100)
+      : Math.min(entry.value, rest);
+  const amount = round2(items + bill);
+  return { amount, percent: discountPercentOf(args.subtotal, amount) };
+}
+
+export function manualDiscountExceedsCap(args: {
+  subtotal: number;
+  discountPercent?: number;
+  discountFlat?: number;
+  itemDiscount?: number;
+  maxPercent: number;
+  /** Per-person currency limit (RestroFlow); null/undefined = none. */
+  maxAmount?: number | null;
+}): boolean {
+  const { amount, percent } = manualDiscountTotal(args);
+  if (amount <= 0) return false;
+  // shortcut: percent compared at 2 decimals, the precision the cap is set at.
+  if (percent > args.maxPercent) return true;
+  return args.maxAmount != null && amount > args.maxAmount;
 }
 
 export function assertManualDiscountAllowed(args: {
@@ -286,22 +331,36 @@ export function assertManualDiscountAllowed(args: {
   reason?: string;
   /** discounts.unlimited, or an owner/administrator. */
   mayExceedCap: boolean;
+  itemDiscount?: number;
+  maxAmount?: number | null;
 }): void {
-  const entry = manualDiscountEntry(
-    args.discountPercent ?? 0,
-    args.discountFlat ?? 0,
-  );
-  if (!entry) return;
-  const percent =
-    entry.type === 'PERCENT'
-      ? entry.value
-      : discountPercentOf(args.subtotal, entry.value);
-  if (!args.mayExceedCap && percent > args.maxPercent) {
+  const { amount, percent } = manualDiscountTotal(args);
+  if (amount <= 0) return;
+  if (!args.mayExceedCap && manualDiscountExceedsCap(args)) {
     throw new BadRequestException(
-      `Discounts above ${args.maxPercent}% need a manager - this one is ${percent}%`,
+      percent > args.maxPercent
+        ? `Discounts above ${args.maxPercent}% need a manager - this one is ${percent}%`
+        : `Discounts above ${args.maxAmount} need a manager - this one is ${amount}`,
     );
   }
   if (args.requireReason && !args.reason?.trim()) {
     throw new BadRequestException('Enter a reason for the discount');
   }
+}
+
+/** Item discounts from the till, as one amount per order line (0 where none). */
+export function itemDiscountsByLine(
+  items: { id: string }[],
+  discounts: { orderItemId: string; amount: number }[] | undefined,
+): number[] {
+  const byId = new Map<string, number>();
+  for (const d of discounts ?? []) {
+    if (byId.has(d.orderItemId) || !items.some((i) => i.id === d.orderItemId)) {
+      throw new BadRequestException(
+        'Item discount for an unknown or repeated line',
+      );
+    }
+    byId.set(d.orderItemId, round2(d.amount));
+  }
+  return items.map((i) => byId.get(i.id) ?? 0);
 }
