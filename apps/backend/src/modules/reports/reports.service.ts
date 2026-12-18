@@ -35,6 +35,8 @@ export const REPORT_CATALOG = [
   { key: 'discounts', title: 'Discounts & coupons', group: 'Sales' },
   // RestroFlow phase 4: voided bills and refunds, each with its reason and who did it.
   { key: 'voids', title: 'Voided bills', group: 'Sales' },
+  // RestroFlow phase 9 (OWN-020, MGR-046): cancelled bills with value, reason and who.
+  { key: 'cancellations', title: 'Cancelled bills', group: 'Sales' },
   { key: 'refunds', title: 'Refunds', group: 'Sales' },
   { key: 'tax', title: 'Tax (GST) summary', group: 'Tax' },
   { key: 'peak-hours', title: 'Peak hours', group: 'Analytics' },
@@ -81,6 +83,7 @@ export const SALES_REPORT_KEYS: ReadonlySet<string> = new Set([
   'payment-methods',
   'discounts',
   'voids',
+  'cancellations',
   'refunds',
   'tax',
   'peak-hours',
@@ -94,6 +97,13 @@ export const SALES_REPORT_KEYS: ReadonlySet<string> = new Set([
   // Theoretical side is sales-derived too, so the same gate applies.
   'counts-variance',
 ]);
+
+const CANCEL_SOURCE_LABEL: Record<string, string> = {
+  STAFF: 'Staff',
+  CUSTOMER: 'Guest',
+  KITCHEN_REJECTED: 'Kitchen refused',
+  ONLINE_DECLINED: 'Declined online order',
+};
 
 export const FINANCIAL_REPORT_KEYS: ReadonlySet<string> = new Set([
   'food-cost',
@@ -558,6 +568,49 @@ export class ReportsService {
         };
       }
 
+      case 'cancellations': {
+        const orders = await this.prisma.order.findMany({
+          where: { branchId, status: 'CANCELLED', cancelledAt: range },
+          select: {
+            orderNumber: true,
+            cancelledAt: true,
+            cancelReason: true,
+            cancelSource: true,
+            cancelledById: true,
+            items: { select: { lineTotal: true } },
+          },
+          orderBy: { cancelledAt: 'asc' },
+          take: INVOICE_ROW_CAP,
+        });
+        const names = await this.userNames(
+          orders.map((o) => o.cancelledById ?? ''),
+        );
+        const rows: CsvValue[][] = orders.map((o) => [
+          localDate(o.cancelledAt!, tz),
+          o.orderNumber,
+          round2(o.items.reduce((a, i) => a + Number(i.lineTotal), 0)),
+          CANCEL_SOURCE_LABEL[o.cancelSource ?? ''] ?? '',
+          o.cancelReason ?? '',
+          o.cancelledById
+            ? (names.get(o.cancelledById) ?? '')
+            : o.cancelSource === 'CUSTOMER'
+              ? 'Guest'
+              : '',
+        ]);
+        return out(
+          [
+            'Date cancelled',
+            'Bill no.',
+            'Bill value',
+            'Source',
+            'Reason',
+            'Cancelled by',
+          ],
+          rows,
+          ['Total', `${rows.length} bills`, sumCol(rows, 2), '', '', ''],
+        );
+      }
+
       case 'refunds': {
         const refunds = await this.prisma.refund.findMany({
           where: { createdAt: range, order: { branchId } },
@@ -716,18 +769,41 @@ export class ReportsService {
             discountAmount: true,
             couponCode: true,
             promotionName: true,
+            discountReason: true,
+            // RestroFlow OWN-019: the discount is fixed by whoever took the first payment.
+            payments: {
+              select: { createdById: true },
+              orderBy: { createdAt: 'asc' },
+              take: 1,
+            },
           },
           orderBy: { billedAt: 'asc' },
+          take: INVOICE_ROW_CAP,
         });
+        const names = await this.userNames(
+          orders.map((o) => o.payments[0]?.createdById ?? ''),
+        );
+        const rows: CsvValue[][] = orders.map((o) => [
+          o.orderNumber,
+          localDate(o.billedAt!, tz),
+          round2(Number(o.discountAmount)),
+          o.couponCode,
+          o.promotionName,
+          o.discountReason ?? '',
+          names.get(o.payments[0]?.createdById ?? '') ?? '',
+        ]);
         return out(
-          ['Order', 'Date', 'Discount', 'Coupon', 'Happy hour'],
-          orders.map((o) => [
-            o.orderNumber,
-            localDate(o.billedAt!, tz),
-            round2(Number(o.discountAmount)),
-            o.couponCode,
-            o.promotionName,
-          ]),
+          [
+            'Order',
+            'Date',
+            'Discount',
+            'Coupon',
+            'Happy hour',
+            'Reason',
+            'Given by',
+          ],
+          rows,
+          ['Total', `${rows.length} bills`, sumCol(rows, 2), '', '', '', ''],
         );
       }
 

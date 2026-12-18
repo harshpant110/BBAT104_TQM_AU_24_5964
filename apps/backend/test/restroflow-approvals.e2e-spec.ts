@@ -437,4 +437,42 @@ run('RestroFlow phase 9 approval queue and waiter reassignment (e2e)', () => {
       ).toBe(400);
     });
   });
+
+  describe('reports: discounts by cashier and reason, cancelled bills (OWN-019, OWN-020)', () => {
+    it('the Manager and Owner see who gave each discount and why, and every cancelled bill with value and who', async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      const range = `${q}&from=${day}&to=${day}`;
+      for (const who of ['manager', 'owner']) {
+        const d = (
+          await call(who, 'get', `/reports/discounts${range}`).expect(200)
+        ).body as { columns: string[]; rows: unknown[][] };
+        expect(d.columns).toEqual(
+          expect.arrayContaining(['Reason', 'Given by']) as unknown as string[],
+        );
+        expect(
+          d.rows.some(
+            (r) =>
+              r.includes('Regular guest, cold starter') &&
+              r.includes(`RF cashier ${tag}`),
+          ),
+        ).toBe(true);
+        const c = (
+          await call(who, 'get', `/reports/cancellations${range}`).expect(200)
+        ).body as { columns: string[]; rows: unknown[][]; totals: unknown[] };
+        expect(c.columns).toContain('Cancelled by');
+        expect(
+          c.rows.some(
+            (r) =>
+              r.includes('Guest left before food') &&
+              r.includes(`RF manager ${tag}`),
+          ),
+        ).toBe(true);
+        expect(String(c.totals[1])).toMatch(/bills$/);
+      }
+      for (const who of ['cashier', 'waiter'])
+        expect(
+          (await call(who, 'get', `/reports/cancellations${range}`)).status,
+        ).toBe(403);
+    });
+  });
 });

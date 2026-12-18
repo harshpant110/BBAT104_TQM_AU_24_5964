@@ -4278,5 +4278,13 @@
   "It stops counting in every total. The record stays with your name and reason.": "Non conta più in nessun totale. Il record resta con il tuo nome e il motivo.",
   "Void expense": "Annulla spesa",
   "Entered twice": "Inserita due volte",
-  "Wrong amount": "Importo errato"
+  "Wrong amount": "Importo errato",
+  "Cancelled bills": "Conti annullati",
+  "Date cancelled": "Data di annullamento",
+  "Bill value": "Valore del conto",
+  "Source": "Origine",
+  "Cancelled by": "Annullato da",
+  "Given by": "Concesso da",
+  "Kitchen refused": "Rifiutato dalla cucina",
+  "Declined online order": "Ordine online rifiutato"
 }

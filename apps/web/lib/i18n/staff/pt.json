@@ -4278,5 +4278,13 @@
   "It stops counting in every total. The record stays with your name and reason.": "Deixa de contar em todos os totais. O registro fica com seu nome e o motivo.",
   "Void expense": "Anular despesa",
   "Entered twice": "Lançada duas vezes",
-  "Wrong amount": "Valor errado"
+  "Wrong amount": "Valor errado",
+  "Cancelled bills": "Contas canceladas",
+  "Date cancelled": "Data do cancelamento",
+  "Bill value": "Valor da conta",
+  "Source": "Origem",
+  "Cancelled by": "Cancelado por",
+  "Given by": "Concedido por",
+  "Kitchen refused": "Recusado pela cozinha",
+  "Declined online order": "Pedido online recusado"
 }
