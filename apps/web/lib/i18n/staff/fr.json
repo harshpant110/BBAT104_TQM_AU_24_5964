@@ -4259,5 +4259,19 @@
   "Discount of {amount} on #{orderNumber}": "Remise de {amount} sur n°{orderNumber}",
   "Cancel #{orderNumber}": "Annuler n°{orderNumber}",
   "Your own request: another manager decides": "Votre propre demande : un autre responsable décide",
-  "Reason for the rejection": "Motif du refus"
+  "Reason for the rejection": "Motif du refus",
+  "Revenue, last 7 days": "Chiffre d'affaires, 7 derniers jours",
+  "Revenue this month": "Chiffre d'affaires du mois",
+  "Profit and tax": "Bénéfice et taxes",
+  "The start date must be on or before the end date.": "La date de début doit être antérieure ou égale à la date de fin.",
+  "Dish availability": "Disponibilité des plats",
+  "No dishes are on the menu yet.": "Aucun plat n'est encore au menu.",
+  "{count} unavailable": "{count} indisponibles",
+  "Find a dish": "Rechercher un plat",
+  "Available again": "De nouveau disponible",
+  "Mark unavailable": "Marquer indisponible",
+  "Profile saved": "Profil enregistré",
+  "My profile": "Mon profil",
+  "Your email, role and limits are changed by a manager.": "Votre e-mail, votre rôle et vos limites sont modifiés par un responsable.",
+  "Email: {email}": "E-mail : {email}"
 }

@@ -8,6 +8,7 @@ import { useKdsTickets, type KotTicket } from "@/hooks/use-kds";
 import { useStockItems, useWasteEntries } from "@/hooks/use-stock-journal";
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
+import { KitchenAvailabilityPanel } from "./kitchen-availability-panel";
 import { LATE_TICKET_MINUTES } from "./manager-workspace";
 import { MyShiftPanel, OrderTypeBadge, Panel, Stat, StatGrid, WorkspaceHeader, minutesSince, tableLabel, useAgo } from "./shared";
 import type { WorkspaceContext } from "./types";
@@ -135,6 +136,8 @@ export function KitchenWorkspace({ branchId, can, today }: WorkspaceContext) {
           </Panel>
         </div>
       )}
+
+      {can("kds.manage") && <KitchenAvailabilityPanel branchId={branchId} />}
 
       {can("production.record") && (
         <div className="grid gap-5 lg:grid-cols-2">

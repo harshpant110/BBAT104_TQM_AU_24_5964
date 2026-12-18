@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { History, Landmark, ShieldAlert, TrendingUp, Users } from "lucide-react";
 import { TrendChart } from "@/components/dashboard/trend-chart";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useGst, useProfitLoss } from "@/hooks/use-accounting";
 import { useAuditLog } from "@/hooks/use-audit-log";
 import { useDashboardSummary, useDashboardTrends } from "@/hooks/use-dashboard";
@@ -10,6 +13,7 @@ import { useEmergencyStatus } from "@/hooks/use-emergency-access";
 import { useStaff } from "@/hooks/use-staff";
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
+import { localDate } from "@/lib/report-dates";
 import { ApprovalLimitsPanel, Panel, Stat, StatGrid, StaffOnShiftPanel, WorkspaceHeader, useAgo } from "./shared";
 import { ShiftApprovalsPanel, ShiftHistoryPanel } from "./till-shift-panels";
 import type { WorkspaceContext } from "./types";
@@ -25,13 +29,22 @@ export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: Works
   const fmt = useStaffFormat();
   const ago = useAgo();
   const summary = useDashboardSummary(can("dashboard.sales.view") ? branchId : null);
-  const trends = useDashboardTrends(can("dashboard.sales.view") ? branchId : null, 30);
-  const pnl = useProfitLoss(can("reports.financial.view") ? branchId : null, monthStart, today);
-  const gst = useGst(can("reports.financial.view") ? branchId : null, monthStart, today);
+  const trends = useDashboardTrends(can("dashboard.sales.view") ? branchId : null, 90);
+  // RestroFlow OWN-007: the Owner's financial panels follow one chosen period.
+  const [y, m, d] = today.split("-").map(Number);
+  const weekStart = localDate(new Date(y, m - 1, d - 6));
+  const [range, setRange] = useState({ from: monthStart, to: today });
+  const validRange = !!range.from && !!range.to && range.from <= range.to;
+  const period = validRange ? range : { from: monthStart, to: today };
+  const pnl = useProfitLoss(can("reports.financial.view") ? branchId : null, period.from, period.to);
+  const gst = useGst(can("reports.financial.view") ? branchId : null, period.from, period.to);
   const staff = useStaff();
   const audit = useAuditLog({ page: 1, pageSize: 6 });
   const emergency = useEmergencyStatus(can("emergency.activate"));
   const s = summary.data;
+  // OWN-001: daily, weekly and monthly revenue from the same daily trend.
+  const revenueSince = (from: string) =>
+    (trends.data?.revenue ?? []).filter((d) => d.date >= from).reduce((sum, d) => sum + d.amount, 0);
   const p = pnl.data;
   const activeStaff = (staff.data ?? []).filter((m) => m.isActive !== false);
   const managers = activeStaff.filter((m) => m.role?.name === "RESTAURANT_MANAGER").length;
@@ -48,6 +61,8 @@ export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: Works
           {s && (
             <StatGrid>
               <Stat label={t("Revenue today")} value={fmt.currency(s.todayRevenue)} href="/dashboard" />
+              <Stat label={t("Revenue, last 7 days")} value={trends.data ? fmt.currency(revenueSince(weekStart)) : "…"} />
+              <Stat label={t("Revenue this month")} value={trends.data ? fmt.currency(revenueSince(monthStart)) : "…"} />
               <Stat label={t("Orders today")} value={fmt.number(s.todayOrders)} />
               <Stat
                 label={t("Still owed on open bills")}
@@ -62,7 +77,18 @@ export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: Works
       )}
 
       {can("reports.financial.view") && (
-        <Panel title={t("This month: profit and tax")} icon={Landmark} href="/accounting" linkLabel={t("Accounting")} query={pnl} what={t("profit and loss")}>
+        <Panel title={t("Profit and tax")} icon={Landmark} href="/accounting" linkLabel={t("Accounting")} query={pnl} what={t("profit and loss")}>
+          <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="owner-period">
+            <Button size="sm" variant={range.from === weekStart && range.to === today ? "default" : "outline"} onClick={() => setRange({ from: weekStart, to: today })}>
+              {t("Last 7 days")}
+            </Button>
+            <Button size="sm" variant={range.from === monthStart && range.to === today ? "default" : "outline"} onClick={() => setRange({ from: monthStart, to: today })}>
+              {t("This month")}
+            </Button>
+            <Input aria-label={t("Report from date")} type="date" className="h-9 w-40" value={range.from} max={today} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+            <Input aria-label={t("Report to date")} type="date" className="h-9 w-40" value={range.to} max={today} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+            {!validRange && <span role="alert" className="text-xs text-destructive">{t("The start date must be on or before the end date.")}</span>}
+          </div>
           {p && (
             <StatGrid>
               <Stat label={t("Net sales")} value={fmt.currency(p.netSales)} hint={t("{count} bills", { count: p.orders })} />
@@ -79,7 +105,7 @@ export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: Works
         <TrendChart
           title={t("Revenue, last 30 days")}
           icon={TrendingUp}
-          data={trends.data?.revenue ?? []}
+          data={(trends.data?.revenue ?? []).slice(-30)}
           valueKey="amount"
           color="var(--success)"
           valueFormatter={(v) => fmt.currency(v)}
@@ -90,7 +116,7 @@ export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: Works
 
       <div className="grid gap-5 lg:grid-cols-2">
         {can("accounting.manage") && <ShiftApprovalsPanel branchId={branchId} meId={meId} />}
-        {can("reports.financial.view") && <ShiftHistoryPanel branchId={branchId} from={monthStart} to={today} />}
+        {can("reports.financial.view") && <ShiftHistoryPanel branchId={branchId} from={period.from} to={period.to} />}
         {can("users.manage") && (
           <Panel title={t("Team")} icon={Users} href="/team" linkLabel={t("Manage staff")} query={staff} what={t("staff")}>
             {staff.data && (
