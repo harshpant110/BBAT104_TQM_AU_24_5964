@@ -21,6 +21,8 @@ import {
   checkoutSchema,
   createOrderSchema,
   cancelOrderSchema,
+  reassignOrderWaiterSchema,
+  type ReassignOrderWaiterDto,
   mergeOrdersSchema,
   voidOrderSchema,
   type VoidOrderDto,
@@ -227,6 +229,7 @@ function assertMayAdjust(user: SessionUser, adj: BillPreviewDto) {
   if (
     ((adj.discountPercent ?? 0) > 0 ||
       (adj.discountFlat ?? 0) > 0 ||
+      (adj.itemDiscounts?.length ?? 0) > 0 ||
       !!adj.couponCode) &&
     !user.permissions.includes('discounts.apply')
   ) {
@@ -468,6 +471,26 @@ export class OrdersController {
     return this.ordersService.rejectOrder(branchId, id, user.id, reason);
   }
 
+  // RestroFlow phase 9: hand one order to another waiter (same permission as table assignment).
+  @Auth('tables.manage')
+  @Patch(':id/waiter')
+  async reassignWaiter(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(reassignOrderWaiterSchema))
+    body: ReassignOrderWaiterDto,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.ordersService.reassignWaiter(
+      branchId,
+      id,
+      body.waiterId,
+      body.reason,
+      user.id,
+    );
+  }
+
   @Auth('orders.cancel')
   @Post(':id/cancel')
   async cancel(
@@ -665,6 +688,7 @@ export class OrdersController {
     if (
       ((dto.discountPercent ?? 0) > 0 ||
         (dto.discountFlat ?? 0) > 0 ||
+        (dto.itemDiscounts?.length ?? 0) > 0 ||
         !!dto.couponCode) &&
       !user.permissions.includes('discounts.apply')
     ) {

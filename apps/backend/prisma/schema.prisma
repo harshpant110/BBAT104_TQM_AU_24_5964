@@ -116,8 +116,10 @@ model Restaurant {
   // the person doing it, or given on the spot by an approver's PIN or
   // password. 0 (the default for both) = every refund, and every
   // cancellation of a bill with items, needs an approver. Never empty.
-  refundApprovalLimit Decimal @default(0) @db.Decimal(12, 2)
-  cancelApprovalLimit Decimal @default(0) @db.Decimal(12, 2)
+  refundApprovalLimit     Decimal @default(0) @db.Decimal(12, 2)
+  cancelApprovalLimit     Decimal @default(0) @db.Decimal(12, 2)
+  // RestroFlow phase 9: cash can only be taken inside an open till shift (Owner can turn off).
+  requireTillShiftForCash Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -165,6 +167,8 @@ model Branch {
   bankTransactions  BankTransaction[]
   reportSchedules   ReportSchedule[]
   cashClosings      CashClosing[]
+  cashierShifts     CashierShift[]
+  approvalRequests  ApprovalRequest[]
   coupons           Coupon[]
   promotions        Promotion[]
   campaigns         Campaign[]
@@ -407,6 +411,9 @@ model User {
   passwordHash            String
   pinHash                 String? // quick-switch PIN login on a shared terminal
   isActive                Boolean   @default(true)
+  // RestroFlow phase 9: this person's own discount limits (null = the restaurant cap only).
+  discountLimitPercent    Decimal?  @db.Decimal(5, 2)
+  discountLimitAmount     Decimal?  @db.Decimal(12, 2)
   // Personal dashboard layout (widget order/visibility, reporting window).
   dashboardPrefs          Json?
   twoFactorSecret         String? // AES-GCM sealed TOTP secret (see auth/totp.ts)
@@ -428,6 +435,7 @@ model User {
   branches       UserBranch[]
   waiterTables   Table[]        @relation("TableWaiter")
   ordersCreated  Order[]        @relation("OrderCreatedBy")
+  ordersAsWaiter Order[]        @relation("OrderWaiter")
   billsRequested Order[]        @relation("OrderBillRequestedBy")
   billsTaken     Order[]        @relation("OrderBillTakenBy")
   auditLogs      AuditLog[]
@@ -450,6 +458,7 @@ model User {
   payrollLines            PayrollLine[]
   expensesCreated         Expense[]
   pettyCashEntries        PettyCashEntry[]     @relation("PettyCashEntryBy")
+  cashierShifts           CashierShift[]       @relation("CashierShiftCashier")
   purchaseReturns         PurchaseReturn[]     @relation("PurchaseReturnBy")
 
   purchaseRequestsRequested PurchaseRequest[]   @relation("PurchaseRequestRequestedBy")
@@ -1876,8 +1885,13 @@ model Order {
   customerId String?
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
-  createdById String
-  createdBy   User   @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  createdById      String
+  createdBy        User              @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  // RestroFlow phase 9: the waiter now responsible for this order after a Manager reassigned it.
+  // Null = the creator (and the table's assigned waiter) as before. createdById never changes.
+  waiterId         String?
+  waiter           User?             @relation("OrderWaiter", fields: [waiterId], references: [id], onDelete: SetNull)
+  approvalRequests ApprovalRequest[]
 
   subtotal                     Decimal @default(0) @db.Decimal(12, 2)
   discountAmount               Decimal @default(0) @db.Decimal(12, 2)
@@ -2012,10 +2026,12 @@ model OrderItem {
   unitPriceSnapshot Decimal @db.Decimal(12, 2)
   taxRateSnapshot   Decimal @db.Decimal(5, 2)
 
-  quantity    Int           @default(1)
-  lineTotal   Decimal       @db.Decimal(12, 2)
-  kitchenNote String?
-  status      KotItemStatus @default(NEW)
+  quantity       Int           @default(1)
+  lineTotal      Decimal       @db.Decimal(12, 2)
+  // RestroFlow phase 9: item discount fixed at the first payment (lineTotal stays gross).
+  discountAmount Decimal       @default(0) @db.Decimal(12, 2)
+  kitchenNote    String?
+  status         KotItemStatus @default(NEW)
 
   // Per-diner assignment (#203): which seat/diner this line is for and any
   // allergy/dietary instruction staff recorded for that diner. Staff-entered
@@ -2703,6 +2719,70 @@ model CashClosing {
 
   @@unique([branchId, businessDate])
   @@map("cash_closings")
+}
+
+// RestroFlow: one cashier's till session. Cash collected, refunded and paid
+// out by that cashier between openedAt and closedAt is what the drawer should
+// hold. closedAt is fixed at the first submission; every count is an
+// immutable CashierShiftSubmission. A Manager/Owner (never the cashier)
+// approves or rejects; a rejected shift is corrected by a new submission.
+model CashierShift {
+  id           String             @id @default(cuid())
+  branchId     String
+  branch       Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  cashierId    String
+  cashier      User               @relation("CashierShiftCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  status       CashierShiftStatus @default(OPEN)
+  openingFloat Decimal            @db.Decimal(12, 2)
+  openedAt     DateTime           @default(now())
+  closedAt     DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  submissions CashierShiftSubmission[]
+
+  // One OPEN shift per cashier: partial unique index in the migration.
+  @@index([branchId, status])
+  @@index([cashierId, openedAt])
+  @@map("cashier_shifts")
+}
+
+model CashierShiftSubmission {
+  id      String       @id @default(cuid())
+  shiftId String
+  shift   CashierShift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  attempt Int
+
+  cashSales        Decimal  @db.Decimal(12, 2)
+  cashRefunds      Decimal  @db.Decimal(12, 2)
+  cashExpenses     Decimal  @db.Decimal(12, 2)
+  /// Till payouts still waiting for approval at count time (shown, not deducted).
+  pendingExpenses  Decimal  @default(0) @db.Decimal(12, 2)
+  /// Phase 9: payments and refunds by method, discounts and cancellations in the window (frozen).
+  summary          Json?
+  expectedCash     Decimal  @db.Decimal(12, 2)
+  countedCash      Decimal  @db.Decimal(12, 2)
+  variance         Decimal  @db.Decimal(12, 2)
+  note             String?
+  correctionReason String? // required from the second attempt on
+  submittedById    String
+  submittedAt      DateTime @default(now())
+
+  status            CashierShiftStatus @default(SUBMITTED)
+  decidedById       String?
+  decidedAt         DateTime?
+  decisionReason    String?
+  investigationNote String?
+
+  @@unique([shiftId, attempt])
+  @@map("cashier_shift_submissions")
+}
+
+enum CashierShiftStatus {
+  OPEN
+  SUBMITTED
+  REJECTED
+  APPROVED
 }
 
 // ---------------------------------------------------------------------------
@@ -4406,4 +4486,47 @@ model RestaurantPhoto {
 
   @@index([restaurantId, kind, sortOrder])
   @@map("restaurant_photos")
+}
+
+// RestroFlow phase 9: approval requests. Staff ask, a Manager/Owner decides from their own screen
+// (the on-the-spot PIN approval still exists). DISCOUNT: approved, then used once at checkout.
+// CANCEL: approving cancels the order (after it reached the kitchen).
+enum ApprovalRequestKind {
+  DISCOUNT
+  CANCEL
+}
+
+enum ApprovalRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  USED
+  WITHDRAWN
+}
+
+model ApprovalRequest {
+  id             String                @id @default(cuid())
+  branchId       String
+  // Cascade only matters for the upstream branch/order deletion paths; every decision is also in the audit log.
+  branch         Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  orderId        String
+  order          Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind           ApprovalRequestKind
+  status         ApprovalRequestStatus @default(PENDING)
+  requestedById  String
+  reason         String
+  /// DISCOUNT: { discountPercent?, discountFlat?, itemDiscounts? } exactly as it will be charged.
+  details        Json?
+  /// Discount amount, or the bill value for a cancellation, when asked.
+  amount         Decimal               @db.Decimal(12, 2)
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionReason String?
+  usedAt         DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([branchId, status])
+  @@index([orderId])
+  @@map("approval_requests")
 }

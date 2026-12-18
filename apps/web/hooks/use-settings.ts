@@ -32,6 +32,7 @@ export interface RestaurantSettings {
   onlinePriceAdjustValue: string;
   maxManualDiscountPercent: string;
   requireDiscountReason: boolean;
+  requireTillShiftForCash?: boolean;
   /** RestroFlow approval limits: refunds and cancellations above these need an approver. */
   refundApprovalLimit?: string;
   cancelApprovalLimit?: string;
@@ -88,7 +89,7 @@ export type DisplayRestaurant = Pick<
   RestaurantSettings,
   | "id" | "name" | "legalName" | "logoUrl" | "currency" | "timezone"
   | "upiVpa" | "upiPayeeName" | "qrScheme" | "qrAccount" | "qrPayeeCity" | "loyaltyPointValue" | "loyaltyEarnPerCurrency" | "referralEnabled" | "referralSharerPoints" | "referralReferredPoints" | "referralMinPurchase" | "onlineMinOrderAmount" | "onlinePriceAdjustKind" | "onlinePriceAdjustValue"
-  | "maxManualDiscountPercent" | "requireDiscountReason"
+  | "maxManualDiscountPercent" | "requireDiscountReason" | "requireTillShiftForCash"
 >;
 export type DisplayBranch = Pick<
   BranchSettings,

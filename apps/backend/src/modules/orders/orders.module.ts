@@ -1,3 +1,5 @@
+import { ApprovalRequestsController } from './approval-requests.controller';
+import { ApprovalRequestsService } from './approval-requests.service';
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../../audit/audit.module';
 import { BranchAccessService } from '../../common/services/branch-access.service';
@@ -31,10 +33,11 @@ import { ScheduledOrdersService } from './scheduled-orders.service';
     BillShareModule,
     CustomersModule,
   ],
-  controllers: [OrdersController],
+  controllers: [OrdersController, ApprovalRequestsController],
   providers: [
     OrdersService,
     ApprovalService,
+    ApprovalRequestsService,
     TillSummaryService,
     BillHandoffService,
     BranchTimeService,

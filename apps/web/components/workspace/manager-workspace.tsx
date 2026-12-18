@@ -24,7 +24,9 @@ import {
   tableLabel,
   useAgo,
 } from "./shared";
+import { ApprovalRequestsPanel } from "./approval-requests-panel";
 import { TableAssignmentsPanel } from "./table-assignments-panel";
+import { ShiftApprovalsPanel, TillShiftPanel } from "./till-shift-panels";
 import type { WorkspaceContext } from "./types";
 
 /** Same threshold as the kitchen display's "late" ticket. */
@@ -75,6 +77,8 @@ export function ManagerWorkspace({ branchId, can, meId, today }: WorkspaceContex
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
+        {(can("discounts.unlimited") || can("orders.cancel.approve")) && <ApprovalRequestsPanel branchId={branchId} meId={meId} />}
+        {can("accounting.manage") && <ShiftApprovalsPanel branchId={branchId} meId={meId} />}
         {can("payments.collect") && <BillRequestsPanel branchId={branchId} meId={meId} />}
 
         {can("orders.create") && (
@@ -177,6 +181,7 @@ export function ManagerWorkspace({ branchId, can, meId, today }: WorkspaceContex
 
         {can("attendance.manage") && <StaffOnShiftPanel branchId={branchId} date={today} />}
         <ApprovalLimitsPanel canEdit={can("settings.manage")} />
+        {can("payments.collect") && <TillShiftPanel branchId={branchId} />}
         {can("reports.access") && (
           <Panel
             title={t("Refunds today")}

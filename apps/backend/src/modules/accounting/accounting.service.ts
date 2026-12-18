@@ -196,6 +196,22 @@ export class AccountingService {
       throw new BadRequestException(
         'That day is already closed — the cash count includes this expense',
       );
+    // RestroFlow: a till payout inside a counted cashier shift is part of that count's history.
+    if (
+      expense.paidFromCash &&
+      (await this.prisma.cashierShift.count({
+        where: {
+          branchId,
+          cashierId: expense.createdById,
+          status: { not: 'OPEN' },
+          openedAt: { lte: expense.createdAt },
+          closedAt: { gt: expense.createdAt },
+        },
+      }))
+    )
+      throw new BadRequestException(
+        'A cashier shift count already includes this expense',
+      );
     await this.prisma.expense.delete({ where: { id } });
     return { ok: true };
   }

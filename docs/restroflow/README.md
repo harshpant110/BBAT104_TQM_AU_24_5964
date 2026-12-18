@@ -25,6 +25,7 @@ top of the upstream code, phase by phase. Upstream documentation elsewhere in
 | 5 | Role workspaces | Done (see [phase-5.md](phase-5.md)) |
 | 6 | Customer ordering and dine-in guests (no customer accounts yet) | Done (see [phase-6.md](phase-6.md)) |
 | 7 | Security hardening and production readiness | Done; operator steps remain (see [phase-7.md](phase-7.md), [operations.md](operations.md)) |
+| 8 | Cashier shift closing with Manager approval | Done; rebuild Docker on the server (see [phase-8.md](phase-8.md)) |
 
 ## Rules that apply to every phase
 

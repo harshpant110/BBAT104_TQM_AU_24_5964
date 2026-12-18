@@ -19,6 +19,8 @@ import { CustomerPicker } from "@/components/pos/customer-picker";
 import type { Customer } from "@/hooks/use-customers";
 import { lookupGiftCard } from "@/hooks/use-gift-cards";
 import { CancelOrderDialog, useCanCancelOrders } from "@/components/orders/cancel-order-dialog";
+import { RequestStatusNote, requestErrorText } from "@/components/orders/order-requests";
+import { useCreateApprovalRequest, useMyApprovalRequests } from "@/hooks/use-approval-requests";
 import { EditBillDialog } from "@/components/orders/edit-bill-dialog";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import {
@@ -122,6 +124,8 @@ export function CheckoutPanel({
   const [discountMode, setDiscountMode] = useState<"PERCENT" | "FLAT">("PERCENT");
   const [discountValue, setDiscountValue] = useState("0");
   const [discountReason, setDiscountReason] = useState("");
+  // RestroFlow: currency discount per bill line (order item id -> amount typed).
+  const [itemDisc, setItemDisc] = useState<Record<string, string>>({});
   const [tipAmount, setTipAmount] = useState("0");
   const [pointsToRedeem, setPointsToRedeem] = useState("0");
   const [giftCardCode, setGiftCardCode] = useState("");
@@ -150,6 +154,11 @@ export function CheckoutPanel({
   // A discount above the restaurant's limit: a manager approves it here.
   const [needsApproval, setNeedsApproval] = useState(false);
   const [approval, setApproval] = useState(EMPTY_APPROVAL);
+  // RestroFlow MGR-006: or send the discount to the manager queue and use it once approved.
+  const myRequests = useMyApprovalRequests(canCollect && canDiscount ? branchId : null, order.id);
+  const discountRequest = myRequests.data?.find((r) => r.kind === "DISCOUNT" && r.status !== "WITHDRAWN" && r.status !== "USED");
+  const approvedRequest = discountRequest?.status === "APPROVED" ? discountRequest : undefined;
+  const askManager = useCreateApprovalRequest(branchId);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [shareOrderId, setShareOrderId] = useState<string | null>(null);
@@ -210,8 +219,14 @@ export function CheckoutPanel({
       tipAmount: Number(tipAmount) || 0,
       loyaltyPointsToRedeem: Math.max(0, Math.floor(Number(pointsToRedeem) || 0)),
       couponCode: appliedCoupon || undefined,
+      itemDiscounts: (() => {
+        const list = Object.entries(itemDisc)
+          .map(([orderItemId, v]) => ({ orderItemId, amount: Number(v) || 0 }))
+          .filter((d) => d.amount > 0);
+        return list.length ? list : undefined;
+      })(),
     }),
-    [discountMode, discountValue, tipAmount, pointsToRedeem, appliedCoupon],
+    [discountMode, discountValue, tipAmount, pointsToRedeem, appliedCoupon, itemDisc],
   );
   const settled = useDebounced(adjustments);
   // Once any payment is on the bill the server fixes its figures and refuses
@@ -338,14 +353,19 @@ export function CheckoutPanel({
     const dto = {
       customerId: customer?.id,
       ...(locked ? {} : settled),
-      ...(!locked && Number(discountValue) > 0 && discountReason.trim()
+      ...(!locked && (Number(discountValue) > 0 || !!settled.itemDiscounts) && discountReason.trim()
         ? { discountReason: discountReason.trim() }
         : {}),
       giftCardCode: giftCardBalance !== null ? giftCardCode : undefined,
       payments,
       allowPartial: plan.partial || undefined,
     };
-    const withApproval = needsApproval ? { ...dto, approval: approvalPayload(approval) } : dto;
+    const withApproval =
+      approvedRequest && !locked
+        ? { ...dto, approvalRequestId: approvedRequest.id }
+        : needsApproval
+          ? { ...dto, approval: approvalPayload(approval) }
+          : dto;
     checkout.mutate(
       { orderId: order.id, dto: { ...withApproval, requestId: requestIdFor(dto) } },
       {
@@ -370,16 +390,24 @@ export function CheckoutPanel({
             setNeedsApproval(true);
             return;
           }
+          if (err instanceof ApiError && err.code === "TILL_SHIFT_REQUIRED") {
+            toast.error(t("Open your till shift on the Home screen before taking cash."));
+            return;
+          }
           toast.error(err instanceof ApiError ? err.message : t("Checkout failed"));
         },
       },
     );
   };
 
-  const printBill = () => branchId && openReceiptPrint(t, order.id, branchId, { ...(locked ? {} : settled), locale: fmt.localeTag });
+  // A printed bill is a URL: item discounts travel as JSON text.
+  const printable = locked
+    ? {}
+    : { ...settled, itemDiscounts: settled.itemDiscounts ? JSON.stringify(settled.itemDiscounts) : undefined };
+  const printBill = () => branchId && openReceiptPrint(t, order.id, branchId, { ...printable, locale: fmt.localeTag });
   const printBillThermal = () =>
     printUsb.mutate(
-      { orderId: order.id, adjustments: locked ? {} : settled },
+      { orderId: order.id, adjustments: printable },
       {
         onSuccess: onPrinted,
         onError: (err) =>
@@ -717,7 +745,7 @@ export function CheckoutPanel({
           {!canDiscount && (
             <p className="text-[11px] text-muted-foreground">{t("Your role cannot apply discounts.")}</p>
           )}
-          {canDiscount && !locked && Number(discountValue) > 0 && (
+          {canDiscount && !locked && (Number(discountValue) > 0 || !!adjustments.itemDiscounts) && (
             <Input
               aria-label={t("Discount reason")}
               placeholder={t("Reason for discount")}
@@ -728,6 +756,31 @@ export function CheckoutPanel({
             />
           )}
         </div>
+        {canDiscount && !locked && (live?.items.length ?? 0) > 0 && (
+          <details className="col-span-2 rounded-lg border border-border px-3 py-2" open={!!adjustments.itemDiscounts}>
+            <summary className="cursor-pointer text-sm font-medium text-foreground">{t("Discount on an item")}</summary>
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {live!.items.map((i) => (
+                <li key={i.id} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate text-foreground">
+                    {i.quantity} × {i.nameSnapshot}
+                    <span className="ml-2 text-xs text-muted-foreground">{fmt.currency(i.lineTotal)}</span>
+                  </span>
+                  <Input
+                    aria-label={t("Discount on {item}", { item: i.nameSnapshot })}
+                    type="number"
+                    min="0"
+                    max={Number(i.lineTotal)}
+                    inputMode="decimal"
+                    className="h-9 w-28"
+                    value={itemDisc[i.id] ?? ""}
+                    onChange={(e) => setItemDisc((m) => ({ ...m, [i.id]: e.target.value }))}
+                  />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         <div className="flex flex-col gap-2">
           <Label htmlFor="tip">{t("Tip")}</Label>
           <Input
@@ -888,8 +941,39 @@ export function CheckoutPanel({
 
           {remainingDue > 0 && <OnlinePayment orderId={order.id} branchId={branchId} />}
 
-          {needsApproval && (
+          {needsApproval && !approvedRequest && (
             <ApprovalFields permission="discounts.unlimited" value={approval} onChange={setApproval} idPrefix="discount-approval" />
+          )}
+          {!locked && <RequestStatusNote request={discountRequest} />}
+          {needsApproval && !locked && discountRequest?.status !== "PENDING" && !approvedRequest && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              disabled={askManager.isPending}
+              onClick={() => {
+                if (!discountReason.trim()) {
+                  toast.error(t("Give a reason for the discount first."));
+                  return;
+                }
+                askManager.mutate(
+                  {
+                    kind: "DISCOUNT",
+                    orderId: order.id,
+                    reason: discountReason.trim(),
+                    discountPercent: "discountPercent" in settled ? settled.discountPercent : undefined,
+                    discountFlat: "discountFlat" in settled ? settled.discountFlat : undefined,
+                    itemDiscounts: settled.itemDiscounts,
+                  },
+                  {
+                    onSuccess: () => toast.success(t("Sent to a manager. You can take payment once it is approved.")),
+                    onError: (err) => toast.error(requestErrorText(t, err)),
+                  },
+                );
+              }}
+            >
+              {t("Send to a manager instead")}
+            </Button>
           )}
 
           <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
@@ -967,7 +1051,7 @@ export function CheckoutPanel({
           className="h-12 w-full text-base"
           disabled={
             checkout.isPending || !bill || repricing || billQuery.isFetching || !plan.valid ||
-            (needsApproval && !approvalPayload(approval))
+            (needsApproval && !approvedRequest && !approvalPayload(approval))
           }
           onClick={handleCheckout}
         >

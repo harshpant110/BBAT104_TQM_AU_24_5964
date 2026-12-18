@@ -43,6 +43,7 @@ export class SettingsService {
         loyaltyEarnPerCurrency: true,
         maxManualDiscountPercent: true,
         requireDiscountReason: true,
+        requireTillShiftForCash: true,
       },
     });
     const branch = await this.prisma.branch.findFirst({
@@ -84,6 +85,7 @@ export class SettingsService {
         cancelApprovalLimit: true,
         maxManualDiscountPercent: true,
         requireDiscountReason: true,
+        requireTillShiftForCash: true,
       },
     });
     return {
@@ -92,6 +94,7 @@ export class SettingsService {
       cancelApprovalLimit: Number(r.cancelApprovalLimit),
       maxManualDiscountPercent: Number(r.maxManualDiscountPercent),
       requireDiscountReason: r.requireDiscountReason,
+      requireTillShiftForCash: r.requireTillShiftForCash,
     };
   }
 

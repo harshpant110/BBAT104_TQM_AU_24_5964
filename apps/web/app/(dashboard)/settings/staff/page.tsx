@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n/context";
 import { Trash2 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { DepartmentsCard } from "@/components/settings/departments-card";
+import { DiscountLimitDialog } from "@/components/settings/discount-limit-dialog";
 import { StaffAccessDialog } from "@/components/settings/staff-access-dialog";
 import { AddStaffDialog } from "@/components/settings/add-staff-dialog";
 import { SettingsTabs } from "@/components/settings/settings-tabs";
@@ -144,6 +145,7 @@ export default function StaffPage() {
                     {member.id !== currentUser?.user.id && (
                       <div className="flex items-center justify-end gap-1">
                         {canEditAccess && <StaffAccessDialog member={member} />}
+                        <DiscountLimitDialog member={member} />
                         <Button
                           variant="ghost"
                           size="sm"

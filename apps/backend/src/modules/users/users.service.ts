@@ -31,6 +31,8 @@ const SELECT = {
   phone: true,
   isActive: true,
   createdAt: true,
+  discountLimitPercent: true,
+  discountLimitAmount: true,
   roleId: true,
   role: { select: { id: true, name: true, label: true } },
   departmentId: true,
@@ -172,6 +174,14 @@ export class UsersService {
     if (dto.roleId) {
       await this.assertRoleInRestaurant(restaurantId, dto.roleId);
     }
+    const limitsChanged =
+      dto.discountLimitPercent !== undefined ||
+      dto.discountLimitAmount !== undefined;
+    if (limitsChanged && id === actor.id) {
+      throw new ForbiddenException(
+        'You cannot change your own discount limit.',
+      );
+    }
     if (dto.branchIds) {
       await this.assertBranchesInRestaurant(restaurantId, dto.branchIds);
     }
@@ -190,6 +200,8 @@ export class UsersService {
         roleId: dto.roleId,
         departmentId: dto.departmentId,
         isActive: dto.isActive,
+        discountLimitPercent: dto.discountLimitPercent,
+        discountLimitAmount: dto.discountLimitAmount,
         passwordHash,
         // A new password ends every session signed in with the old one.
         ...(passwordHash ? { sessionsValidFrom: new Date() } : {}),
@@ -221,6 +233,12 @@ export class UsersService {
         roleId: dto.roleId,
         isActive: dto.isActive,
         branchIds: dto.branchIds,
+        ...(limitsChanged
+          ? {
+              discountLimitPercent: dto.discountLimitPercent,
+              discountLimitAmount: dto.discountLimitAmount,
+            }
+          : {}),
         passwordChanged: Boolean(dto.password),
       },
     });

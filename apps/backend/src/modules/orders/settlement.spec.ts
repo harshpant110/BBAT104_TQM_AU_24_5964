@@ -426,3 +426,71 @@ describe('service charge', () => {
     expect(b.totalDue).toBe(0);
   });
 });
+
+describe('RestroFlow item discounts and personal limits', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const s = require('./settlement') as typeof import('./settlement');
+
+  it('an item discount lowers only that line, taxed at its own rate', () => {
+    // 118 at 18% (tax 18) + 100 at 0%; 59 off the taxed line.
+    const b = computeBill({
+      lines: [line(118, 1, 18), line(100)],
+      lineDiscounts: [59, 0],
+    });
+    expect(b.subtotal).toBe(218);
+    expect(b.discountAmount).toBe(59);
+    expect(b.taxAmount).toBe(9);
+    expect(b.totalDue).toBe(159);
+  });
+
+  it('a bill-level percent applies after item discounts', () => {
+    const b = computeBill({
+      lines: [line(100), line(100)],
+      lineDiscounts: [50, 0],
+      discountPercent: 10,
+    });
+    expect(b.discountAmount).toBe(65); // 50 + 10% of 150
+    expect(b.totalDue).toBe(135);
+  });
+
+  it('refuses an item discount above the line', () => {
+    expect(() =>
+      computeBill({ lines: [line(100)], lineDiscounts: [101] }),
+    ).toThrow(BadRequestException);
+  });
+
+  it('maps till discounts to lines and rejects unknown or repeated lines', () => {
+    const items = [{ id: 'a' }, { id: 'b' }];
+    expect(
+      s.itemDiscountsByLine(items, [{ orderItemId: 'b', amount: 5 }]),
+    ).toEqual([0, 5]);
+    expect(() =>
+      s.itemDiscountsByLine(items, [{ orderItemId: 'x', amount: 1 }]),
+    ).toThrow();
+    expect(() =>
+      s.itemDiscountsByLine(items, [
+        { orderItemId: 'a', amount: 1 },
+        { orderItemId: 'a', amount: 2 },
+      ]),
+    ).toThrow();
+  });
+
+  it('item and bill discounts together count against the percent and amount limits', () => {
+    const base = { subtotal: 200, itemDiscount: 20, discountFlat: 10 };
+    expect(s.manualDiscountTotal(base)).toEqual({ amount: 30, percent: 15 });
+    expect(s.manualDiscountExceedsCap({ ...base, maxPercent: 15 })).toBe(false);
+    expect(s.manualDiscountExceedsCap({ ...base, maxPercent: 14 })).toBe(true);
+    expect(
+      s.manualDiscountExceedsCap({ ...base, maxPercent: 100, maxAmount: 25 }),
+    ).toBe(true);
+    expect(() =>
+      assertManualDiscountAllowed({
+        ...base,
+        maxPercent: 100,
+        maxAmount: 25,
+        requireReason: false,
+        mayExceedCap: false,
+      }),
+    ).toThrow(BadRequestException);
+  });
+});
