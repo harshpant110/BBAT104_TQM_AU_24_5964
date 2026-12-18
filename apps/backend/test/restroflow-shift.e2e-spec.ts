@@ -419,16 +419,27 @@ run('RestroFlow cashier shift closing (e2e)', () => {
     expect(now.closedAt).toEqual(before.closedAt);
   });
 
-  it('a till payout inside a counted shift can no longer be deleted', async () => {
+  it('a till payout inside a counted shift can no longer be voided (and nothing is ever deleted)', async () => {
     const del = await call(
       'manager',
       'delete',
       `/accounting/expenses/${approvedExpense}${q}`,
     );
-    expect(del.status).toBe(400);
-    expect(await prisma.expense.count({ where: { id: approvedExpense } })).toBe(
-      1,
+    expect(del.status).toBe(410);
+    const voided = await call(
+      'manager',
+      'post',
+      `/accounting/expenses/${approvedExpense}/void${q}`,
+      { reason: 'Entered twice' },
     );
+    expect(voided.status).toBe(400);
+    expect(
+      (
+        await prisma.expense.findUniqueOrThrow({
+          where: { id: approvedExpense },
+        })
+      ).status,
+    ).toBe('APPROVED');
   });
 
   it('two approvers at once: exactly one decision wins', async () => {

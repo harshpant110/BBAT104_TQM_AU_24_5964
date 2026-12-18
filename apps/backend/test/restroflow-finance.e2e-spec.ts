@@ -373,4 +373,79 @@ run('RestroFlow phase 9 finance (e2e)', () => {
       ).toBe('APPROVAL_REQUIRED');
     });
   });
+
+  describe('expenses are voided, never deleted (ALL-010)', () => {
+    it('delete is gone; a Manager voids with a reason; the row stays and stops counting; audited', async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      const exp = (
+        await call('manager', 'post', `/accounting/expenses${q}`, {
+          spentOn: day,
+          category: `Void test ${tag}`,
+          amount: 77,
+        }).expect(201)
+      ).body;
+      const approvedSum = async () =>
+        Number(
+          (
+            await prisma.expense.aggregate({
+              where: { id: exp.id, status: 'APPROVED' },
+              _sum: { amount: true },
+            })
+          )._sum.amount ?? 0,
+        );
+      expect(await approvedSum()).toBe(77);
+      expect(
+        (await call('manager', 'delete', `/accounting/expenses/${exp.id}${q}`))
+          .status,
+      ).toBe(410);
+      for (const who of ['cashier', 'waiter'])
+        expect(
+          (
+            await call(who, 'post', `/accounting/expenses/${exp.id}/void${q}`, {
+              reason: 'Entered twice',
+            })
+          ).status,
+        ).toBe(403);
+      await call('manager', 'post', `/accounting/expenses/${exp.id}/void${q}`, {
+        reason: ' ',
+      }).expect(400);
+      await call('manager', 'post', `/accounting/expenses/${exp.id}/void${q}`, {
+        reason: 'Entered twice',
+      }).expect(201);
+      const row = await prisma.expense.findUniqueOrThrow({
+        where: { id: exp.id },
+      });
+      expect(row).toMatchObject({
+        status: 'VOIDED',
+        voidedById: ids.manager,
+        voidReason: 'Entered twice',
+      });
+      expect(await approvedSum()).toBe(0);
+      const log = await prisma.auditLog.findFirstOrThrow({
+        where: { action: 'expense.voided', entityId: exp.id },
+      });
+      expect(log).toMatchObject({ userId: ids.manager });
+      expect(log.metadata).toMatchObject({
+        reason: 'Entered twice',
+        amount: '77',
+        previousStatus: 'APPROVED',
+      });
+      // Twice is refused; an unknown expense is 404.
+      expect(
+        (
+          await call(
+            'manager',
+            'post',
+            `/accounting/expenses/${exp.id}/void${q}`,
+            {
+              reason: 'Again',
+            },
+          )
+        ).status,
+      ).toBe(400);
+      await call('manager', 'post', `/accounting/expenses/nope/void${q}`, {
+        reason: 'Nothing',
+      }).expect(404);
+    });
+  });
 });

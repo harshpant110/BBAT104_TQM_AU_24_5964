@@ -49,6 +49,12 @@ export const expenseDecisionSchema = z.object({
 });
 export type ExpenseDecisionDto = z.infer<typeof expenseDecisionSchema>;
 
+// RestroFlow ALL-010: an expense is voided with a reason, never deleted.
+export const voidExpenseSchema = z.strictObject({
+  reason: z.string().trim().min(3).max(300),
+});
+export type VoidExpenseDto = z.infer<typeof voidExpenseSchema>;
+
 const twoDecimals = (n: number) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6;
 const rupees = z.coerce.number().positive().max(10_000_000).refine(twoDecimals, "At most 2 decimals");
 

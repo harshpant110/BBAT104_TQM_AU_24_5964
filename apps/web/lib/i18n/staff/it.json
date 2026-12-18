@@ -4273,5 +4273,10 @@
   "Profile saved": "Profilo salvato",
   "My profile": "Il mio profilo",
   "Your email, role and limits are changed by a manager.": "Email, ruolo e limiti vengono modificati da un responsabile.",
-  "Email: {email}": "Email: {email}"
+  "Email: {email}": "Email: {email}",
+  "Void this expense?": "Annullare questa spesa?",
+  "It stops counting in every total. The record stays with your name and reason.": "Non conta più in nessun totale. Il record resta con il tuo nome e il motivo.",
+  "Void expense": "Annulla spesa",
+  "Entered twice": "Inserita due volte",
+  "Wrong amount": "Importo errato"
 }
