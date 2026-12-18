@@ -269,7 +269,7 @@ run('RestroFlow cashier shift closing (e2e)', () => {
       await call('cashier', 'get', `/cashier-shifts/current${q}`).expect(200)
     ).body.shift;
     expect(cur.id).toBe(shiftId);
-    expect(cur.live).toEqual({
+    expect(cur.live).toMatchObject({
       openingFloat: 500,
       cashSales: 300,
       cashRefunds: 30,
@@ -505,6 +505,38 @@ run('RestroFlow cashier shift closing (e2e)', () => {
         list.every((s: { status: string }) => s.status === 'APPROVED'),
       ).toBe(true);
     }
+  });
+
+  it('each count carries the full settlement and can be downloaded', async () => {
+    const d = (await shift('manager').expect(200)).body;
+    const sum = d.submissions[0].summary;
+    const by = (list: { method: string; amount: number }[], m: string) =>
+      list.find((x) => x.method === m)?.amount;
+    expect(by(sum.payments, 'CASH')).toBe(300);
+    expect(by(sum.payments, 'CARD')).toBe(100);
+    expect(by(sum.refunds, 'CASH')).toBe(30);
+    for (const who of ['cashier', 'owner']) {
+      const csv = await call(
+        who,
+        'get',
+        `/cashier-shifts/${shiftId}/settlement.csv`,
+      ).expect(200);
+      expect(csv.text).toContain('Count 2: expected cash,735');
+      expect(csv.text).toContain('Payments CARD,100');
+    }
+    expect(
+      (
+        await call(
+          'cashier2',
+          'get',
+          `/cashier-shifts/${shiftId}/settlement.csv`,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (await call('waiter', 'get', `/cashier-shifts/${shiftId}/settlement.csv`))
+        .status,
+    ).toBe(403);
   });
 
   it('counts are permanent in the database, not just in the API', async () => {

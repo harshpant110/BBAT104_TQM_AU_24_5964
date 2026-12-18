@@ -14,6 +14,7 @@ import type {
 import { CashierShiftStatus, Prisma } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { toCsv, type CsvValue } from '../reports/csv';
 import { expectedCash, round2 } from './accounting.calc';
 
 type Shift = Prisma.CashierShiftGetPayload<object>;
@@ -83,6 +84,7 @@ export class CashierShiftsService {
         _sum: { amount: true },
       }),
     ]);
+    const summary = await this.summary(shift, window);
     const cashSales = round2(Number(sales._sum.amount ?? 0));
     const cashRefunds = round2(Number(refunds._sum.amount ?? 0));
     const cashExpenses = round2(Number(paidOut._sum.amount ?? 0));
@@ -92,12 +94,80 @@ export class CashierShiftsService {
       cashRefunds,
       cashExpenses,
       pendingExpenses: round2(Number(pending._sum.amount ?? 0)),
+      summary,
       expectedCash: expectedCash(
         Number(shift.openingFloat),
         cashSales,
         cashRefunds,
         cashExpenses,
       ),
+    };
+  }
+
+  /**
+   * The rest of the cashier's settlement for the same window (RestroFlow phase 9): every payment
+   * method, refunds by method, discounts on bills they took payment for, and bills they cancelled.
+   * Shown to the reviewer and frozen with each count; it does not change the expected cash.
+   */
+  private async summary(shift: Shift, window: { gte: Date; lt: Date }) {
+    const mine = {
+      createdById: shift.cashierId,
+      createdAt: window,
+      order: { branchId: shift.branchId },
+    };
+    const [pay, ref, disc, cancelled] = await Promise.all([
+      this.prisma.payment.groupBy({
+        by: ['method'],
+        where: mine,
+        _sum: { amount: true },
+        _count: true,
+      }),
+      this.prisma.refund.groupBy({
+        by: ['method'],
+        where: mine,
+        _sum: { amount: true },
+        _count: true,
+      }),
+      this.prisma.order.aggregate({
+        where: {
+          branchId: shift.branchId,
+          discountAmount: { gt: 0 },
+          payments: {
+            some: { createdById: shift.cashierId, createdAt: window },
+          },
+        },
+        _sum: { discountAmount: true },
+        _count: true,
+      }),
+      this.prisma.order.aggregate({
+        where: {
+          branchId: shift.branchId,
+          cancelledById: shift.cashierId,
+          cancelledAt: window,
+        },
+        _sum: { totalAmount: true },
+        _count: true,
+      }),
+    ]);
+    const rows = (
+      list: { method: string; _sum: { amount: unknown }; _count: number }[],
+    ) =>
+      list.map((r) => ({
+        method: r.method,
+        amount: round2(Number(r._sum.amount ?? 0)),
+        count: r._count,
+      }));
+    return {
+      payments: rows(pay),
+      refunds: rows(ref),
+      discounts: {
+        count: disc._count,
+        amount: round2(Number(disc._sum.discountAmount ?? 0)),
+      },
+      cancelled: {
+        count: cancelled._count,
+        amount: round2(Number(cancelled._sum.totalAmount ?? 0)),
+      },
     };
   }
 
@@ -236,6 +306,7 @@ export class CashierShiftsService {
           cashRefunds: f.cashRefunds,
           cashExpenses: f.cashExpenses,
           pendingExpenses: f.pendingExpenses,
+          summary: f.summary,
           expectedCash: f.expectedCash,
           countedCash: dto.countedCash,
           variance,
@@ -401,5 +472,50 @@ export class CashierShiftsService {
       select: { id: true, name: true },
     });
     return { ...(await this.view(shift)), cashier };
+  }
+
+  /** One shift's settlement as CSV: every count, its figures, decision and the method breakdown. */
+  async settlementCsv(user: SessionUser, id: string, canReview: boolean) {
+    const d = await this.detail(user, id, canReview);
+    const rows: CsvValue[][] = [
+      ['Cashier', d.cashier?.name ?? ''],
+      ['Status', d.status],
+      ['Opened', d.openedAt],
+      ['Closed', d.closedAt],
+      ['Opening float', d.openingFloat],
+    ];
+    for (const c of d.submissions) {
+      const n = `Count ${c.attempt}`;
+      rows.push(
+        [`${n}: cash taken`, c.cashSales],
+        [`${n}: cash refunds`, c.cashRefunds],
+        [`${n}: approved cash payouts`, c.cashExpenses],
+        [`${n}: payouts awaiting approval`, c.pendingExpenses],
+        [`${n}: expected cash`, c.expectedCash],
+        [`${n}: counted cash`, c.countedCash],
+        [`${n}: difference`, c.variance],
+        [`${n}: submitted`, c.submittedAt],
+        [`${n}: correction`, c.correctionReason],
+        [`${n}: decision`, c.status],
+        [`${n}: decided by`, c.decidedByName],
+        [`${n}: reason`, c.decisionReason],
+        [`${n}: investigation note`, c.investigationNote],
+      );
+    }
+    const last = d.submissions.at(-1)?.summary as
+      Awaited<ReturnType<CashierShiftsService['summary']>> | undefined;
+    for (const p of last?.payments ?? [])
+      rows.push([`Payments ${p.method}`, p.amount]);
+    for (const r of last?.refunds ?? [])
+      rows.push([`Refunds ${r.method}`, r.amount]);
+    if (last) {
+      rows.push(
+        ['Discounts given (bills)', last.discounts.count],
+        ['Discounts given (amount)', last.discounts.amount],
+        ['Bills cancelled', last.cancelled.count],
+        ['Bills cancelled (value)', last.cancelled.amount],
+      );
+    }
+    return toCsv(['Item', 'Value'], rows);
   }
 }

@@ -2751,6 +2751,8 @@ model CashierShiftSubmission {
   cashExpenses     Decimal  @db.Decimal(12, 2)
   /// Till payouts still waiting for approval at count time (shown, not deducted).
   pendingExpenses  Decimal  @default(0) @db.Decimal(12, 2)
+  /// Phase 9: payments and refunds by method, discounts and cancellations in the window (frozen).
+  summary          Json?
   expectedCash     Decimal  @db.Decimal(12, 2)
   countedCash      Decimal  @db.Decimal(12, 2)
   variance         Decimal  @db.Decimal(12, 2)

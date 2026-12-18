@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   HttpCode,
   Param,
   Post,
@@ -96,6 +97,17 @@ export class CashierShiftsController {
       throw new ForbiddenException('Missing permission');
     }
     return this.shifts.detail(u, id, review);
+  }
+
+  @Auth()
+  @Get(':id/settlement.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  settlementCsv(@CurrentUser() u: SessionUser, @Param('id') id: string) {
+    const review = canReview(u);
+    if (!review && !permissionSatisfied(u.permissions, 'payments.collect')) {
+      throw new ForbiddenException('Missing permission');
+    }
+    return this.shifts.settlementCsv(u, id, review);
   }
 
   @Auth('accounting.manage')
