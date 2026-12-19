@@ -366,7 +366,6 @@ class Seeder {
       about: fill('about'),
       reservationsNote: fill('reservationsNote'),
       takeawayNote: fill('takeawayNote'),
-      directions: fill('directions'),
       heroImageUrl: p?.heroImageUrl
         ? undefined
         : await this.upload('spread-hero.webp', IMAGE_PRESETS.photo),

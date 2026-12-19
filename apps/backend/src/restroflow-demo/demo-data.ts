@@ -34,8 +34,6 @@ export const PROFILE = {
     'Tables can be booked online for up to 8 guests. For larger groups, ask the restaurant.',
   takeawayNote:
     'Order online and collect at the counter. We will tell you when it is ready.',
-  directions:
-    'Address details are added by the restaurant under Settings > Restaurant.',
 };
 
 /** 0 = Sunday. Lunch and dinner service. */
