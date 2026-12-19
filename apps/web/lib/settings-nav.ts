@@ -49,6 +49,7 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     labelKey: "Finance",
     tabs: [
       { labelKey: "Payment methods", href: "/settings/payment-gateways", permission: "settings.manage" },
+      { labelKey: "Tax & GST", href: "/settings/tax", permission: "settings.manage" },
       { labelKey: "Limits and cash rules", href: "/settings/finance", permission: "settings.manage" },
     ],
   },

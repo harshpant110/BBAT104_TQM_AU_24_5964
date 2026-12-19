@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { QueryError } from "@/components/ui/query-error";
 import { OnlinePayment } from "@/components/pos/online-payment";
+import { GstBuyerDetails, type OrderGstFields } from "@/components/pos/gst-buyer-details";
 import { BillShareDialog } from "@/components/pos/bill-share-dialog";
 import { PaymentMethodButtons } from "@/components/pos/payment-method-buttons";
 import { CustomerPicker } from "@/components/pos/customer-picker";
@@ -938,6 +939,8 @@ export function CheckoutPanel({
               )}
             </div>
           )}
+
+          <GstBuyerDetails order={order as OrderGstFields} branchId={branchId} />
 
           {remainingDue > 0 && <OnlinePayment orderId={order.id} branchId={branchId} />}
 
