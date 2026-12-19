@@ -15,6 +15,8 @@
 
 import { moneyFormatter } from '../../common/money';
 import { qrSvg } from '../verifactu/verifactu.qr';
+import { receiptGstView, type ReceiptGst } from '../gst/gst.receipt';
+import type { GstTreatment } from '@nodedr-restaurant/types';
 import type { ReceiptVerifactu } from './escpos-receipt';
 import {
   resolveTaxIdLabel,
@@ -43,6 +45,8 @@ interface ReceiptOrder {
     /** Payment system name, e.g. "Pix"; "UPI" when absent. */
     label?: string;
   } | null;
+  /** RestroFlow GST: invoice type, supplier and buyer (null = receipt as before). */
+  gst?: ReceiptGst | null;
   /** Spain VERI*FACTU invoice QR, printed on a paid receipt. */
   verifactu?: ReceiptVerifactu | null;
   orderNumber: string;
@@ -77,6 +81,10 @@ interface ReceiptOrder {
     unitPriceSnapshot: number;
     lineTotal: number;
     taxRateSnapshot: number;
+    hsnSacSnapshot?: string | null;
+    gstTreatmentSnapshot?: GstTreatment | null;
+    /** Item discount on this line. */
+    discountAmount?: number;
     weightGrams?: number | null;
     weightPricePerKgSnapshot?: number | null;
     grossWeightGrams?: number | null;
@@ -129,6 +137,7 @@ export function buildReceiptHtml({
     branch.taxId ||
     (branch.taxRegime === 'INDIA_GST' ? branch.gstNumber : null);
   const taxIdLabel = resolveTaxIdLabel(branch.taxRegime);
+  const gstView = receiptGstView(order.gst, order.items, order.discountAmount);
 
   const itemRows = order.items
     .map((item) => {
@@ -147,9 +156,11 @@ export function buildReceiptHtml({
               ? `<div class="sub">${item.grossWeightGrams != null ? `Gross ${item.grossWeightGrams} g · Tare ${item.tareWeightGrams ?? 0} g · Net ` : ''}${item.weightGrams} g @ ${esc(money(item.weightPricePerKgSnapshot ?? 0))}/kg</div>`
               : ''
           }${
-            Number(item.taxRateSnapshot) > 0
-              ? `<div class="sub">${esc(taxLabel)} @ ${item.taxRateSnapshot}%</div>`
-              : ''
+            gstView?.showHsn && item.hsnSacSnapshot
+              ? `<div class="sub">HSN/SAC ${esc(item.hsnSacSnapshot)}${Number(item.taxRateSnapshot) > 0 ? ` · GST ${item.taxRateSnapshot}%` : ''}</div>`
+              : Number(item.taxRateSnapshot) > 0
+                ? `<div class="sub">${esc(taxLabel)} @ ${item.taxRateSnapshot}%</div>`
+                : ''
           }</td>
           <td class="num">${item.quantity}</td>
           <td class="num">${money(item.unitPriceSnapshot)}</td>
@@ -174,7 +185,10 @@ export function buildReceiptHtml({
         `- ${money(order.discountAmount)}`,
       ]);
     }
-    if (order.taxAmount > 0) {
+    if (gstView) {
+      for (const [label, value] of gstView.taxRows)
+        totalRows.push([label, money(value)]);
+    } else if (order.taxAmount > 0) {
       totalRows.push([taxLabel, money(order.taxAmount)]);
     }
   } else {
@@ -187,7 +201,11 @@ export function buildReceiptHtml({
         `- ${money(order.discountAmount)}`,
       ]);
     }
-    if (order.taxAmount > 0) {
+    if (gstView) {
+      // RestroFlow GST: rate-wise taxable value and CGST/SGST or IGST (already inside the total).
+      for (const [label, value] of gstView.taxRows)
+        totalRows.push([label, money(value)]);
+    } else if (order.taxAmount > 0) {
       // Prices are tax-inclusive (see ARCHITECTURE.md) — this is a breakup
       // of tax already inside the total above, not an additional charge.
       if (TAX_REGIME_PRESETS[branch.taxRegime].splitCgstSgst) {
@@ -273,18 +291,20 @@ export function buildReceiptHtml({
     window.addEventListener('message', function (e) { if (e.data === 'print') window.print(); });
   </script>
   <div class="receipt">
+    ${gstView?.title ? `<p class="center"><strong>${esc(gstView.title)}</strong></p>` : ''}
     <h1>${esc(restaurantName)}</h1>
     <p class="center muted">
-      ${esc(branch.name)}${branch.address ? `<br>${esc(branch.address)}` : ''}
+      ${gstView?.supplier.length ? `${gstView.supplier.map(esc).join('<br>')}<br>` : ''}${esc(branch.name)}${branch.address ? `<br>${esc(branch.address)}` : ''}
       ${branch.phone ? `<br>Ph: ${esc(branch.phone)}` : ''}
-      ${taxIdValue ? `<br>${esc(taxIdLabel)}: ${esc(taxIdValue)}` : ''}
+      ${taxIdValue && !gstView?.supplier.length ? `<br>${esc(taxIdLabel)}: ${esc(taxIdValue)}` : ''}
     </p>
     <hr class="rule">
     <p class="muted">
       ${esc(dateStr)}<br>
-      Order: #${esc(order.orderNumber)} · ${esc(order.type.replace('_', ' '))}
+      ${gstView?.title ? 'Invoice no.' : 'Order:'} #${esc(order.orderNumber)} · ${esc(order.type.replace('_', ' '))}
       ${order.table ? `<br>Table: ${esc(order.table.label)}` : ''}
       ${order.customer ? `<br>Guest: ${esc(order.customer.name)}${order.customer.phone ? ` · ${esc(order.customer.phone)}` : ''}` : ''}
+      ${gstView?.buyer.length ? `<br>${gstView.buyer.map(esc).join('<br>')}` : ''}
       ${order.deliveryAddress ? `<br>Deliver to: ${esc(order.deliveryAddress)}${order.deliveryPincode ? ` · ${esc(order.deliveryPincode)}` : ''}` : ''}
     </p>
     <hr class="rule">
@@ -315,6 +335,7 @@ export function buildReceiptHtml({
         ? `<hr class="rule"><div class="vf"><strong>Scan to pay by ${esc(order.upi.label ?? 'UPI')}</strong>${qrSvg(order.upi.uri, '35mm')}<strong>Amount: ${esc(order.upi.amountText)}</strong>${order.upi.payee ? `<div>${esc(order.upi.payee)}</div>` : ''}</div>`
         : ''
     }
+    ${gstView?.note ? `<hr class="rule"><p class="center muted">${esc(gstView.note)}${gstView.title === 'TAX INVOICE' && !order.isProvisional ? '<br>Authorised signatory' : ''}</p>` : ''}
     <hr class="rule">
     <p class="footer">${
       order.isProvisional

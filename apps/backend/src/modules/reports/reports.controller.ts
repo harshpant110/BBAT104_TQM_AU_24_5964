@@ -17,6 +17,7 @@ import { toCsv } from './csv';
 import { EXPORT_TYPES, isExportFormat } from './export';
 import { renderReportOffloaded as renderReport } from './export-offload';
 import { assertCanViewReport, ReportsService } from './reports.service';
+import { ReportsSummaryService } from './reports-summary.service';
 
 @ApiTags('reports')
 @Controller('v1/reports')
@@ -24,12 +25,28 @@ export class ReportsController {
   constructor(
     private readonly reports: ReportsService,
     private readonly branchAccess: BranchAccessService,
+    private readonly summaries: ReportsSummaryService,
   ) {}
 
   @Auth('reports.access')
   @Get()
   catalog(@CurrentUser() u: SessionUser) {
     return this.reports.catalog(u.permissions);
+  }
+
+  // RestroFlow Reports tabs: summary cards and chart series for one tab, computed from the records.
+  // Declared before ':key' so "summary" is not read as a report key.
+  @Auth('reports.access')
+  @Get('summary/:section')
+  async summary(
+    @CurrentUser() u: SessionUser,
+    @Param('section') section: string,
+    @Query('branchId') branchId: string,
+    @Query('from') from: string,
+    @Query('to') to: string,
+  ) {
+    await this.branchAccess.assertAccess(u.restaurantId, branchId);
+    return this.summaries.summary(section, branchId, from, to, u.permissions);
   }
 
   // Read-only view of one bill for report viewers. Declared before ':key' so "bills" is not read as a report key.

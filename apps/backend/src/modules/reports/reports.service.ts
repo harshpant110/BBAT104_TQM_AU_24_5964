@@ -12,6 +12,7 @@ import { localDate, localMinuteAndDay, zonedRange } from '../../common/time';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import type { CsvValue } from './csv';
+import { GstReportsService } from '../gst/gst-reports.service';
 
 export interface ReportResult {
   key: string;
@@ -24,29 +25,34 @@ export interface ReportResult {
   rowOrderIds?: string[];
 }
 
+// RestroFlow: grouped by the Reports tabs (Sales, Payments, Orders, Inventory, Staff, GST).
+// No report was removed; each key now lives under the tab an owner would look in.
 export const REPORT_CATALOG = [
   { key: 'sales-daily', title: 'Daily sales', group: 'Sales' },
-  { key: 'invoices', title: 'All bills (day book)', group: 'Sales' },
   { key: 'sales-by-item', title: 'Sales by item', group: 'Sales' },
   { key: 'sales-by-category', title: 'Sales by category', group: 'Sales' },
   { key: 'popular-items', title: 'Popular items', group: 'Sales' },
   { key: 'slow-movers', title: 'Slow movers', group: 'Sales' },
-  { key: 'payment-methods', title: 'Payment methods', group: 'Sales' },
   { key: 'discounts', title: 'Discounts & coupons', group: 'Sales' },
+  { key: 'peak-hours', title: 'Peak hours', group: 'Sales' },
+  { key: 'food-cost', title: 'Food cost & margins', group: 'Sales' },
+  { key: 'customers', title: 'Top customers', group: 'Sales' },
+  { key: 'retention', title: 'New vs returning customers', group: 'Sales' },
+  { key: 'invoices', title: 'All bills (day book)', group: 'Payments' },
+  { key: 'payment-methods', title: 'Payment methods', group: 'Payments' },
   // RestroFlow phase 4: voided bills and refunds, each with its reason and who did it.
-  { key: 'voids', title: 'Voided bills', group: 'Sales' },
+  { key: 'refunds', title: 'Refunds', group: 'Payments' },
+  { key: 'outstanding', title: 'Outstanding payments', group: 'Payments' },
+  { key: 'till-shifts', title: 'Till shifts and cash reconciliation', group: 'Payments' },
+  { key: 'orders-by-type', title: 'Orders by type', group: 'Orders' },
   // RestroFlow phase 9 (OWN-020, MGR-046): cancelled bills with value, reason and who.
-  { key: 'cancellations', title: 'Cancelled bills', group: 'Sales' },
-  { key: 'refunds', title: 'Refunds', group: 'Sales' },
-  { key: 'tax', title: 'Tax (GST) summary', group: 'Tax' },
-  { key: 'peak-hours', title: 'Peak hours', group: 'Analytics' },
-  { key: 'food-cost', title: 'Food cost & margins', group: 'Analytics' },
-  { key: 'customers', title: 'Top customers', group: 'Customers' },
-  { key: 'retention', title: 'New vs returning customers', group: 'Customers' },
-  { key: 'staff-sales', title: 'Staff sales', group: 'Staff' },
-  { key: 'table-turnover', title: 'Table turnover', group: 'Operations' },
-  { key: 'reservations', title: 'Reservations', group: 'Operations' },
-  { key: 'delivery', title: 'Deliveries', group: 'Operations' },
+  { key: 'cancellations', title: 'Cancelled bills', group: 'Orders' },
+  { key: 'voids', title: 'Voided bills', group: 'Orders' },
+  { key: 'table-turnover', title: 'Table turnover', group: 'Orders' },
+  { key: 'reservations', title: 'Reservations', group: 'Orders' },
+  { key: 'delivery', title: 'Deliveries', group: 'Orders' },
+  { key: 'stock-levels', title: 'Current stock and low stock', group: 'Inventory' },
+  { key: 'stock-movements', title: 'Stock movements', group: 'Inventory' },
   { key: 'waste', title: 'Waste', group: 'Inventory' },
   {
     key: 'inventory-valuation',
@@ -68,6 +74,11 @@ export const REPORT_CATALOG = [
     title: 'Usage between stock counts (actual vs theoretical)',
     group: 'Inventory',
   },
+  { key: 'attendance', title: 'Attendance', group: 'Staff' },
+  { key: 'staff-sales', title: 'Staff sales', group: 'Staff' },
+  { key: 'tax', title: 'GST summary by rate', group: 'GST' },
+  { key: 'gst-invoices', title: 'GST register (bill by bill)', group: 'GST' },
+  { key: 'gst-hsn', title: 'GST by HSN/SAC', group: 'GST' },
 ] as const;
 
 // Reports that expose revenue / sales totals. They need the dedicated
@@ -96,6 +107,10 @@ export const SALES_REPORT_KEYS: ReadonlySet<string> = new Set([
   'sales-variance',
   // Theoretical side is sales-derived too, so the same gate applies.
   'counts-variance',
+  // RestroFlow reports redesign.
+  'outstanding',
+  'till-shifts',
+  'orders-by-type',
 ]);
 
 const CANCEL_SOURCE_LABEL: Record<string, string> = {
@@ -112,10 +127,14 @@ export const CUSTOMER_REPORT_KEYS: ReadonlySet<string> = new Set([
 
 export const FINANCIAL_REPORT_KEYS: ReadonlySet<string> = new Set([
   'food-cost',
+  // Bill-by-bill and HSN-wise GST are full GST (Owner); the rate summary stays with sales viewers.
+  'gst-invoices',
+  'gst-hsn',
 ]);
 
 export function reportPermission(key: string): string | undefined {
   if (key === 'production-variance') return 'production.report';
+  if (key === 'attendance') return 'attendance.manage';
   // Margins and food cost are financial results (RestroFlow: Owner-level).
   if (FINANCIAL_REPORT_KEYS.has(key)) return 'reports.financial.view';
   if (SALES_REPORT_KEYS.has(key)) return 'dashboard.sales.view';
@@ -158,6 +177,7 @@ export class ReportsService {
     private readonly prisma: PrismaService,
     private readonly time: BranchTimeService,
     private readonly accounting: AccountingService,
+    private readonly gstReports?: GstReportsService,
   ) {}
 
   /** Display names for user ids (staff who voided or approved). */
@@ -820,23 +840,281 @@ export class ReportsService {
       }
 
       case 'tax': {
-        const g = await this.accounting.gstReport(branchId, from, to);
+        const g = await this.gstReports!.summary(branchId, from, to);
         return out(
-          ['Rate %', 'Taxable value', 'Tax', 'Total'],
+          ['Supply', 'Rate %', 'Bills', 'Taxable value', 'CGST', 'SGST', 'IGST', 'Total GST', 'Total'],
+          g.rows.map((r) => [
+            r.label,
+            r.ratePercent,
+            r.bills,
+            r.taxableValue,
+            r.cgst,
+            r.sgst,
+            r.igst,
+            r.tax,
+            r.total,
+          ]),
           [
-            ...g.rows.map((r) => [
-              r.ratePercent,
-              r.taxableValue,
-              r.tax,
-              r.total,
-            ]),
-            [
-              'Total',
-              g.totalTaxable,
-              g.totalTax,
-              round2(g.totalTaxable + g.totalTax),
-            ],
+            'Total',
+            null,
+            g.bills,
+            g.totals.taxableValue,
+            g.totals.cgst,
+            g.totals.sgst,
+            g.totals.igst,
+            g.totals.tax,
+            g.totals.total,
           ],
+        );
+      }
+
+      case 'gst-invoices': {
+        const rows = await this.gstReports!.register(branchId, from, to);
+        const res = out(
+          ['Date', 'Bill no.', 'Document', 'Buyer GSTIN', 'Place of supply', 'Supply', 'Taxable value', 'CGST', 'SGST', 'IGST', 'Total', 'Refunded', 'Status'],
+          rows.map((r) => [
+            r.date,
+            r.invoiceNumber,
+            r.document,
+            r.buyerGstin,
+            r.placeOfSupply,
+            r.supply,
+            r.taxableValue,
+            r.cgst,
+            r.sgst,
+            r.igst,
+            r.total,
+            r.refunded,
+            r.voided ? 'Voided' : 'Paid',
+          ]),
+          [
+            'Total',
+            `${rows.length} bills`,
+            null,
+            null,
+            null,
+            null,
+            sumCol(rows.map((r) => [r.taxableValue]), 0),
+            sumCol(rows.map((r) => [r.cgst]), 0),
+            sumCol(rows.map((r) => [r.sgst]), 0),
+            sumCol(rows.map((r) => [r.igst]), 0),
+            sumCol(rows.map((r) => [r.total]), 0),
+            sumCol(rows.map((r) => [r.refunded]), 0),
+            null,
+          ],
+        );
+        return { ...res, rowOrderIds: rows.map((r) => r.orderId) };
+      }
+
+      case 'gst-hsn': {
+        const rows = await this.gstReports!.hsn(branchId, from, to);
+        return out(
+          ['HSN/SAC', 'Rate %', 'Quantity', 'Taxable value', 'CGST', 'SGST', 'IGST', 'Total GST', 'Total'],
+          rows.map((r) => [r.hsnSac, r.ratePercent, r.quantity, r.taxableValue, r.cgst, r.sgst, r.igst, r.tax, r.total]),
+        );
+      }
+
+      case 'outstanding': {
+        const orders = await this.prisma.order.findMany({
+          where: { branchId, status: { in: ['OPEN', 'BILLED'] }, createdAt: { lt: range.lt } },
+          select: {
+            id: true,
+            orderNumber: true,
+            type: true,
+            createdAt: true,
+            billRequestedAt: true,
+            totalAmount: true,
+            table: { select: { number: true, name: true } },
+            payments: { select: { amount: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        });
+        const rows = orders
+          .map((o) => {
+            const paid = round2(o.payments.reduce((a, p) => a + Number(p.amount), 0));
+            return { o, paid, due: round2(Number(o.totalAmount) - paid) };
+          })
+          .filter((r) => r.due > 0);
+        const res = out(
+          ['Date', 'Bill no.', 'Type', 'Table', 'Bill asked for', 'Total', 'Paid', 'Balance due'],
+          rows.map(({ o, paid, due }) => [
+            localDate(o.createdAt, tz),
+            o.orderNumber,
+            o.type,
+            o.table ? (o.table.name ?? `#${o.table.number}`) : null,
+            o.billRequestedAt ? 'Yes' : 'No',
+            round2(Number(o.totalAmount)),
+            paid,
+            due,
+          ]),
+          [
+            'Total',
+            `${rows.length} bills`,
+            null,
+            null,
+            null,
+            sumCol(rows.map((r) => [Number(r.o.totalAmount)]), 0),
+            sumCol(rows.map((r) => [r.paid]), 0),
+            sumCol(rows.map((r) => [r.due]), 0),
+          ],
+        );
+        return { ...res, rowOrderIds: rows.map((r) => r.o.id) };
+      }
+
+      case 'till-shifts': {
+        const shifts = await this.prisma.cashierShift.findMany({
+          where: { branchId, openedAt: range },
+          select: {
+            openedAt: true,
+            closedAt: true,
+            status: true,
+            openingFloat: true,
+            cashier: { select: { name: true } },
+            submissions: {
+              orderBy: { attempt: 'desc' },
+              take: 1,
+              select: { expectedCash: true, countedCash: true, variance: true, decidedById: true },
+            },
+          },
+          orderBy: { openedAt: 'asc' },
+        });
+        const names = await this.userNames(
+          shifts.map((s) => s.submissions[0]?.decidedById ?? ''),
+        );
+        const rows: CsvValue[][] = shifts.map((s) => {
+          const sub = s.submissions[0];
+          const { minute } = localMinuteAndDay(s.openedAt, tz);
+          return [
+            localDate(s.openedAt, tz),
+            `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`,
+            s.cashier.name,
+            s.status,
+            round2(Number(s.openingFloat)),
+            sub ? round2(Number(sub.expectedCash)) : null,
+            sub ? round2(Number(sub.countedCash)) : null,
+            sub ? round2(Number(sub.variance)) : null,
+            sub?.decidedById ? (names.get(sub.decidedById) ?? null) : null,
+          ];
+        });
+        return out(
+          ['Date', 'Opened', 'Cashier', 'Status', 'Opening float', 'Expected cash', 'Counted cash', 'Difference', 'Decided by'],
+          rows,
+          ['Total', `${rows.length} shifts`, null, null, null, sumCol(rows, 5), sumCol(rows, 6), sumCol(rows, 7), null],
+        );
+      }
+
+      case 'orders-by-type': {
+        const orders = await this.prisma.order.findMany({
+          where: { branchId, createdAt: range },
+          select: { type: true, status: true, totalAmount: true, tipAmount: true, voidedAt: true },
+        });
+        const by = new Map<string, { n: number; paid: number; cancelled: number; open: number; sales: number }>();
+        for (const o of orders) {
+          const r = by.get(o.type) ?? { n: 0, paid: 0, cancelled: 0, open: 0, sales: 0 };
+          r.n++;
+          if (o.status === 'PAID') {
+            r.paid++;
+            r.sales += Number(o.totalAmount) - Number(o.tipAmount);
+          } else if (o.status === 'CANCELLED') r.cancelled++;
+          else r.open++;
+          by.set(o.type, r);
+        }
+        const rows: CsvValue[][] = [...by.entries()]
+          .sort((a, b) => b[1].n - a[1].n)
+          .map(([type, r]) => [type, r.n, r.paid, r.cancelled, r.open, round2(r.sales), r.paid ? round2(r.sales / r.paid) : 0]);
+        return out(
+          ['Type', 'Orders', 'Completed', 'Cancelled', 'Open', 'Sales', 'Average bill'],
+          rows,
+          ['Total', sumCol(rows, 1), sumCol(rows, 2), sumCol(rows, 3), sumCol(rows, 4), sumCol(rows, 5), null],
+        );
+      }
+
+      case 'stock-levels': {
+        const items = await this.prisma.ingredient.findMany({
+          where: { branchId, isActive: true },
+          select: { name: true, unit: true, category: true, currentStock: true, reorderLevel: true, parLevel: true, costPerUnit: true },
+          orderBy: { name: 'asc' },
+        });
+        const rows: CsvValue[][] = items.map((i) => {
+          const qty = Number(i.currentStock);
+          const reorder = Number(i.reorderLevel);
+          return [
+            i.name,
+            i.category,
+            i.unit,
+            round2(qty),
+            round2(reorder),
+            i.parLevel == null ? null : round2(Number(i.parLevel)),
+            reorder > 0 && qty <= reorder ? 'Low' : 'OK',
+            round2(Number(i.costPerUnit)),
+            round2(Math.max(0, qty) * Number(i.costPerUnit)),
+          ];
+        });
+        return out(
+          ['Item', 'Category', 'Unit', 'In stock', 'Reorder level', 'Par level', 'Status', 'Average cost', 'Stock value'],
+          rows.sort((a, b) => (a[6] === b[6] ? 0 : a[6] === 'Low' ? -1 : 1)),
+          ['Total', null, null, null, null, null, `${rows.filter((r) => r[6] === 'Low').length} low`, null, sumCol(rows, 8)],
+        );
+      }
+
+      case 'stock-movements': {
+        const moves = await this.prisma.stockMovement.findMany({
+          where: { branchId, createdAt: range },
+          select: {
+            createdAt: true,
+            type: true,
+            quantity: true,
+            note: true,
+            orderId: true,
+            ingredient: { select: { name: true, unit: true, costPerUnit: true } },
+            createdBy: { select: { name: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+          take: INVOICE_ROW_CAP,
+        });
+        const rows: CsvValue[][] = moves.map((m) => [
+          localDate(m.createdAt, tz),
+          m.ingredient.name,
+          m.type,
+          round2(Number(m.quantity)),
+          m.ingredient.unit,
+          round2(Number(m.quantity) * Number(m.ingredient.costPerUnit)),
+          m.orderId ? 'Sale' : (m.note ?? null),
+          m.createdBy.name,
+        ]);
+        return out(['Date', 'Item', 'Type', 'Quantity', 'Unit', 'Value', 'Reference', 'By'], rows);
+      }
+
+      case 'attendance': {
+        const att = await this.prisma.attendance.findMany({
+          where: { branchId, clockInAt: range },
+          select: {
+            clockInAt: true,
+            clockOutAt: true,
+            breakMinutes: true,
+            user: { select: { name: true, role: { select: { label: true, name: true } } } },
+          },
+          orderBy: { clockInAt: 'asc' },
+        });
+        const clock = (d: Date) => {
+          const { minute } = localMinuteAndDay(d, tz);
+          return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+        };
+        const rows: CsvValue[][] = att.map((a) => [
+          localDate(a.clockInAt, tz),
+          a.user.name,
+          a.user.role.label ?? a.user.role.name,
+          clock(a.clockInAt),
+          a.clockOutAt ? clock(a.clockOutAt) : 'On duty',
+          a.breakMinutes,
+          a.clockOutAt
+            ? round2((a.clockOutAt.getTime() - a.clockInAt.getTime()) / 3_600_000 - a.breakMinutes / 60)
+            : null,
+        ]);
+        return out(
+          ['Date', 'Staff', 'Role', 'Clock in', 'Clock out', 'Break (min)', 'Hours'],
+          rows,
+          ['Total', `${new Set(att.map((a) => a.user.name)).size} people`, null, null, null, null, sumCol(rows, 6)],
         );
       }
 

@@ -37,6 +37,7 @@ import { CustomersModule } from './modules/customers/customers.module';
 import { GiftCardsModule } from './modules/gift-cards/gift-cards.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { GstModule } from './modules/gst/gst.module';
 import { RestaurantProfileModule } from './modules/restaurant-profile/restaurant-profile.module';
 import { InternalFilesModule } from './modules/internal-files/internal-files.module';
 import { SyncModule } from './sync/sync.module';
@@ -96,6 +97,7 @@ import { AllergensModule } from './modules/allergens/allergens.module';
     GiftCardsModule,
     InventoryModule,
     SettingsModule,
+    GstModule,
     RestaurantProfileModule,
     InternalFilesModule,
     SyncModule,
