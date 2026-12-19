@@ -50,6 +50,8 @@ export interface MenuItem {
   weightPricePerKg: string | null;
   defaultCourseId: string | null;
   taxRatePercent: string;
+  hsnSacCode?: string | null;
+  gstTreatment?: "TAXABLE" | "EXEMPT" | "NIL_RATED" | "NON_GST";
   isVeg: boolean;
   isActive: boolean;
   pausedUntil?: string | null;

@@ -1,5 +1,7 @@
 "use client";
 
+import type { GstTreatment } from "@nodedr-restaurant/types";
+import { GstItemFields } from "@/components/menu/gst-item-fields";
 import { useI18n } from "@/lib/i18n/context";
 import { ImagePlus, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -55,6 +57,8 @@ export function AddItemDialog({
   const [soldByWeight, setSoldByWeight] = useState(false);
   const [weightPricePerKg, setWeightPricePerKg] = useState("");
   const [taxRatePercent, setTaxRatePercent] = useState("5");
+  const [hsnSacCode, setHsnSacCode] = useState("996331");
+  const [gstTreatment, setGstTreatment] = useState<GstTreatment>("TAXABLE" as GstTreatment);
   const [isVeg, setIsVeg] = useState(true);
   const [optionDrafts, setOptionDrafts] = useState<GroupDraft[]>([]);
   const [savingOptions, setSavingOptions] = useState(false);
@@ -139,6 +143,8 @@ export function AddItemDialog({
         soldByWeight,
         weightPricePerKg: soldByWeight ? Number(weightPricePerKg) : undefined,
         taxRatePercent: Number(taxRatePercent),
+          hsnSacCode: hsnSacCode.trim() || null,
+          gstTreatment,
         isVeg,
         isVegan: false,
         isJain: false,
@@ -296,6 +302,14 @@ export function AddItemDialog({
                 />
               </div>
             </div>
+
+            <GstItemFields
+              idPrefix="add"
+              hsnSacCode={hsnSacCode}
+              onHsnSacCode={setHsnSacCode}
+              gstTreatment={gstTreatment}
+              onGstTreatment={setGstTreatment}
+            />
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="add-half">{t("Half portion price (optional)")}</Label>

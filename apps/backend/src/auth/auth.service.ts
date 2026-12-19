@@ -74,7 +74,19 @@ export class AuthService {
     role: { name: string; permissions: { permission: { key: string } }[] };
     permissionOverrides?: PermissionSource['permissionOverrides'];
     emergencyAccessGrants?: PermissionSource['emergencyAccessGrants'];
+    mustChangePassword?: boolean;
   }): SessionUser {
+    if (user.mustChangePassword)
+      return {
+        id: user.id,
+        restaurantId: user.restaurantId,
+        name: user.name,
+        roleId: user.roleId,
+        roleName: user.role.name,
+        permissions: [],
+        emergencyAccess: null,
+        mustChangePassword: true,
+      };
     return {
       id: user.id,
       restaurantId: user.restaurantId,
@@ -175,7 +187,11 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(newPassword, 12);
     const updated = await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash, sessionsValidFrom: new Date() },
+      data: {
+        passwordHash,
+        sessionsValidFrom: new Date(),
+        mustChangePassword: false,
+      },
       include: permissionInclude,
     });
     await this.audit.record({

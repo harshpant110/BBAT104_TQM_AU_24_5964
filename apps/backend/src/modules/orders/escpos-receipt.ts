@@ -23,6 +23,8 @@ import {
   resolveProfile,
   type PrinterProfile,
 } from './escpos/encoder';
+import { receiptGstView, type ReceiptGst } from '../gst/gst.receipt';
+import type { GstTreatment } from '@nodedr-restaurant/types';
 
 export { resolveProfile, type PrinterProfile } from './escpos/encoder';
 
@@ -70,6 +72,8 @@ export interface EscposReceiptOrder {
   loyaltyPointsRedeemed: number;
   loyaltyDiscountAmount: number;
   totalAmount: number;
+  /** RestroFlow GST (null = receipt as before). */
+  gst?: ReceiptGst | null;
   /** Discount as a percentage of the subtotal, printed next to the amount. */
   discountPercent?: number;
   /** A bill handed over before payment: no "paid in full" wording. */
@@ -83,6 +87,9 @@ export interface EscposReceiptOrder {
     unitPriceSnapshot: number;
     lineTotal: number;
     taxRateSnapshot: number;
+    hsnSacSnapshot?: string | null;
+    gstTreatmentSnapshot?: GstTreatment | null;
+    discountAmount?: number;
     weightGrams?: number | null;
     weightPricePerKgSnapshot?: number | null;
     grossWeightGrams?: number | null;
@@ -211,7 +218,10 @@ export function buildReceiptEscPosJob({
         `-${money(order.discountAmount)}`,
       );
     }
-    if (order.taxAmount > 0) w.row(taxLabel, money(order.taxAmount));
+    const gstExcl = receiptGstView(order.gst, order.items, order.discountAmount);
+    if (gstExcl) {
+      for (const [label, value] of gstExcl.taxRows) w.row(label, money(value));
+    } else if (order.taxAmount > 0) w.row(taxLabel, money(order.taxAmount));
   } else {
     w.row('Subtotal', money(order.subtotal));
     if (order.discountAmount > 0) {
@@ -220,7 +230,15 @@ export function buildReceiptEscPosJob({
         `-${money(order.discountAmount)}`,
       );
     }
-    if (order.taxAmount > 0) {
+    const gstView = receiptGstView(
+      order.gst,
+      order.items,
+      order.discountAmount,
+    );
+    if (gstView) {
+      for (const [label, value] of gstView.taxRows) w.row(label, money(value));
+      if (gstView.note) w.row(gstView.note, '');
+    } else if (order.taxAmount > 0) {
       // Prices are tax-inclusive - this is a breakup of tax already inside
       // the total above, not an additional charge (see ARCHITECTURE.md).
       if (TAX_REGIME_PRESETS[branch.taxRegime].splitCgstSgst) {

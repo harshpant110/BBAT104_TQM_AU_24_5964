@@ -56,9 +56,11 @@ data, both migrate cleanly. The data was unchanged after the upgrade.
 
 ## Roles and what they can do
 
-Access is checked on the server by permission, not by role name. The Owner can
-adjust role permissions in Settings → Roles. Some locked permissions cannot be
-removed.
+RestroFlow has six staff roles: Owner, Manager, Cashier, Waiter, Chef and
+Kitchen staff. Access is checked on the server by permission, not by role name.
+The Owner can adjust a role's permissions in Settings → People → Roles &
+permissions; no new role can be created and role names are fixed. Some locked
+permissions cannot be removed. The Owner does not clock in or request leave.
 
 | Role | Main screens | Can | Cannot |
 |---|---|---|---|
@@ -66,15 +68,20 @@ removed.
 | **Manager** | Manager workspace, POS, Orders, Tables, Menu, Inventory, KDS, Reservations, Reports | Run the floor, approval queue (discounts above limit, cancel after KOT), change the waiter on a table or order, refunds, day closing, approve till counts, menu, stock, operational reports | P&L, payroll, roles, critical settings, create Owner or Manager accounts |
 | **Cashier** | Cashier workspace, POS, bill-request queue | Billing, cash, UPI, card, split and part payments, item and bill discounts within a personal limit, ask for approval above it, refunds, open and count own till, settlement summary and CSV, print or save bill as PDF | Approve own till count, change policies, inventory, kitchen |
 | **Waiter** | Waiter workspace, POS, Tables | Own and assigned tables, create and edit orders, guest count, notes and modifiers, send KOT, follow kitchen progress, mark served, ask for the bill, ask a manager to cancel | Take payments, give discounts, see other waiters' orders, reports, prices or tax settings |
-| **Kitchen** | Kitchen display, Kitchen workspace | Accept, start, ready and serve tickets, hold, priority, mark dishes unavailable, waste | See prices, customer phone, bills, payments, reports or payroll |
+| **Chef** | Kitchen display, Kitchen workspace, Allergen management | Everything Kitchen staff do, plus keep allergen declarations of dishes and recipes up to date (drafts are never marked verified automatically) | See prices, customer phone, bills, payments, reports or payroll; verify allergen declarations |
+| **Kitchen staff** | Kitchen display, Kitchen workspace | Accept, start, ready and serve tickets, hold, priority, mark dishes unavailable, waste | See prices, customer phone, bills, payments, reports or payroll |
 
 Guests (no account) use the public website, QR table ordering, takeaway
 ordering and tracking, booking, and signed links to manage a booking, cancel a
 waiting takeaway order or print its receipt.
 
-Retired upstream roles (Administrator, Chef, Bartender, Accountant, Inventory
-manager, Delivery) cannot be given to anyone. Existing accounts on them move to
-the matching role automatically.
+Retired upstream roles (Administrator, Bartender, Accountant, Inventory
+manager, Stock journal manager, Delivery staff) cannot be given to anyone.
+Existing accounts on them move to the matching role automatically
+(Administrator, Inventory and Stock journal manager to Manager, Accountant to
+Cashier, Bartender to Kitchen staff). Delivery staff accounts stay on their
+retired role and are listed under Settings → People → Roles & permissions so
+the Owner can move them. Details: [roles-and-settings.md](roles-and-settings.md).
 
 ## Main workflows
 

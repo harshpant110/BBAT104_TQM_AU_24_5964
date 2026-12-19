@@ -57,7 +57,18 @@ import {
   settlePayments,
   type Bill,
 } from './settlement';
-import type { SplitOrderDto, TaxMode } from '@nodedr-restaurant/types';
+import type {
+  GstTreatment,
+  OrderGstDetailsDto,
+  SplitOrderDto,
+  TaxMode,
+} from '@nodedr-restaurant/types';
+import {
+  effectiveItemTaxRate,
+  gstChargeable,
+  gstInvoiceTypeFor,
+  supplyTypeFor,
+} from '../gst/gst.calc';
 import {
   adjustOnlinePrice,
   type OnlinePriceAdjust,
@@ -162,6 +173,30 @@ export function orderVisibilityScope(
       },
     ],
   };
+}
+
+/** Branch fields the GST rules read (see modules/gst/gst.calc.ts). */
+export const GST_BRANCH_SELECT = {
+  taxRegime: true,
+  gstRegistrationStatus: true,
+  gstRegistrationType: true,
+  gstEffectiveDate: true,
+  gstNumber: true,
+  gstStateCode: true,
+} as const;
+
+/** The item as priced on a new bill line: only taxable items, and only when GST is collected, keep their rate. */
+function withGstRate<
+  T extends { taxRatePercent: Prisma.Decimal; gstTreatment: GstTreatment },
+>(item: T, gstCharged: boolean): T {
+  const rate = effectiveItemTaxRate(
+    Number(item.taxRatePercent),
+    item.gstTreatment,
+    gstCharged,
+  );
+  return rate === Number(item.taxRatePercent)
+    ? item
+    : { ...item, taxRatePercent: new Prisma.Decimal(rate) };
 }
 
 @Injectable()
@@ -282,6 +317,77 @@ export class OrdersService {
     });
     this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
     return { id: orderId, waiterId };
+  }
+
+  /**
+   * RestroFlow GST: buyer GSTIN and place of supply for a B2B tax invoice. Only on a
+   * bill issued as a tax invoice and before it is paid. A place of supply in another
+   * state turns CGST + SGST into IGST; the tax amount itself does not change.
+   */
+  async setGstDetails(
+    branchId: string,
+    orderId: string,
+    actorId: string,
+    dto: OrderGstDetailsDto,
+  ) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, branchId },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        gstInvoiceType: true,
+        supplierStateCode: true,
+        placeOfSupplyStateCode: true,
+        customerGstin: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.gstInvoiceType !== 'TAX_INVOICE')
+      throw new BadRequestException(
+        'GST details can only be added to a bill issued as a tax invoice',
+      );
+    if (order.status === 'PAID' || order.status === 'CANCELLED')
+      throw new BadRequestException(
+        'GST details cannot be changed after the bill is closed',
+      );
+    const placeOfSupplyStateCode =
+      dto.placeOfSupplyStateCode === undefined
+        ? order.placeOfSupplyStateCode
+        : (dto.placeOfSupplyStateCode ?? order.supplierStateCode);
+    const data = {
+      ...(dto.customerGstin !== undefined
+        ? { customerGstin: dto.customerGstin }
+        : {}),
+      ...(dto.customerGstName !== undefined
+        ? { customerGstName: dto.customerGstName }
+        : {}),
+      placeOfSupplyStateCode,
+      gstSupplyType: supplyTypeFor(
+        order.supplierStateCode,
+        placeOfSupplyStateCode,
+      ),
+    };
+    const updated = await this.prisma.order.update({
+      where: { id: orderId },
+      data,
+      select: {
+        id: true,
+        customerGstin: true,
+        customerGstName: true,
+        placeOfSupplyStateCode: true,
+        gstSupplyType: true,
+      },
+    });
+    await this.audit.record({
+      userId: actorId,
+      action: 'order.gst_details_set',
+      entity: 'Order',
+      entityId: orderId,
+      metadata: { orderNumber: order.orderNumber, ...data },
+    });
+    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    return updated;
   }
 
   async getOrder(branchId: string, id: string) {
@@ -428,10 +534,15 @@ export class OrdersService {
         serviceChargePercent: true,
         serviceChargeFlat: true,
         restaurant: { select: { currency: true } },
+        ...GST_BRANCH_SELECT,
       },
     });
     if (!branch) throw new NotFoundException('Branch not found');
     const { taxMode } = branch;
+    // RestroFlow GST: decided once, when the order is created.
+    const gstAt = options.historical?.createdAt ?? new Date();
+    const gstCharged = gstChargeable(branch, gstAt);
+    const gstInvoiceType = gstInvoiceTypeFor(branch, gstAt);
     const currency = branch.restaurant.currency;
     // Online orders wait for staff approval unless this branch auto-confirms them.
     let acceptance: 'NOT_REQUIRED' | 'PENDING' | 'ACCEPTED' = 'NOT_REQUIRED';
@@ -444,9 +555,11 @@ export class OrdersService {
     const menuItemIds = [...new Set(dto.items.map((i) => i.menuItemId))];
     if (channel === 'ONLINE')
       await this.assertOrderableOnWebsite(branchId, menuItemIds);
-    const menuItems = await this.prisma.menuItem.findMany({
-      where: { id: { in: menuItemIds }, branchId, isActive: true },
-    });
+    const menuItems = (
+      await this.prisma.menuItem.findMany({
+        where: { id: { in: menuItemIds }, branchId, isActive: true },
+      })
+    ).map((m) => withGstRate(m, gstCharged));
     if (menuItems.length !== menuItemIds.length) {
       throw new BadRequestException(
         'One or more menu items are invalid for this branch',
@@ -687,6 +800,11 @@ export class OrdersService {
           externalOrderId: options.externalOrderId,
           externalCustomerRef: options.externalCustomerRef,
           createdById: userId,
+          gstInvoiceType,
+          supplierGstin: gstInvoiceType ? branch.gstNumber : null,
+          supplierStateCode: gstInvoiceType ? branch.gstStateCode : null,
+          placeOfSupplyStateCode: gstInvoiceType ? branch.gstStateCode : null,
+          gstSupplyType: gstInvoiceType ? 'INTRA_STATE' : null,
           subtotal: totals.subtotal,
           taxAmount: totals.taxAmount,
           discountAmount: 0,
@@ -715,6 +833,8 @@ export class OrdersService {
               nameSnapshot: line.menuItem.name,
               unitPriceSnapshot: line.menuItem.price,
               taxRateSnapshot: line.menuItem.taxRatePercent,
+              hsnSacSnapshot: line.menuItem.hsnSacCode,
+              gstTreatmentSnapshot: line.menuItem.gstTreatment,
               recipeVersion: line.menuItem.recipeVersion,
               weightGrams: line.weighted?.weightGrams ?? null,
               weightPricePerKgSnapshot: line.weighted?.weightPricePerKg ?? null,
@@ -903,9 +1023,17 @@ export class OrdersService {
     const menuItemIds = [...new Set(items.map((i) => i.menuItemId))];
     if (options.websiteOnly)
       await this.assertOrderableOnWebsite(branchId, menuItemIds);
-    const menuItems = await this.prisma.menuItem.findMany({
-      where: { id: { in: menuItemIds }, branchId, isActive: true },
+    const gstBranch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: GST_BRANCH_SELECT,
     });
+    // Lines added later follow the GST rule in force when the order was opened.
+    const gstCharged = !gstBranch || gstChargeable(gstBranch, order.createdAt);
+    const menuItems = (
+      await this.prisma.menuItem.findMany({
+        where: { id: { in: menuItemIds }, branchId, isActive: true },
+      })
+    ).map((m) => withGstRate(m, gstCharged));
     if (menuItems.length !== menuItemIds.length) {
       throw new BadRequestException(
         'One or more menu items are invalid for this branch',
@@ -955,6 +1083,8 @@ export class OrdersService {
               nameSnapshot: line.menuItem.name,
               unitPriceSnapshot: line.menuItem.price,
               taxRateSnapshot: line.menuItem.taxRatePercent,
+              hsnSacSnapshot: line.menuItem.hsnSacCode,
+              gstTreatmentSnapshot: line.menuItem.gstTreatment,
               recipeVersion: line.menuItem.recipeVersion,
               weightGrams: line.weighted?.weightGrams ?? null,
               weightPricePerKgSnapshot: line.weighted?.weightPricePerKg ?? null,
@@ -2008,6 +2138,8 @@ export class OrdersService {
             nameSnapshot: item.nameSnapshot,
             unitPriceSnapshot: item.unitPriceSnapshot,
             taxRateSnapshot: item.taxRateSnapshot,
+            hsnSacSnapshot: item.hsnSacSnapshot,
+            gstTreatmentSnapshot: item.gstTreatmentSnapshot,
             recipeVersion: item.recipeVersion,
             weightGrams: item.weightGrams,
             weightPricePerKgSnapshot: item.weightPricePerKgSnapshot,
@@ -3939,6 +4071,13 @@ export class OrdersService {
           serviceChargePercentSnapshot: order.serviceChargePercentSnapshot,
           serviceChargeFlatSnapshot: order.serviceChargeFlatSnapshot,
           totalAmount: 0,
+          gstInvoiceType: order.gstInvoiceType,
+          supplierGstin: order.supplierGstin,
+          supplierStateCode: order.supplierStateCode,
+          placeOfSupplyStateCode: order.placeOfSupplyStateCode,
+          gstSupplyType: order.gstSupplyType,
+          customerGstin: order.customerGstin,
+          customerGstName: order.customerGstName,
         },
       });
 
@@ -3965,6 +4104,8 @@ export class OrdersService {
             nameSnapshot: item.nameSnapshot,
             unitPriceSnapshot: item.unitPriceSnapshot,
             taxRateSnapshot: item.taxRateSnapshot,
+            hsnSacSnapshot: item.hsnSacSnapshot,
+            gstTreatmentSnapshot: item.gstTreatmentSnapshot,
             recipeVersion: item.recipeVersion,
             weightGrams: item.weightGrams,
             weightPricePerKgSnapshot: item.weightPricePerKgSnapshot,
@@ -4310,6 +4451,8 @@ export class OrdersService {
         // names are printed under the item, so they are not double-counted.
         price: unitPriceInclusive,
         taxRatePercent,
+        hsnSacCode: menuItem.hsnSacCode ?? null,
+        gstTreatment: menuItem.gstTreatment ?? 'TAXABLE',
         // Active recipe version for this item's stock ingredient, looked up
         // once per order (batched); null when there is none.
         recipeVersion: menuItem.stockIngredientId

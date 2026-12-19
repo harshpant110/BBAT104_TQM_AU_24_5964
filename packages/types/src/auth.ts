@@ -55,6 +55,8 @@ export const sessionUserSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** Temporary password: no permissions until the person changes it (RestroFlow). */
+  mustChangePassword: z.boolean().optional(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 

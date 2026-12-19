@@ -40,6 +40,34 @@ enum TaxMode {
   EXCLUSIVE
 }
 
+// RestroFlow GST (India). See packages/types/src/gst.ts and docs/RESTROFLOW_GST.md.
+enum GstRegistrationStatus {
+  REGISTERED
+  UNREGISTERED
+}
+
+enum GstRegistrationType {
+  REGULAR
+  COMPOSITION
+}
+
+enum GstTreatment {
+  TAXABLE
+  EXEMPT
+  NIL_RATED
+  NON_GST
+}
+
+enum GstSupplyType {
+  INTRA_STATE
+  INTER_STATE
+}
+
+enum GstInvoiceType {
+  TAX_INVOICE
+  BILL_OF_SUPPLY
+}
+
 enum TicketMode {
   KDS
   BILL_ONLY
@@ -197,6 +225,21 @@ model Branch {
   taxMode   TaxMode   @default(INCLUSIVE)
   taxLabel  String?
   taxId     String?
+
+  // RestroFlow GST registration (Settings > Finance > Tax & GST). The GSTIN is
+  // gstNumber. Null status = never set: tax is charged from the item rates as
+  // before. UNREGISTERED, COMPOSITION or a date before gstEffectiveDate = no
+  // GST is collected on new bills.
+  gstRegistrationStatus    GstRegistrationStatus?
+  gstRegistrationType      GstRegistrationType?
+  gstLegalName             String?
+  gstTradeName             String?
+  gstAddress               String?
+  gstStateCode             String?
+  gstEffectiveDate         DateTime?              @db.Date
+  gstDefaultSacCode        String?
+  // Registration certificate, kept as a file of an Operations document.
+  gstCertificateDocumentId String?
 
   // Optional service charge added to every bill at this branch: a
   // percentage of the discounted subtotal plus a flat amount. Snapshotted
@@ -421,6 +464,8 @@ model User {
   twoFactorRecoveryHashes String[]  @default([]) // bcrypt hashes of unused one-time recovery codes
   // Sessions issued at or before this moment are dead (set when an admin changes the password).
   sessionsValidFrom       DateTime?
+  // RestroFlow: a temporary password was issued; every permission is withheld until the person sets their own.
+  mustChangePassword      Boolean   @default(false)
   twoFactorLastStep       Int? // last accepted TOTP step: a code works once
 
   // Delivery rider app: on duty, and the last position the rider's phone reported.
@@ -1538,9 +1583,12 @@ model MenuItem {
   description String?
   imageUrl    String?
 
-  price          Decimal  @db.Decimal(12, 2) // tax-inclusive selling price (see nodedr-pos GST lesson in ARCHITECTURE.md)
-  taxRatePercent Decimal  @default(0) @db.Decimal(5, 2)
-  costPrice      Decimal? @db.Decimal(12, 2)
+  price          Decimal      @db.Decimal(12, 2) // tax-inclusive selling price (see nodedr-pos GST lesson in ARCHITECTURE.md)
+  taxRatePercent Decimal      @default(0) @db.Decimal(5, 2)
+  // RestroFlow GST: HSN/SAC code and treatment (only TAXABLE items carry their rate onto a bill).
+  hsnSacCode     String?
+  gstTreatment   GstTreatment @default(TAXABLE)
+  costPrice      Decimal?     @db.Decimal(12, 2)
 
   prepTimeMinutes Int?
   calories        Int?
@@ -1982,6 +2030,16 @@ model Order {
   couponCode    String?
   promotionName String?
 
+  // RestroFlow GST, fixed when the order is created (null = plain bill, as before).
+  gstInvoiceType         GstInvoiceType?
+  supplierGstin          String?
+  supplierStateCode      String?
+  placeOfSupplyStateCode String?
+  gstSupplyType          GstSupplyType?
+  // B2B: the buyer's GSTIN and registered name, when they ask for a tax invoice in their name.
+  customerGstin          String?
+  customerGstName        String?
+
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   billedAt  DateTime?
@@ -2022,9 +2080,12 @@ model OrderItem {
 
   // Snapshotted at order time so later menu edits never rewrite history
   // (same discipline as nodedr-pos snapshotting name/taxRate/unit onto InvoiceItem).
-  nameSnapshot      String
-  unitPriceSnapshot Decimal @db.Decimal(12, 2)
-  taxRateSnapshot   Decimal @db.Decimal(5, 2)
+  nameSnapshot         String
+  unitPriceSnapshot    Decimal       @db.Decimal(12, 2)
+  taxRateSnapshot      Decimal       @db.Decimal(5, 2)
+  // RestroFlow GST snapshots (null on lines from before GST management).
+  hsnSacSnapshot       String?
+  gstTreatmentSnapshot GstTreatment?
 
   quantity       Int           @default(1)
   lineTotal      Decimal       @db.Decimal(12, 2)

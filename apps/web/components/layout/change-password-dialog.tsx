@@ -12,7 +12,16 @@ import { api, ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
 /** RestroFlow: every staff member changes their own password. Other sessions of the account are signed out. */
-export function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function ChangePasswordDialog({
+  open,
+  onOpenChange,
+  required = false,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  /** A temporary password: the dialog cannot be dismissed until it is changed. */
+  required?: boolean;
+}) {
   const { t } = useI18n();
   const qc = useQueryClient();
   const [current, setCurrent] = useState("");
@@ -39,6 +48,8 @@ export function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; on
         newPassword: next,
       });
       qc.setQueryData(["auth", "me"], data);
+      // Everything loaded under the temporary password was refused: load it again with the real permissions.
+      if (required) void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       toast.success(t("Password changed. Your other devices were signed out."));
       reset();
       onOpenChange(false);
@@ -53,14 +64,20 @@ export function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; on
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (required && !o) return;
         onOpenChange(o);
         if (!o) reset();
       }}
     >
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md" showCloseButton={!required}>
         <DialogHeader>
           <DialogTitle>{t("Change password")}</DialogTitle>
         </DialogHeader>
+        {required && (
+          <p className="text-sm text-muted-foreground">
+            {t("You signed in with a temporary password. Choose your own password to start using RestroFlow.")}
+          </p>
+        )}
         <form
           className="flex flex-col gap-4 text-sm"
           onSubmit={(e) => {
@@ -86,9 +103,11 @@ export function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; on
             </p>
           )}
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {t("Cancel")}
-            </Button>
+            {!required && (
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                {t("Cancel")}
+              </Button>
+            )}
             <Button type="submit" disabled={!current || !next || !confirm || busy}>
               {t("Change password")}
             </Button>

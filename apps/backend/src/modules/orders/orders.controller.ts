@@ -43,6 +43,8 @@ import {
   type UpdateOrderItemDto,
   type SessionUser,
   permissionSatisfied,
+  orderGstDetailsSchema,
+  type OrderGstDetailsDto,
 } from '@nodedr-restaurant/types';
 import { AuditAction } from '../../audit/audit-action';
 import { BillHandoffService } from './bill-handoff.service';
@@ -180,6 +182,18 @@ function toEscposOrder(
     loyaltyPointsRedeemed: order.loyaltyPointsRedeemed,
     loyaltyDiscountAmount: Number(order.loyaltyDiscountAmount),
     totalAmount: Number(order.totalAmount),
+    gst: {
+      invoiceType: order.gstInvoiceType,
+      registrationStatus: order.branch.gstRegistrationStatus,
+      supplierGstin: order.supplierGstin,
+      supplierStateCode: order.supplierStateCode,
+      placeOfSupplyStateCode: order.placeOfSupplyStateCode,
+      supplyType: order.gstSupplyType,
+      customerGstin: order.customerGstin,
+      customerGstName: order.customerGstName,
+      legalName: order.branch.gstLegalName,
+      tradeName: order.branch.gstTradeName,
+    },
     ...overrides,
     items: order.items.map((item) => ({
       nameSnapshot: item.nameSnapshot,
@@ -187,6 +201,9 @@ function toEscposOrder(
       unitPriceSnapshot: Number(item.unitPriceSnapshot),
       lineTotal: Number(item.lineTotal),
       taxRateSnapshot: Number(item.taxRateSnapshot),
+      hsnSacSnapshot: item.hsnSacSnapshot,
+      gstTreatmentSnapshot: item.gstTreatmentSnapshot,
+      discountAmount: Number(item.discountAmount ?? 0),
       weightGrams: item.weightGrams ?? null,
       weightPricePerKgSnapshot: item.weightPricePerKgSnapshot
         ? Number(item.weightPricePerKgSnapshot)
@@ -489,6 +506,20 @@ export class OrdersController {
       body.reason,
       user.id,
     );
+  }
+
+  // RestroFlow GST: buyer GSTIN and place of supply on a B2B tax invoice (billing staff).
+  @Auth('payments.collect')
+  @Patch(':id/gst-details')
+  async setGstDetails(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(orderGstDetailsSchema)) body: OrderGstDetailsDto,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
+    return this.ordersService.setGstDetails(branchId, id, user.id, body);
   }
 
   @Auth('orders.cancel')
