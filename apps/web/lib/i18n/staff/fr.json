@@ -4381,5 +4381,6 @@
   "GST returns are filed on the GST portal. Use the GST reports under Reports as working papers.": "Les déclarations GST se déposent sur le portail GST. Utilisez les rapports GST dans Rapports comme documents de travail.",
   "Overview": "Vue d'ensemble",
   "Last 15 days": "15 derniers jours",
-  "GST": "GST"
+  "GST": "GST",
+  "You signed in with a temporary password. Choose your own password to start using RestroFlow.": "Vous vous êtes connecté avec un mot de passe temporaire. Choisissez votre propre mot de passe pour commencer à utiliser RestroFlow."
 }

@@ -116,6 +116,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       }
     }
 
+    if (user.mustChangePassword)
+      return {
+        id: user.id,
+        restaurantId: user.restaurantId,
+        name: user.name,
+        roleId: user.roleId,
+        roleName: user.role.name,
+        permissions: [],
+        emergencyAccess: null,
+        mustChangePassword: true,
+      };
+
     return {
       id: user.id,
       restaurantId: user.restaurantId,
