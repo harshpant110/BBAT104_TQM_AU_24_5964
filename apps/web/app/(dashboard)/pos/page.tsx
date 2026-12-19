@@ -89,7 +89,7 @@ function PosPageInner() {
     if (preselectedTableId) return;
     try {
       const saved = localStorage.getItem("pos-order-type");
-      if (saved === "DINE_IN" || saved === "DELIVERY" || saved === "TAKEAWAY") {
+      if (saved === "DINE_IN" || saved === "TAKEAWAY") {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from device storage, not derived state
         setOrderType(saved);
       }

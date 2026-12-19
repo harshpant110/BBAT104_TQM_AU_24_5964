@@ -225,10 +225,13 @@ export function CartPanel({
             <UtensilsCrossed className="mr-1.5 h-4 w-4" aria-hidden />
             {translate("Dine-in")}
           </TabsTrigger>
-          <TabsTrigger value="DELIVERY" className="min-w-0 flex-1 shrink truncate">
-            <Bike className="mr-1.5 h-4 w-4" aria-hidden />
-            {translate("Delivery")}
-          </TabsTrigger>
+          {/* RestroFlow: delivery is out of scope; the tab only shows for an existing delivery order. */}
+          {orderType === "DELIVERY" && (
+            <TabsTrigger value="DELIVERY" className="min-w-0 flex-1 shrink truncate">
+              <Bike className="mr-1.5 h-4 w-4" aria-hidden />
+              {translate("Delivery")}
+            </TabsTrigger>
+          )}
         </TabsList>
       </Tabs>
 
