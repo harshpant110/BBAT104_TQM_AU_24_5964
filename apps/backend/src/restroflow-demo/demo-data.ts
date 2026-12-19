@@ -34,8 +34,6 @@ export const PROFILE = {
     'Tables can be booked online for up to 8 guests. For larger groups, ask the restaurant.',
   takeawayNote:
     'Order online and collect at the counter. We will tell you when it is ready.',
-  directions:
-    'Address details are added by the restaurant under Settings > Restaurant.',
 };
 
 /** 0 = Sunday. Lunch and dinner service. */
@@ -1332,25 +1330,25 @@ export const FLOORS = [
   {
     name: 'Main Dining',
     tables: [
-      ['T1', 2],
-      ['T2', 2],
-      ['T3', 4],
-      ['T4', 4],
-      ['T5', 4],
-      ['T6', 4],
-      ['T7', 6],
-      ['T8', 6],
-      ['T9', 4],
-      ['T10', 8],
+      ['1', 2],
+      ['2', 2],
+      ['3', 4],
+      ['4', 4],
+      ['5', 4],
+      ['6', 4],
+      ['7', 6],
+      ['8', 6],
+      ['9', 4],
+      ['10', 8],
     ],
   },
   {
     name: 'Terrace',
     tables: [
-      ['T11', 2],
-      ['T12', 4],
-      ['T13', 4],
-      ['T14', 6],
+      ['11', 2],
+      ['12', 4],
+      ['13', 4],
+      ['14', 6],
     ],
   },
 ] as const;

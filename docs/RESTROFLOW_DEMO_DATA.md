@@ -1,0 +1,96 @@
+# RestroFlow demo data: The Saffron Table (2026-12-19)
+
+A repeatable command fills an existing RestroFlow install with a fictional
+North Indian fine-dining restaurant, five staff accounts and 15 days of
+trading history. Everything shown is **DEMO DATA**: invented names, figures
+and an illustrative menu. Allergen lists are the demo kitchen's declared
+ingredients, **not certified food-safety advice**.
+
+## Running it
+
+Requires a finished first-run setup (one restaurant, one Owner). On the
+Docker install, after pulling this branch:
+
+```sh
+docker compose up -d --build          # new code + migrations; data volumes are kept
+docker compose exec -e DEMO_STAFF_PASSWORD='<temporary password>' backend \
+  node dist/src/restroflow-demo/seed-demo.js --confirm
+```
+
+Outside Docker: `pnpm --filter @nodedr-restaurant/backend build`, then the same
+`node dist/src/restroflow-demo/seed-demo.js --confirm` (or `pnpm seed:demo -- --confirm`)
+from `apps/backend` with `DATABASE_URL` set.
+
+- Without `--confirm` it only explains itself and exits.
+- `DEMO_STAFF_PASSWORD` (8+ characters) is read from the environment only. It
+  is hashed with bcrypt and never printed, logged or stored in the repository.
+  Without it, staff accounts and history are skipped.
+- A run takes about a minute. It prints what it created.
+
+## Safety and idempotency
+
+- Never deletes or resets anything, never touches the Owner account, and
+  refuses to run on a database with more than one restaurant.
+- Every record is looked up first (by email, name, phone or marker) and only
+  created when missing. A second run prints “Created: nothing”.
+- Existing staff accounts keep their password, name and role, so a re-run never
+  resets a password someone already changed; they are only given access to the
+  restaurant's branch if they lack it.
+- Settings are only filled where empty: logo, website profile fields, opening
+  hours, GST status (set to Unregistered only when it was never set). Website
+  booking and takeaway are switched on.
+- Each history day is recorded with an audit entry `demo.seed_day`; a finished
+  day is skipped on the next run.
+
+### Recovering from an interrupted run
+
+If a run stops part-way through a day (power cut, database restart), the next
+run refuses to continue with “Demo history for <day> is incomplete”. The demo
+orders of that day are identifiable by `clientRequestId LIKE 'demo-seed:<day>:%'`.
+Bills, payments, till counts and audit entries are permanent by design
+(database triggers), so there is no automatic clean-up: either keep the
+partial day and continue on a fresh database restored from a backup taken
+before the run (Settings → Backup), or ask for a targeted fix. Take a backup
+before the first run.
+
+## What it creates
+
+| Area | Content |
+|---|---|
+| Staff | Manager Ananya Rao `manager@gmail.com`, Cashier Rohit Verma `cashier@gmail.com`, Waiter Imran Qureshi `waiter@gmail.com`, Chef Meera Iyer `chef@gmail.com`, Kitchen staff Karan Joshi `kitchenstaff@gmail.com`. Standard role presets, no Owner rights, **must change the password at first sign-in** (the server withholds every permission until they do). |
+| Restaurant | Logo (ST monogram, burgundy and gold), tagline, about text that says it is a demo, lunch and dinner hours every day, reservation and takeaway notes, hero image, 5 food photos and 3 gallery photos. No address, phone, email or social links are invented: the website says contact details will be published. |
+| GST | Unregistered, legal name “The Saffron Table (demo)”, default SAC 996331. No GSTIN. See [RESTROFLOW_GST.md](RESTROFLOW_GST.md). |
+| Menu | 10 categories, 54 items (soups, veg and non-veg starters and mains, dal and curries, rice and biryani, breads, desserts, beverages), INR prices, descriptions, veg flag, spice level, declared allergens, prep times, SAC 996331 at 5 % (not charged while unregistered), 23 items with photos, modifier groups “Spice preference” and “Extras”, 3 kitchen stations (Tandoor, Main Kitchen, Desserts & Beverages). |
+| Inventory | 36 stock items with costs, reorder and par levels, opening stock, recipes for every item (stock is deducted at checkout), deliveries every Monday and Thursday from 3 demo suppliers, about 7 waste entries. |
+| Floor | Main Dining tables 1–10 (assigned to the Waiter) and Terrace tables 11–14. |
+| Guests | 24 fictional customers (98765 43xxx numbers, example.com addresses), reservations from 15 days ago to 7 days ahead (completed, no-show, cancelled, confirmed). |
+| History | Each of the last 15 days: 16–22 orders (26–32 on Friday to Sunday), about 70 % dine-in and 30 % takeaway, lunch and dinner times, kitchen tickets cooked and served, payments by UPI, card, cash and split, some 10 % “Regular guest” discounts, a few cancellations, three part-paid bills left outstanding, occasional partial refunds, staff attendance, one till shift per day counted and approved by the Manager (some evenings ₹50 short), one expense a day. |
+| Live | Three dine-in orders in progress today (new, cooking, ready) so the Waiter, Chef and Kitchen screens have work. |
+
+## How history is made
+
+Orders go through the application's own services: `OrdersService.createOrder`
+(kitchen tickets, stock plan), `updateKotStatus`, `checkout` (payments,
+discounts, stock consumption, loyalty), `cancelOrder` and `refund`. Each order
+and the rows it produced (tickets, payments, refunds, stock movements,
+notifications) are then moved to their business day and time, and the bill
+number is renumbered into that day's sequence (`YYYYMMDD-NNNN`). Till counts
+are written with that day's times using the till's own cash calculation
+(`CashierShiftsService.figures`), because counts are immutable once written.
+**Audit log entries are append-only and keep the time the seed ran.**
+
+## Verified on a test database (2026-12-19)
+
+Fresh first-run install → seed → seed again:
+
+- First run: 347 orders (333 paid, 11 cancelled, 3 part-paid), 2 refunds,
+  15 till shifts, 70 attendance shifts, 39 reservations, 54 items, 36 stock
+  items. Second run: “Created: nothing (already seeded)”.
+- Integrity queries (all 0): paid orders without payments; payments not equal
+  to the bill total; bill subtotal not equal to its lines; orders without a
+  kitchen ticket; payment before order; refund on an unpaid order or above
+  the amount paid; duplicate bill numbers; bill number date not equal to its
+  day; negative stock; stock on hand not equal to its movement ledger.
+- Reports matched the database: revenue ₹4,34,183 = sum of paid bills;
+  collected ₹4,36,913 = paid bills + ₹2,730 part payments; GST tab sales
+  ₹4,33,739 = revenue − ₹444 refunds, GST ₹0 (unregistered).

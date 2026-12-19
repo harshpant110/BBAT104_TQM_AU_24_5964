@@ -43,7 +43,11 @@ export const REPORT_CATALOG = [
   // RestroFlow phase 4: voided bills and refunds, each with its reason and who did it.
   { key: 'refunds', title: 'Refunds', group: 'Payments' },
   { key: 'outstanding', title: 'Outstanding payments', group: 'Payments' },
-  { key: 'till-shifts', title: 'Till shifts and cash reconciliation', group: 'Payments' },
+  {
+    key: 'till-shifts',
+    title: 'Till shifts and cash reconciliation',
+    group: 'Payments',
+  },
   { key: 'orders-by-type', title: 'Orders by type', group: 'Orders' },
   // RestroFlow phase 9 (OWN-020, MGR-046): cancelled bills with value, reason and who.
   { key: 'cancellations', title: 'Cancelled bills', group: 'Orders' },
@@ -51,7 +55,11 @@ export const REPORT_CATALOG = [
   { key: 'table-turnover', title: 'Table turnover', group: 'Orders' },
   { key: 'reservations', title: 'Reservations', group: 'Orders' },
   { key: 'delivery', title: 'Deliveries', group: 'Orders' },
-  { key: 'stock-levels', title: 'Current stock and low stock', group: 'Inventory' },
+  {
+    key: 'stock-levels',
+    title: 'Current stock and low stock',
+    group: 'Inventory',
+  },
   { key: 'stock-movements', title: 'Stock movements', group: 'Inventory' },
   { key: 'waste', title: 'Waste', group: 'Inventory' },
   {
@@ -842,7 +850,17 @@ export class ReportsService {
       case 'tax': {
         const g = await this.gstReports!.summary(branchId, from, to);
         return out(
-          ['Supply', 'Rate %', 'Bills', 'Taxable value', 'CGST', 'SGST', 'IGST', 'Total GST', 'Total'],
+          [
+            'Supply',
+            'Rate %',
+            'Bills',
+            'Taxable value',
+            'CGST',
+            'SGST',
+            'IGST',
+            'Total GST',
+            'Total',
+          ],
           g.rows.map((r) => [
             r.label,
             r.ratePercent,
@@ -871,7 +889,21 @@ export class ReportsService {
       case 'gst-invoices': {
         const rows = await this.gstReports!.register(branchId, from, to);
         const res = out(
-          ['Date', 'Bill no.', 'Document', 'Buyer GSTIN', 'Place of supply', 'Supply', 'Taxable value', 'CGST', 'SGST', 'IGST', 'Total', 'Refunded', 'Status'],
+          [
+            'Date',
+            'Bill no.',
+            'Document',
+            'Buyer GSTIN',
+            'Place of supply',
+            'Supply',
+            'Taxable value',
+            'CGST',
+            'SGST',
+            'IGST',
+            'Total',
+            'Refunded',
+            'Status',
+          ],
           rows.map((r) => [
             r.date,
             r.invoiceNumber,
@@ -894,12 +926,30 @@ export class ReportsService {
             null,
             null,
             null,
-            sumCol(rows.map((r) => [r.taxableValue]), 0),
-            sumCol(rows.map((r) => [r.cgst]), 0),
-            sumCol(rows.map((r) => [r.sgst]), 0),
-            sumCol(rows.map((r) => [r.igst]), 0),
-            sumCol(rows.map((r) => [r.total]), 0),
-            sumCol(rows.map((r) => [r.refunded]), 0),
+            sumCol(
+              rows.map((r) => [r.taxableValue]),
+              0,
+            ),
+            sumCol(
+              rows.map((r) => [r.cgst]),
+              0,
+            ),
+            sumCol(
+              rows.map((r) => [r.sgst]),
+              0,
+            ),
+            sumCol(
+              rows.map((r) => [r.igst]),
+              0,
+            ),
+            sumCol(
+              rows.map((r) => [r.total]),
+              0,
+            ),
+            sumCol(
+              rows.map((r) => [r.refunded]),
+              0,
+            ),
             null,
           ],
         );
@@ -909,14 +959,38 @@ export class ReportsService {
       case 'gst-hsn': {
         const rows = await this.gstReports!.hsn(branchId, from, to);
         return out(
-          ['HSN/SAC', 'Rate %', 'Quantity', 'Taxable value', 'CGST', 'SGST', 'IGST', 'Total GST', 'Total'],
-          rows.map((r) => [r.hsnSac, r.ratePercent, r.quantity, r.taxableValue, r.cgst, r.sgst, r.igst, r.tax, r.total]),
+          [
+            'HSN/SAC',
+            'Rate %',
+            'Quantity',
+            'Taxable value',
+            'CGST',
+            'SGST',
+            'IGST',
+            'Total GST',
+            'Total',
+          ],
+          rows.map((r) => [
+            r.hsnSac,
+            r.ratePercent,
+            r.quantity,
+            r.taxableValue,
+            r.cgst,
+            r.sgst,
+            r.igst,
+            r.tax,
+            r.total,
+          ]),
         );
       }
 
       case 'outstanding': {
         const orders = await this.prisma.order.findMany({
-          where: { branchId, status: { in: ['OPEN', 'BILLED'] }, createdAt: { lt: range.lt } },
+          where: {
+            branchId,
+            status: { in: ['OPEN', 'BILLED'] },
+            createdAt: { lt: range.lt },
+          },
           select: {
             id: true,
             orderNumber: true,
@@ -931,12 +1005,23 @@ export class ReportsService {
         });
         const rows = orders
           .map((o) => {
-            const paid = round2(o.payments.reduce((a, p) => a + Number(p.amount), 0));
+            const paid = round2(
+              o.payments.reduce((a, p) => a + Number(p.amount), 0),
+            );
             return { o, paid, due: round2(Number(o.totalAmount) - paid) };
           })
           .filter((r) => r.due > 0);
         const res = out(
-          ['Date', 'Bill no.', 'Type', 'Table', 'Bill asked for', 'Total', 'Paid', 'Balance due'],
+          [
+            'Date',
+            'Bill no.',
+            'Type',
+            'Table',
+            'Bill asked for',
+            'Total',
+            'Paid',
+            'Balance due',
+          ],
           rows.map(({ o, paid, due }) => [
             localDate(o.createdAt, tz),
             o.orderNumber,
@@ -953,9 +1038,18 @@ export class ReportsService {
             null,
             null,
             null,
-            sumCol(rows.map((r) => [Number(r.o.totalAmount)]), 0),
-            sumCol(rows.map((r) => [r.paid]), 0),
-            sumCol(rows.map((r) => [r.due]), 0),
+            sumCol(
+              rows.map((r) => [Number(r.o.totalAmount)]),
+              0,
+            ),
+            sumCol(
+              rows.map((r) => [r.paid]),
+              0,
+            ),
+            sumCol(
+              rows.map((r) => [r.due]),
+              0,
+            ),
           ],
         );
         return { ...res, rowOrderIds: rows.map((r) => r.o.id) };
@@ -973,7 +1067,12 @@ export class ReportsService {
             submissions: {
               orderBy: { attempt: 'desc' },
               take: 1,
-              select: { expectedCash: true, countedCash: true, variance: true, decidedById: true },
+              select: {
+                expectedCash: true,
+                countedCash: true,
+                variance: true,
+                decidedById: true,
+              },
             },
           },
           orderBy: { openedAt: 'asc' },
@@ -997,20 +1096,61 @@ export class ReportsService {
           ];
         });
         return out(
-          ['Date', 'Opened', 'Cashier', 'Status', 'Opening float', 'Expected cash', 'Counted cash', 'Difference', 'Decided by'],
+          [
+            'Date',
+            'Opened',
+            'Cashier',
+            'Status',
+            'Opening float',
+            'Expected cash',
+            'Counted cash',
+            'Difference',
+            'Decided by',
+          ],
           rows,
-          ['Total', `${rows.length} shifts`, null, null, null, sumCol(rows, 5), sumCol(rows, 6), sumCol(rows, 7), null],
+          [
+            'Total',
+            `${rows.length} shifts`,
+            null,
+            null,
+            null,
+            sumCol(rows, 5),
+            sumCol(rows, 6),
+            sumCol(rows, 7),
+            null,
+          ],
         );
       }
 
       case 'orders-by-type': {
         const orders = await this.prisma.order.findMany({
           where: { branchId, createdAt: range },
-          select: { type: true, status: true, totalAmount: true, tipAmount: true, voidedAt: true },
+          select: {
+            type: true,
+            status: true,
+            totalAmount: true,
+            tipAmount: true,
+            voidedAt: true,
+          },
         });
-        const by = new Map<string, { n: number; paid: number; cancelled: number; open: number; sales: number }>();
+        const by = new Map<
+          string,
+          {
+            n: number;
+            paid: number;
+            cancelled: number;
+            open: number;
+            sales: number;
+          }
+        >();
         for (const o of orders) {
-          const r = by.get(o.type) ?? { n: 0, paid: 0, cancelled: 0, open: 0, sales: 0 };
+          const r = by.get(o.type) ?? {
+            n: 0,
+            paid: 0,
+            cancelled: 0,
+            open: 0,
+            sales: 0,
+          };
           r.n++;
           if (o.status === 'PAID') {
             r.paid++;
@@ -1021,18 +1161,50 @@ export class ReportsService {
         }
         const rows: CsvValue[][] = [...by.entries()]
           .sort((a, b) => b[1].n - a[1].n)
-          .map(([type, r]) => [type, r.n, r.paid, r.cancelled, r.open, round2(r.sales), r.paid ? round2(r.sales / r.paid) : 0]);
+          .map(([type, r]) => [
+            type,
+            r.n,
+            r.paid,
+            r.cancelled,
+            r.open,
+            round2(r.sales),
+            r.paid ? round2(r.sales / r.paid) : 0,
+          ]);
         return out(
-          ['Type', 'Orders', 'Completed', 'Cancelled', 'Open', 'Sales', 'Average bill'],
+          [
+            'Type',
+            'Orders',
+            'Completed',
+            'Cancelled',
+            'Open',
+            'Sales',
+            'Average bill',
+          ],
           rows,
-          ['Total', sumCol(rows, 1), sumCol(rows, 2), sumCol(rows, 3), sumCol(rows, 4), sumCol(rows, 5), null],
+          [
+            'Total',
+            sumCol(rows, 1),
+            sumCol(rows, 2),
+            sumCol(rows, 3),
+            sumCol(rows, 4),
+            sumCol(rows, 5),
+            null,
+          ],
         );
       }
 
       case 'stock-levels': {
         const items = await this.prisma.ingredient.findMany({
           where: { branchId, isActive: true },
-          select: { name: true, unit: true, category: true, currentStock: true, reorderLevel: true, parLevel: true, costPerUnit: true },
+          select: {
+            name: true,
+            unit: true,
+            category: true,
+            currentStock: true,
+            reorderLevel: true,
+            parLevel: true,
+            costPerUnit: true,
+          },
           orderBy: { name: 'asc' },
         });
         const rows: CsvValue[][] = items.map((i) => {
@@ -1051,9 +1223,29 @@ export class ReportsService {
           ];
         });
         return out(
-          ['Item', 'Category', 'Unit', 'In stock', 'Reorder level', 'Par level', 'Status', 'Average cost', 'Stock value'],
+          [
+            'Item',
+            'Category',
+            'Unit',
+            'In stock',
+            'Reorder level',
+            'Par level',
+            'Status',
+            'Average cost',
+            'Stock value',
+          ],
           rows.sort((a, b) => (a[6] === b[6] ? 0 : a[6] === 'Low' ? -1 : 1)),
-          ['Total', null, null, null, null, null, `${rows.filter((r) => r[6] === 'Low').length} low`, null, sumCol(rows, 8)],
+          [
+            'Total',
+            null,
+            null,
+            null,
+            null,
+            null,
+            `${rows.filter((r) => r[6] === 'Low').length} low`,
+            null,
+            sumCol(rows, 8),
+          ],
         );
       }
 
@@ -1066,7 +1258,9 @@ export class ReportsService {
             quantity: true,
             note: true,
             orderId: true,
-            ingredient: { select: { name: true, unit: true, costPerUnit: true } },
+            ingredient: {
+              select: { name: true, unit: true, costPerUnit: true },
+            },
             createdBy: { select: { name: true } },
           },
           orderBy: { createdAt: 'asc' },
@@ -1082,7 +1276,19 @@ export class ReportsService {
           m.orderId ? 'Sale' : (m.note ?? null),
           m.createdBy.name,
         ]);
-        return out(['Date', 'Item', 'Type', 'Quantity', 'Unit', 'Value', 'Reference', 'By'], rows);
+        return out(
+          [
+            'Date',
+            'Item',
+            'Type',
+            'Quantity',
+            'Unit',
+            'Value',
+            'Reference',
+            'By',
+          ],
+          rows,
+        );
       }
 
       case 'attendance': {
@@ -1092,7 +1298,12 @@ export class ReportsService {
             clockInAt: true,
             clockOutAt: true,
             breakMinutes: true,
-            user: { select: { name: true, role: { select: { label: true, name: true } } } },
+            user: {
+              select: {
+                name: true,
+                role: { select: { label: true, name: true } },
+              },
+            },
           },
           orderBy: { clockInAt: 'asc' },
         });
@@ -1108,13 +1319,32 @@ export class ReportsService {
           a.clockOutAt ? clock(a.clockOutAt) : 'On duty',
           a.breakMinutes,
           a.clockOutAt
-            ? round2((a.clockOutAt.getTime() - a.clockInAt.getTime()) / 3_600_000 - a.breakMinutes / 60)
+            ? round2(
+                (a.clockOutAt.getTime() - a.clockInAt.getTime()) / 3_600_000 -
+                  a.breakMinutes / 60,
+              )
             : null,
         ]);
         return out(
-          ['Date', 'Staff', 'Role', 'Clock in', 'Clock out', 'Break (min)', 'Hours'],
+          [
+            'Date',
+            'Staff',
+            'Role',
+            'Clock in',
+            'Clock out',
+            'Break (min)',
+            'Hours',
+          ],
           rows,
-          ['Total', `${new Set(att.map((a) => a.user.name)).size} people`, null, null, null, null, sumCol(rows, 6)],
+          [
+            'Total',
+            `${new Set(att.map((a) => a.user.name)).size} people`,
+            null,
+            null,
+            null,
+            null,
+            sumCol(rows, 6),
+          ],
         );
       }
 

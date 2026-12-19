@@ -218,7 +218,11 @@ export function buildReceiptEscPosJob({
         `-${money(order.discountAmount)}`,
       );
     }
-    const gstExcl = receiptGstView(order.gst, order.items, order.discountAmount);
+    const gstExcl = receiptGstView(
+      order.gst,
+      order.items,
+      order.discountAmount,
+    );
     if (gstExcl) {
       for (const [label, value] of gstExcl.taxRows) w.row(label, money(value));
     } else if (order.taxAmount > 0) w.row(taxLabel, money(order.taxAmount));

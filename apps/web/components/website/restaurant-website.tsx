@@ -33,12 +33,12 @@ export function RestaurantWebsite() {
   const restaurant = usePublicRestaurant();
   const menu = usePublicMenu();
 
-  if (restaurant.isLoading) return <div className="min-h-screen bg-stone-50" aria-busy="true" />;
+  if (restaurant.isLoading) return <div className="min-h-screen bg-[#faf6ef]" aria-busy="true" />;
   if (restaurant.isError || !restaurant.data) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-stone-50 px-6 text-center">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#faf6ef] px-6 text-center">
         <p className="text-stone-700">{t("site.loadError")}</p>
-        <button type="button" className="rounded-full bg-stone-900 px-5 py-2 text-sm font-medium text-white" onClick={() => void restaurant.refetch()}>
+        <button type="button" className="rounded-full bg-[#5b1a2b] px-5 py-2 text-sm font-medium text-white" onClick={() => void restaurant.refetch()}>
           {t("site.retry")}
         </button>
         <Link href="/login" className="text-sm text-stone-600 underline">{t("site.staffLogin")}</Link>
@@ -52,7 +52,7 @@ export function RestaurantWebsite() {
 export function RestaurantWebsiteView({ r, menu, menuLoading = false }: { r: PublicRestaurant; menu?: { currency: string; categories: PublicMenuCategory[] }; menuLoading?: boolean }) {
   const { t } = useI18n();
   return (
-    <div className="min-h-screen bg-stone-50 text-stone-900">
+    <div className="min-h-screen bg-[#faf6ef] text-[#2b1418]">
       <SiteHeader r={r} />
       <ClosureBanner r={r} />
       <main id="main-content">
@@ -65,7 +65,7 @@ export function RestaurantWebsiteView({ r, menu, menuLoading = false }: { r: Pub
         <ReserveAndTakeaway r={r} />
         <Contact r={r} />
       </main>
-      <footer className="border-t border-stone-200 bg-white">
+      <footer className="border-t border-[#e8dccb] bg-white">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-6 py-6 text-sm text-stone-500 sm:flex-row">
           <span>© {new Date().getFullYear()} {r.name}</span>
           <div className="flex items-center gap-4">
@@ -81,21 +81,21 @@ export function RestaurantWebsiteView({ r, menu, menuLoading = false }: { r: Pub
 function SiteHeader({ r }: { r: PublicRestaurant }) {
   const { t } = useI18n();
   return (
-    <header className="sticky top-0 z-20 border-b border-stone-200/70 bg-white/90 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-[#e8dccb]/70 bg-white/90 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3">
         <a href="#top" className="flex min-w-0 items-center gap-3">
           {r.logoUrl && <UploadImage src={r.logoUrl} width={40} height={40} alt="" className="h-10 w-10 rounded-lg object-contain" />}
-          <span className="truncate text-lg font-semibold tracking-tight">{r.name}</span>
+          <span className="truncate font-serif text-lg font-semibold tracking-tight text-[#5b1a2b]">{r.name}</span>
         </a>
         <nav aria-label={t("site.nav.label")} className="hidden items-center gap-6 text-sm font-medium text-stone-600 md:flex">
-          <a href="#menu" className="hover:text-stone-900">{t("site.nav.menu")}</a>
-          <a href="#about" className="hover:text-stone-900">{t("site.nav.about")}</a>
-          <a href="#gallery" className="hover:text-stone-900">{t("site.nav.gallery")}</a>
-          <a href="#visit" className="hover:text-stone-900">{t("site.nav.visit")}</a>
+          <a href="#menu" className="hover:text-[#2b1418]">{t("site.nav.menu")}</a>
+          <a href="#about" className="hover:text-[#2b1418]">{t("site.nav.about")}</a>
+          <a href="#gallery" className="hover:text-[#2b1418]">{t("site.nav.gallery")}</a>
+          <a href="#visit" className="hover:text-[#2b1418]">{t("site.nav.visit")}</a>
         </nav>
         <div className="flex items-center gap-2">
           <LanguageSwitcher compact />
-          <Link href="/login" className="whitespace-nowrap rounded-full border border-stone-300 px-4 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-100">
+          <Link href="/login" className="whitespace-nowrap rounded-full border border-[#c9a24a]/50 px-4 py-1.5 text-sm font-medium text-stone-800 hover:bg-[#f3e9d8]">
             {t("site.staffLogin")}
           </Link>
         </div>
@@ -131,18 +131,19 @@ function OpenBadge({ open }: { open: boolean | null }) {
 function Hero({ r }: { r: PublicRestaurant }) {
   const { t } = useI18n();
   return (
-    <section id="top" className="relative isolate overflow-hidden bg-stone-900">
+    <section id="top" className="relative isolate overflow-hidden bg-[#3d0f1c]">
       {r.heroImageUrl ? (
-        <UploadImage src={r.heroImageUrl} width={1920} height={900} sizes="100vw" priority alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-60" />
+        <UploadImage src={r.heroImageUrl} width={1920} height={900} sizes="100vw" priority alt="" className="absolute inset-0 -z-20 h-full w-full object-cover" />
       ) : (
-        <div className="absolute inset-0 -z-10 bg-gradient-to-br from-amber-900 via-stone-900 to-stone-950" aria-hidden />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-br from-[#5b1a2b] via-[#3d0f1c] to-[#21070f]" aria-hidden />
       )}
+      <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#3d0f1c] via-[#3d0f1c]/60 to-[#3d0f1c]/20" aria-hidden />
       <div className="mx-auto flex min-h-[70vh] max-w-6xl flex-col justify-end gap-5 px-6 pb-16 pt-32 text-white">
         <OpenBadge open={r.openNow} />
-        <h1 className="max-w-3xl text-4xl font-semibold tracking-tight sm:text-6xl">{r.name}</h1>
-        {r.tagline && <p className="max-w-2xl text-lg text-stone-200 sm:text-xl">{r.tagline}</p>}
+        <h1 className="max-w-3xl font-serif text-4xl font-semibold tracking-tight text-[#f7ecd6] sm:text-6xl">{r.name}</h1>
+        {r.tagline && <p className="max-w-2xl text-lg text-[#e0b862] sm:text-xl">{r.tagline}</p>}
         <div className="flex flex-wrap gap-3 pt-2">
-          <a href="#menu" className="inline-flex items-center gap-2 rounded-full bg-amber-500 px-6 py-3 font-medium text-stone-950 hover:bg-amber-400">
+          <a href="#menu" className="inline-flex items-center gap-2 rounded-full bg-[#c9a24a] px-6 py-3 font-medium text-[#2b1418] hover:bg-[#e0b862]">
             <UtensilsCrossed className="h-4 w-4" aria-hidden /> {t("site.viewMenu")}
           </a>
           <a href="#reserve" className="inline-flex items-center gap-2 rounded-full border border-white/60 px-6 py-3 font-medium text-white hover:bg-white/10">
@@ -155,11 +156,16 @@ function Hero({ r }: { r: PublicRestaurant }) {
 }
 
 function SectionTitle({ children, id }: { children: React.ReactNode; id?: string }) {
-  return <h2 id={id} className="text-3xl font-semibold tracking-tight">{children}</h2>;
+  return (
+    <h2 id={id} className="font-serif text-3xl font-semibold tracking-tight text-[#5b1a2b]">
+      {children}
+      <span className="mt-3 block h-0.5 w-16 bg-[#c9a24a]" aria-hidden />
+    </h2>
+  );
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-xl border border-dashed border-stone-300 bg-white px-5 py-6 text-stone-500">{children}</p>;
+  return <p className="rounded-xl border border-dashed border-[#c9a24a]/50 bg-white px-5 py-6 text-stone-500">{children}</p>;
 }
 
 function About({ r }: { r: PublicRestaurant }) {
@@ -195,18 +201,18 @@ function MenuSection({ data, loading }: { data?: { currency: string; categories:
           <>
             <nav aria-label={t("site.menuCategories")} className="mt-6 flex gap-2 overflow-x-auto pb-2">
               {data.categories.map((c) => (
-                <a key={c.id} href={`#cat-${c.id}`} className="shrink-0 rounded-full border border-stone-300 px-4 py-1.5 text-sm text-stone-700 hover:bg-stone-100">{c.name}</a>
+                <a key={c.id} href={`#cat-${c.id}`} className="shrink-0 rounded-full border border-[#c9a24a]/50 px-4 py-1.5 text-sm text-stone-700 hover:bg-[#f3e9d8]">{c.name}</a>
               ))}
             </nav>
             <div className="mt-8 flex flex-col gap-14">
               {data.categories.map((c) => (
                 <div key={c.id} id={`cat-${c.id}`} className="scroll-mt-24">
-                  <h3 className="border-b border-stone-200 pb-2 text-xl font-semibold">{c.name}</h3>
+                  <h3 className="border-b border-[#c9a24a]/40 pb-2 font-serif text-xl font-semibold text-[#5b1a2b]">{c.name}</h3>
                   <ul className="mt-6 grid gap-6 md:grid-cols-2">
                     {c.items.map((i) => (
                       <li key={i.id} className="flex gap-4">
                         {i.imageUrl && (
-                          <UploadImage src={i.thumbnailUrl ?? i.imageUrl} width={112} height={112} alt={i.name} className="h-28 w-28 shrink-0 rounded-xl object-cover" />
+                          <UploadImage src={i.thumbnailUrl ?? i.imageUrl} width={112} height={112} alt={i.name} className="h-28 w-28 shrink-0 rounded-xl object-cover ring-1 ring-[#c9a24a]/40" />
                         )}
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
                           <div className="flex items-baseline justify-between gap-3">
@@ -218,7 +224,7 @@ function MenuSection({ data, loading }: { data?: { currency: string; categories:
                                 </span>
                               )}
                             </span>
-                            <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(i.price, data.currency, tag)}</span>
+                            <span className="shrink-0 font-semibold tabular-nums text-[#5b1a2b]">{formatCurrency(i.price, data.currency, tag)}</span>
                           </div>
                           {i.description && <p className="text-sm text-stone-600">{i.description}</p>}
                           {i.availableFrom && i.availableTo && (
@@ -277,15 +283,15 @@ function HoursAndVisit({ r }: { r: PublicRestaurant }) {
   const closures = [currentClosure(r.closures, today), ...upcomingClosures(r.closures, today)].filter((c) => c !== null);
   const dateFmt = new Intl.DateTimeFormat(tag, { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" });
   return (
-    <section id="visit" className="scroll-mt-20 bg-stone-900 py-20 text-stone-100">
+    <section id="visit" className="scroll-mt-20 bg-[#3d0f1c] py-20 text-[#f7ecd6]">
       <div className="mx-auto grid max-w-6xl gap-12 px-6 md:grid-cols-2">
         <div>
-          <h2 className="flex items-center gap-2 text-3xl font-semibold tracking-tight"><Clock className="h-6 w-6" aria-hidden /> {t("site.hours")}</h2>
+          <h2 className="flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-[#e0b862]"><Clock className="h-6 w-6" aria-hidden /> {t("site.hours")}</h2>
           {!hasHours(r) ? (
             <p className="mt-6 text-stone-400">{t("site.hoursEmpty")}</p>
           ) : (
             <>
-              <dl className="mt-6 divide-y divide-stone-700">
+              <dl className="mt-6 divide-y divide-[#6b2a3a]">
                 {weeklyRows(r.openingHours).map((row) => (
                   <div key={row.dayOfWeek} className="flex justify-between gap-4 py-2">
                     <dt className="text-stone-300">{days[row.dayOfWeek]}</dt>
@@ -295,7 +301,7 @@ function HoursAndVisit({ r }: { r: PublicRestaurant }) {
               </dl>
               {closures.length > 0 && (
                 <div className="mt-6">
-                  <h3 className="font-semibold text-amber-400">{t("site.closures")}</h3>
+                  <h3 className="font-semibold text-[#e0b862]">{t("site.closures")}</h3>
                   <ul className="mt-2 space-y-1 text-sm">
                     {closures.map((c) => (
                       <li key={c.startsOn}>
@@ -310,7 +316,7 @@ function HoursAndVisit({ r }: { r: PublicRestaurant }) {
               )}
               {r.specialHours.length > 0 && (
                 <div className="mt-6">
-                  <h3 className="font-semibold text-amber-400">{t("site.specialHours")}</h3>
+                  <h3 className="font-semibold text-[#e0b862]">{t("site.specialHours")}</h3>
                   <ul className="mt-2 space-y-1 text-sm">
                     {r.specialHours.map((s) => (
                       <li key={s.date}>
@@ -326,7 +332,7 @@ function HoursAndVisit({ r }: { r: PublicRestaurant }) {
           )}
         </div>
         <div>
-          <h2 className="flex items-center gap-2 text-3xl font-semibold tracking-tight"><MapPin className="h-6 w-6" aria-hidden /> {t("site.visit")}</h2>
+          <h2 className="flex items-center gap-2 font-serif text-3xl font-semibold tracking-tight text-[#e0b862]"><MapPin className="h-6 w-6" aria-hidden /> {t("site.visit")}</h2>
           {lines.length === 0 ? (
             <p className="mt-6 text-stone-400">{t("site.addressEmpty")}</p>
           ) : (
@@ -334,7 +340,7 @@ function HoursAndVisit({ r }: { r: PublicRestaurant }) {
           )}
           {r.directions && <p className="mt-4 whitespace-pre-line text-stone-300">{r.directions}</p>}
           {directionsUrl && (
-            <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex items-center gap-2 rounded-full bg-amber-500 px-5 py-2.5 font-medium text-stone-950 hover:bg-amber-400">
+            <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#c9a24a] px-5 py-2.5 font-medium text-[#2b1418] hover:bg-[#e0b862]">
               <Navigation className="h-4 w-4" aria-hidden /> {t("site.directions")}
             </a>
           )}
@@ -354,16 +360,16 @@ function ReserveAndTakeaway({ r }: { r: PublicRestaurant }) {
     fallback: string,
     action?: { href: string; label: string },
   ) => (
-    <div className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-6">
-      <h3 className="flex items-center gap-2 text-xl font-semibold">{icon} {title}</h3>
+    <div className="flex flex-col gap-3 rounded-2xl border border-[#e8dccb] border-t-4 border-t-[#5b1a2b] bg-white p-6 shadow-sm">
+      <h3 className="flex items-center gap-2 font-serif text-xl font-semibold text-[#5b1a2b]">{icon} {title}</h3>
       {(note || !action) && <p className="whitespace-pre-line text-stone-600">{note || fallback}</p>}
       {action && (
-        <Link href={action.href} className="mt-auto inline-flex w-fit items-center gap-2 rounded-full bg-amber-500 px-5 py-2.5 text-sm font-medium text-stone-950 hover:bg-amber-400">
+        <Link href={action.href} className="mt-auto inline-flex w-fit items-center gap-2 rounded-full bg-[#c9a24a] px-5 py-2.5 text-sm font-medium text-[#2b1418] hover:bg-[#e0b862]">
           {icon} {action.label}
         </Link>
       )}
       {call && (
-        <a href={call} className={action ? "inline-flex w-fit items-center gap-2 text-sm font-medium text-stone-700 underline-offset-4 hover:underline" : "mt-auto inline-flex w-fit items-center gap-2 rounded-full bg-stone-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-stone-800"}>
+        <a href={call} className={action ? "inline-flex w-fit items-center gap-2 text-sm font-medium text-stone-700 underline-offset-4 hover:underline" : "mt-auto inline-flex w-fit items-center gap-2 rounded-full bg-[#5b1a2b] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#3d0f1c]"}>
           <Phone className="h-4 w-4" aria-hidden /> {t("site.call", { phone: r.phone ?? "" })}
         </a>
       )}
@@ -390,10 +396,10 @@ function Contact({ r }: { r: PublicRestaurant }) {
           ) : (
             <ul className="mt-6 space-y-3 text-lg">
               {r.phone && (
-                <li><a href={telHref(r.phone) ?? undefined} className="inline-flex items-center gap-3 hover:underline"><Phone className="h-5 w-5 text-amber-600" aria-hidden /> {r.phone}</a></li>
+                <li><a href={telHref(r.phone) ?? undefined} className="inline-flex items-center gap-3 hover:underline"><Phone className="h-5 w-5 text-[#c9a24a]" aria-hidden /> {r.phone}</a></li>
               )}
               {r.email && (
-                <li><a href={`mailto:${r.email}`} className="inline-flex items-center gap-3 hover:underline"><Mail className="h-5 w-5 text-amber-600" aria-hidden /> {r.email}</a></li>
+                <li><a href={`mailto:${r.email}`} className="inline-flex items-center gap-3 hover:underline"><Mail className="h-5 w-5 text-[#c9a24a]" aria-hidden /> {r.email}</a></li>
               )}
             </ul>
           )}
@@ -404,7 +410,7 @@ function Contact({ r }: { r: PublicRestaurant }) {
             <ul className="mt-6 flex flex-wrap gap-3">
               {socials.map(([network, url]) => (
                 <li key={network}>
-                  <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-full border border-stone-300 px-4 py-2 text-sm font-medium hover:bg-stone-100">
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-full border border-[#c9a24a]/50 px-4 py-2 text-sm font-medium hover:bg-[#f3e9d8]">
                     {SOCIAL_NAMES[network] ?? network}
                   </a>
                 </li>

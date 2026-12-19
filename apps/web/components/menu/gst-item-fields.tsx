@@ -45,7 +45,7 @@ export function GstItemFields({
       <div className="flex flex-col gap-2">
         <Label htmlFor={`${idPrefix}-gst-treatment`}>{t("GST treatment")}</Label>
         <Select value={gstTreatment} onValueChange={(v) => onGstTreatment(v as GstTreatment)}>
-          <SelectTrigger id={`${idPrefix}-gst-treatment`} className="rounded-xl"><SelectValue /></SelectTrigger>
+          <SelectTrigger id={`${idPrefix}-gst-treatment`} className="rounded-xl"><SelectValue>{(v: string | null) => t(TREATMENT_LABELS[(v ?? "TAXABLE") as GstTreatment])}</SelectValue></SelectTrigger>
           <SelectContent>
             {GST_TREATMENTS.map((g) => (
               <SelectItem key={g} value={g}>{t(TREATMENT_LABELS[g])}</SelectItem>

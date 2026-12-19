@@ -9,7 +9,12 @@ import { GstService } from './gst.service';
 @Module({
   imports: [AuditModule],
   controllers: [GstController],
-  providers: [GstService, GstReportsService, BranchAccessService, BranchTimeService],
+  providers: [
+    GstService,
+    GstReportsService,
+    BranchAccessService,
+    BranchTimeService,
+  ],
   exports: [GstService, GstReportsService],
 })
 export class GstModule {}

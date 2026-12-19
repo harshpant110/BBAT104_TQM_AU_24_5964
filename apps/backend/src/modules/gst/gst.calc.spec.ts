@@ -1,4 +1,8 @@
-import { gstinCheckChar, gstinProblem, gstSettingsSchema } from '@nodedr-restaurant/types';
+import {
+  gstinCheckChar,
+  gstinProblem,
+  gstSettingsSchema,
+} from '@nodedr-restaurant/types';
 import {
   effectiveItemTaxRate,
   gstBreakup,
@@ -22,14 +26,22 @@ describe('gstChargeable', () => {
   it('keeps the old behaviour when the status was never set or outside India', () => {
     expect(gstChargeable(branch({}), now)).toBe(true);
     expect(
-      gstChargeable(branch({ taxRegime: 'EU_VAT', gstRegistrationStatus: 'UNREGISTERED' }), now),
+      gstChargeable(
+        branch({ taxRegime: 'EU_VAT', gstRegistrationStatus: 'UNREGISTERED' }),
+        now,
+      ),
     ).toBe(true);
   });
   it('never collects GST when unregistered or under composition', () => {
-    expect(gstChargeable(branch({ gstRegistrationStatus: 'UNREGISTERED' }), now)).toBe(false);
+    expect(
+      gstChargeable(branch({ gstRegistrationStatus: 'UNREGISTERED' }), now),
+    ).toBe(false);
     expect(
       gstChargeable(
-        branch({ gstRegistrationStatus: 'REGISTERED', gstRegistrationType: 'COMPOSITION' }),
+        branch({
+          gstRegistrationStatus: 'REGISTERED',
+          gstRegistrationType: 'COMPOSITION',
+        }),
         now,
       ),
     ).toBe(false);
@@ -48,11 +60,16 @@ describe('gstChargeable', () => {
   it('issues a bill of supply under composition and a plain bill when unregistered', () => {
     expect(
       gstInvoiceTypeFor(
-        branch({ gstRegistrationStatus: 'REGISTERED', gstRegistrationType: 'COMPOSITION' }),
+        branch({
+          gstRegistrationStatus: 'REGISTERED',
+          gstRegistrationType: 'COMPOSITION',
+        }),
         now,
       ),
     ).toBe('BILL_OF_SUPPLY');
-    expect(gstInvoiceTypeFor(branch({ gstRegistrationStatus: 'UNREGISTERED' }), now)).toBeNull();
+    expect(
+      gstInvoiceTypeFor(branch({ gstRegistrationStatus: 'UNREGISTERED' }), now),
+    ).toBeNull();
   });
 });
 
@@ -67,7 +84,11 @@ describe('item treatment', () => {
 
 describe('gstBreakup', () => {
   it('backs tax out of an inclusive price and splits it into CGST and SGST', () => {
-    const b = gstBreakup([{ lineTotal: 105, taxRatePercent: 5, hsnSac: '996331' }], 0, 'INTRA_STATE');
+    const b = gstBreakup(
+      [{ lineTotal: 105, taxRatePercent: 5, hsnSac: '996331' }],
+      0,
+      'INTRA_STATE',
+    );
     expect(b.taxableValue).toBe(100);
     expect(b.tax).toBe(5);
     expect(b.cgst).toBe(2.5);
@@ -75,8 +96,16 @@ describe('gstBreakup', () => {
     expect(b.igst).toBe(0);
   });
   it('puts the odd paisa on SGST and uses IGST inter-state', () => {
-    expect(splitTax(0.05, 'INTRA_STATE')).toEqual({ cgst: 0.02, sgst: 0.03, igst: 0 });
-    expect(splitTax(4.99, 'INTER_STATE')).toEqual({ cgst: 0, sgst: 0, igst: 4.99 });
+    expect(splitTax(0.05, 'INTRA_STATE')).toEqual({
+      cgst: 0.02,
+      sgst: 0.03,
+      igst: 0,
+    });
+    expect(splitTax(4.99, 'INTER_STATE')).toEqual({
+      cgst: 0,
+      sgst: 0,
+      igst: 4.99,
+    });
     expect(supplyTypeFor('27', '29')).toBe('INTER_STATE');
     expect(supplyTypeFor('27', '27')).toBe('INTRA_STATE');
     expect(supplyTypeFor('27', null)).toBe('INTRA_STATE');
@@ -105,12 +134,22 @@ describe('gstBreakup', () => {
       'INTRA_STATE',
     );
     expect(b.rows).toHaveLength(2);
-    expect(b.rows[0]).toMatchObject({ ratePercent: 0, treatment: 'NON_GST', taxableValue: 400, tax: 0 });
+    expect(b.rows[0]).toMatchObject({
+      ratePercent: 0,
+      treatment: 'NON_GST',
+      taxableValue: 400,
+      tax: 0,
+    });
     expect(b.tax).toBe(5);
     expect(b.total).toBe(505);
   });
   it('scales by the refunded share', () => {
-    const b = gstBreakup([{ lineTotal: 210, taxRatePercent: 5 }], 0, 'INTRA_STATE', 0.5);
+    const b = gstBreakup(
+      [{ lineTotal: 210, taxRatePercent: 5 }],
+      0,
+      'INTRA_STATE',
+      0.5,
+    );
     expect(b.total).toBe(105);
     expect(b.tax).toBe(5);
   });
@@ -128,11 +167,18 @@ describe('GSTIN validation', () => {
     expect(gstinProblem(wrong)).toMatch(/check character/);
     expect(gstinProblem('27ABCDE1234F1Y5')).toMatch(/15 characters/);
     const badState = '99ABCDE1234F1Z';
-    expect(gstinProblem(badState + gstinCheckChar(badState))).toMatch(/state code/);
+    expect(gstinProblem(badState + gstinCheckChar(badState))).toMatch(
+      /state code/,
+    );
   });
   it('requires the registration details when registered, and a matching state', () => {
-    expect(gstSettingsSchema.safeParse({ status: 'UNREGISTERED' }).success).toBe(true);
-    expect(gstSettingsSchema.safeParse({ status: 'REGISTERED', gstin: valid }).success).toBe(false);
+    expect(
+      gstSettingsSchema.safeParse({ status: 'UNREGISTERED' }).success,
+    ).toBe(true);
+    expect(
+      gstSettingsSchema.safeParse({ status: 'REGISTERED', gstin: valid })
+        .success,
+    ).toBe(false);
     const ok = {
       status: 'REGISTERED',
       registrationType: 'REGULAR',
@@ -142,6 +188,8 @@ describe('GSTIN validation', () => {
       effectiveDate: '2026-04-01',
     };
     expect(gstSettingsSchema.safeParse(ok).success).toBe(true);
-    expect(gstSettingsSchema.safeParse({ ...ok, stateCode: '29' }).success).toBe(false);
+    expect(
+      gstSettingsSchema.safeParse({ ...ok, stateCode: '29' }).success,
+    ).toBe(false);
   });
 });

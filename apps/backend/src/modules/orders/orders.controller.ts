@@ -515,7 +515,8 @@ export class OrdersController {
     @CurrentUser() user: SessionUser,
     @Query('branchId') branchId: string,
     @Param('id') id: string,
-    @Body(new ZodValidationPipe(orderGstDetailsSchema)) body: OrderGstDetailsDto,
+    @Body(new ZodValidationPipe(orderGstDetailsSchema))
+    body: OrderGstDetailsDto,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     await this.ordersService.assertOrderVisible(branchId, id, user);

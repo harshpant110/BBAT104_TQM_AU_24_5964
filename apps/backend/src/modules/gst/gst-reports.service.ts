@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import type { GstTreatment } from '@nodedr-restaurant/types';
 import { round2 } from '../../common/money';
 import { BranchTimeService } from '../../common/services/branch-time.service';
 import { localDate, zonedRange } from '../../common/time';
@@ -83,7 +82,7 @@ export class GstReportsService {
         discountAmount: Number(i.discountAmount),
         taxRatePercent: Number(i.taxRateSnapshot),
         hsnSac: i.hsnSacSnapshot,
-        treatment: (i.gstTreatmentSnapshot ?? 'TAXABLE') as GstTreatment,
+        treatment: i.gstTreatmentSnapshot ?? 'TAXABLE',
       }));
       return {
         order: o,
@@ -109,7 +108,17 @@ export class GstReportsService {
     const bills = await this.bills(branchId, from, to);
     const rows = new Map<
       string,
-      { label: string; rate: number; taxable: number; cgst: number; sgst: number; igst: number; tax: number; total: number; bills: Set<string> }
+      {
+        label: string;
+        rate: number;
+        taxable: number;
+        cgst: number;
+        sgst: number;
+        igst: number;
+        tax: number;
+        total: number;
+        bills: Set<string>;
+      }
     >();
     for (const b of bills) {
       for (const r of b.breakup.rows) {
@@ -148,14 +157,18 @@ export class GstReportsService {
         tax: round2(r.tax),
         total: round2(r.total),
       }));
-    const sum = (k: 'taxableValue' | 'cgst' | 'sgst' | 'igst' | 'tax' | 'total') =>
-      round2(list.reduce((a, r) => a + r[k], 0));
+    const sum = (
+      k: 'taxableValue' | 'cgst' | 'sgst' | 'igst' | 'tax' | 'total',
+    ) => round2(list.reduce((a, r) => a + r[k], 0));
     return {
       from,
       to,
       bills: bills.length,
-      taxInvoices: bills.filter((b) => b.order.gstInvoiceType === 'TAX_INVOICE').length,
-      interStateBills: bills.filter((b) => b.order.gstSupplyType === 'INTER_STATE').length,
+      taxInvoices: bills.filter((b) => b.order.gstInvoiceType === 'TAX_INVOICE')
+        .length,
+      interStateBills: bills.filter(
+        (b) => b.order.gstSupplyType === 'INTER_STATE',
+      ).length,
       rows: list,
       totals: {
         taxableValue: sum('taxableValue'),
@@ -171,43 +184,85 @@ export class GstReportsService {
   /** One row per paid bill: the GST register. */
   async register(branchId: string, from: string, to: string) {
     const bills = await this.bills(branchId, from, to);
-    return bills.map((b) => ({
-      orderId: b.order.id,
-      date: b.date,
-      invoiceNumber: b.order.orderNumber,
-      document:
-        b.order.gstInvoiceType === 'TAX_INVOICE'
-          ? 'Tax invoice'
-          : b.order.gstInvoiceType === 'BILL_OF_SUPPLY'
-            ? 'Bill of supply'
-            : 'Bill',
-      buyerGstin: b.order.customerGstin,
-      placeOfSupply: b.order.placeOfSupplyStateCode,
-      supply: b.order.gstSupplyType === 'INTER_STATE' ? 'Inter-state' : 'Intra-state',
-      taxableValue: b.breakup.taxableValue,
-      cgst: b.breakup.cgst,
-      sgst: b.breakup.sgst,
-      igst: b.breakup.igst,
-      total: b.breakup.total,
-      refunded: b.refundedAmount,
-      voided: !!b.order.voidedAt,
-    }));
+    return bills.map((b) => {
+      // A bill with no GST charged (unregistered, composition, before the effective date) has no taxable value.
+      const noGst =
+        b.order.gstInvoiceType !== 'TAX_INVOICE' && b.breakup.tax === 0;
+      return {
+        orderId: b.order.id,
+        date: b.date,
+        invoiceNumber: b.order.orderNumber,
+        document:
+          b.order.gstInvoiceType === 'TAX_INVOICE'
+            ? 'Tax invoice'
+            : b.order.gstInvoiceType === 'BILL_OF_SUPPLY'
+              ? 'Bill of supply'
+              : 'Bill',
+        buyerGstin: b.order.customerGstin,
+        placeOfSupply: b.order.placeOfSupplyStateCode,
+        supply: noGst
+          ? null
+          : b.order.gstSupplyType === 'INTER_STATE'
+            ? 'Inter-state'
+            : 'Intra-state',
+        taxableValue: noGst ? 0 : b.breakup.taxableValue,
+        cgst: b.breakup.cgst,
+        sgst: b.breakup.sgst,
+        igst: b.breakup.igst,
+        total: b.breakup.total,
+        refunded: b.refundedAmount,
+        voided: !!b.order.voidedAt,
+      };
+    });
   }
 
   /** Taxable value and tax by HSN/SAC code and rate. */
   async hsn(branchId: string, from: string, to: string) {
     const bills = await this.bills(branchId, from, to);
-    const rows = new Map<string, { hsn: string; rate: number; qty: number; taxable: number; cgst: number; sgst: number; igst: number; tax: number; total: number }>();
+    const rows = new Map<
+      string,
+      {
+        hsn: string;
+        rate: number;
+        qty: number;
+        taxable: number;
+        cgst: number;
+        sgst: number;
+        igst: number;
+        tax: number;
+        total: number;
+      }
+    >();
     for (const b of bills) {
       for (const q of b.quantities) {
         const key = `${q.hsn ?? ''}|${q.rate}`;
-        const row = rows.get(key) ?? { hsn: q.hsn ?? 'Not set', rate: q.rate, qty: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, tax: 0, total: 0 };
+        const row = rows.get(key) ?? {
+          hsn: q.hsn ?? 'Not set',
+          rate: q.rate,
+          qty: 0,
+          taxable: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          tax: 0,
+          total: 0,
+        };
         row.qty += q.qty;
         rows.set(key, row);
       }
       for (const r of b.breakup.rows) {
         const key = `${r.hsnSac ?? ''}|${r.ratePercent}`;
-        const row = rows.get(key) ?? { hsn: r.hsnSac ?? 'Not set', rate: r.ratePercent, qty: 0, taxable: 0, cgst: 0, sgst: 0, igst: 0, tax: 0, total: 0 };
+        const row = rows.get(key) ?? {
+          hsn: r.hsnSac ?? 'Not set',
+          rate: r.ratePercent,
+          qty: 0,
+          taxable: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          tax: 0,
+          total: 0,
+        };
         row.taxable += r.taxableValue;
         row.cgst += r.cgst;
         row.sgst += r.sgst;
