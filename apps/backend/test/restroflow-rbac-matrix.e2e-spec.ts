@@ -292,4 +292,121 @@ run('RestroFlow role permission matrix (e2e)', () => {
     );
     expect(leaked).toEqual([]);
   });
+  it('Manager runs the menu, tables and staff; the waiter orders with a guest count; the audit log records it', async () => {
+    // MGR-011/012/014: category, modifier group, item with GST rate and veg flag.
+    const cat = (
+      await call('manager', 'post', `/menu/categories${q}`, {
+        name: `RF cat ${tag}`,
+      }).expect(201)
+    ).body.id as string;
+    const group = (
+      await call('manager', 'post', `/menu/modifier-groups${q}`, {
+        name: `RF spice ${tag}`,
+        modifiers: [{ name: 'Extra cheese', priceAdjustment: 20 }],
+      }).expect(201)
+    ).body;
+    const dish = (
+      await call('manager', 'post', `/menu/items${q}`, {
+        categoryId: cat,
+        name: `RF dish ${tag}`,
+        price: 200,
+        taxRatePercent: 5,
+        isVeg: false,
+        modifierGroupIds: [group.id],
+      }).expect(201)
+    ).body;
+    expect(Number(dish.taxRatePercent)).toBe(5);
+    expect(dish.isVeg).toBe(false);
+    await call('manager', 'patch', `/menu/items/${dish.id}${q}`, {
+      price: 220,
+    }).expect(200);
+    // MGR-013 / WTR-019: a paused item cannot be sold, resuming brings it back.
+    await call('manager', 'patch', `/menu/items/${dish.id}/pause${q}`, {
+      minutes: 30,
+    }).expect(200);
+    await call('waiter', 'post', `/orders${q}`, {
+      type: 'TAKEAWAY',
+      items: [{ menuItemId: dish.id, quantity: 1, modifierIds: [] }],
+    }).expect((r) => expect(r.status).toBeGreaterThanOrEqual(400));
+    await call('manager', 'patch', `/menu/items/${dish.id}/pause${q}`, {
+      resume: true,
+    }).expect(200);
+
+    // MGR-016 / MGR-036: create a floor and table, assign the waiter.
+    const floor = (
+      await call('manager', 'post', `/tables/floors${q}`, {
+        name: `RF floor ${tag}`,
+      }).expect(201)
+    ).body.id as string;
+    const tbl = (
+      await call('manager', 'post', `/tables${q}`, {
+        floorId: floor,
+        number: `RF-${tag}`,
+        capacity: 4,
+      }).expect(201)
+    ).body.id as string;
+    await call('manager', 'patch', `/tables/${tbl}/waiter${q}`, {
+      waiterId: ids.waiter,
+    }).expect(200);
+
+    // WTR-016/017/020-023: dine-in order with guest count, modifier and note.
+    const mod = group.modifiers[0].id as string;
+    const o = (
+      await call('waiter', 'post', `/orders${q}`, {
+        type: 'DINE_IN',
+        tableId: tbl,
+        guestCount: 3,
+        items: [
+          {
+            menuItemId: dish.id,
+            quantity: 2,
+            modifierIds: [mod],
+            kitchenNote: 'less oil',
+          },
+        ],
+      }).expect(201)
+    ).body;
+    expect(o.guestCount).toBe(3);
+    // 2 x (220 + 20) before tax.
+    expect(Number(o.subtotal ?? o.totalAmount)).toBeGreaterThanOrEqual(480);
+
+    // MGR-020 / CSH-009: find it by order number in the management list.
+    const found = (
+      await call(
+        'manager',
+        'get',
+        `/orders/manage${q}&tab=active&q=${encodeURIComponent(o.orderNumber)}`,
+      ).expect(200)
+    ).body;
+    const rows = (
+      Array.isArray(found) ? found : (found.data ?? found.items)
+    ) as {
+      id: string;
+    }[];
+    expect(rows.map((r) => r.id)).toContain(o.id);
+
+    // MGR-023: cancel with a reason (nothing cooked yet).
+    await call('manager', 'post', `/orders/${o.id}/cancel${q}`, {
+      reason: 'guest left',
+    }).expect((r) => expect(r.status).toBeLessThan(300));
+
+    // MGR-034: a deactivated waiter can no longer sign in.
+    await call('manager', 'patch', `/users/${ids.waiter2}`, {
+      isActive: false,
+    }).expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ email: `rf-rbac-waiter2-${tag}@restroflow.test`, password: PW })
+      .expect(401);
+
+    // OWN-027 / ALL-015: the owner filters the audit log by user.
+    const audit = (
+      await call(
+        'owner',
+        'get',
+        `/audit-logs?userId=${ids.manager}&pageSize=100`,
+      ).expect(200)
+    ).body as { data: { action: string }[]; total: number };
+    expect(audit.total).toBeGreaterThan(0);
+  });
 });

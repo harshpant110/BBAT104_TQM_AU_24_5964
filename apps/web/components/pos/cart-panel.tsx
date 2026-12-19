@@ -64,6 +64,8 @@ export function CartPanel({
   onTakeawayChange,
   dineInPhone,
   onDineInPhoneChange,
+  guestCount = "",
+  onGuestCountChange,
   customer,
   onCustomerChange,
   onExplicitCustomerRemove,
@@ -116,6 +118,9 @@ export function CartPanel({
   /** Optional dine-in contact, only used when a customer is identified by phone. */
   dineInPhone: string;
   onDineInPhoneChange: (phone: string) => void;
+  /** Number of guests at the table (optional, dine-in only). */
+  guestCount?: string;
+  onGuestCountChange?: (count: string) => void;
   /** Customer identified by the typed phone number (attached at order creation). */
   customer: Customer | null;
   onCustomerChange: (customer: Customer | null) => void;
@@ -256,6 +261,22 @@ export function CartPanel({
         </div>
         {!existingOrderNumber && (
           <>
+            {onGuestCountChange && (
+              <div className="flex flex-col gap-1">
+                <label htmlFor="pos-guest-count" className="text-xs font-medium text-muted-foreground">
+                  {translate("Guests (optional)")}
+                </label>
+                <Input
+                  id="pos-guest-count"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={99}
+                  value={guestCount}
+                  onChange={(e) => onGuestCountChange(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                />
+              </div>
+            )}
             <div className="flex flex-col gap-1">
               <label htmlFor="pos-dinein-phone" className="text-xs font-medium text-muted-foreground">
                 {translate("Phone (optional)")}
