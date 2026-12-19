@@ -227,6 +227,14 @@ class Seeder {
             `${s.email} is the Owner account: refusing to touch it.`,
           );
         this.staff[s.role] = existing.id;
+        // Staff only see a branch they are assigned to.
+        await this.prisma.userBranch.upsert({
+          where: {
+            userId_branchId: { userId: existing.id, branchId: this.branchId },
+          },
+          create: { userId: existing.id, branchId: this.branchId },
+          update: {},
+        });
         continue;
       }
       if (!hash) {
@@ -249,6 +257,7 @@ class Seeder {
           email: s.email,
           passwordHash: hash,
           mustChangePassword: true,
+          branches: { create: [{ branchId: this.branchId }] },
         },
       });
       await this.audit.record({

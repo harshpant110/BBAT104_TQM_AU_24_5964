@@ -142,7 +142,13 @@ export function gstBreakup(
 
   const groups = new Map<
     string,
-    { rate: number; hsn: string | null; treatment: GstTreatment; total: number; tax: number }
+    {
+      rate: number;
+      hsn: string | null;
+      treatment: GstTreatment;
+      total: number;
+      tax: number;
+    }
   >();
   lines.forEach((l, i) => {
     const total = charged[i] * billFactor * factor;
@@ -177,8 +183,9 @@ export function gstBreakup(
         total,
       };
     });
-  const sum = (k: 'taxableValue' | 'cgst' | 'sgst' | 'igst' | 'tax' | 'total') =>
-    round2(rows.reduce((a, r) => a + r[k], 0));
+  const sum = (
+    k: 'taxableValue' | 'cgst' | 'sgst' | 'igst' | 'tax' | 'total',
+  ) => round2(rows.reduce((a, r) => a + r[k], 0));
   return {
     supplyType,
     rows,

@@ -3,10 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  gstStateName,
-  type GstSettingsDto,
-} from '@nodedr-restaurant/types';
+import { gstStateName, type GstSettingsDto } from '@nodedr-restaurant/types';
 import { AuditService } from '../../audit/audit.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { gstChargeable, gstInvoiceTypeFor } from './gst.calc';
@@ -59,7 +56,13 @@ export class GstService {
     const certificate = b.gstCertificateDocumentId
       ? await this.prisma.documentFile.findFirst({
           where: { documentId: b.gstCertificateDocumentId },
-          select: { id: true, fileName: true, mimeType: true, size: true, createdAt: true },
+          select: {
+            id: true,
+            fileName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: 'desc' },
         })
       : null;
@@ -136,7 +139,12 @@ export class GstService {
   async uploadCertificate(
     branchId: string,
     actorId: string,
-    file: { originalname: string; mimetype: string; size: number; buffer: Buffer },
+    file: {
+      originalname: string;
+      mimetype: string;
+      size: number;
+      buffer: Buffer;
+    },
   ) {
     const magic = CERTIFICATE_TYPES[file.mimetype];
     if (!magic || !file.buffer.subarray(0, magic.length).equals(magic))
@@ -184,7 +192,13 @@ export class GstService {
           size: file.size,
           data: new Uint8Array(file.buffer),
         },
-        select: { id: true, fileName: true, mimeType: true, size: true, createdAt: true },
+        select: {
+          id: true,
+          fileName: true,
+          mimeType: true,
+          size: true,
+          createdAt: true,
+        },
       });
     });
     await this.audit.record({
