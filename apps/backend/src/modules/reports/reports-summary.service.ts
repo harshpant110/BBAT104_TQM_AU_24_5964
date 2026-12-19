@@ -593,7 +593,14 @@ export class ReportsSummaryService {
       cards: [
         { key: 'status', label: 'GST registration', value: status, format: 'text', hint: 'From Settings > Finance > Tax & GST.' },
         { key: 'sales', label: 'Sales value', value: sum.totals.total, format: 'money', hint: 'Paid bills in the period after discounts and refunds, tax included.' },
-        { key: 'taxable', label: 'Taxable value', value: sum.totals.taxableValue, format: 'money', hint: 'Sales value with GST backed out.' },
+        {
+          key: 'taxable',
+          label: 'Taxable value',
+          // Bills on which no GST was charged (unregistered, before the effective date) have no taxable value.
+          value: money(sum.rows.filter((r) => r.label !== 'No GST charged').reduce((t, r) => t + r.taxableValue, 0)),
+          format: 'money',
+          hint: 'Value of bills on which GST was charged, with the GST taken out. Bills with no GST charged are not included.',
+        },
         { key: 'cgst', label: 'CGST', value: sum.totals.cgst, format: 'money', hint: 'Central tax on intra-state supplies.' },
         { key: 'sgst', label: 'SGST', value: sum.totals.sgst, format: 'money', hint: 'State tax on intra-state supplies.' },
         { key: 'igst', label: 'IGST', value: sum.totals.igst, format: 'money', hint: 'Integrated tax on inter-state supplies.' },
