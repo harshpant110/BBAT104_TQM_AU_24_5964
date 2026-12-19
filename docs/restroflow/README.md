@@ -28,6 +28,7 @@ top of the upstream code, phase by phase. Upstream documentation elsewhere in
 | 8 | Cashier shift closing with Manager approval | Done; rebuild Docker on the server (see [phase-8.md](phase-8.md)) |
 | 9 | Remaining MVP: item discounts and personal limits, approval request queue, waiter reassignment, guest cancel and receipt, expense void, reports | Done (see [phase-9.md](phase-9.md)) |
 | Final | Gap closing, full verification, docs and handover | Done (see [final-report.md](final-report.md), [guide.md](guide.md)) |
+| Demo | System audit, GST management, seven-tab Reports, forced first-login password change, Saffron Table demo data and website (2026-12-19) | Done (see [../RESTROFLOW_SYSTEM_AUDIT.md](../RESTROFLOW_SYSTEM_AUDIT.md), [../RESTROFLOW_IMPROVEMENT_BACKLOG.md](../RESTROFLOW_IMPROVEMENT_BACKLOG.md), [../RESTROFLOW_GST.md](../RESTROFLOW_GST.md), [../RESTROFLOW_DEMO_DATA.md](../RESTROFLOW_DEMO_DATA.md), [../RESTROFLOW_VERIFICATION.md](../RESTROFLOW_VERIFICATION.md)) |
 
 ## Rules that apply to every phase
 
