@@ -1,14 +1,11 @@
 "use client";
 
+import { ACTIVE_STAFF_ROLES } from "@nodedr-restaurant/types";
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { Trash2 } from "lucide-react";
 import { useState } from "react";
-import { toast } from "@/lib/toast";
-import { CreateRoleDialog } from "@/components/settings/create-role-dialog";
 import { EditRoleDialog } from "@/components/settings/edit-role-dialog";
 import { SettingsTabs } from "@/components/settings/settings-tabs";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,25 +17,32 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useDeleteRole, useRoles, type RoleWithPermissions } from "@/hooks/use-roles";
-import { ApiError } from "@/lib/api";
+import { useRoles, type RoleWithPermissions } from "@/hooks/use-roles";
+
+// RestroFlow has six fixed staff roles. Their grants can be adjusted; no role
+// can be created. Customers and dine-in guests are not staff accounts.
+const RESPONSIBILITY: Record<(typeof ACTIVE_STAFF_ROLES)[number], string> = {
+  OWNER: "Business, finance, staff, roles and settings",
+  RESTAURANT_MANAGER: "Daily operations, approvals, inventory and the team",
+  CASHIER: "POS, billing, payments, refunds and till shifts",
+  WAITER: "Tables, guest service, orders and bill handoff",
+  CHEF: "Runs the kitchen: kitchen display, item availability and allergen declarations",
+  KITCHEN_STAFF: "Kitchen display, food preparation and order status",
+};
+
+const order = (name: string) => (ACTIVE_STAFF_ROLES as readonly string[]).indexOf(name);
 
 export default function RolesPage() {
   const fmt = useStaffFormat();
   const { t } = useI18n();
   const { data: roles, isLoading } = useRoles();
-  const deleteRole = useDeleteRole();
-  const [createOpen, setCreateOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleWithPermissions | null>(null);
 
-  const onDelete = (role: RoleWithPermissions) => {
-    if (!confirm(t("Delete the \"{label}\" role? This cannot be undone.", { label: role.label }))) return;
-    deleteRole.mutate(role.id, {
-      onSuccess: () => toast.success(t("{label} deleted", { label: role.label })),
-      onError: (err) =>
-        toast.error(err instanceof ApiError ? err.message : t("Could not delete role")),
-    });
-  };
+  const active = (roles ?? [])
+    .filter((r) => order(r.name) >= 0 && !r.retiredAt)
+    .sort((a, b) => order(a.name) - order(b.name));
+  // Retired (or pre-RestroFlow custom) roles only matter while someone is still on one.
+  const legacyInUse = (roles ?? []).filter((r) => !active.includes(r) && (r._count?.users ?? 0) > 0);
 
   return (
     <div className="flex flex-col gap-6">
@@ -50,79 +54,71 @@ export default function RolesPage() {
       <SettingsTabs />
 
       <Card className="flex flex-col gap-4 p-6">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-[18px] font-medium text-foreground">{t("Roles & permissions")}</h2>
-            <p className="text-sm text-muted-foreground">
-              {t("Seeded roles cover the common staff types. Create a custom role — a display screen, a valet, a host — with exactly the permissions it needs.")}
-            </p>
-          </div>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
-            {t("Create role")}
-          </Button>
+        <div>
+          <h2 className="text-[18px] font-medium text-foreground">{t("Roles & permissions")}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t("RestroFlow has six staff roles. Everyone on a role gets the same permissions; give one person an exception from Staff. Customers and dine-in guests use the website and table QR codes and are not staff accounts.")}
+          </p>
         </div>
 
         {isLoading ? (
           <div className="flex flex-col gap-2">
-            {Array.from({ length: 5 }).map((_, i) => (
+            {Array.from({ length: 6 }).map((_, i) => (
               <Skeleton key={i} className="h-12 rounded-lg" />
             ))}
           </div>
-        ) : roles && roles.length > 0 ? (
-          <Table>
+        ) : (
+          <Table data-testid="staff-roles">
             <TableHeader>
               <TableRow>
                 <TableHead>{t("Role")}</TableHead>
-                <TableHead>{t("Type")}</TableHead>
+                <TableHead className="hidden md:table-cell">{t("Responsibility")}</TableHead>
+                <TableHead>{t("Staff")}</TableHead>
                 <TableHead>{t("Permissions")}</TableHead>
                 <TableHead className="text-right">{t("Actions")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {roles.map((role) => (
+              {active.map((role) => (
                 <TableRow key={role.id}>
-                  <TableCell className="font-medium text-foreground">
-                    {fmt.role(role.name, role.label)}
-                    {!role.isSystem && <div className="text-xs font-normal text-muted-foreground">{role.name}</div>}
+                  <TableCell className="font-medium text-foreground">{fmt.role(role.name, role.label)}</TableCell>
+                  <TableCell className="hidden text-muted-foreground md:table-cell">
+                    {t(RESPONSIBILITY[role.name as keyof typeof RESPONSIBILITY])}
                   </TableCell>
-                  <TableCell>
-                    <Badge variant={role.isSystem ? "secondary" : "outline"} className="font-normal">
-                      {role.isSystem ? t("Seeded") : t("Custom")}
-                    </Badge>
-                  </TableCell>
+                  <TableCell className="tabular-nums text-muted-foreground">{fmt.number(role._count?.users ?? 0)}</TableCell>
                   <TableCell className="text-muted-foreground">{t("{count} granted", { count: role.permissions.length })}</TableCell>
                   <TableCell className="text-right">
-                    {role.isSystem ? (
+                    {role.name === "OWNER" ? (
                       <span className="text-xs text-muted-foreground">—</span>
                     ) : (
-                      <div className="flex items-center justify-end gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => setEditingRole(role)}>
-                          {t("Edit")}
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                          onClick={() => onDelete(role)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
+                      <Button variant="ghost" size="sm" onClick={() => setEditingRole(role)}>
+                        {t("Edit permissions")}
+                      </Button>
                     )}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-        ) : (
-          <div className="flex flex-col items-center gap-2 py-16 text-center">
-            <p className="text-sm font-medium text-foreground">{t("No roles yet")}</p>
-            <p className="text-sm text-muted-foreground">{t("Create your first custom role above.")}</p>
-          </div>
         )}
       </Card>
 
-      {createOpen ? <CreateRoleDialog onClose={() => setCreateOpen(false)} /> : null}
+      {legacyInUse.length > 0 && (
+        <Card className="flex flex-col gap-2 border-warning/40 p-6" data-testid="legacy-roles">
+          <h2 className="text-[16px] font-medium text-foreground">{t("Accounts on a retired role")}</h2>
+          <p className="text-sm text-muted-foreground">
+            {t("These people keep their current access, but nobody can be given these roles any more. Move them to one of the six roles from Staff.")}
+          </p>
+          <ul className="flex flex-col gap-1 text-sm">
+            {legacyInUse.map((r) => (
+              <li key={r.id} className="text-foreground">
+                {fmt.role(r.name, r.label)} · {t("Accounts: {count}", { count: r._count?.users ?? 0 })}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       {editingRole ? (
         <EditRoleDialog
           key={editingRole.id}

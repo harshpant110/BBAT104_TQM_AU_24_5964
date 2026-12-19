@@ -56,7 +56,7 @@ run('Reports: old invoices and bill view (e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     owner = await login('owner@demo.local');
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];

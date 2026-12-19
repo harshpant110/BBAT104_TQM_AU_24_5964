@@ -77,7 +77,7 @@ run('Branch list per login (e2e)', () => {
     suffix: string,
     branchIds: string[],
   ) => {
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];

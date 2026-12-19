@@ -4,11 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  CreateRoleDto,
-  SessionUser,
-  UpdateRoleDto,
-} from '@nodedr-restaurant/types';
+import type { SessionUser, UpdateRoleDto } from '@nodedr-restaurant/types';
 import { AuditService } from '../audit/audit.service';
 import {
   assertMayGrantKeys,
@@ -24,6 +20,7 @@ const SELECT = {
   isSystem: true,
   retiredAt: true,
   createdAt: true,
+  _count: { select: { users: true } },
   permissions: {
     select: {
       permission: { select: { key: true, label: true, category: true } },
@@ -31,12 +28,10 @@ const SELECT = {
   },
 } as const;
 
-// Backs Settings > Roles — lets an Owner create roles beyond the seeded 11
-// (Role.name became a plain String in this phase; see schema.prisma).
-// `GET /v1/users/roles` (used by the staff-create role picker) stays on
-// UsersService.listRoles — unrelated, unchanged, still just a
-// `role.findMany` scoped by restaurant, so a newly created custom role
-// shows up there automatically.
+// Backs Settings > Roles. RestroFlow has six fixed staff roles: their grants
+// can be edited, but no new role can be created. Retired and pre-RestroFlow
+// custom roles are still listed (with their account count) so accounts left
+// on them can be found and moved; they cannot be assigned.
 @Injectable()
 export class RolesService {
   constructor(
@@ -52,44 +47,11 @@ export class RolesService {
     });
   }
 
-  async create(
-    restaurantId: string,
-    actorId: string,
-    dto: CreateRoleDto,
-    actor: SessionUser,
-  ) {
-    assertMayGrantKeys(actor, dto.permissionKeys);
-    assertRolePermissionsAllowed(dto.name, dto.permissionKeys);
-    const permissions = await this.assertPermissionKeysValid(
-      dto.permissionKeys,
+  // RestroFlow (Harsh 2026-12-19): exactly six staff roles, no additional ones.
+  create(): never {
+    throw new BadRequestException(
+      'RestroFlow has six fixed staff roles (Owner, Manager, Cashier, Waiter, Chef, Kitchen staff). Adjust one of them, or give one person an individual permission, instead of creating a role.',
     );
-
-    const role = await this.prisma.role.create({
-      data: {
-        restaurantId,
-        name: dto.name,
-        label: dto.label,
-        isSystem: false,
-        permissions: {
-          create: permissions.map((p) => ({ permissionId: p.id })),
-        },
-      },
-      select: SELECT,
-    });
-
-    await this.audit.record({
-      userId: actorId,
-      action: 'role.created',
-      entity: 'Role',
-      entityId: role.id,
-      metadata: {
-        name: role.name,
-        label: role.label,
-        permissionKeys: dto.permissionKeys,
-      },
-    });
-
-    return role;
   }
 
   async update(
@@ -102,6 +64,14 @@ export class RolesService {
     const existing = await this.getForRestaurant(restaurantId, id);
     // You cannot edit a role that already holds more than you do (OWNER included), nor add what you do not hold.
     assertMayManageRole(actor, existing);
+    // The six staff role names are shown the same way everywhere.
+    if (
+      existing.isSystem &&
+      dto.label !== undefined &&
+      dto.label !== existing.label
+    ) {
+      throw new BadRequestException('A staff role keeps its name.');
+    }
     if (dto.permissionKeys) {
       assertMayGrantKeys(actor, dto.permissionKeys);
       assertRolePermissionsAllowed(existing.name, dto.permissionKeys);

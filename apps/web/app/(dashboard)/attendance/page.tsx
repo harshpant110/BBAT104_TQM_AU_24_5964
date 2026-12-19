@@ -81,6 +81,8 @@ export default function AttendancePage() {
   const { branchId } = useBranch();
   const { data: me } = useCurrentUser();
   const canManage = hasPermission(me?.user, "attendance.manage");
+  // The Owner is not an employee: no clock-in or leave, only the team's attendance.
+  const isOwner = me?.user.roleName === "OWNER";
   const { data: shift, isLoading: shiftLoading } = useMyShift();
   const { clockIn, clockOut } = useClock(branchId);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -90,9 +92,12 @@ export default function AttendancePage() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-[32px] font-semibold tracking-tight text-foreground">{t("Attendance")}</h1>
-        <p className="text-sm text-muted-foreground">{t("Clock in and out of your shift")}</p>
+        <p className="text-sm text-muted-foreground">
+          {isOwner ? t("Who worked when. As the Owner you do not clock in or request leave.") : t("Clock in and out of your shift")}
+        </p>
       </div>
 
+      {(!isOwner || shift) && (
       <Card className="flex items-center justify-between gap-4 p-5">
         {shiftLoading ? (
           <Skeleton className="h-10 w-48" />
@@ -115,8 +120,9 @@ export default function AttendancePage() {
           </>
         )}
       </Card>
+      )}
 
-      <LeaveRequestCard branchId={branchId} />
+      {!isOwner && <LeaveRequestCard branchId={branchId} />}
 
       {canManage && (
         <>

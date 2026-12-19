@@ -11,6 +11,11 @@ ground phase-by-phase for engineering; that one is organized by product
 category for anyone (including the website) that wants "what does OrderRestro
 actually do today."
 
+## RestroFlow (fork, branch `feature/restroflow-development`)
+
+- [x] Phases 1-9 and the final verification pass. Details: [`restroflow/README.md`](./restroflow/README.md), [`restroflow/final-report.md`](./restroflow/final-report.md).
+- [ ] Deferred: customer accounts, online payment gateway, delivery, HTTPS setup on the restaurant's server.
+
 ## Current phase: 5–8 core features shipped (see each phase for what is and is not built)
 
 Started 2026-08-03. Phases 0-3 finished and verified the same day. Phase 4's

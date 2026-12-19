@@ -21,7 +21,7 @@ const ROLE_LABELS = {
   RESTAURANT_MANAGER: "Manager",
   CASHIER: "Cashier",
   WAITER: "Waiter",
-  KITCHEN_STAFF: "Kitchen",
+  KITCHEN_STAFF: "Kitchen staff",
   CHEF: "Chef",
   BARTENDER: "Bartender",
   DELIVERY_STAFF: "Delivery staff",

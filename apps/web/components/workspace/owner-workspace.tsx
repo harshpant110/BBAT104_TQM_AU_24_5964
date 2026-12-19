@@ -20,9 +20,9 @@ import { ShiftApprovalsPanel, ShiftHistoryPanel } from "./till-shift-panels";
 import type { WorkspaceContext } from "./types";
 
 /**
- * C1 Owner: business overview, revenue, P&L, GST and trends, staff and
- * manager oversight, settings, audit and KPIs. No POS, cashier or kitchen
- * panels: the Owner holds none of those permissions (emergency access is
+ * C1 Owner: business overview, revenue, orders, tables and kitchen status
+ * (figures only), P&L, GST and trends, staff and manager oversight,
+ * approvals, settings, audit and KPIs. No order entry, POS or kitchen panels: the Owner holds none of those permissions (emergency access is
  * separate and time-limited).
  */
 export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: WorkspaceContext) {
@@ -72,6 +72,11 @@ export function OwnerWorkspace({ branchId, can, meId, today, monthStart }: Works
                 tone={s.pendingPayments.count > 0 ? "warning" : undefined}
               />
               <Stat label={t("Tables in use")} value={`${s.tables.occupied} / ${s.tables.available + s.tables.occupied + s.tables.reserved + s.tables.cleaning}`} />
+              <Stat
+                label={t("Kitchen tickets in progress")}
+                value={fmt.number(s.kitchenQueue.new + s.kitchenQueue.accepted + s.kitchenQueue.preparing)}
+                hint={t("{count} ready to serve", { count: s.kitchenQueue.ready })}
+              />
             </StatGrid>
           )}
         </Panel>

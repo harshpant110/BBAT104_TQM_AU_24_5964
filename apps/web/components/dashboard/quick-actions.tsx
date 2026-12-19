@@ -1,19 +1,25 @@
 import { CalendarPlus, ChefHat, LayoutGrid, Plus, UtensilsCrossed } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 
+// Each shortcut needs the permission of the screen it opens, so the Owner (who
+// takes no orders and runs no kitchen) is not offered New Order or the KDS.
 const ACTIONS = [
-  { href: "/pos", label: "New Order", icon: Plus, primary: true },
-  { href: "/tables", label: "Tables", icon: LayoutGrid },
-  { href: "/kds", label: "Kitchen Display", icon: ChefHat },
-  { href: "/reservations", label: "Reservations", icon: CalendarPlus },
-  { href: "/menu", label: "Menu", icon: UtensilsCrossed },
+  { href: "/pos", label: "New Order", icon: Plus, primary: true, permission: "orders.create" },
+  { href: "/tables", label: "Tables", icon: LayoutGrid, permission: "tables.view" },
+  { href: "/kds", label: "Kitchen Display", icon: ChefHat, permission: "kds.manage" },
+  { href: "/reservations", label: "Reservations", icon: CalendarPlus, permission: "reservations.manage" },
+  { href: "/menu", label: "Menu", icon: UtensilsCrossed, permission: "menu.view" },
 ];
 
 export function QuickActions() {
+  const user = useCurrentUser().data?.user;
+  const actions = ACTIONS.filter((a) => hasPermission(user, a.permission));
+  if (!actions.length) return null;
   return (
     <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap">
-      {ACTIONS.map((action) => (
+      {actions.map((action) => (
         <Button
           key={action.href}
           variant={action.primary ? "default" : "outline"}

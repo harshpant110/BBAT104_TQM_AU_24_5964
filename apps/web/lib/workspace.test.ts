@@ -9,6 +9,7 @@ test("each default staff role gets its own workspace", () => {
   assert.equal(chooseWorkspace(DEFAULT_ROLE_PERMISSIONS.CASHIER), "cashier");
   assert.equal(chooseWorkspace(DEFAULT_ROLE_PERMISSIONS.WAITER), "waiter");
   assert.equal(chooseWorkspace(DEFAULT_ROLE_PERMISSIONS.KITCHEN_STAFF), "kitchen");
+  assert.equal(chooseWorkspace(DEFAULT_ROLE_PERMISSIONS.CHEF), "kitchen");
 });
 
 test("an Owner on emergency access keeps the Owner workspace", () => {

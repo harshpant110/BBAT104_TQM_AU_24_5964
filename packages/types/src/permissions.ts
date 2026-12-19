@@ -122,30 +122,36 @@ export const STAFF_ROLES = [
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
 // ---------------------------------------------------------------------------
-// RestroFlow role structure (phase 2)
+// RestroFlow role structure
 //
-// Five staff roles are offered: Owner, Manager, Cashier, Waiter and Kitchen.
-// The other OrderRestro system roles are RETIRED: still created (so existing
-// accounts and data keep working) but no longer offered for new assignments.
-// Role names are immutable identifiers; only their labels change.
+// Six staff roles are offered: Owner, Manager, Cashier, Waiter, Chef and
+// Kitchen staff (Harsh, 2026-12-19). Customer and Dine-in guest are public,
+// anonymous experiences, never staff accounts or roles. The other OrderRestro
+// system roles are RETIRED: still created (so existing accounts and history
+// keep working) but never offered or assignable. Role names are immutable
+// identifiers; only their labels change.
 // ---------------------------------------------------------------------------
 export const ACTIVE_STAFF_ROLES = [
-  "OWNER", "RESTAURANT_MANAGER", "CASHIER", "WAITER", "KITCHEN_STAFF",
+  "OWNER", "RESTAURANT_MANAGER", "CASHIER", "WAITER", "CHEF", "KITCHEN_STAFF",
 ] as const satisfies readonly StaffRole[];
 
 export const RETIRED_STAFF_ROLES = STAFF_ROLES.filter(
   (r) => !(ACTIVE_STAFF_ROLES as readonly string[]).includes(r),
 ) as StaffRole[];
 
+export function isActiveStaffRole(name: string): boolean {
+  return (ACTIVE_STAFF_ROLES as readonly string[]).includes(name);
+}
+
 export const ROLE_LABELS: Record<StaffRole, string> = {
   OWNER: "Owner",
   RESTAURANT_MANAGER: "Manager",
   CASHIER: "Cashier",
   WAITER: "Waiter",
-  KITCHEN_STAFF: "Kitchen",
+  CHEF: "Chef",
+  KITCHEN_STAFF: "Kitchen staff",
   ADMINISTRATOR: "Administrator (retired)",
-  CHEF: "Chef (retired, use Kitchen)",
-  BARTENDER: "Bartender (retired, use Kitchen)",
+  BARTENDER: "Bartender (retired, use Kitchen staff)",
   DELIVERY_STAFF: "Delivery staff (retired)",
   ACCOUNTANT: "Accountant (retired, use Cashier)",
   INVENTORY_MANAGER: "Inventory manager (retired, use Manager)",
@@ -153,16 +159,16 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
 };
 
 /** Bumped when the RestroFlow default grants change in a way existing restaurants must receive once. */
-export const ROLE_PRESET_VERSION = 3;
+export const ROLE_PRESET_VERSION = 4;
 
 /**
  * Where accounts on a retired role move (preset v2), following the merges
  * Harsh confirmed. DELIVERY_STAFF has no RestroFlow counterpart: those
- * accounts stay on their (retired, no longer assignable) role.
+ * accounts stay on their (retired, no longer assignable) role. CHEF is active
+ * again since preset v4; v4 moves the accounts v2 took off Chef back to it.
  */
 export const RETIRED_ROLE_SUCCESSOR: Partial<Record<StaffRole, StaffRole>> = {
   ADMINISTRATOR: "RESTAURANT_MANAGER",
-  CHEF: "KITCHEN_STAFF",
   BARTENDER: "KITCHEN_STAFF",
   ACCOUNTANT: "CASHIER",
   INVENTORY_MANAGER: "RESTAURANT_MANAGER",
@@ -248,11 +254,16 @@ const WAITER_DEFAULT: PermissionKey[] = [
   "table.session", "orders.create", "orders.edit", "orders.accept", "tables.view", "menu.view", "bills.print",
 ];
 
-// Chefs, cooks and bar staff. No prices, customers, payments or finance.
+// Cooks, prep and bar staff. No prices, customers, payments or finance.
 const KITCHEN_DEFAULT: PermissionKey[] = [
   "kds.manage", "orders.accept",
   "production.record", "production.post", "production.quality",
 ];
+
+// Head of the kitchen: everything Kitchen staff does, plus keeping the
+// allergen declarations of dishes and recipes up to date. Drafting a
+// declaration never verifies it (allergens.review stays with no role).
+const CHEF_DEFAULT: PermissionKey[] = [...KITCHEN_DEFAULT, "allergens.manage"];
 
 // Day-to-day operations, inventory, staff (Cashier/Waiter/Kitchen accounts
 // only), approvals, cash closing, expenses and operational reports. No P&L,
@@ -280,12 +291,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<StaffRole, PermissionKey[]> = {
   CASHIER: CASHIER_DEFAULT,
   WAITER: WAITER_DEFAULT,
   KITCHEN_STAFF: KITCHEN_DEFAULT,
+  CHEF: CHEF_DEFAULT,
   // Retired roles keep their OrderRestro grants so existing accounts behave
   // exactly as before; they are not offered for new assignments.
   ADMINISTRATOR: withoutDelete.filter(
     (k) => !(OWNER_RESERVED_PERMISSIONS as readonly string[]).includes(k),
   ),
-  CHEF: ["kds.manage", "orders.accept", "menu.manage", "menu.view", "production.record", "production.post", "production.quality"],
   BARTENDER: ["orders.create", "orders.accept", "kds.manage", "menu.view", "tables.view"],
   DELIVERY_STAFF: ["orders.edit", "delivery.manage", "delivery.rider"],
   ACCOUNTANT: ["sales.view", "dashboard.sales.view", "reports.access", "reports.financial.view", "data.export", "accounting.manage"],

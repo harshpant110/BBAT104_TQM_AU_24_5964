@@ -143,7 +143,7 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
       })
     ).id;
 
-    const roles = (await owner.get('/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];

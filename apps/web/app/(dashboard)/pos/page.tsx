@@ -89,7 +89,7 @@ function PosPageInner() {
     if (preselectedTableId) return;
     try {
       const saved = localStorage.getItem("pos-order-type");
-      if (saved === "DINE_IN" || saved === "DELIVERY" || saved === "TAKEAWAY") {
+      if (saved === "DINE_IN" || saved === "TAKEAWAY") {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from device storage, not derived state
         setOrderType(saved);
       }
@@ -112,6 +112,7 @@ function PosPageInner() {
   const [delivery, setDelivery] = useState<DeliveryDetails>({ customerName: "", address: "", pincode: "", phone: "" });
   const [takeaway, setTakeaway] = useState<TakeawayDetails>({ customerName: "", phone: "" });
   const [dineInPhone, setDineInPhone] = useState("");
+  const [guestCount, setGuestCount] = useState("");
   // Customer identified by the typed phone number at cart stage; attached
   // to the order at creation and handed to checkout already selected.
   const [cartCustomer, setCartCustomer] = useState<Customer | null>(null);
@@ -143,6 +144,7 @@ function PosPageInner() {
     setCartCustomer(null);
     setRemovedCustomerDigits(null);
     setDineInPhone("");
+    setGuestCount("");
     setTableIdRaw(next);
   };
   const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
@@ -541,6 +543,7 @@ function PosPageInner() {
       {
         type: orderType,
         tableId: orderType === "DINE_IN" ? tableId : undefined,
+        ...(orderType === "DINE_IN" && Number(guestCount) > 0 ? { guestCount: Number(guestCount) } : {}),
         ...(cartCustomer ? { customerId: cartCustomer.id } : {}),
         ...(!cartCustomer &&
         removedCustomerDigits !== null &&
@@ -659,6 +662,7 @@ function PosPageInner() {
     setRemovedCustomerDigits(null);
     setCreatedWithCustomer(false);
     setDineInPhone("");
+    setGuestCount("");
     setDelivery({ customerName: "", address: "", pincode: "", phone: "" });
     setTakeaway({ customerName: "", phone: "" });
     setScheduledFor("");
@@ -834,6 +838,8 @@ function PosPageInner() {
                 onDeliveryChange={setDelivery}
                 dineInPhone={dineInPhone}
                 onDineInPhoneChange={setDineInPhone}
+                guestCount={guestCount}
+                onGuestCountChange={setGuestCount}
                 customer={cartCustomer}
                 onCustomerChange={handleCartCustomerChange}
                 onExplicitCustomerRemove={setRemovedCustomerDigits}

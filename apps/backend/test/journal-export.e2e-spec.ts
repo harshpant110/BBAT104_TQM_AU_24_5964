@@ -66,7 +66,7 @@ run('Accounting journal export (e2e)', () => {
     app.setGlobalPrefix('api', { exclude: [] });
     await app.init();
     owner = await login('owner@demo.local');
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
