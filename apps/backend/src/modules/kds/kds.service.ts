@@ -37,16 +37,32 @@ export class KdsService {
           select: {
             orderNumber: true,
             type: true,
-            table: true,
+            table: { select: { id: true, number: true, name: true } },
             guestName: true,
             notes: true,
             channel: true,
-            customer: { select: { name: true, phone: true } },
+            // Kitchen sees the pickup name only: no phone (KIT-046).
+            customer: { select: { name: true } },
           },
         },
         items: {
           include: {
-            orderItem: { include: { modifiers: true, comboComponents: true } },
+            // Explicit select so prices never reach kitchen screens (KIT-052).
+            orderItem: {
+              select: {
+                id: true,
+                nameSnapshot: true,
+                quantity: true,
+                kitchenNote: true,
+                seatNumber: true,
+                allergyNote: true,
+                status: true,
+                modifiers: { select: { id: true, nameSnapshot: true } },
+                comboComponents: {
+                  select: { id: true, nameSnapshot: true, quantity: true },
+                },
+              },
+            },
           },
         },
       },
@@ -70,7 +86,7 @@ export class KdsService {
         createdAt: true,
         scheduledFor: true,
         table: { select: { number: true, name: true } },
-        customer: { select: { name: true, phone: true } },
+        customer: { select: { name: true } },
         items: {
           select: {
             id: true,
