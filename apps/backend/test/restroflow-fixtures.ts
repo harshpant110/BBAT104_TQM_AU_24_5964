@@ -3,7 +3,10 @@ import type { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import request from 'supertest';
 import { PrismaService } from './../src/prisma/prisma.service';
-import { DEFAULT_ROLE_PERMISSIONS } from '@nodedr-restaurant/types';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  isActiveStaffRole,
+} from '@nodedr-restaurant/types';
 
 /**
  * RestroFlow: a real Owner holds no day-to-day operational permissions (and no
@@ -45,8 +48,8 @@ interface StaffBody {
 
 /**
  * Creates a staff account the way the Staff screen does, through the API.
- * RestroFlow refuses retired roles (Chef, Accountant, Delivery staff, ...) on
- * every endpoint, so for those this writes the account straight to the
+ * RestroFlow refuses retired roles (Accountant, Delivery staff, ...) and
+ * pre-RestroFlow custom roles on every endpoint, so for those this writes the account straight to the
  * database instead: it stands for an account that existed before the
  * upgrade, which keeps working. Suites that cover those legacy modules use it.
  */
@@ -59,7 +62,7 @@ export async function createStaff(
   const role = await prisma.role.findUniqueOrThrow({
     where: { id: body.roleId },
   });
-  if (!role.retiredAt) {
+  if (!role.retiredAt && isActiveStaffRole(role.name)) {
     if (!agent) throw new Error('createStaff: an active role needs an agent');
     const res = await agent.post('/api/v1/users').send(body).expect(201);
     return { body: res.body as { id: string; email: string } };
@@ -76,4 +79,35 @@ export async function createStaff(
     },
   });
   return { body: { id: user.id, email: user.email ?? body.email } };
+}
+
+/**
+ * A custom role as an OrderRestro install could have made before RestroFlow
+ * (which no longer creates roles). Written straight to the database; its
+ * accounts keep working and are made with createStaff.
+ */
+export async function createLegacyCustomRole(
+  app: INestApplication,
+  branchId: string,
+  role: { name: string; label: string; permissionKeys: string[] },
+): Promise<{ id: string }> {
+  const prisma = app.get(PrismaService);
+  const { restaurantId } = await prisma.branch.findUniqueOrThrow({
+    where: { id: branchId },
+  });
+  const permissions = await prisma.permission.findMany({
+    where: { key: { in: role.permissionKeys } },
+  });
+  return prisma.role.create({
+    data: {
+      restaurantId,
+      name: role.name,
+      label: role.label,
+      isSystem: false,
+      permissions: {
+        create: permissions.map((p) => ({ permissionId: p.id })),
+      },
+    },
+    select: { id: true },
+  });
 }

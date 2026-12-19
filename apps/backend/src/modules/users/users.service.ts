@@ -12,7 +12,10 @@ import {
   SetPermissionOverridesDto,
   UpdateStaffDto,
 } from '@nodedr-restaurant/types';
-import { permissionSatisfied } from '@nodedr-restaurant/types';
+import {
+  ACTIVE_STAFF_ROLES,
+  permissionSatisfied,
+} from '@nodedr-restaurant/types';
 import { foreignKeyViolation } from '../../common/foreign-key-error';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
@@ -63,9 +66,14 @@ export class UsersService {
     });
   }
 
+  /** The role picker on the staff forms: only the six assignable staff roles. */
   listRoles(restaurantId: string) {
     return this.prisma.role.findMany({
-      where: { restaurantId },
+      where: {
+        restaurantId,
+        retiredAt: null,
+        name: { in: [...ACTIVE_STAFF_ROLES] },
+      },
       orderBy: { label: 'asc' },
     });
   }

@@ -6,6 +6,7 @@ import {
   OWNER_LOCKED_PERMISSIONS,
   OWNER_RESERVED_PERMISSIONS,
   STAFF_ACCOUNT_ROLES,
+  isActiveStaffRole,
   permissionSatisfied,
   type SessionUser,
 } from '@nodedr-restaurant/types';
@@ -145,17 +146,34 @@ export function assertRolePermissionsAllowed(
 }
 
 /**
- * Retired roles (Administrator, Chef, Bartender, Accountant, ...) keep working
- * for accounts already on them, but no endpoint may put anyone on one.
+ * Only the six RestroFlow staff roles can be given to anyone. Retired roles
+ * (Administrator, Bartender, Accountant, ...) and any custom role made before
+ * RestroFlow keep working for accounts already on them, but no endpoint may
+ * put anyone on one.
  */
 export function assertRoleAssignable(role: {
   name: string;
   label?: string | null;
   retiredAt?: Date | null;
 }): void {
-  if (role.retiredAt) {
+  if (role.retiredAt || !isActiveStaffRole(role.name)) {
     throw new BadRequestException(
-      `The ${role.label ?? role.name} role is retired and cannot be assigned. Choose Manager, Cashier, Waiter or Kitchen.`,
+      `The ${role.label ?? role.name} role is retired and cannot be assigned. Choose Manager, Cashier, Waiter, Chef or Kitchen staff.`,
+    );
+  }
+}
+
+/**
+ * The Owner is not an employee: no clock-in and no leave requests that a
+ * Manager would approve. Staff attendance and leave are unchanged.
+ */
+export function assertNotOwnerSelfService(
+  actor: SessionUser,
+  what: string,
+): void {
+  if (actor.roleName === 'OWNER') {
+    throw new ForbiddenException(
+      `The Owner does not ${what}. Attendance and leave are for staff.`,
     );
   }
 }

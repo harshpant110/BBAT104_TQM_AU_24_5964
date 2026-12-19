@@ -1,5 +1,9 @@
 import {
+  ACTIVE_STAFF_ROLES,
   DEFAULT_ROLE_PERMISSIONS,
+  RETIRED_ROLE_SUCCESSOR,
+  RETIRED_STAFF_ROLES,
+  ROLE_LABELS,
   EMERGENCY_ELIGIBLE_PERMISSIONS,
   MANAGER_TIER_PERMISSIONS,
   OWNER_LOCKED_PERMISSIONS,
@@ -10,6 +14,7 @@ import {
 } from '@nodedr-restaurant/types';
 import {
   assertMayGrantKeys,
+  assertNotOwnerSelfService,
   assertRoleAssignable,
   assertRolePermissionsAllowed,
   isTopAuthority,
@@ -35,7 +40,7 @@ const role = (name: string, keys: readonly string[]) => ({
 const D = DEFAULT_ROLE_PERMISSIONS;
 const owner = session('OWNER', D.OWNER);
 const manager = session('RESTAURANT_MANAGER', D.RESTAURANT_MANAGER);
-const TEAM = ['CASHIER', 'WAITER', 'KITCHEN_STAFF'] as const;
+const TEAM = ['CASHIER', 'WAITER', 'CHEF', 'KITCHEN_STAFF'] as const;
 
 describe('RestroFlow default role permissions', () => {
   it('every default key exists', () => {
@@ -119,6 +124,7 @@ describe('RestroFlow default role permissions', () => {
       'reports.access',
     ]) {
       expect(permissionSatisfied(D.KITCHEN_STAFF, k)).toBe(false);
+      expect(permissionSatisfied(D.CHEF, k)).toBe(false);
     }
   });
 
@@ -287,8 +293,8 @@ describe('RestroFlow corrections (Harsh 2026-12-16 18:16)', () => {
   it('a retired role cannot be assigned; an active one can', () => {
     expect(() =>
       assertRoleAssignable({
-        name: 'CHEF',
-        label: 'Chef',
+        name: 'BARTENDER',
+        label: 'Bartender',
         retiredAt: new Date(),
       }),
     ).toThrow(/retired/);
@@ -350,6 +356,93 @@ describe('RestroFlow phase 4 billing permissions', () => {
       'refunds.process',
     ]) {
       expect(e).not.toContain(k);
+    }
+  });
+});
+
+describe('RestroFlow six staff roles (Harsh 2026-12-19)', () => {
+  it('exactly six active staff roles, Chef and Kitchen staff separate', () => {
+    expect([...ACTIVE_STAFF_ROLES]).toEqual([
+      'OWNER',
+      'RESTAURANT_MANAGER',
+      'CASHIER',
+      'WAITER',
+      'CHEF',
+      'KITCHEN_STAFF',
+    ]);
+    expect(ACTIVE_STAFF_ROLES.map((r) => ROLE_LABELS[r])).toEqual([
+      'Owner',
+      'Manager',
+      'Cashier',
+      'Waiter',
+      'Chef',
+      'Kitchen staff',
+    ]);
+  });
+
+  it('no customer or dine-in guest staff role exists', () => {
+    for (const r of [...ACTIVE_STAFF_ROLES, ...RETIRED_STAFF_ROLES]) {
+      expect(r).not.toMatch(/CUSTOMER|GUEST|DINE/);
+    }
+  });
+
+  it('legacy roles are retired and map onto the agreed roles', () => {
+    expect([...RETIRED_STAFF_ROLES].sort()).toEqual(
+      [
+        'ACCOUNTANT',
+        'ADMINISTRATOR',
+        'BARTENDER',
+        'DELIVERY_STAFF',
+        'INVENTORY_MANAGER',
+        'STOCK_JOURNAL_MANAGER',
+      ].sort(),
+    );
+    expect(RETIRED_ROLE_SUCCESSOR).toEqual({
+      ADMINISTRATOR: 'RESTAURANT_MANAGER',
+      BARTENDER: 'KITCHEN_STAFF',
+      ACCOUNTANT: 'CASHIER',
+      INVENTORY_MANAGER: 'RESTAURANT_MANAGER',
+      STOCK_JOURNAL_MANAGER: 'RESTAURANT_MANAGER',
+    });
+  });
+
+  it('Chef is Kitchen staff plus allergen declarations, never verification', () => {
+    for (const k of D.KITCHEN_STAFF) expect(D.CHEF).toContain(k);
+    expect(D.CHEF).toContain('allergens.manage');
+    expect(D.KITCHEN_STAFF).not.toContain('allergens.manage');
+    for (const r of ACTIVE_STAFF_ROLES) {
+      expect(D[r]).not.toContain('allergens.review');
+    }
+  });
+
+  it('only the six roles can be assigned: retired and custom roles are refused', () => {
+    for (const r of ACTIVE_STAFF_ROLES) {
+      expect(() =>
+        assertRoleAssignable({ name: r, retiredAt: null }),
+      ).not.toThrow();
+    }
+    for (const r of RETIRED_STAFF_ROLES) {
+      expect(() =>
+        assertRoleAssignable({ name: r, retiredAt: new Date() }),
+      ).toThrow(/retired/);
+      // Even a retired role whose retiredAt was cleared by hand stays unassignable.
+      expect(() =>
+        assertRoleAssignable({ name: r, retiredAt: null }),
+      ).toThrow();
+    }
+    expect(() =>
+      assertRoleAssignable({ name: 'SOUS_CHEF', retiredAt: null }),
+    ).toThrow();
+  });
+
+  it('the Owner does not clock in or request leave; staff do', () => {
+    expect(() => assertNotOwnerSelfService(owner, 'clock in')).toThrow(
+      /Owner does not clock in/,
+    );
+    for (const r of ['RESTAURANT_MANAGER', ...TEAM] as const) {
+      expect(() =>
+        assertNotOwnerSelfService(session(r, D[r]), 'clock in'),
+      ).not.toThrow();
     }
   });
 });

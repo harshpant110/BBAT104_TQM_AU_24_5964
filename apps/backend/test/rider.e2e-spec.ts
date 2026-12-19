@@ -79,7 +79,7 @@ run('Rider app (e2e)', () => {
     locationName = (
       await prisma.branch.findUniqueOrThrow({ where: { id: BRANCH } })
     ).name;
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];

@@ -98,6 +98,7 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
       ['waiter1', 'WAITER'],
       ['waiter2', 'WAITER'],
       ['kitchen', 'KITCHEN_STAFF'],
+      ['chef', 'CHEF'],
     ];
     for (const [key, role] of make) {
       const u = await prisma.user.create({
@@ -138,21 +139,83 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
   });
 
   describe('role preset', () => {
-    it('the five active roles carry RestroFlow labels; the others are retired, not deleted', async () => {
+    it('the six active roles carry RestroFlow labels; the others are retired, not deleted', async () => {
       const all = await prisma.role.findMany({ where: { restaurantId } });
       const by = Object.fromEntries(all.map((r) => [r.name, r]));
       expect(by.RESTAURANT_MANAGER.label).toBe('Manager');
-      expect(by.KITCHEN_STAFF.label).toBe('Kitchen');
-      for (const r of ['OWNER', 'RESTAURANT_MANAGER', 'CASHIER', 'WAITER']) {
+      expect(by.CHEF.label).toBe('Chef');
+      expect(by.KITCHEN_STAFF.label).toBe('Kitchen staff');
+      for (const r of [
+        'OWNER',
+        'RESTAURANT_MANAGER',
+        'CASHIER',
+        'WAITER',
+        'CHEF',
+        'KITCHEN_STAFF',
+      ]) {
         expect(by[r].retiredAt).toBeNull();
       }
-      for (const r of ['ADMINISTRATOR', 'CHEF', 'BARTENDER', 'ACCOUNTANT']) {
+      for (const r of [
+        'ADMINISTRATOR',
+        'BARTENDER',
+        'ACCOUNTANT',
+        'DELIVERY_STAFF',
+        'INVENTORY_MANAGER',
+        'STOCK_JOURNAL_MANAGER',
+      ]) {
         expect(by[r].retiredAt).not.toBeNull();
       }
       const restaurant = await prisma.restaurant.findUniqueOrThrow({
         where: { id: restaurantId },
       });
       expect(restaurant.rolePresetVersion).toBeGreaterThanOrEqual(1);
+    });
+
+    it('the staff forms offer exactly the six staff roles', async () => {
+      for (const who of ['owner', 'manager']) {
+        const res = await as[who].get('/api/v1/users/roles').expect(200);
+        expect(
+          (res.body as { name: string }[]).map((r) => r.name).sort(),
+        ).toEqual(
+          [
+            'CASHIER',
+            'CHEF',
+            'KITCHEN_STAFF',
+            'OWNER',
+            'RESTAURANT_MANAGER',
+            'WAITER',
+          ].sort(),
+        );
+      }
+    });
+
+    it('no new role can be created, and a staff role keeps its name', async () => {
+      const res = await as.owner.post('/api/v1/roles').send({
+        name: `BARISTA_${tag}`,
+        label: 'Barista',
+        permissionKeys: ['kds.manage'],
+      });
+      expect(res.status).toBe(400);
+      expect(
+        await prisma.role.count({ where: { name: `BARISTA_${tag}` } }),
+      ).toBe(0);
+      expect(
+        await status('owner', 'patch', `/roles/${roles.WAITER}`, {
+          label: 'Server',
+        }),
+      ).toBe(400);
+      // The Owner can still adjust a role's grants (and put them back).
+      const waiter = await prisma.role.findUniqueOrThrow({
+        where: { id: roles.WAITER },
+        include: { permissions: { include: { permission: true } } },
+      });
+      const keys = waiter.permissions.map((p) => p.permission.key);
+      expect(
+        await status('owner', 'patch', `/roles/${roles.WAITER}`, {
+          label: waiter.label,
+          permissionKeys: keys,
+        }),
+      ).toBe(200);
     });
   });
 
@@ -202,8 +265,8 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
         ),
       ).toBe(201);
     });
-    it('Manager creates Cashier, Waiter and Kitchen accounts', async () => {
-      for (const r of ['CASHIER', 'WAITER', 'KITCHEN_STAFF']) {
+    it('Manager creates Cashier, Waiter, Chef and Kitchen staff accounts', async () => {
+      for (const r of ['CASHIER', 'WAITER', 'CHEF', 'KITCHEN_STAFF']) {
         expect(
           await status('manager', 'post', '/users', newStaff(r, `m-${r}`)),
         ).toBe(201);
@@ -260,7 +323,6 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
   describe('retired roles (Harsh 2026-12-16: never assignable)', () => {
     const retired = [
       'ADMINISTRATOR',
-      'CHEF',
       'BARTENDER',
       'ACCOUNTANT',
       'DELIVERY_STAFF',
@@ -310,7 +372,7 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
       const hash = await bcrypt.hash(PW, 4);
       const made: Record<string, string> = {};
       for (const role of [
-        'CHEF',
+        'ADMINISTRATOR',
         'BARTENDER',
         'ACCOUNTANT',
         'DELIVERY_STAFF',
@@ -344,16 +406,16 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
             include: { role: true },
           })
         ).role.name;
-      expect(await roleOf(made.CHEF)).toBe('KITCHEN_STAFF');
+      expect(await roleOf(made.ADMINISTRATOR)).toBe('RESTAURANT_MANAGER');
       expect(await roleOf(made.BARTENDER)).toBe('KITCHEN_STAFF');
       expect(await roleOf(made.ACCOUNTANT)).toBe('CASHIER');
       // No RestroFlow successor: stays put, still not assignable to anyone else.
       expect(await roleOf(made.DELIVERY_STAFF)).toBe('DELIVERY_STAFF');
       const moved = await prisma.auditLog.findFirstOrThrow({
-        where: { action: 'users.role_migrated', entityId: made.CHEF },
+        where: { action: 'users.role_migrated', entityId: made.BARTENDER },
       });
       expect(moved.metadata).toMatchObject({
-        fromRole: 'CHEF',
+        fromRole: 'BARTENDER',
         toRole: 'KITCHEN_STAFF',
       });
       // The v1 role reset does not run again: role grants are untouched.
@@ -375,11 +437,154 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
             where: { id: restaurantId },
           })
         ).rolePresetVersion,
-      ).toBe(3); // phase 4 preset (Cashier refunds, no dashboard) already applied
+      ).toBe(4);
       await prisma.user.updateMany({
         where: { id: { in: Object.values(made) } },
         data: { isActive: false },
       });
+    });
+
+    it('preset v4 brings Chef back: accounts v2 moved to Kitchen staff return to Chef, nobody else moves', async () => {
+      const hash = await bcrypt.hash(PW, 4);
+      const mk = async (key: string) =>
+        (
+          await prisma.user.create({
+            data: {
+              restaurantId,
+              roleId: roles.KITCHEN_STAFF,
+              name: `v4 ${key} ${tag}`,
+              email: `rf-v4-${key}-${tag}@restroflow.test`,
+              passwordHash: hash,
+            },
+          })
+        ).id;
+      const wasChef = await mk('was-chef');
+      const cook = await mk('cook');
+      // The state a database is in after presets v1-v3: Chef retired, its
+      // accounts moved to Kitchen staff with an audit entry.
+      await prisma.auditLog.create({
+        data: {
+          action: 'users.role_migrated',
+          entity: 'User',
+          entityId: wasChef,
+          metadata: {
+            actor: 'system',
+            presetVersion: 2,
+            fromRole: 'CHEF',
+            toRole: 'KITCHEN_STAFF',
+          },
+        },
+      });
+      await prisma.role.update({
+        where: { id: roles.CHEF },
+        data: { retiredAt: new Date(), label: 'Chef (retired, use Kitchen)' },
+      });
+      await prisma.role.update({
+        where: { id: roles.KITCHEN_STAFF },
+        data: { label: 'Kitchen' },
+      });
+      await prisma.restaurant.update({
+        where: { id: restaurantId },
+        data: { rolePresetVersion: 3 },
+      });
+      const ordersBefore = await prisma.order.count();
+      const auditBefore = await prisma.auditLog.count();
+
+      await app.get(PermissionsSyncService).sync();
+
+      const user = (id: string) =>
+        prisma.user.findUniqueOrThrow({
+          where: { id },
+          include: { role: true },
+        });
+      expect((await user(wasChef)).role.name).toBe('CHEF');
+      expect((await user(cook)).role.name).toBe('KITCHEN_STAFF');
+      const chef = await prisma.role.findUniqueOrThrow({
+        where: { id: roles.CHEF },
+        include: { permissions: { include: { permission: true } } },
+      });
+      expect(chef.retiredAt).toBeNull();
+      expect(chef.label).toBe('Chef');
+      expect(chef.permissions.map((p) => p.permission.key)).toContain(
+        'allergens.manage',
+      );
+      expect(
+        (
+          await prisma.role.findUniqueOrThrow({
+            where: { id: roles.KITCHEN_STAFF },
+          })
+        ).label,
+      ).toBe('Kitchen staff');
+      expect(
+        await prisma.auditLog.findFirst({
+          where: {
+            action: 'users.role_migrated',
+            entityId: wasChef,
+            metadata: { path: ['presetVersion'], equals: 4 },
+          },
+        }),
+      ).not.toBeNull();
+      // Nothing is deleted: orders untouched, audit log only grows.
+      expect(await prisma.order.count()).toBe(ordersBefore);
+      expect(await prisma.auditLog.count()).toBeGreaterThan(auditBefore);
+      // Running it again changes nothing (the preset is applied once).
+      await app.get(PermissionsSyncService).sync();
+      expect((await user(wasChef)).role.name).toBe('CHEF');
+      await prisma.user.updateMany({
+        where: { id: { in: [wasChef, cook] } },
+        data: { isActive: false },
+      });
+    });
+  });
+
+  describe('Owner is not an employee (no clock-in, no leave requests)', () => {
+    it('the Owner cannot clock in or request leave; staff still can', async () => {
+      expect(
+        await status('owner', 'post', '/attendance/clock-in', {
+          branchId: BRANCH,
+        }),
+      ).toBe(403);
+      expect(
+        await status('owner', 'post', '/attendance/events', {
+          type: 'IN',
+          at: new Date().toISOString(),
+          branchId: BRANCH,
+          idempotencyKey: `owner-in-${tag}`,
+        }),
+      ).toBe(403);
+      expect(
+        await status('owner', 'post', '/hr/leave', {
+          branchId: BRANCH,
+          startDate: '2026-12-24',
+          endDate: '2026-12-25',
+        }),
+      ).toBe(403);
+      expect(
+        await prisma.attendance.count({ where: { userId: ids.owner } }),
+      ).toBe(0);
+      expect(
+        await prisma.leaveRequest.count({ where: { userId: ids.owner } }),
+      ).toBe(0);
+
+      expect(
+        await status('waiter2', 'post', '/attendance/clock-in', {
+          branchId: BRANCH,
+        }),
+      ).toBe(201);
+      expect(await status('waiter2', 'post', '/attendance/clock-out', {})).toBe(
+        201,
+      );
+      expect(
+        await status('kitchen', 'post', '/hr/leave', {
+          branchId: BRANCH,
+          startDate: '2026-12-24',
+          endDate: '2026-12-25',
+        }),
+      ).toBe(201);
+      // The Owner still supervises staff attendance.
+      expect(
+        await status('owner', 'get', `/attendance?branchId=${BRANCH}`),
+      ).toBe(200);
     });
   });
 
@@ -523,6 +728,25 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
       expect(await status('waiter1', 'patch', '/settings/branch', {})).toBe(
         403,
       );
+    });
+  });
+
+  describe('Chef: the kitchen plus allergen declarations', () => {
+    it('runs the KDS and allergens, sees no customers, bills, payments, reports or prices', async () => {
+      expect(await status('chef', 'get', `/kds/tickets${q}`)).toBe(200);
+      expect(await status('chef', 'get', `/allergens${q}`)).toBe(200);
+      expect(await status('kitchen', 'get', `/allergens${q}`)).toBe(403);
+      expect(await status('chef', 'get', `/customers${q}`)).toBe(403);
+      expect(await status('chef', 'get', `/orders/manage${q}`)).toBe(403);
+      expect(await status('chef', 'get', `/reports/sales-daily${range}`)).toBe(
+        403,
+      );
+      expect(
+        await status('chef', 'patch', `/menu/items/${menuItemId}${q}`, {
+          price: 1,
+        }),
+      ).toBe(403);
+      expect(await status('chef', 'post', '/users', {})).toBe(403);
     });
   });
 

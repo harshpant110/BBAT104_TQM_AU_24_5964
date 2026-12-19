@@ -208,6 +208,9 @@ export class PermissionsSyncService implements OnModuleInit {
         if (r.rolePresetVersion < 3) {
           await this.presetV3(tx, r.id, owner?.id ?? null, idByKey);
         }
+        if (r.rolePresetVersion < 4) {
+          await this.presetV4(tx, r.id, owner?.id ?? null, idByKey);
+        }
         await tx.restaurant.update({
           where: { id: r.id },
           data: { rolePresetVersion: ROLE_PRESET_VERSION },
@@ -386,6 +389,111 @@ export class PermissionsSyncService implements OnModuleInit {
         entity: 'Restaurant',
         entityId: restaurantId,
         metadata: { actor: 'system', presetVersion: 3, changes },
+      },
+    });
+  }
+
+  /**
+   * Preset v4 (Harsh 2026-12-19: six staff roles, Chef and Kitchen staff kept
+   * apart). Chef becomes an active role again with the RestroFlow Chef grants,
+   * every system role gets its current label, and the accounts preset v2 moved
+   * from Chef to Kitchen staff go back to Chef, but only while they are still
+   * on Kitchen staff (a later manual change wins). Each step is audited; no
+   * account, order or history row is touched beyond the role id.
+   */
+  private async presetV4(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    ownerId: string | null,
+    idByKey: Map<string, string>,
+  ) {
+    const roles = await tx.role.findMany({
+      where: { restaurantId, name: { in: [...STAFF_ROLES] } },
+      include: { permissions: { include: { permission: true } } },
+    });
+    for (const role of roles) {
+      const label = ROLE_LABELS[role.name as StaffRole];
+      if (role.label !== label) {
+        await tx.role.update({ where: { id: role.id }, data: { label } });
+      }
+    }
+    const chef = roles.find((r) => r.name === 'CHEF');
+    const kitchen = roles.find((r) => r.name === 'KITCHEN_STAFF');
+    let chefChange: { before: string[]; after: string[] } | null = null;
+    if (chef) {
+      const after = DEFAULT_ROLE_PERMISSIONS.CHEF.filter((k) => idByKey.has(k));
+      chefChange = {
+        before: chef.permissions.map((p) => p.permission.key).sort(),
+        after: [...after].sort(),
+      };
+      await tx.rolePermission.deleteMany({ where: { roleId: chef.id } });
+      await tx.rolePermission.createMany({
+        data: after.map((k) => ({
+          roleId: chef.id,
+          permissionId: idByKey.get(k)!,
+        })),
+        skipDuplicates: true,
+      });
+      await tx.role.update({
+        where: { id: chef.id },
+        data: { retiredAt: null },
+      });
+    }
+    let restored: string[] = [];
+    if (chef && kitchen) {
+      const moved = await tx.auditLog.findMany({
+        where: {
+          action: 'users.role_migrated',
+          entity: 'User',
+          metadata: { path: ['fromRole'], equals: 'CHEF' },
+        },
+        select: { entityId: true },
+      });
+      const ids = moved
+        .map((m) => m.entityId)
+        .filter((id): id is string => Boolean(id));
+      const users = ids.length
+        ? await tx.user.findMany({
+            where: { id: { in: ids }, restaurantId, roleId: kitchen.id },
+            select: { id: true },
+          })
+        : [];
+      restored = users.map((u) => u.id);
+      if (restored.length) {
+        await tx.user.updateMany({
+          where: { id: { in: restored } },
+          data: { roleId: chef.id },
+        });
+        await tx.auditLog.createMany({
+          data: restored.map((id) => ({
+            userId: ownerId,
+            action: 'users.role_migrated',
+            entity: 'User',
+            entityId: id,
+            metadata: {
+              actor: 'system',
+              presetVersion: 4,
+              fromRole: 'KITCHEN_STAFF',
+              toRole: 'CHEF',
+            },
+          })),
+        });
+      }
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: ownerId,
+        action: 'roles.preset_applied',
+        entity: 'Restaurant',
+        entityId: restaurantId,
+        metadata: {
+          actor: 'system',
+          presetVersion: 4,
+          active: [...ACTIVE_STAFF_ROLES],
+          retired: RETIRED_STAFF_ROLES,
+          chef: chefChange,
+          restoredToChef: restored.length,
+        },
       },
     });
   }

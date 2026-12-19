@@ -9,7 +9,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
-import { createStaff } from './restroflow-fixtures';
+import { createLegacyCustomRole, createStaff } from './restroflow-fixtures';
 
 const run = process.env.JOURNAL_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -76,20 +76,15 @@ run('Stock journal workflow (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: 'owner@demo.local', password: 'Password123!' })
       .expect(201);
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
-    const recRole = (
-      await owner
-        .post('/api/v1/roles')
-        .send({
-          name: `REC_${tag}`.toUpperCase(),
-          label: 'Record only',
-          permissionKeys: ['production.record'],
-        })
-        .expect(201)
-    ).body as { id: string };
+    const recRole = await createLegacyCustomRole(app, BRANCH, {
+      name: `REC_${tag}`.toUpperCase(),
+      label: 'Record only',
+      permissionKeys: ['production.record'],
+    });
     const mk = async (roleId: string, label: string) => {
       const email = `${label}-${tag}@demo.local`;
       await createStaff(app, owner, {

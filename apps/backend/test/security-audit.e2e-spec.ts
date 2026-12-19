@@ -16,7 +16,7 @@ import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { OrdersService } from './../src/modules/orders/orders.service';
 import { PrismaService } from './../src/prisma/prisma.service';
-import { createStaff } from './restroflow-fixtures';
+import { createLegacyCustomRole, createStaff } from './restroflow-fixtures';
 
 const run = process.env.SECAUDIT_E2E ? describe : describe.skip;
 const tag = randomUUID().slice(0, 6);
@@ -73,7 +73,7 @@ run('Security audit regressions (e2e)', () => {
     const me = (await owner.get('/api/v1/auth/me').expect(200)).body.user;
     ownerId = me.id;
     ownerEmail = 'owner@demo.local';
-    const list = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const list = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
@@ -223,28 +223,29 @@ run('Security audit regressions (e2e)', () => {
             permissionKeys: ['backup.manage'],
           })
         ).status,
-      ).toBe(403);
+      ).toBe(400); // RestroFlow creates no roles at all
+      expect(
+        await prisma.role.count({ where: { name: `GREEDY_${tag}` } }),
+      ).toBe(0);
       const r = await rolePerms(customRoleId);
       expect(JSON.stringify(r)).not.toContain('backup.manage');
     });
 
     it('positive control: it can still manage things within its own access', async () => {
-      const sub = await staffAdmin.post('/api/v1/roles').send({
+      // RestroFlow creates no roles, so the in-reach role is a pre-RestroFlow
+      // custom role with no permissions, and its account predates the upgrade.
+      const sub = await createLegacyCustomRole(app, 'demo-branch', {
         name: `SUB_${tag}`,
         label: 'Sub',
-        // RestroFlow: users.manage and roles.manage only live on the Owner and
-        // Manager roles, so the only subset left for a custom role is empty.
         permissionKeys: [],
       });
-      expect(sub.status).toBe(201);
-      const created = await staffAdmin.post('/api/v1/users').send({
+      const created = await createStaff(app, null, {
         name: 'sub',
         email: `sub-${tag}@demo.local`,
         password: PW,
-        roleId: sub.body.id,
+        roleId: sub.id,
         branchIds: ['demo-branch'],
       });
-      expect(created.status).toBe(201);
       expect(
         (
           await staffAdmin
@@ -252,6 +253,18 @@ run('Security audit regressions (e2e)', () => {
             .send({ name: 'sub renamed' })
         ).status,
       ).toBe(200);
+      // ...but nobody can put a new account on a non-RestroFlow role.
+      expect(
+        (
+          await staffAdmin.post('/api/v1/users').send({
+            name: 'sub2',
+            email: `sub2-${tag}@demo.local`,
+            password: PW,
+            roleId: sub.id,
+            branchIds: ['demo-branch'],
+          })
+        ).status,
+      ).toBe(400);
     });
 
     it('counts permissions granted to a person directly, not only their role', async () => {

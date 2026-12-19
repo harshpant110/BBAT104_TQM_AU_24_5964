@@ -34,6 +34,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { BranchAccessService } from '../../common/services/branch-access.service';
 import { HrService } from './hr.service';
+import { assertNotOwnerSelfService } from '../../common/privilege-ceiling';
 
 @ApiTags('hr')
 @Controller('v1/hr')
@@ -107,6 +108,7 @@ export class HrController {
     @CurrentUser() u: SessionUser,
     @Body() body: LeaveRequestDto,
   ) {
+    assertNotOwnerSelfService(u, 'request leave');
     await this.access(u, body.branchId);
     return this.hr.requestLeave(u.id, body);
   }

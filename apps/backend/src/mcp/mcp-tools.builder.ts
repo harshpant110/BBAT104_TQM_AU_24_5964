@@ -16,6 +16,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import {
   assertMayManageRole,
+  assertNotOwnerSelfService,
   assertRoleAssignable,
 } from '../common/privilege-ceiling';
 import { BranchAccessService } from '../common/services/branch-access.service';
@@ -935,6 +936,7 @@ export class McpToolsBuilder {
         readOnly: false,
         handler: async (args) => {
           const branchId = args.string('branchId');
+          assertNotOwnerSelfService(actor, 'clock in');
           await this.assertBranch(actor, branchId);
           return json(
             await this.attendance.clockIn(

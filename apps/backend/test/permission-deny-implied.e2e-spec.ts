@@ -14,7 +14,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
-import { createStaff } from './restroflow-fixtures';
+import { createLegacyCustomRole, createStaff } from './restroflow-fixtures';
 
 const run = process.env.OVERRIDES_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -74,11 +74,20 @@ run('DENY overrides, implied permissions and the ceiling (e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     owner = await login('owner@demo.local');
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
     for (const r of roles) roleId[r.name] = r.id;
+    // The OrderRestro Chef grants (kitchen plus menu.manage, which implies
+    // menu.view), as an account from before the upgrade could still hold.
+    roleId.LEGACY_CHEF = (
+      await createLegacyCustomRole(app, BRANCH, {
+        name: `LEGACY_CHEF_${tag}`.toUpperCase(),
+        label: 'Legacy chef',
+        permissionKeys: ['kds.manage', 'menu.manage'],
+      })
+    ).id;
   });
 
   afterAll(async () => {
@@ -86,7 +95,7 @@ run('DENY overrides, implied permissions and the ceiling (e2e)', () => {
   });
 
   it('a DENY on menu.view beats the menu.view implied by menu.manage, on the open session', async () => {
-    const chef = await makeUser('CHEF', 'chef-deny');
+    const chef = await makeUser('LEGACY_CHEF', 'chef-deny');
     await viewMenu(chef.agent).expect(200);
     await setOverrides(chef.id, [deny('menu.view')]).expect(200);
     await viewMenu(chef.agent).expect(403);
@@ -95,17 +104,17 @@ run('DENY overrides, implied permissions and the ceiling (e2e)', () => {
   });
 
   it('does not expose the internal marker to the user or in role listings', async () => {
-    const chef = await makeUser('CHEF', 'chef-leak');
+    const chef = await makeUser('LEGACY_CHEF', 'chef-leak');
     await setOverrides(chef.id, [deny('menu.view')]).expect(200);
     const me = await chef.agent.get('/api/v1/auth/me').expect(200);
     const perms: string[] = me.body.user.permissions;
     expect(perms).not.toContain('menu.view');
-    const roles = await owner.get('/api/v1/users/roles').expect(200);
+    const roles = await owner.get('/api/v1/roles').expect(200);
     expect(JSON.stringify(roles.body)).not.toContain('"!');
   });
 
   it('removing the DENY restores access and an expired DENY is inert', async () => {
-    const chef = await makeUser('CHEF', 'chef-expire');
+    const chef = await makeUser('LEGACY_CHEF', 'chef-expire');
     await setOverrides(chef.id, [deny('menu.view')]).expect(200);
     await viewMenu(chef.agent).expect(403);
     await setOverrides(chef.id, []).expect(200);

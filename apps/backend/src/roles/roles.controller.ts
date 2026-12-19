@@ -9,11 +9,7 @@ import {
   UsePipes,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import {
-  createRoleSchema,
-  updateRoleSchema,
-  type SessionUser,
-} from '@nodedr-restaurant/types';
+import { updateRoleSchema, type SessionUser } from '@nodedr-restaurant/types';
 import { Auth } from '../common/decorators/auth.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -32,14 +28,8 @@ export class RolesController {
 
   @Auth('roles.manage')
   @Post()
-  @UsePipes(new ZodValidationPipe(createRoleSchema))
-  create(@CurrentUser() user: SessionUser, @Body() body: unknown) {
-    return this.rolesService.create(
-      user.restaurantId,
-      user.id,
-      body as never,
-      user,
-    );
+  create() {
+    return this.rolesService.create();
   }
 
   @Auth('roles.manage')
