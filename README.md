@@ -12,9 +12,9 @@ This is an independent fork, not an official Nodedr release or an endorsed produ
 
 ## Project status
 
-The upstream project contains a broad restaurant-management feature set. This fork is undergoing independent review and customization.
+This fork is being turned into **RestroFlow**, a billing and management system for one restaurant, on the branch `feature/restroflow-development`. `main` still holds the original upstream code.
 
-Upstream feature descriptions do not constitute independent verification of functionality in this fork. Fork-specific changes and validation results will be documented as development progresses.
+RestroFlow adds role workspaces (Owner, Manager, Cashier, Waiter, Kitchen), approvals, till shifts, void-only finance, and a public restaurant website with takeaway, booking and QR ordering. All of this is verified by automated tests and browser walkthroughs. Results and known limitations are in [docs/restroflow/final-report.md](docs/restroflow/final-report.md).
 
 ## Technology stack
 
@@ -33,22 +33,21 @@ The inherited codebase uses:
 
 These technologies describe the inherited codebase, not independently verified deployment readiness.
 
-## Development setup
+## Running RestroFlow
 
-Fork-specific installation and deployment have not yet been independently verified.
+See the [RestroFlow handbook](docs/restroflow/guide.md) for install, environment variables, migrations, roles and workflows. See [operations](docs/restroflow/operations.md) for secrets, HTTPS, backup and restore. In short:
 
-Before running the application:
+```bash
+cp .env.example .env   # replace every placeholder with: openssl rand -hex 32
+docker compose up -d --build
+docker compose ps      # postgres, backend and web: healthy
+```
 
-1. Review the Docker Compose configuration.
-2. Review `.env.example` and configure your own secrets.
-3. Confirm the required Node.js and pnpm versions.
-4. Review backend and frontend environment requirements.
-5. Validate database migrations and application startup.
-
-Never commit environment files containing secrets or reuse upstream production credentials.
+Then open http://localhost:1995. Never commit `.env`, and never reuse upstream credentials.
 
 ## Documentation
 
+- [RestroFlow handbook](docs/restroflow/guide.md), [operations](docs/restroflow/operations.md), [final report](docs/restroflow/final-report.md), [phase reports](docs/restroflow/README.md)
 - [AGENTS.md](AGENTS.md) — Development instructions
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md) — System architecture
 - [PROJECT.md](docs/PROJECT.md) — Project scope

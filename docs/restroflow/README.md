@@ -26,7 +26,8 @@ top of the upstream code, phase by phase. Upstream documentation elsewhere in
 | 6 | Customer ordering and dine-in guests (no customer accounts yet) | Done (see [phase-6.md](phase-6.md)) |
 | 7 | Security hardening and production readiness | Done; operator steps remain (see [phase-7.md](phase-7.md), [operations.md](operations.md)) |
 | 8 | Cashier shift closing with Manager approval | Done; rebuild Docker on the server (see [phase-8.md](phase-8.md)) |
-| 9 | Remaining MVP: item discounts and personal limits, approval request queue, waiter reassignment, guest cancel and receipt, expense void, reports | Done; rebuild Docker on the server (see [phase-9.md](phase-9.md)). Phase 10 verification next |
+| 9 | Remaining MVP: item discounts and personal limits, approval request queue, waiter reassignment, guest cancel and receipt, expense void, reports | Done (see [phase-9.md](phase-9.md)) |
+| Final | Gap closing, full verification, docs and handover | Done (see [final-report.md](final-report.md), [guide.md](guide.md)) |
 
 ## Rules that apply to every phase
 
