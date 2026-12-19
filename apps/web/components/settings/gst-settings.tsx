@@ -136,7 +136,7 @@ function GstForm({ data, branchId }: { data: GstSettingsView; branchId: string }
             <div className="flex flex-col gap-2">
               <Label htmlFor="gst-status">{t("GST registration status")}</Label>
               <Select value={status} onValueChange={(v) => setStatus(v as typeof status)}>
-                <SelectTrigger id="gst-status"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="gst-status"><SelectValue>{(v: string | null) => (v === "REGISTERED" ? t("Registered") : t("Unregistered"))}</SelectValue></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="UNREGISTERED">{t("Unregistered")}</SelectItem>
                   <SelectItem value="REGISTERED">{t("Registered")}</SelectItem>
@@ -147,7 +147,7 @@ function GstForm({ data, branchId }: { data: GstSettingsView; branchId: string }
               <div className="flex flex-col gap-2">
                 <Label htmlFor="gst-type">{t("Registration type")}</Label>
                 <Select value={registrationType} onValueChange={(v) => setRegistrationType(v as typeof registrationType)}>
-                  <SelectTrigger id="gst-type"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="gst-type"><SelectValue>{(v: string | null) => (v === "COMPOSITION" ? t("Composition scheme (bill of supply)") : t("Regular (tax invoice)"))}</SelectValue></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="REGULAR">{t("Regular (tax invoice)")}</SelectItem>
                     <SelectItem value="COMPOSITION">{t("Composition scheme (bill of supply)")}</SelectItem>
@@ -188,7 +188,7 @@ function GstForm({ data, branchId }: { data: GstSettingsView; branchId: string }
             <div className="flex flex-col gap-2">
               <Label htmlFor="gst-state">{t("State of registration")}</Label>
               <Select value={stateCode} onValueChange={(v) => setStateCode(v ?? "")}>
-                <SelectTrigger id="gst-state"><SelectValue placeholder={t("Choose a state")} /></SelectTrigger>
+                <SelectTrigger id="gst-state"><SelectValue placeholder={t("Choose a state")}>{(v: string | null) => (v && GST_STATES[v as keyof typeof GST_STATES] ? `${v} · ${GST_STATES[v as keyof typeof GST_STATES]}` : t("Choose a state"))}</SelectValue></SelectTrigger>
                 <SelectContent>
                   {Object.entries(GST_STATES).map(([code, name]) => (
                     <SelectItem key={code} value={code}>{`${code} · ${name}`}</SelectItem>

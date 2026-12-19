@@ -65,7 +65,7 @@ export function GstBuyerDetails({ order, branchId }: { order: OrderGstFields; br
         <div className="flex flex-col gap-1 sm:col-span-2">
           <Label htmlFor="b2b-pos">{t("Place of supply")}</Label>
           <Select value={pos} onValueChange={(v) => setPos(v ?? "")}>
-            <SelectTrigger id="b2b-pos"><SelectValue placeholder={t("Choose a state")} /></SelectTrigger>
+            <SelectTrigger id="b2b-pos"><SelectValue placeholder={t("Choose a state")}>{(v: string | null) => (v && GST_STATES[v as keyof typeof GST_STATES] ? `${v} · ${GST_STATES[v as keyof typeof GST_STATES]}` : t("Choose a state"))}</SelectValue></SelectTrigger>
             <SelectContent>
               {Object.entries(GST_STATES).map(([code, n]) => (
                 <SelectItem key={code} value={code}>{`${code} · ${n}`}</SelectItem>

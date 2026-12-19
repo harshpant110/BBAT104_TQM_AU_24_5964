@@ -164,7 +164,7 @@ export default function ReportsPage() {
             aria-selected={current?.key === s.key}
             onClick={() => openSection(s.key)}
             className={cn(
-              "-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors",
+              "-mb-px shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors",
               current?.key === s.key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
