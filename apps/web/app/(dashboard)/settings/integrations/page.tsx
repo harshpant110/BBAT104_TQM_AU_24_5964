@@ -309,7 +309,8 @@ export default function IntegrationsPage() {
   const { t } = useI18n();
   const { data, isLoading, isError, error } = useIntegrationHub();
   const [configuring, setConfiguring] = useState<string | null>(null);
-  const delivery = data?.filter((p) => p.category === "FOOD_DELIVERY") ?? [];
+  // Delivery is outside RestroFlow's current scope: the platforms only show once one is already set up.
+  const delivery = data?.filter((p) => p.category === "FOOD_DELIVERY" && !!p.connection && p.connection.status !== "NOT_CONNECTED") ?? [];
   const requirements = delivery.find((provider) => provider.webhookPath)?.requirements;
   const current = data?.find((p) => p.key === configuring);
 
@@ -321,6 +322,7 @@ export default function IntegrationsPage() {
       </div>
       <SettingsTabs />
 
+      {(isLoading || isError || delivery.length > 0) && (
       <section aria-labelledby="int-delivery" className="flex flex-col gap-3">
         <h2 id="int-delivery" className="text-[20px] font-medium text-foreground">{t("Food delivery platforms")}</h2>
         {requirements && (
@@ -340,6 +342,7 @@ export default function IntegrationsPage() {
           </div>
         )}
       </section>
+      )}
 
       <section aria-labelledby="int-dev" className="flex flex-col gap-3">
         <h2 id="int-dev" className="text-[20px] font-medium text-foreground">{t("Automation, webhooks and custom API")}</h2>
@@ -351,7 +354,7 @@ export default function IntegrationsPage() {
 
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <Link2 className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-        {t("Payment gateway, accounting, marketing and messaging connectors are not built yet, so they are not listed here.")}
+        {t("Food delivery platforms are outside RestroFlow's current scope, and payment gateway, accounting, marketing and messaging connectors are not built yet, so they are not listed here.")}
       </p>
 
       {current && <ConfigureDialog key={current.key} p={current} onClose={() => setConfiguring(null)} />}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_ROLE_PERMISSIONS } from "@nodedr-restaurant/types";
+import { ACTIVE_STAFF_ROLES, DEFAULT_ROLE_PERMISSIONS } from "@nodedr-restaurant/types";
 import { canOpen, firstAllowedHref, landingHref, requiredPermissionFor } from "./route-access.ts";
 
 const routes = [
@@ -68,7 +68,7 @@ test("a manage permission implies its view permission", () => {
 // RestroFlow Phase 5: with the workspace in the navigation, everyone lands there.
 test("every default staff role lands on its workspace", () => {
   const withHome = [{ href: "/workspace" }, ...routes];
-  for (const role of ["OWNER", "RESTAURANT_MANAGER", "CASHIER", "WAITER", "KITCHEN_STAFF"] as const) {
+  for (const role of ACTIVE_STAFF_ROLES) {
     assert.equal(landingHref(DEFAULT_ROLE_PERMISSIONS[role], withHome), "/workspace", role);
   }
 });

@@ -75,7 +75,7 @@ export function EditRoleDialog({
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               required
-              autoFocus
+              disabled={role.isSystem}
             />
           </div>
 

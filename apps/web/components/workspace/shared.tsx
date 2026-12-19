@@ -206,7 +206,7 @@ export function ApprovalLimitsPanel({ canEdit }: { canEdit: boolean }) {
     <Panel
       title={t("Approval limits")}
       icon={ShieldCheck}
-      href={canEdit ? "/settings" : undefined}
+      href={canEdit ? "/settings/finance" : undefined}
       linkLabel={t("Change in Settings")}
       query={q}
       what={t("approval limits")}

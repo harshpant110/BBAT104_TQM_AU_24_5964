@@ -28,10 +28,13 @@ function Workspace({ branchId }: { branchId: string }) {
   const [status, setStatus] = useState("active");
   const data = workspace.data;
   const items = (data?.subjects ?? []).filter(s => (status === "all" || (status === "active" ? s.active : !s.active)) && (kind === "all" || s.key.startsWith(`${kind}:`)) && s.name.toLowerCase().includes(search.toLowerCase()));
+  // Declarations are never marked verified automatically; only a reviewer (allergens.review) does that.
+  const unreviewed = data?.settings?.enabled ? (data.subjects ?? []).filter((x) => x.active && !x.summary.complete).length : 0;
   if (me && !canView) return <p>{t("You do not have permission to view allergen evidence.")}</p>;
   return <div className="flex flex-col gap-6">
-    <div className="flex items-center justify-between gap-4"><div><h1 className="text-[32px] font-semibold tracking-tight">{t("Allergen information")}</h1><p className="text-sm text-muted-foreground">{t("Source declarations, recipe dependencies and review history")}</p></div><Button variant="outline" onClick={() => void workspace.refetch()} disabled={workspace.isFetching}><RefreshCw className="mr-2 h-4 w-4" />{t("Refresh")}</Button></div>
+    <div className="flex items-center justify-between gap-4"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("Food safety")}</p><h1 className="text-[32px] font-semibold tracking-tight">{t("Allergen management")}</h1><p className="text-sm text-muted-foreground">{t("Source declarations, recipe dependencies and review history")}</p></div><Button variant="outline" onClick={() => void workspace.refetch()} disabled={workspace.isFetching}><RefreshCw className="mr-2 h-4 w-4" />{t("Refresh")}</Button></div>
     <p className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm">{t("This records declarations; it does not certify food safety. Review the workflow and local requirements with a qualified professional.")}</p>
+    {unreviewed > 0 && <p data-testid="allergen-unreviewed" className="text-sm font-medium text-warning">{t("{count} active products have allergen declarations nobody has reviewed yet. Treat them as unverified.", { count: unreviewed })}</p>}
     {workspace.isPending && <p role="status">{t("Loading…")}</p>}
     {workspace.isError && <p role="alert" className="text-destructive">{t("Could not load allergen information. Try again.")}</p>}
     {data && canManage && <AllergenSettings key={data.settings?.version ?? "new"} branchId={branchId} settings={data.settings} />}
