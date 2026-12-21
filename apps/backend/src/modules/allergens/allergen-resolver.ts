@@ -84,6 +84,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
     summary: {
       enabled: graph.enabled,
       complete: false,
+      reviewed: false,
       results: graph.catalog.map((a) => ({ ...a, state: 'UNKNOWN' })),
       legacyWarnings: [],
       capturedAt: now.toISOString(),
@@ -249,10 +250,17 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
       : complete && review.outcome !== 'REVIEWED_VERIFICATION_REQUIRED'
         ? 'REVIEWED'
         : 'REVIEWED_VERIFICATION_REQUIRED';
+    // A current, unexpired review here and on every component; says nothing about absent allergens.
+    const reviewed =
+      graph.enabled &&
+      !!review &&
+      !expired(review.nextReviewAt) &&
+      children.every((c) => c.summary.reviewed);
     const result: AllergenResolution = {
       summary: {
         enabled: graph.enabled,
         complete,
+        reviewed,
         results,
         legacyWarnings: [
           ...new Set([

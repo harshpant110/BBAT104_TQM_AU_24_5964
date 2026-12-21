@@ -21,11 +21,13 @@ export function AllergenSummary({ information, compact = false }: { information?
   information = currentAllergenSummary(information, 0, fresh);
   if (!information?.enabled) return null;
   const complete = information.complete && !information.offline;
-  const Icon = complete ? FileText : AlertTriangle;
+  // Reviewed but not every allergen declared absent: show the declared ones without the "incomplete" alarm.
+  const reviewed = !complete && !!information.reviewed && !information.offline;
+  const Icon = complete || reviewed ? FileText : AlertTriangle;
   const warnings = information.results.filter(r => r.state === "PRESENT" || r.state === "MAY_CONTAIN");
   const rows = compact ? warnings : information.results;
-  return <div className={`rounded-xl border p-3 text-left text-xs ${complete ? "border-border bg-secondary/40" : "border-warning/40 bg-warning/10"}`}>
-    <p className="flex items-start gap-2 font-medium"><Icon className="mt-0.5 h-4 w-4 shrink-0" />{t(complete ? "Allergen declarations reviewed" : "Allergen information incomplete — ask staff before ordering.")}</p>
+  return <div className={`rounded-xl border p-3 text-left text-xs ${complete || reviewed ? "border-border bg-secondary/40" : "border-warning/40 bg-warning/10"}`}>
+    <p className="flex items-start gap-2 font-medium"><Icon className="mt-0.5 h-4 w-4 shrink-0" />{t(complete ? "Allergen declarations reviewed" : reviewed ? "Allergen declarations reviewed. Allergens not listed are not confirmed absent — ask staff if you have an allergy." : "Allergen information incomplete — ask staff before ordering.")}</p>
     {!!rows.length && <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">{rows.map(r => <li key={r.code}><span className="font-medium">{r.name}</span>: {t(ALLERGEN_STATE_LABELS[r.state])}</li>)}</ul>}
     {!!information.legacyWarnings.length && <p className="mt-2">{t("Recorded warnings")}: {information.legacyWarnings.join(", ")}</p>}
     {information.includesAlternatives && <p className="mt-2 text-muted-foreground">{t("Includes possible suppliers or recipe alternatives.")}</p>}

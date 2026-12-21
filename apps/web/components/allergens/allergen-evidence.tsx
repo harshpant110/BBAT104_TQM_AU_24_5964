@@ -86,7 +86,7 @@ function SourceEditor({ branchId, data, catalog, suppliers }: { branchId: string
       <Button type="button" variant="outline" onClick={() => setSources([...sources, emptySource()])}><Plus className="mr-2 h-4 w-4" />{t("Add another source")}</Button>
       <p className="text-xs text-muted-foreground">{t("Saving creates a new revision. It does not approve the declaration or remove earlier history.")}</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button className="block" disabled={save.isPending}>{t("Save declaration revision")}</Button>
+      <Button type="submit" className="block" disabled={save.isPending}>{t("Save declaration revision")}</Button>
     </form>
   </details>;
 }
@@ -120,6 +120,6 @@ function ReviewForm({ branchId, data }: { branchId: string; data: AllergenDetail
     {!deadline && <p className="text-xs text-muted-foreground">{t("No review deadline set")}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {savedOutcome && <p role="status" className="text-sm font-medium text-success">{t(savedOutcome === "REVIEWED" ? "Review recorded as REVIEWED." : "Review recorded as REVIEWED — VERIFICATION REQUIRED. Unresolved warnings remain open.")}</p>}
-    <Button disabled={!confirmed || save.isPending}>{t("Record review of this version")}</Button>
+    <Button type="submit" disabled={!confirmed || save.isPending}>{t("Record review of this version")}</Button>
   </form>;
 }

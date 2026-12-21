@@ -52,6 +52,24 @@ function review(g: AllergenGraph, key: string) {
 }
 
 describe('allergen composition', () => {
+  it('marks a dish reviewed only while it and every component hold a current review', () => {
+    const g = graph(node('ing', 'UNKNOWN'), node('dish', 'PRESENT'));
+    g.nodes.dish.dependencies = [{ key: 'ing', kind: 'ingredient' }];
+    review(g, 'dish');
+    expect(resolveAllergens(g, 'dish', NOW).summary.reviewed).toBe(false);
+    review(g, 'ing');
+    // The component's new review invalidates the dish review taken before it.
+    expect(resolveAllergens(g, 'dish', NOW).reviewStatus).toBe('PENDING_REVIEW');
+    review(g, 'dish');
+    const dish = resolveAllergens(g, 'dish', NOW);
+    expect(dish.summary.reviewed).toBe(true);
+    // Reviewed is not complete: the unknown component result stays unknown.
+    expect(dish.summary.complete).toBe(false);
+    expect(dish.reviewStatus).toBe('REVIEWED_VERIFICATION_REQUIRED');
+    expect(dish.summary.results[0].state).toBe('PRESENT');
+    g.nodes.dish.reviews.at(-1)!.nextReviewAt = '2026-11-30T12:00:00Z';
+    expect(resolveAllergens(g, 'dish', NOW).summary.reviewed).toBe(false);
+  });
   it('does not choose between concurrent reviews by wall-clock time', () => {
     const g = graph(node('a'));
     review(g, 'a');

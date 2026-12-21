@@ -83,6 +83,8 @@ export type AllergenSubjectKind = z.infer<typeof allergenSubjectKindSchema>;
 export interface AllergenSummary {
   enabled: boolean;
   complete: boolean;
+  /** Every declaration in the composition has a current staff review; unlisted allergens may still be unknown. */
+  reviewed?: boolean;
   results: { code: string; name: string; state: AllergenState }[];
   legacyWarnings: string[];
   capturedAt: string;
@@ -107,6 +109,7 @@ export function combineAllergenSummaries(
   return {
     enabled: true,
     complete,
+    reviewed: summaries.every((s) => s?.enabled && s.reviewed),
     capturedAt: known.map((s) => s.capturedAt).sort()[0],
     validUntil: known.flatMap(s => s.validUntil ? [s.validUntil] : []).sort()[0] ?? null,
     includesAlternatives: known.some((s) => s.includesAlternatives),
