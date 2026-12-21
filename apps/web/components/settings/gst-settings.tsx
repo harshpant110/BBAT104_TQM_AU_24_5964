@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBranch } from "@/hooks/use-branch";
 import { api, ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
 import { useI18n } from "@/lib/i18n/context";
 import { toast } from "@/lib/toast";
 
@@ -223,10 +224,14 @@ function GstForm({ data, branchId }: { data: GstSettingsView; branchId: string }
         <Card className="flex flex-col gap-3 p-6">
           <h2 className="text-[16px] font-medium text-foreground">{t("Registration certificate")}</h2>
           {data.certificate ? (
-            <a className="flex items-center gap-2 text-sm text-primary underline-offset-4 hover:underline" href={`/api/v1/settings/gst/certificate?branchId=${branchId}`}>
+            <button
+              type="button"
+              className="flex items-center gap-2 text-sm text-primary underline-offset-4 hover:underline"
+              onClick={() => void downloadWithSession(`/api/v1/settings/gst/certificate?branchId=${branchId}`, data.certificate!.fileName).catch(() => toast.error(t("Could not download file")))}
+            >
               <FileCheck2 className="size-4" aria-hidden />
               {data.certificate.fileName}
-            </a>
+            </button>
           ) : (
             <p className="text-sm text-muted-foreground">{t("No certificate uploaded.")}</p>
           )}

@@ -5,6 +5,7 @@ import {
   STAFF_ROLES,
   type StaffRole,
 } from '@nodedr-restaurant/types';
+import { AllergensController } from '../../modules/allergens/allergens.controller';
 import { DashboardController } from '../../modules/dashboard/dashboard.controller';
 import { MenuController } from '../../modules/menu/menu.controller';
 import { TablesController } from '../../modules/tables/tables.controller';
@@ -175,5 +176,30 @@ describe('sales reports', () => {
   it('only reference keys that exist in the catalog', () => {
     const keys = new Set<string>(REPORT_CATALOG.map((r) => r.key));
     for (const k of SALES_REPORT_KEYS) expect(keys.has(k)).toBe(true);
+  });
+});
+
+describe('allergen review policy', () => {
+  it('allows only RESTAURANT_MANAGER (not Owner, Chef, Cashier, Waiter, or Kitchen Staff) to review', () => {
+    expect(allowed('RESTAURANT_MANAGER', AllergensController, 'review')).toBe(
+      true,
+    );
+    for (const role of [
+      'OWNER',
+      'CHEF',
+      'CASHIER',
+      'WAITER',
+      'KITCHEN_STAFF',
+    ]) {
+      expect(allowed(role, AllergensController, 'review')).toBe(false);
+    }
+  });
+
+  it('preserves Owner view-only access and Chef manage-only access', () => {
+    expect(allowed('OWNER', AllergensController, 'workspace')).toBe(true);
+    expect(allowed('OWNER', AllergensController, 'revision')).toBe(false);
+    expect(allowed('CHEF', AllergensController, 'revision')).toBe(true);
+    expect(allowed('CHEF', AllergensController, 'review')).toBe(false);
+    expect(allowed('CASHIER', AllergensController, 'workspace')).toBe(false);
   });
 });

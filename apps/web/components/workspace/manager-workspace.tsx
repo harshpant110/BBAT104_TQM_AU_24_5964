@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CalendarClock, ChefHat, ClipboardList, LayoutGrid, Package, RotateCcw, TrendingUp } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useDashboardSummary } from "@/hooks/use-dashboard";
@@ -62,6 +63,13 @@ export function ManagerWorkspace({ branchId, can, meId, today }: WorkspaceContex
         title={t("Manager workspace")}
         subtitle={t("Today's service: orders, kitchen, tables, stock, staff and approvals")}
       />
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Link href="/team" className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium text-foreground transition hover:border-primary/50 hover:bg-secondary/40">{t("Team & staff directory")}</Link>
+        <Link href="/inventory" className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium text-foreground transition hover:border-primary/50 hover:bg-secondary/40">{t("Inventory")}</Link>
+        <Link href="/recipes" className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium text-foreground transition hover:border-primary/50 hover:bg-secondary/40">{t("Dish recipes")}</Link>
+        <Link href="/reports" className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium text-foreground transition hover:border-primary/50 hover:bg-secondary/40">{t("Reports")}</Link>
+      </div>
 
       {can("dashboard.sales.view") && (
         <Panel title={t("Today's operations")} icon={TrendingUp} href="/reports" linkLabel={t("Operational reports")} query={summary} what={t("today's figures")}>

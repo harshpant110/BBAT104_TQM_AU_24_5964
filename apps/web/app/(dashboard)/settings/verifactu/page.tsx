@@ -22,6 +22,7 @@ import {
   type VerifactuSettings,
 } from "@/hooks/use-verifactu";
 import { ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
 import { cn } from "@/lib/utils";
 
 const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -214,7 +215,11 @@ function Records({ branchId, s }: { branchId: string; s: VerifactuSettings }) {
           >
             {t("Send now")}
           </Button>
-          <Button variant="outline" size="sm" nativeButton={false} render={<a href={`/api/v1/verifactu/export.xml?branchId=${encodeURIComponent(branchId)}`} />}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void downloadWithSession(`/api/v1/verifactu/export.xml?branchId=${encodeURIComponent(branchId)}`, "verifactu-export.xml").catch(() => toast.error(t("Could not download file")))}
+          >
             {t("Export XML")}
           </Button>
         </div>

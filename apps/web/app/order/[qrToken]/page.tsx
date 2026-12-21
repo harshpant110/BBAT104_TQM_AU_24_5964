@@ -5,6 +5,7 @@ import { AllergenSummary } from "@/components/allergens/allergen-summary";
 import { BellRing, CheckCircle2, Leaf, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { PauseBadge } from "@/components/menu/pause-badge";
+import { MenuItemImage } from "@/components/menu/menu-item-image";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
 import { withReportedMenuPauses } from "@/lib/menu-pauses";
 import { RatingCard } from "@/components/order/rating-card";
@@ -29,6 +30,7 @@ interface PublicMenuItem {
   id: string;
   name: string;
   description: string | null;
+  imageUrl?: string | null;
   price: string;
   soldByWeight?: boolean;
   weightPricePerKg?: string | null;
@@ -586,11 +588,17 @@ export default function PublicMenuPage({
                     const quantity = quantityOfItem(item.id);
                     return (
                       <div key={item.id} className="flex items-start justify-between gap-4 py-3">
-                        <div className="flex items-start gap-2">
+                        <div className="flex min-w-0 items-start gap-3">
+                          <MenuItemImage
+                            src={item.imageUrl}
+                            alt={item.name}
+                            className="h-16 w-16 rounded-xl border border-border/60"
+                            iconClassName="h-5 w-5"
+                          />
                           <Leaf
                             className={`mt-1 h-3.5 w-3.5 shrink-0 ${item.isVeg ? "text-success" : "text-destructive"}`}
                           />
-                          <div>
+                          <div className="min-w-0">
                             <p className="text-sm font-medium text-foreground">{item.name}</p>
                             <PauseBadge label={pauseLabels.get(item.id)} />
                             <AllergenSummary information={item.allergenInformation} compact />

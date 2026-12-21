@@ -19,6 +19,7 @@ import { AllergenGraphService } from './allergen-graph.service';
 import {
   allergenFingerprint,
   createAllergenResolver,
+  previewReviewOutcome,
 } from './allergen-resolver';
 
 type Actor = { id: string; name: string; restaurantId: string };
@@ -138,6 +139,8 @@ export class AllergensService {
             },
           },
         });
+        const now = new Date();
+        const resolved = createAllergenResolver(graph, now)(key);
         return {
           key,
           name: node.name,
@@ -146,7 +149,8 @@ export class AllergensService {
             name: graph.nodes[d.key]?.name ?? d.key,
           })),
           unknownProvenance: node.unknownProvenance,
-          ...createAllergenResolver(graph)(key),
+          ...resolved,
+          expectedReviewOutcome: previewReviewOutcome(graph, key, now),
           history: history?.revisions ?? [],
         };
       },
@@ -271,7 +275,8 @@ export class AllergensService {
         throw new NotFoundException(
           'Allergen subject not found in this branch',
         );
-      const current = createAllergenResolver(graph)(key);
+      const now = new Date();
+      const current = createAllergenResolver(graph, now)(key);
       if (
         !graph.enabled ||
         current.heads.length !== 1 ||
@@ -283,13 +288,20 @@ export class AllergensService {
         throw new ConflictException(
           'Declaration or composition changed. Reload and inspect it again.',
         );
-      if (dto.nextReviewAt && Date.parse(dto.nextReviewAt) <= Date.now())
+      if (dto.nextReviewAt && Date.parse(dto.nextReviewAt) <= now.getTime())
         throw new BadRequestException('Next review must be in the future');
+      const outcome = previewReviewOutcome(
+        graph,
+        key,
+        now,
+        dto.nextReviewAt ?? null,
+      );
       const review = await tx.allergenReview.create({
         data: {
           revisionId: dto.revisionId,
           fingerprint: dto.fingerprint,
           coverageConfirmed: dto.coverageConfirmed,
+          outcome,
           parentIds: current.reviewHeads,
           reviewedById: actor.id,
           reviewedByName: actor.name,
@@ -307,6 +319,7 @@ export class AllergensService {
             subject: key,
             fingerprint: dto.fingerprint,
             revisionId: dto.revisionId,
+            outcome,
           },
         },
         tx,

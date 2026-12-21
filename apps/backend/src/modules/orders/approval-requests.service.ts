@@ -139,6 +139,17 @@ export class ApprovalRequestsService {
       permissionSatisfied(user.permissions, DECIDE_PERMISSION[k]),
     );
     if (!kinds.length) throw new ForbiddenException('Missing permission');
+    const allowedStatuses = new Set([
+      'ALL',
+      'PENDING',
+      'APPROVED',
+      'REJECTED',
+      'WITHDRAWN',
+      'USED',
+    ]);
+    if (!allowedStatuses.has(status)) {
+      throw new BadRequestException(`Unknown approval request status "${status}"`);
+    }
     const rows = await this.prisma.approvalRequest.findMany({
       where: {
         branchId,

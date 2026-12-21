@@ -110,10 +110,12 @@ export class AttendanceController {
     @CurrentUser() user: SessionUser,
     @Query('branchId') branchId: string,
     @Query('date') date?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
     @Query('userId') userId?: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.attendance.list(branchId, date, userId);
+    return this.attendance.list(branchId, date, userId, from, to);
   }
 
   // Manager correction (forgotten clock-out, wrong time). Needs a reason, is

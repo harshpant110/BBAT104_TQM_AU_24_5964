@@ -4,10 +4,13 @@ import Link from "next/link";
 import { Clock, Mail, MapPin, Navigation, Phone, ShoppingBag, CalendarDays, UtensilsCrossed, Leaf } from "lucide-react";
 import type { PublicMenuCategory, PublicPhoto, PublicRestaurant } from "@nodedr-restaurant/types";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
+import { useEffect } from "react";
 import { RestroFlowCredit } from "@/components/layout/restroflow-credit";
 import { UploadImage } from "@/components/ui/upload-image";
+import { MenuItemImage } from "@/components/menu/menu-item-image";
 import { formatCurrency } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
+import { formatTabTitle } from "@/lib/tab-title";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
 import { addressLines, currentClosure, directionsUrl as buildDirectionsUrl, gridSrc, hasHours, telHref, todayIn, upcomingClosures, weeklyRows } from "@/lib/restaurant-website";
 import { usePublicMenu, usePublicRestaurant } from "./use-public-restaurant";
@@ -51,6 +54,9 @@ export function RestaurantWebsite() {
 /** The website for given data: no fetching, so it renders the same in the app and in tests. */
 export function RestaurantWebsiteView({ r, menu, menuLoading = false }: { r: PublicRestaurant; menu?: { currency: string; categories: PublicMenuCategory[] }; menuLoading?: boolean }) {
   const { t } = useI18n();
+  useEffect(() => {
+    document.title = formatTabTitle("/");
+  }, []);
   return (
     <div className="min-h-screen bg-[#faf6ef] text-[#2b1418]">
       <SiteHeader r={r} />
@@ -211,9 +217,12 @@ function MenuSection({ data, loading }: { data?: { currency: string; categories:
                   <ul className="mt-6 grid gap-6 md:grid-cols-2">
                     {c.items.map((i) => (
                       <li key={i.id} className="flex gap-4">
-                        {i.imageUrl && (
-                          <UploadImage src={i.thumbnailUrl ?? i.imageUrl} width={112} height={112} alt={i.name} className="h-28 w-28 shrink-0 rounded-xl object-cover ring-1 ring-[#c9a24a]/40" />
-                        )}
+                        <MenuItemImage
+                          src={i.thumbnailUrl ?? i.imageUrl}
+                          alt={i.name}
+                          className="h-28 w-28 rounded-xl ring-1 ring-[#c9a24a]/40"
+                          iconClassName="h-7 w-7"
+                        />
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
                           <div className="flex items-baseline justify-between gap-3">
                             <span className="font-medium">

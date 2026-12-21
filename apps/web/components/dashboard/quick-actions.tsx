@@ -5,8 +5,9 @@ import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 
 // Each shortcut needs the permission of the screen it opens, so the Owner (who
 // takes no orders and runs no kitchen) is not offered New Order or the KDS.
+// Managers focus on operations, reports, tables and menu rather than order entry.
 const ACTIONS = [
-  { href: "/pos", label: "New Order", icon: Plus, primary: true, permission: "orders.create" },
+  { href: "/pos", label: "New Order", icon: Plus, primary: true, permission: "orders.create", hideForRoles: ["RESTAURANT_MANAGER"] },
   { href: "/tables", label: "Tables", icon: LayoutGrid, permission: "tables.view" },
   { href: "/kds", label: "Kitchen Display", icon: ChefHat, permission: "kds.manage" },
   { href: "/reservations", label: "Reservations", icon: CalendarPlus, permission: "reservations.manage" },
@@ -15,7 +16,11 @@ const ACTIONS = [
 
 export function QuickActions() {
   const user = useCurrentUser().data?.user;
-  const actions = ACTIONS.filter((a) => hasPermission(user, a.permission));
+  const actions = ACTIONS.filter(
+    (a) =>
+      hasPermission(user, a.permission) &&
+      !(a.hideForRoles && user?.roleName && a.hideForRoles.includes(user.roleName)),
+  );
   if (!actions.length) return null;
   return (
     <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none sm:flex-wrap">

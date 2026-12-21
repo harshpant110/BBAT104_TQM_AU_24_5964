@@ -2,7 +2,7 @@
 
 import { combineAllergenSummaries } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
-import { UploadImage } from "@/components/ui/upload-image";
+import { MenuItemImage } from "@/components/menu/menu-item-image";
 import { PauseBadge } from "@/components/menu/pause-badge";
 import { Plus, Search, ShoppingBag, X } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
@@ -172,9 +172,7 @@ export function MenuScreen({
                   const qty = qtyOf(item.id);
                   return (
                     <li key={item.id} className="flex flex-col overflow-hidden rounded-2xl border-2 border-border bg-card">
-                      {item.imageUrl && (
-                        <UploadImage src={item.imageUrl} width={320} height={128} sizes="(max-width: 768px) 50vw, 320px" className="h-32 w-full object-cover" />
-                      )}
+                      <MenuItemImage src={item.imageUrl} alt={item.name} className="h-32 w-full" iconClassName="h-8 w-8" />
                       <div className="flex flex-1 flex-col gap-1 p-4">
                         <h3 className="text-[1.3rem] font-bold leading-tight">{item.name}</h3>
                         <PauseBadge label={pauseLabels.get(item.id)} />

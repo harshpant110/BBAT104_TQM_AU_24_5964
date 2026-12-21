@@ -52,7 +52,7 @@ services:
       # RestroFlow: staff browser sessions end after this many minutes without
       # any keyboard/mouse/touch activity (0 = off). Paired phones are exempt.
       STAFF_IDLE_TIMEOUT_MINUTES: "${STAFF_IDLE_TIMEOUT_MINUTES:-30}"
-      CORS_ORIGIN: "${FRONTEND_ORIGIN:-http://localhost:1995}"
+      CORS_ORIGIN: "${FRONTEND_ORIGIN:-http://127.0.0.1:1995}"
       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
       # Number of trusted proxy hops in front of the backend (empty = ignore
       # X-Forwarded-*). See docs/website-integration.md before setting it.
@@ -153,6 +153,10 @@ services:
     image: restroflow-web:${APP_VERSION:-dev}
     container_name: nodedr-restaurant-web
     restart: unless-stopped
+    environment:
+      # Used only by proxy.ts to redirect local `localhost:<port>` requests to
+      # `127.0.0.1:<port>` when FRONTEND_ORIGIN is explicitly local loopback.
+      FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-http://127.0.0.1:1995}"
     ports:
       # HOST_BIND=127.0.0.1 when a reverse proxy on this machine terminates TLS,
       # so the plain-HTTP port is not reachable from the network.

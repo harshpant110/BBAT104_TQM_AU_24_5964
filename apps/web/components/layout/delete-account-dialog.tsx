@@ -11,6 +11,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { api, ApiError } from "@/lib/api";
 import { savePushToken } from "@/lib/native";
 import { clearOfflineCache } from "@/lib/offline-cache";
+import { clearSessionSlot } from "@/lib/session-slot";
 
 /** Delete my own account. Required by the app stores; reachable from the user menu. */
 export function DeleteAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -29,6 +30,7 @@ export function DeleteAccountDialog({ open, onOpenChange }: { open: boolean; onO
       savePushToken(null);
       qc.clear();
       clearOfflineCache();
+      clearSessionSlot();
       onOpenChange(false);
       router.push("/login");
     } catch (e) {

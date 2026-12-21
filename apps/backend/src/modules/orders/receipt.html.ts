@@ -13,8 +13,9 @@
 // (computed once, correctly, in pricing.ts — see its own multi-region
 // note) and are never recomputed here.
 
-import { moneyFormatter } from '../../common/money';
+import { moneyFormatter, round2 } from '../../common/money';
 import { qrSvg } from '../verifactu/verifactu.qr';
+import { gstBreakup, preTaxAmountOf, splitTax } from '../gst/gst.calc';
 import { receiptGstView, type ReceiptGst } from '../gst/gst.receipt';
 import type { GstTreatment } from '@nodedr-restaurant/types';
 import type { ReceiptVerifactu } from './escpos-receipt';
@@ -139,8 +140,21 @@ export function buildReceiptHtml({
   const taxIdLabel = resolveTaxIdLabel(branch.taxRegime);
   const gstView = receiptGstView(order.gst, order.items, order.discountAmount);
 
+  const isExclusive = branch.taxMode === 'EXCLUSIVE';
+  const itemPreTaxTotal = (item: (typeof order.items)[number]) =>
+    isExclusive
+      ? preTaxAmountOf(item.lineTotal, Number(item.taxRateSnapshot))
+      : item.lineTotal;
+  const preTaxSubtotal = isExclusive
+    ? round2(order.items.reduce((sum, item) => sum + itemPreTaxTotal(item), 0))
+    : order.subtotal;
+
   const itemRows = order.items
     .map((item) => {
+      const displayLineTotal = itemPreTaxTotal(item);
+      const displayUnitPrice = isExclusive
+        ? round2(displayLineTotal / (item.quantity || 1))
+        : item.unitPriceSnapshot;
       const modifierLines = item.modifiers
         .map((m) => `<div class="sub">+ ${esc(m.nameSnapshot)}</div>`)
         .join('');
@@ -163,33 +177,64 @@ export function buildReceiptHtml({
                 : ''
           }</td>
           <td class="num">${item.quantity}</td>
-          <td class="num">${money(item.unitPriceSnapshot)}</td>
-          <td class="num">${money(item.lineTotal)}</td>
+          <td class="num">${money(displayUnitPrice)}</td>
+          <td class="num">${money(displayLineTotal)}</td>
         </tr>`;
     })
     .join('');
 
   const totalRows: [string, string][] = [];
-  if (branch.taxMode === 'EXCLUSIVE') {
-    // US-style: show the pre-tax subtotal, then add tax as its own line —
-    // order.subtotal/taxAmount are unchanged, this only reslices the
-    // display (see pricing.ts: the stored subtotal already has tax baked
-    // in, exactly like every other regime, so the pre-tax figure the
-    // customer expects to see is subtotal - taxAmount).
-    totalRows.push(['Subtotal', money(order.subtotal - order.taxAmount)]);
+  if (isExclusive) {
+    const supplyType = order.gst?.supplyType ?? 'INTRA_STATE';
+    const breakup =
+      order.items.length > 0
+        ? gstBreakup(
+            order.items.map((i) => ({
+              lineTotal: i.lineTotal,
+              discountAmount: i.discountAmount ?? 0,
+              taxRatePercent: Number(i.taxRateSnapshot),
+              treatment: i.gstTreatmentSnapshot ?? 'TAXABLE',
+            })),
+            order.discountAmount,
+            supplyType,
+          )
+        : null;
+    totalRows.push(['Subtotal', money(preTaxSubtotal)]);
     if (order.discountAmount > 0) {
+      const preTaxDiscount =
+        breakup && breakup.tax > 0
+          ? Math.max(0, round2(preTaxSubtotal - breakup.taxableValue))
+          : order.taxAmount > 0
+            ? Math.max(
+                0,
+                round2(
+                  preTaxSubtotal -
+                    (order.subtotal - order.discountAmount - order.taxAmount),
+                ),
+              )
+            : order.discountAmount;
       totalRows.push([
         order.discountPercent && order.discountPercent > 0
           ? `Discount (${Number(order.discountPercent)}%)`
           : 'Discount',
-        `- ${money(order.discountAmount)}`,
+        `- ${money(preTaxDiscount)}`,
       ]);
     }
-    if (gstView) {
+    if (gstView && gstView.taxRows.length > 0) {
       for (const [label, value] of gstView.taxRows)
         totalRows.push([label, money(value)]);
     } else if (order.taxAmount > 0) {
-      totalRows.push([taxLabel, money(order.taxAmount)]);
+      if (TAX_REGIME_PRESETS[branch.taxRegime].splitCgstSgst) {
+        const split = splitTax(order.taxAmount, supplyType);
+        if (split.igst > 0) {
+          totalRows.push(['IGST', money(split.igst)]);
+        } else {
+          totalRows.push(['CGST', money(split.cgst)]);
+          totalRows.push(['SGST', money(split.sgst)]);
+        }
+      } else {
+        totalRows.push([taxLabel, money(order.taxAmount)]);
+      }
     }
   } else {
     totalRows.push(['Subtotal', money(order.subtotal)]);
@@ -246,13 +291,23 @@ export function buildReceiptHtml({
     }
     return rows;
   });
+  const paymentStatus = order.isProvisional
+    ? 'UNPAID'
+    : order.balanceDue !== undefined && order.balanceDue > 0
+      ? 'PARTIAL'
+      : order.payments.length > 0
+        ? 'PAID'
+        : 'UNPAID';
   const settlementRows =
     order.amountPaid !== undefined && order.balanceDue !== undefined
       ? `<hr class="rule"><table class="totals">
           <tr><td>Amount paid</td><td class="num">${money(order.amountPaid)}</td></tr>
           <tr class="grand"><td>Balance due</td><td class="num">${money(order.balanceDue)}</td></tr>
+          <tr><td>Payment status</td><td class="num"><strong>${paymentStatus}</strong></td></tr>
         </table>`
-      : '';
+      : !order.isProvisional && order.payments.length > 0
+        ? `<table class="totals"><tr><td>Payment status</td><td class="num"><strong>${paymentStatus}</strong></td></tr></table>`
+        : '';
 
   return `<!doctype html>
 <html>

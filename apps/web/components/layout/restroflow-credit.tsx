@@ -4,11 +4,11 @@
 export function RestroFlowCredit({ className }: { className?: string }) {
   return (
     <span className={className ?? "text-xs text-stone-400"}>
-      Powered by RestroFlow · based on{" "}
+      Based on{" "}
       <a href="https://github.com/Raktim94/orderrestro" target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
         OrderRestro
       </a>{" "}
-      (AGPL-3.0)
+      by Raktim Ranjit (AGPL-3.0)
     </span>
   );
 }

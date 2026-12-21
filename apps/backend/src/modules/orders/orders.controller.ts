@@ -86,6 +86,7 @@ import { OrdersService, orderVisibilityScope } from './orders.service';
 import { OrdersDuesService, type DuesStatus } from './orders-dues.service';
 import { buildKotHtml } from './kot.html';
 import { buildReceiptHtml } from './receipt.html';
+import { buildReceiptPdf, safeBillFilename } from './receipt.pdf';
 import { VerifactuService } from '../verifactu/verifactu.service';
 
 type ReceiptData = Awaited<ReturnType<OrdersService['getReceiptData']>>;
@@ -787,6 +788,63 @@ export class OrdersController {
       },
     });
     res.type('html').send(html);
+  }
+
+  @Auth('bills.print')
+  @Get(':id/receipt.pdf')
+  async receiptPdf(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Query('locale') locale: string | undefined,
+    @Res() res: Response,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.ordersService.assertOrderVisible(branchId, id, user);
+    const order = await this.ordersService.getReceiptData(branchId, id);
+    const pdf = await buildReceiptPdf({
+      restaurantName: order.branch.restaurant.name,
+      currency: order.branch.restaurant.currency,
+      locale: receiptLocale(locale),
+      timeZone: storedTimeZone(order.branch.restaurant.timezone),
+      branch: {
+        name: order.branch.name,
+        address: order.branch.address,
+        phone: order.branch.phone,
+        gstNumber: order.branch.gstNumber,
+        taxRegime: order.branch.taxRegime,
+        taxMode: order.branch.taxMode,
+        taxLabel: order.branch.taxLabel,
+        taxId: order.branch.taxId,
+      },
+      order: {
+        ...toEscposOrder(order),
+        status: order.status,
+        voidedAt: order.voidedAt,
+        billedAt: order.billedAt,
+        cashierName: order.cashierName,
+        payments: order.payments.map((p) => ({
+          method: p.method,
+          amount: Number(p.amount),
+          tendered: p.tendered ? Number(p.tendered) : null,
+          changeGiven: p.changeGiven ? Number(p.changeGiven) : null,
+          createdAt: p.createdAt,
+        })),
+        refunds: order.refunds.map((r) => ({
+          method: r.method,
+          amount: Number(r.amount),
+          reason: r.reason,
+          createdAt: r.createdAt,
+        })),
+      },
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${safeBillFilename(order.orderNumber)}"`,
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(pdf);
   }
 
   // A guest-shareable QR/link for this one bill (see PublicBillController).

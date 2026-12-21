@@ -277,4 +277,90 @@ run('RestroFlow phase 7 staff sessions (e2e)', () => {
     expect(raw).toMatch(/nodedr_session=;/);
     expect(raw).toMatch(/Expires=Thu, 01 Jan 1970/);
   });
+
+  it('keeps independent per-tab slot sessions isolated for Owner, Cashier, Manager and Waiter', async () => {
+    const ownerSlot = 'aaaaaaaaaaaaaaaaaaaaaaaa';
+    const cashierSlot = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+    const managerSlot = 'cccccccccccccccccccccccc';
+    const waiterSlot = 'dddddddddddddddddddddddd';
+    const loginSlot = async (k: string, slot: string, password = PW) => {
+      const res = await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .set('X-RestroFlow-Session-Slot', slot)
+        .send({ email: email(k), password })
+        .expect(201);
+      const raw = res.headers['set-cookie'] as unknown as string[] | undefined;
+      const name = `nodedr_session_s_${slot}=`;
+      const hit = (raw ?? []).find((v) => v.startsWith(name));
+      expect(hit).toBeDefined();
+      expect(hit).toMatch(/HttpOnly/i);
+      return decodeURIComponent(hit!.split(';')[0].slice(name.length));
+    };
+
+    const ownerTok = await loginSlot('owner', ownerSlot);
+    const managerTok = await loginSlot('manager', managerSlot);
+    const waiterTok = await loginSlot('waiter', waiterSlot);
+    const jar = [
+      `nodedr_session_s_${ownerSlot}=${ownerTok}`,
+      `nodedr_session_s_${managerSlot}=${managerTok}`,
+      `nodedr_session_s_${waiterSlot}=${waiterTok}`,
+    ].join('; ');
+
+    // Same Cookie jar serves different roles strictly by validated slot header.
+    const meOwner = await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Cookie', jar)
+      .set('X-RestroFlow-Session-Slot', ownerSlot)
+      .expect(200);
+    expect(meOwner.body.user.roleName).toBe('OWNER');
+
+    const meMgr = await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Cookie', jar)
+      .set('X-RestroFlow-Session-Slot', managerSlot)
+      .expect(200);
+    expect(meMgr.body.user.roleName).toBe('RESTAURANT_MANAGER');
+
+    const meWaiter = await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Cookie', jar)
+      .set('X-RestroFlow-Session-Slot', waiterSlot)
+      .expect(200);
+    expect(meWaiter.body.user.roleName).toBe('WAITER');
+
+    // Missing or invalid slot never falls back to another tab's cookie.
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Cookie', jar)
+      .set('X-RestroFlow-Session-Slot', cashierSlot)
+      .expect(401);
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Cookie', jar)
+      .set('X-RestroFlow-Session-Slot', 'nodedr_session')
+      .expect(400);
+
+    // RBAC remains enforced per slot.
+    await request(app.getHttpServer())
+      .patch('/api/v1/inventory/manufacturing/settings')
+      .set('Cookie', jar)
+      .set('X-RestroFlow-Session-Slot', managerSlot)
+      .send({ requireTableSession: false })
+      .expect(403);
+
+    // Logging out Manager clears only Manager's slot cookie; Owner remains valid.
+    const out = await request(app.getHttpServer())
+      .post('/api/v1/auth/logout')
+      .set('Cookie', jar)
+      .set('X-RestroFlow-Session-Slot', managerSlot)
+      .expect(201);
+    expect((out.headers['set-cookie'] as unknown as string[]).join(';')).toContain(
+      `nodedr_session_s_${managerSlot}=;`,
+    );
+    await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Cookie', jar)
+      .set('X-RestroFlow-Session-Slot', ownerSlot)
+      .expect(200);
+  });
 });

@@ -119,6 +119,22 @@ export function splitTax(
 }
 
 /**
+ * Pre-tax amount backed out from a tax-inclusive line total.
+ * In EXCLUSIVE mode, OrderItem.lineTotal stores the grossed-up total
+ * (e.g. ₹690 @ 5% → ₹724.50); this recovers ₹690.00 consistently regardless
+ * of whether a discount was later applied to the bill.
+ */
+export function preTaxAmountOf(
+  lineTotalInclusive: number,
+  taxRatePercent: number,
+): number {
+  const rate = taxRatePercent / 100;
+  if (!(rate > 0)) return round2(lineTotalInclusive);
+  const tax = round2(lineTotalInclusive - lineTotalInclusive / (1 + rate));
+  return round2(lineTotalInclusive - tax);
+}
+
+/**
  * Rate-wise (and HSN/SAC-wise) GST breakup of one bill.
  * `orderDiscountAmount` is Order.discountAmount, which already includes the item discounts.
  * `factor` scales everything (1 - refunded share) for reports; 1 on an invoice.

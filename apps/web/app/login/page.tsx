@@ -6,7 +6,7 @@ import { loginSchema, type LoginDto } from "@nodedr-restaurant/types";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useForm } from "react-hook-form";
 import { AlertCircle } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
@@ -22,10 +22,14 @@ import { formResolver } from "@/lib/form-validation";
 import { useI18n } from "@/lib/i18n/context";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
+import { formatTabTitle } from "@/lib/tab-title";
 
 export default function LoginPage() {
   const { locale, t } = useI18n();
   const router = useRouter();
+  useEffect(() => {
+    document.title = formatTabTitle("/login");
+  }, []);
   const login = useLogin();
   const { data: demo } = useDemoInfo();
   // Only offer registration when the server really accepts it (fresh install or opted-in hosting).

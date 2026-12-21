@@ -71,6 +71,7 @@ import {
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "@/components/ai-elements/markdown-renderer";
 import { useBranch } from "@/hooks/use-branch";
+import { fetchWithSession } from "@/lib/session-slot";
 import { useQueryClient } from "@tanstack/react-query";
 import { QuestionCard, type QuestionCardData } from "@/components/ui/question-card";
 import { ApprovalReviewDeck, type ProposalData } from "@/components/ui/approval-review-deck";
@@ -356,7 +357,7 @@ export default function AskAssistantPage() {
     setExecutingToolId(toolCallId);
 
     try {
-      const res = await fetch("/api/v1/ai/execute-action", {
+      const res = await fetchWithSession("/api/v1/ai/execute-action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -565,7 +566,7 @@ export default function AskAssistantPage() {
     const abortController = new AbortController();
     chatAbortRef.current = abortController;
 
-    fetch("/api/v1/ai/chat", {
+    fetchWithSession("/api/v1/ai/chat", {
       signal: abortController.signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },

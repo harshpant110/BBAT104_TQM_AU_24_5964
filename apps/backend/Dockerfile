@@ -53,7 +53,7 @@ FROM node:22-alpine3.22 AS runtime
 # module (apps/backend/src/backup/) — version-pinned to match the
 # postgres:16-alpine server in docker-compose.yml, since pg_dump's custom
 # format is not guaranteed compatible across major versions.
-RUN apk add --no-cache openssl eudev-libs libstdc++ postgresql16-client
+RUN apk add --no-cache openssl eudev-libs libstdc++ postgresql16-client font-dejavu
 WORKDIR /repo
 ENV NODE_ENV=production
 ARG APP_VERSION=dev

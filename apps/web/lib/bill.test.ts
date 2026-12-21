@@ -69,3 +69,33 @@ test("cash above the bill is change to return: $20 on a $12 bill, 500 on a 300 b
   assert.equal(inr.change, 200);
   assert.equal(inr.tendered, 500);
 });
+
+test("INR 1390 bill with 1500 cash tendered records 1390 applied and 110 change", () => {
+  const p = planPayment({ remaining: 1390, entered: 1500, method: "CASH" });
+  assert.equal(p.valid, true);
+  assert.equal(p.applied, 1390);
+  assert.equal(p.tendered, 1500);
+  assert.equal(p.change, 110);
+  assert.equal(p.balanceAfter, 0);
+  assert.equal(p.partial, false);
+});
+
+test("cash below remaining balance keeps the bill unpaid with remaining balance", () => {
+  const p = planPayment({ remaining: 1390, entered: 1000, method: "CASH" });
+  assert.equal(p.valid, true);
+  assert.equal(p.applied, 1000);
+  assert.equal(p.tendered, undefined);
+  assert.equal(p.change, 0);
+  assert.equal(p.balanceAfter, 390);
+  assert.equal(p.partial, true);
+});
+
+test("card and UPI never record cash change even if over-entered", () => {
+  for (const method of ["CARD", "UPI", "OTHER"] as const) {
+    const p = planPayment({ remaining: 1390, entered: 1500, method });
+    assert.equal(p.applied, 1390);
+    assert.equal(p.tendered, undefined);
+    assert.equal(p.change, 0);
+    assert.equal(p.clamped, true);
+  }
+});

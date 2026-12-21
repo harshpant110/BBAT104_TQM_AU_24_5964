@@ -12,6 +12,7 @@ import { Prisma } from '@prisma/client';
 import { storedTimeZone } from '../../common/time';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BillShareService } from '../bill-share/bill-share.service';
+import { gstChargeable } from '../gst/gst.calc';
 import { assertMenuItemsAvailable } from '../menu/item-availability';
 import { OrdersService } from '../orders/orders.service';
 import { PublicMenuService } from './public-menu.service';
@@ -75,6 +76,8 @@ export class PublicTakeawayService {
       timezone: storedTimeZone(branch.restaurant.timezone),
       taxMode: branch.taxMode,
       taxLabel: resolveTaxLabel(branch.taxRegime, branch.taxLabel),
+      collectsGst: gstChargeable(branch, new Date()),
+      gstRegistrationStatus: branch.gstRegistrationStatus,
       serviceChargePercent: branch.serviceChargePercent,
       serviceChargeFlat: branch.serviceChargeFlat,
       minOrderAmount: Number(branch.restaurant.onlineMinOrderAmount),

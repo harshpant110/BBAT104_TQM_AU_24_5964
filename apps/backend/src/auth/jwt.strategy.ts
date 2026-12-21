@@ -8,6 +8,7 @@ import {
   emergencyAccessView,
   sessionPermissionInclude,
 } from './effective-permissions';
+import { extractSessionToken } from './session-cookie';
 import { PrismaService } from '../prisma/prisma.service';
 
 interface JwtPayload {
@@ -59,9 +60,10 @@ export function isRevoked(
 }
 
 const cookieExtractor = (req: {
+  headers?: Record<string, unknown>;
   cookies?: Record<string, string>;
 }): string | null => {
-  return req.cookies?.['nodedr_session'] ?? null;
+  return extractSessionToken(req);
 };
 
 @Injectable()

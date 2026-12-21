@@ -4420,6 +4420,7 @@ model AllergenReview {
   revision          AllergenRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict)
   fingerprint       String
   coverageConfirmed Boolean
+  outcome           String           @default("REVIEWED_VERIFICATION_REQUIRED")
   reviewedById      String
   reviewedByName    String
   reviewedAt        DateTime         @default(now())

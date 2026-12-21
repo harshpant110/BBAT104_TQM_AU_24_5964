@@ -2,7 +2,7 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { Check, MessageCircle, Pencil, Phone, X } from "lucide-react";
+import { Check, Download, HandCoins, MessageCircle, Pencil, Phone, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { StatusNote, useNoteToast } from "@/components/ui/status-note";
@@ -20,10 +20,14 @@ import { VoidOrderDialog } from "@/components/orders/void-order-dialog";
 import { RefundDialog } from "@/components/orders/refund-dialog";
 import { SplitBillDialog } from "@/components/orders/split-bill-dialog";
 import { TransferItemsDialog } from "@/components/orders/transfer-items-dialog";
+import { PayDueDialog } from "@/components/customers/pay-due-dialog";
 import { openEntity } from "@/lib/entity-events";
 import { ReasonDialog } from "@/components/orders/reason-dialog";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useAcceptOrder, useOrder, useRejectOrder } from "@/hooks/use-orders";
+import { useRequestBill } from "@/hooks/use-workspace";
+import { ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
 import { cn } from "@/lib/utils";
 
 const CANCEL_SOURCE_LABEL = {
@@ -49,6 +53,7 @@ export function OrderDetailDialog({
   const { data: order, isLoading, isError, error, refetch, isFetching } = useOrder(branchId, open ? orderId : null);
   const accept = useAcceptOrder(branchId);
   const reject = useRejectOrder(branchId);
+  const requestBill = useRequestBill(branchId);
   const { note, clear: clearNote, toast } = useNoteToast();
   const canCancelRole = useCanCancelOrders();
   const { data: me } = useCurrentUser();
@@ -56,16 +61,21 @@ export function OrderDetailDialog({
   const canAnswer = hasPermission(me?.user, "orders.accept");
   const canAskCancel = hasPermission(me?.user, "orders.create");
   const canReassign = hasPermission(me?.user, "tables.manage");
+  const canPrint = hasPermission(me?.user, "bills.print");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
+  const [confirmSendBill, setConfirmSendBill] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
+  const [billOpen, setBillOpen] = useState(false);
   // RestroFlow: finished bills are voided (with a reason), never deleted.
   const canVoid = hasPermission(me?.user, "orders.void");
   const canRefund = hasPermission(me?.user, "refunds.process");
+  const canCollect = hasPermission(me?.user, "payments.collect");
   const customerName = order?.guestName ?? order?.customer?.name ?? t("Walk-in guest");
   const pending = order?.status === "OPEN" && order?.acceptance === "PENDING";
   const canCancel = order?.status === "OPEN" && !pending;
@@ -87,6 +97,48 @@ export function OrderDetailDialog({
       (err: unknown) => toast.error(err instanceof Error ? err.message : t("Something went wrong")),
     );
   const phone = order?.customer?.phone ?? order?.guestPhone ?? null;
+  const billStatus: "not_sent" | "sent" | "processing" | "completed" = !order
+    ? "not_sent"
+    : order.status === "PAID"
+      ? "completed"
+      : order.billTakenAt
+        ? "processing"
+        : order.billRequestedAt
+          ? "sent"
+          : "not_sent";
+  const handleDownloadPdf = async () => {
+    if (!order || !branchId) return;
+    setDownloadingPdf(true);
+    try {
+      const safeNum = order.orderNumber.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 80) || "receipt";
+      await downloadWithSession(
+        `/api/v1/orders/${encodeURIComponent(order.id)}/receipt.pdf?branchId=${encodeURIComponent(branchId)}`,
+        `Bill-${safeNum}.pdf`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t("Could not download PDF bill. Try again."));
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+  const handleSendBillToCashier = () => {
+    if (!order) return;
+    requestBill.mutate(order.id, {
+      onSuccess: () => {
+        setConfirmSendBill(false);
+        toast.success(t("Bill #{orderNumber} sent to the cashier.", { orderNumber: order.orderNumber }));
+        void refetch();
+      },
+      onError: (err) => {
+        setConfirmSendBill(false);
+        toast.error(
+          err instanceof ApiError && err.status < 500
+            ? err.message
+            : t("Could not send bill #{orderNumber}. Try again.", { orderNumber: order.orderNumber }),
+        );
+      },
+    });
+  };
   const waHref = phone
     ? `https://wa.me/${phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(
         `Hi, this is regarding your order #${order?.orderNumber}.`,
@@ -159,6 +211,12 @@ export function OrderDetailDialog({
                 <span>{t("Subtotal")}</span>
                 <span className="tabular-nums">{fmt.currency(order.subtotal)}</span>
               </div>
+              {Number(order.discountAmount ?? 0) > 0 && (
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span>{t("Discount")}</span>
+                  <span className="tabular-nums">−{fmt.currency(order.discountAmount)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-muted-foreground">
                 <span>{t("Tax")}</span>
                 <span className="tabular-nums">{fmt.currency(order.taxAmount)}</span>
@@ -167,6 +225,18 @@ export function OrderDetailDialog({
                 <span>{t("Total")}</span>
                 <span className="tabular-nums">{fmt.currency(order.totalAmount)}</span>
               </div>
+              {order.status === "OPEN" && receivedOnOpenBill > 0 && (
+                <>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>{t("Paid so far")}</span>
+                    <span className="tabular-nums">{fmt.currency(receivedOnOpenBill)}</span>
+                  </div>
+                  <div className="flex items-center justify-between font-semibold text-warning">
+                    <span>{t("Balance due")}</span>
+                    <span className="tabular-nums">{fmt.currency(Math.max(0, Number(order.totalAmount) - receivedOnOpenBill))}</span>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex flex-col gap-2">
@@ -239,6 +309,96 @@ export function OrderDetailDialog({
                 {t("A paid bill is never edited or deleted. Correct it with a refund (each refund is recorded with its reason); a fully refunded bill can then be voided.")}
               </p>
             )}
+            {order.status === "PAID" && canPrint && (
+              <Button
+                variant="outline"
+                className="h-10 w-full"
+                disabled={downloadingPdf}
+                onClick={() => void handleDownloadPdf()}
+              >
+                <Download className="mr-1.5 h-4 w-4" aria-hidden />
+                {downloadingPdf ? t("Preparing PDF…") : t("Download PDF")}
+              </Button>
+            )}
+            {order.status === "OPEN" && !pending && order.acceptance !== "REJECTED" && (
+              <div className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/30 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t("Cashier bill request")}
+                  </span>
+                  <Badge
+                    variant="secondary"
+                    className={cn(
+                      billStatus === "sent" && "bg-warning/15 text-warning",
+                      billStatus === "processing" && "bg-success/15 text-success",
+                    )}
+                  >
+                    {billStatus === "processing"
+                      ? t("Being processed")
+                      : billStatus === "sent"
+                        ? t("Sent to Cashier")
+                        : t("Not sent")}
+                  </Badge>
+                </div>
+                {billStatus === "sent" && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("Requested by {name}. Waiting for a cashier to process it.", {
+                      name: order.billRequestedBy?.name ?? t("staff"),
+                    })}
+                  </p>
+                )}
+                {billStatus === "processing" && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("Taken by {name}.", {
+                      name: order.billTakenBy?.name ?? t("a cashier"),
+                    })}
+                  </p>
+                )}
+                {billStatus === "not_sent" && canAskCancel && !confirmSendBill && (
+                  <>
+                    <Button
+                      variant={canCollect ? "outline" : "default"}
+                      className="h-10 w-full"
+                      disabled={order.items.length === 0 || requestBill.isPending}
+                      onClick={() => setConfirmSendBill(true)}
+                    >
+                      <Send className="mr-1.5 h-4 w-4" aria-hidden />
+                      {t("Send Bill to Cashier")}
+                    </Button>
+                    {order.items.length === 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        {t("Add items before sending this bill to the cashier.")}
+                      </p>
+                    )}
+                  </>
+                )}
+                {billStatus === "not_sent" && canAskCancel && confirmSendBill && (
+                  <div className="flex flex-col gap-2 rounded-md border border-border bg-background p-2.5">
+                    <p className="text-xs text-foreground">
+                      {t("Send Order #{orderNumber} to the Cashier for billing?", { orderNumber: order.orderNumber })}
+                    </p>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        className="flex-1"
+                        disabled={requestBill.isPending}
+                        onClick={handleSendBillToCashier}
+                      >
+                        {requestBill.isPending ? t("Sending…") : t("Confirm & send")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={requestBill.isPending}
+                        onClick={() => setConfirmSendBill(false)}
+                      >
+                        {t("Cancel")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
             {order.status === "OPEN" && receivedOnOpenBill > 0 && (
               <p className="rounded-lg bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
                 {t("Part-paid: {amount} received so far. A refund gives back money actually received and puts it back on the balance due.", { amount: fmt.currency(receivedOnOpenBill) })}
@@ -270,6 +430,12 @@ export function OrderDetailDialog({
                   </Button>
                 )}
               </div>
+            )}
+            {canCollect && order.status === "OPEN" && !pending && (
+              <Button className="h-11 w-full" onClick={() => setBillOpen(true)}>
+                <HandCoins className="mr-1.5 h-4 w-4" aria-hidden />
+                {t("Bill & take payment")}
+              </Button>
             )}
             {canCancel && (
               <div className="flex gap-2">
@@ -379,6 +545,15 @@ export function OrderDetailDialog({
           </div>
         )}
       </DialogContent>
+      <PayDueDialog
+        branchId={branchId}
+        orderId={order?.id ?? null}
+        open={billOpen}
+        onOpenChange={(o) => {
+          setBillOpen(o);
+          if (!o) void refetch();
+        }}
+      />
     </Dialog>
   );
 }

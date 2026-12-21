@@ -65,8 +65,10 @@ import type {
 } from '@nodedr-restaurant/types';
 import {
   effectiveItemTaxRate,
+  gstBreakup,
   gstChargeable,
   gstInvoiceTypeFor,
+  preTaxAmountOf,
   supplyTypeFor,
 } from '../gst/gst.calc';
 import {
@@ -234,6 +236,8 @@ export class OrdersService {
         table: true,
         items: { include: { modifiers: true, comboComponents: true } },
         customer: true,
+        billRequestedBy: { select: { id: true, name: true } },
+        billTakenBy: { select: { id: true, name: true } },
         // RestroFlow: what has been received on each open bill (part-paid
         // bills on the cashier workspace), net of refunds given while open.
         payments: { select: { method: true, amount: true } },
@@ -396,6 +400,8 @@ export class OrdersService {
       include: {
         table: true,
         customer: true,
+        billRequestedBy: { select: { id: true, name: true } },
+        billTakenBy: { select: { id: true, name: true } },
         items: {
           include: { modifiers: true, comboComponents: true, menuItem: true },
         },
@@ -440,13 +446,37 @@ export class OrdersService {
       include: {
         table: true,
         customer: true,
+        createdBy: { select: { id: true, name: true } },
+        billTakenBy: { select: { id: true, name: true } },
         items: { include: { modifiers: true, comboComponents: true } },
-        payments: true,
+        payments: { orderBy: { createdAt: 'asc' } },
+        refunds: { orderBy: { createdAt: 'asc' } },
         branch: { include: { restaurant: true } },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
-    return order;
+    const paymentUserIds = [
+      ...new Set(
+        order.payments.map((p) => p.createdById).filter((x): x is string => !!x),
+      ),
+    ];
+    const cashiers = paymentUserIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: paymentUserIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const cashierById = new Map(cashiers.map((u) => [u.id, u.name]));
+    return {
+      ...order,
+      cashierName:
+        cashierById.get(
+          order.payments[order.payments.length - 1]?.createdById ?? '',
+        ) ??
+        order.billTakenBy?.name ??
+        order.createdBy?.name ??
+        null,
+    };
   }
 
   // Customer-facing channels (website / QR / integration) must never accept
@@ -2413,12 +2443,69 @@ export class OrdersService {
   async previewBill(branchId: string, orderId: string, adj: BillPreviewDto) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
-      include: { items: true, payments: true, customer: true },
+      include: {
+        items: true,
+        payments: true,
+        customer: true,
+        branch: {
+          select: {
+            taxMode: true,
+            gstRegistrationStatus: true,
+          },
+        },
+      },
     });
     if (!order) throw new NotFoundException('Order not found');
     if (order.status === 'CANCELLED') {
       throw new BadRequestException('This order was cancelled');
     }
+    const buildTaxBreakdown = (
+      discountAmount: number,
+      taxAmount: number,
+      taxMode: TaxMode,
+      gstRegistrationStatus: 'REGISTERED' | 'UNREGISTERED' | null,
+    ) => {
+      const supplyType = order.gstSupplyType ?? 'INTRA_STATE';
+      const breakup = gstBreakup(
+        order.items.map((item) => ({
+          lineTotal: Number(item.lineTotal),
+          discountAmount: Number(item.discountAmount ?? 0),
+          taxRatePercent: Number(item.taxRateSnapshot),
+          hsnSac: item.hsnSacSnapshot,
+          treatment: item.gstTreatmentSnapshot ?? 'TAXABLE',
+        })),
+        discountAmount,
+        supplyType,
+      );
+      const preTaxSubtotal = round2(
+        order.items.reduce(
+          (sum, item) =>
+            sum +
+            preTaxAmountOf(
+              Number(item.lineTotal),
+              Number(item.taxRateSnapshot),
+            ),
+          0,
+        ),
+      );
+      const preTaxDiscountAmount =
+        discountAmount > 0
+          ? taxAmount > 0
+            ? Math.max(0, round2(preTaxSubtotal - breakup.taxableValue))
+            : round2(discountAmount)
+          : 0;
+      return {
+        taxMode,
+        gstRegistrationStatus,
+        supplyType,
+        preTaxSubtotal,
+        preTaxDiscountAmount,
+        taxableAmount: breakup.taxableValue,
+        cgstAmount: breakup.cgst,
+        sgstAmount: breakup.sgst,
+        igstAmount: breakup.igst,
+      };
+    };
     if (order.status === 'PAID') {
       const total = Number(order.totalAmount);
       return {
@@ -2443,17 +2530,24 @@ export class OrdersService {
         totalDue: total,
         amountPaid: total,
         balanceDue: 0,
+        ...buildTaxBreakdown(
+          Number(order.discountAmount),
+          Number(order.taxAmount),
+          order.branch.taxMode,
+          order.branch.gstRegistrationStatus,
+        ),
       };
     }
     const customerId = order.customerId;
-    const { bill, locked, paid, auto, pointsToRedeem } = await this.resolveBill(
-      branchId,
-      order,
-      adj,
-      customerId,
-      undefined,
-      await this.refundedWhileOpen(this.prisma, orderId),
-    );
+    const { bill, locked, paid, auto, pointsToRedeem, branch } =
+      await this.resolveBill(
+        branchId,
+        order,
+        adj,
+        customerId,
+        undefined,
+        await this.refundedWhileOpen(this.prisma, orderId),
+      );
     const entry = locked
       ? order.discountType
         ? {
@@ -2476,6 +2570,12 @@ export class OrdersService {
         bill.loyaltyDiscountAmount > 0 ? pointsToRedeem : 0,
       amountPaid: paid,
       balanceDue: Math.max(round2(bill.totalDue - paid), 0),
+      ...buildTaxBreakdown(
+        bill.discountAmount,
+        bill.taxAmount,
+        branch?.taxMode ?? order.branch.taxMode,
+        branch?.gstRegistrationStatus ?? order.branch.gstRegistrationStatus,
+      ),
     };
   }
 
@@ -4908,6 +5008,53 @@ export class OrdersService {
           where: { kotId },
           data: { status: target },
         });
+      }
+      // RestroFlow: deduct linked recipe ingredients once when all active kitchen
+      // tickets for the order are served. deductForOrder is idempotent per orderId
+      // (guarded by CONSUMPTION movements), so checkout will never deduct twice.
+      if (target === 'SERVED') {
+        const remaining = await tx.kot.count({
+          where: {
+            orderId: kot.order.id,
+            status: { notIn: ['SERVED', 'CANCELLED', 'REJECTED'] },
+          },
+        });
+        if (remaining === 0) {
+          const orderLines = await tx.orderItem.findMany({
+            where: { orderId: kot.order.id },
+            select: {
+              menuItemId: true,
+              quantity: true,
+              weightGrams: true,
+              comboComponents: {
+                select: {
+                  componentItemId: true,
+                  quantity: true,
+                  expandedComponents: true,
+                },
+              },
+            },
+          });
+          await this.inventory.deductForOrder(
+            tx,
+            branchId,
+            userId ?? kot.order.createdById,
+            kot.order.id,
+            orderLines.map((l) => ({
+              menuItemId: l.menuItemId,
+              quantity: l.quantity,
+              weightGrams: l.weightGrams,
+              comboSelections: l.comboComponents.map((c) => ({
+                componentItemId: c.componentItemId,
+                quantity: c.quantity,
+                expandedComponents: (c.expandedComponents ?? undefined) as
+                  | { menuItemId: string; quantity: number }[]
+                  | undefined,
+              })),
+            })),
+            'Order served',
+          );
+        }
       }
       return tx.kot.findUniqueOrThrow({ where: { id: kotId } });
     });

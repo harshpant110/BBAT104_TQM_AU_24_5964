@@ -4,13 +4,14 @@ import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { useState, useEffect } from "react";
 import { PauseBadge } from "@/components/menu/pause-badge";
+import { MenuItemImage } from "@/components/menu/menu-item-image";
 import { Input } from "@/components/ui/input";
 import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useMenuCosts, useMfgSettings } from "@/hooks/use-manufacturing";
 import { useCategories, type useMenuItems, type MenuItem } from "@/hooks/use-menu";
-import { toInclusivePrice } from "@/lib/pricing-preview";
+import { round2, toInclusivePrice } from "@/lib/pricing-preview";
 import { findItemByCode, itemCodeMatches } from "@/lib/pos-scan";
 
 export function ProductGrid({
@@ -123,16 +124,20 @@ export function ProductGrid({
         <QueryError error={error} what={t("the menu")} onRetry={() => void refetch()} retrying={isFetching} />
       ) : (
       <div
-        className="grid flex-1 content-start gap-3 overflow-y-auto pb-4 [grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr))]"
-        style={{ gridAutoRows: showCost ? "9.75rem" : "7.5rem" }}
+        className="grid flex-1 content-start gap-3 overflow-y-auto pb-4 [grid-template-columns:repeat(auto-fill,minmax(10rem,1fr))]"
+        style={{ gridAutoRows: showCost ? "15.25rem" : "13rem" }}
       >
         {isLoading &&
           Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-full rounded-2xl" />)}
         {filtered?.map((item) => {
           const c = showCost ? costOf.get(item.id) : undefined;
+          const displayPrice = (raw: number) =>
+            taxMode === "EXCLUSIVE"
+              ? round2(raw)
+              : toInclusivePrice(raw, Number(item.taxRatePercent ?? 0), taxMode);
           const price = item.soldByWeight
-            ? `${fmt.currency(toInclusivePrice(Number(item.weightPricePerKg ?? 0), Number(item.taxRatePercent ?? 0), taxMode))}/kg`
-            : fmt.currency(toInclusivePrice(Number(item.price), Number(item.taxRatePercent ?? 0), taxMode));
+            ? `${fmt.currency(displayPrice(Number(item.weightPricePerKg ?? 0)))}/kg`
+            : fmt.currency(displayPrice(Number(item.price)));
           return (
             <button
               key={item.id}
@@ -141,12 +146,20 @@ export function ProductGrid({
               aria-label={`${item.name}, ${price}`}
               disabled={pauseLabels.has(item.id)}
               onClick={() => onSelect(item)}
-              className="flex h-full min-w-0 flex-col gap-1.5 overflow-hidden rounded-2xl border border-border bg-card p-3 text-left shadow-sm transition-all enabled:hover:-translate-y-0.5 enabled:hover:border-primary/50 enabled:hover:shadow-md enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-muted/30"
+              className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card text-left shadow-sm transition-all enabled:hover:-translate-y-0.5 enabled:hover:border-primary/50 enabled:hover:shadow-md enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-muted/30"
             >
-              <span className="flex w-full items-center justify-between gap-2">
-                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.isVeg ? "bg-success" : "bg-destructive"}`} />
-                <PauseBadge label={pauseLabels.get(item.id)} />
-              </span>
+              <div className="relative h-24 w-full shrink-0 overflow-hidden bg-muted/60">
+                <MenuItemImage src={item.imageUrl} alt={item.name} className="h-full w-full" />
+                <span
+                  className={`absolute left-2 top-2 h-2.5 w-2.5 rounded-full ring-2 ring-card ${item.isVeg ? "bg-success" : "bg-destructive"}`}
+                />
+                {pauseLabels.has(item.id) && (
+                  <span className="absolute right-1.5 top-1.5">
+                    <PauseBadge label={pauseLabels.get(item.id)} />
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-1 min-w-0 flex-col gap-1 p-2.5">
               <span className="line-clamp-2 w-full min-w-0 text-sm font-medium leading-snug text-foreground [overflow-wrap:break-word] [hyphens:auto]">
                 {item.name}
               </span>
@@ -154,7 +167,7 @@ export function ProductGrid({
                 <span className="text-base font-semibold tabular-nums text-foreground">{price}</span>
                 {item.halfPrice != null && (
                   <span className="truncate text-[11px] tabular-nums text-muted-foreground">
-                    {t("Half {formatCurrency}", { formatCurrency: fmt.currency(toInclusivePrice(Number(item.halfPrice), Number(item.taxRatePercent ?? 0), taxMode)) })}
+                    {t("Half {formatCurrency}", { formatCurrency: fmt.currency(displayPrice(Number(item.halfPrice))) })}
                   </span>
                 )}
               </span>
@@ -174,6 +187,7 @@ export function ProductGrid({
                   )}
                 </span>
               )}
+              </div>
             </button>
           );
         })}
