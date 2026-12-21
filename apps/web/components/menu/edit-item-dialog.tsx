@@ -1,5 +1,7 @@
 "use client";
 
+import type { GstTreatment } from "@nodedr-restaurant/types";
+import { GstItemFields } from "@/components/menu/gst-item-fields";
 import { useI18n } from "@/lib/i18n/context";
 import { ImagePlus, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -62,6 +64,8 @@ export function EditItemDialog({
   const [soldByWeight, setSoldByWeight] = useState(item.soldByWeight);
   const [weightPricePerKg, setWeightPricePerKg] = useState(item.weightPricePerKg ?? "");
   const [taxRatePercent, setTaxRatePercent] = useState(item.taxRatePercent);
+  const [hsnSacCode, setHsnSacCode] = useState(item.hsnSacCode ?? "");
+  const [gstTreatment, setGstTreatment] = useState<GstTreatment>((item.gstTreatment ?? "TAXABLE") as GstTreatment);
   const [isVeg, setIsVeg] = useState(item.isVeg);
   const [optionDrafts, setOptionDrafts] = useState<GroupDraft[]>(() => draftsFromItem(item));
   const [savingOptions, setSavingOptions] = useState(false);
@@ -153,6 +157,8 @@ export function EditItemDialog({
           soldByWeight,
           weightPricePerKg: soldByWeight ? Number(weightPricePerKg) : null,
           taxRatePercent: Number(taxRatePercent),
+          hsnSacCode: hsnSacCode.trim() || null,
+          gstTreatment,
           isVeg,
           imageUrl,
         },
@@ -293,6 +299,14 @@ export function EditItemDialog({
                 />
               </div>
             </div>
+
+            <GstItemFields
+              idPrefix="edit"
+              hsnSacCode={hsnSacCode}
+              onHsnSacCode={setHsnSacCode}
+              gstTreatment={gstTreatment}
+              onGstTreatment={setGstTreatment}
+            />
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="edit-half">{t("Half portion price (optional)")}</Label>

@@ -10,6 +10,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.PAYROLL_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -58,17 +59,14 @@ run('Payroll controls (e2e)', () => {
     }[];
     const mk = async (name: string, role: string) => {
       const email = `${name}-${tag}@demo.local`;
-      const r = await owner
-        .post('/api/v1/users')
-        .send({
-          name: `${name} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: roles.find((x) => x.name === role)!.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
-      return { id: r.body.id as string, email };
+      const r = await createStaff(app, owner, {
+        name: `${name} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: roles.find((x) => x.name === role)!.id,
+        branchIds: [BRANCH],
+      });
+      return { id: r.body.id, email };
     };
     cook = (await mk('cook', 'CHEF')).id;
     const m = await mk('mgr', 'RESTAURANT_MANAGER');
@@ -213,16 +211,13 @@ run('Payroll late and absence (e2e)', () => {
     }[];
     const email = `rota-${tag}@demo.local`;
     staff = (
-      await owner
-        .post('/api/v1/users')
-        .send({
-          name: `Rota ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: roles.find((r) => r.name === 'WAITER')!.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201)
+      await createStaff(app, owner, {
+        name: `Rota ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: roles.find((r) => r.name === 'WAITER')!.id,
+        branchIds: [BRANCH],
+      })
     ).body.id;
     await owner
       .put(api(`/pay/${staff}`))

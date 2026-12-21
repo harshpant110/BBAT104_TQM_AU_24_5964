@@ -208,6 +208,40 @@ export const kioskOrderSchema = z.object({
 });
 export type KioskOrderDto = z.infer<typeof kioskOrderSchema>;
 
+// RestroFlow phase 6: a guest takeaway order from the restaurant website. No
+// account; the contact is only so staff can call when it is ready. Prices,
+// tax and availability are always worked out on the server.
+// RestroFlow: a guest cancels their own online takeaway (signed link).
+export const publicTakeawayCancelSchema = z.strictObject({
+  reason: z.string().trim().max(200).optional(),
+});
+export type PublicTakeawayCancelDto = z.infer<typeof publicTakeawayCancelSchema>;
+
+export const publicTakeawayOrderSchema = z.object({
+  requestId: z.string().uuid(),
+  customerName: z.string().trim().min(1, "Please enter your name").max(60),
+  customerPhone: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9][0-9 -]{5,19}$/, "Please enter a valid phone number"),
+  notes: z.string().trim().max(200).optional(),
+  items: kioskOrderSchema.shape.items,
+});
+export type PublicTakeawayOrderDto = z.infer<typeof publicTakeawayOrderSchema>;
+
+// On-the-spot approval for a sensitive till action (RestroFlow phase 4): the
+// approver picks their name and confirms with their quick PIN or password.
+export const approvalSchema = z
+  .object({
+    approverId: z.string().min(1),
+    pin: z.string().regex(/^\d{4,8}$/).optional(),
+    password: z.string().min(1).max(200).optional(),
+  })
+  .refine((a) => !!a.pin !== !!a.password, {
+    message: "Give the approver's PIN or password",
+  });
+export type ApprovalDto = z.infer<typeof approvalSchema>;
+
 // What a cashier may enter against a bill. Shared by the bill preview and
 // checkout so the figures on the printed bill are exactly what is charged.
 const billAdjustmentFields = {
@@ -216,6 +250,26 @@ const billAdjustmentFields = {
   tipAmount: z.coerce.number().min(0).optional(),
   loyaltyPointsToRedeem: z.coerce.number().int().min(0).optional(),
   couponCode: z.string().trim().min(3).max(24).optional(),
+  // RestroFlow: currency discounts on single lines of the bill.
+  // A printed bill carries them in its URL as JSON text.
+  itemDiscounts: z.preprocess(
+    (v) => {
+      if (typeof v !== "string") return v;
+      try {
+        return JSON.parse(v) as unknown;
+      } catch {
+        return v;
+      }
+    },
+    z
+    .array(
+      z.object({
+        orderItemId: z.string().min(1),
+        amount: z.coerce.number().positive(),
+      }),
+    )
+    .max(200),
+  ).optional(),
 };
 
 export const billPreviewSchema = z.object({
@@ -249,13 +303,20 @@ export const checkoutSchema = z.object({
   // One per checkout attempt; a repeat of the same key is answered with the
   // original result instead of charging again.
   requestId: z.string().min(8).max(64).optional(),
+  // Approval for a discount above the restaurant's discount cap.
+  approval: approvalSchema.optional(),
+  // ...or an approved request from the queue (RestroFlow phase 9), used once.
+  approvalRequestId: z.string().min(1).optional(),
 });
 export type CheckoutDto = z.infer<typeof checkoutSchema>;
 
 export const refundSchema = z.object({
   amount: z.coerce.number().positive(),
-  reason: z.string().optional(),
+  // Every refund records why it was given (RestroFlow phase 4).
+  reason: z.string().trim().min(3, "A reason is required").max(300),
   method: paymentMethodSchema,
+  // Approval for a refund above the restaurant's refund limit.
+  approval: approvalSchema.optional(),
   // Units physically handed back with this refund. Only these are returned to
   // stock; omit for a money-only refund (stock is left as consumed).
   returnedItems: z
@@ -277,6 +338,13 @@ export const deleteOrdersSchema = z.object({
   password: z.string().min(1),
 });
 export type DeleteOrdersDto = z.infer<typeof deleteOrdersSchema>;
+
+// Void a finished bill instead of deleting it. The bill, its payments and
+// refunds are kept; the reason is mandatory.
+export const voidOrderSchema = z.object({
+  reason: z.string().trim().min(3, "A reason is required").max(300),
+});
+export type VoidOrderDto = z.infer<typeof voidOrderSchema>;
 
 export const mergeOrdersSchema = z.object({
   sourceOrderId: z.string(),
@@ -349,6 +417,8 @@ export const cancelOrderSchema = z.object({
   confirmStarted: z.boolean().optional(),
   // Who asked for it: staff by default, or the guest changing their mind.
   source: z.enum(["STAFF", "CUSTOMER"]).optional(),
+  // Approval for cancelling a bill worth more than the cancellation limit.
+  approval: approvalSchema.optional(),
 });
 export type CancelOrderDto = z.infer<typeof cancelOrderSchema>;
 
@@ -375,3 +445,32 @@ export type RejectOrderDto = z.infer<typeof rejectOrderSchema>;
 
 export const publicRequestSchema = z.object({ type: z.enum(["WAITER", "BILL"]) });
 export type PublicRequestDto = z.infer<typeof publicRequestSchema>;
+
+// RestroFlow phase 9: approval requests (queue) and per-order waiter reassignment.
+export const createApprovalRequestSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("DISCOUNT"),
+    orderId: z.string().min(1),
+    reason: z.string().trim().min(1).max(300),
+    discountPercent: billAdjustmentFields.discountPercent,
+    discountFlat: billAdjustmentFields.discountFlat,
+    itemDiscounts: billAdjustmentFields.itemDiscounts,
+  }),
+  z.object({
+    kind: z.literal("CANCEL"),
+    orderId: z.string().min(1),
+    reason: z.string().trim().min(1).max(300),
+  }),
+]);
+export type CreateApprovalRequestDto = z.infer<typeof createApprovalRequestSchema>;
+
+export const decideApprovalRequestSchema = z.object({
+  reason: z.string().trim().max(300).optional(),
+});
+export type DecideApprovalRequestDto = z.infer<typeof decideApprovalRequestSchema>;
+
+export const reassignOrderWaiterSchema = z.object({
+  waiterId: z.string().min(1),
+  reason: z.string().trim().min(1).max(300),
+});
+export type ReassignOrderWaiterDto = z.infer<typeof reassignOrderWaiterSchema>;

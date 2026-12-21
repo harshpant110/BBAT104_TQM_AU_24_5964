@@ -21,6 +21,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { BranchAccessService } from '../../common/services/branch-access.service';
 import { KdsService } from './kds.service';
+import { orderVisibilityScope } from '../orders/orders.service';
 
 @ApiTags('kds')
 @Controller('v1/kds')
@@ -97,7 +98,8 @@ export class KdsController {
     @Query('branchId') branchId: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.kdsService.progress(branchId);
+    // RestroFlow: a waiter follows only their own orders' tickets.
+    return this.kdsService.progress(branchId, orderVisibilityScope(user));
   }
 
   @Auth('kds.manage')

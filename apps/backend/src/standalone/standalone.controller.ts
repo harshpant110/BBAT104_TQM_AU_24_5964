@@ -72,7 +72,7 @@ export class StandaloneController {
   }
 
   // Sales taken offline. One result per sale: created, duplicate or refused.
-  @Auth('orders.create', 'bills.print')
+  @Auth('orders.create', 'payments.collect')
   @Post('sales')
   @UsePipes(new ZodValidationPipe(offlineSalesSchema))
   async sales(
@@ -129,7 +129,7 @@ export class StandaloneController {
   }
 
   // Money taken later on a bill the guest left due.
-  @Auth('bills.print')
+  @Auth('payments.collect')
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @Post('collections')
   @UsePipes(new ZodValidationPipe(phoneCollectionSchema))
@@ -143,7 +143,7 @@ export class StandaloneController {
   }
 
   // A phone's own cash drawer counted at the end of its day.
-  @Auth('bills.print')
+  @Auth('payments.collect')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @Post('till-closings')
   @UsePipes(new ZodValidationPipe(phoneTillClosingSchema))

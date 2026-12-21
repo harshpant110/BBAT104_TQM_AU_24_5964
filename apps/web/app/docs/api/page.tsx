@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DocList, DocPage, DocSection } from "@/components/marketing/doc-page";
 
 export const metadata: Metadata = {
-  title: "API & MCP — OrderRestro",
+  title: "API & MCP Docs",
   description:
     "Connect an AI client via MCP, or use OrderRestro as a backend for your own website: browse the menu, place orders, and book tables through a scoped API key.",
 };

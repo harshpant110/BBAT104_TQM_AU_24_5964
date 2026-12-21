@@ -12,14 +12,12 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
-import { OrdersService } from '../src/modules/orders/orders.service';
-import { stripeAdapter } from '../src/payment-gateways/adapters/stripe.adapter';
-import { GatewayPaymentsService } from '../src/payment-gateways/gateway-payments.service';
+import { grantLegacyFullAccess } from './restroflow-fixtures';
 import { PrismaService } from '../src/prisma/prisma.service';
 
 const run = process.env.ORDER_DELETION_E2E ? describe : describe.skip;
 
-run('Finished order deletion', () => {
+run('Finished bills are voided, never deleted', () => {
   let app: INestApplication<App>;
   let db: PrismaService;
   let owner: ReturnType<typeof request.agent>;
@@ -105,6 +103,9 @@ run('Finished order deletion', () => {
         })
         .expect(201);
       user = (response.body as { user: SessionUser }).user;
+      // Hard deletion is granted to no role in RestroFlow; this suite still
+      // proves the legacy endpoint's safety checks for an account that has it.
+      await grantLegacyFullAccess(db, user.id);
     } finally {
       if (prior === undefined) delete process.env.ALLOW_PUBLIC_SIGNUP;
       else process.env.ALLOW_PUBLIC_SIGNUP = prior;
@@ -132,87 +133,88 @@ run('Finished order deletion', () => {
   afterEach(() => jest.restoreAllMocks());
   afterAll(async () => app.close());
 
-  it.each(['payment', 'refund'] as const)(
-    'keeps a paid order and its local %s',
-    async (kind) => {
-      const { id } = await order('PAID');
-      const data = {
-        orderId: id,
-        method: 'CASH' as const,
-        amount: 1,
-        createdById: user.id,
-      };
-      if (kind === 'payment') await db.payment.create({ data });
-      else await db.refund.create({ data });
-      await remove([id]).expect(409);
+  // RestroFlow phase 4 (Harsh, 2026-12-16): financial records are never
+  // deleted through the app. The upstream bulk delete answers 410 Gone even
+  // for an account that holds orders.delete, and finished bills are voided
+  // instead. These tests replace the upstream deletion tests.
+  const voidBill = (orderId: string, reason = 'Entered by mistake') =>
+    owner
+      .post(`/api/v1/orders/${orderId}/void?branchId=${branchId}`)
+      .send({ reason });
+
+  it.each(['PAID', 'CANCELLED'] as const)(
+    'never deletes a %s bill, even for an account holding orders.delete',
+    async (status) => {
+      const { id } = await order(status);
+      await remove([id]).expect(410);
       expect(await db.order.count({ where: { id } })).toBe(1);
-      const count =
-        kind === 'payment'
-          ? await db.payment.count({ where: { orderId: id } })
-          : await db.refund.count({ where: { orderId: id } });
-      expect(count).toBe(1);
       expect(await audits([id])).toHaveLength(0);
     },
   );
 
-  it.each(['CREATED', 'SUCCEEDED', 'NEEDS_REVIEW'] as const)(
-    'rejects a mixed batch with a %s gateway payment atomically',
+  it('voids a cancelled bill and keeps it with its gateway history', async () => {
+    const { id } = await order();
+    const attempt = await payment(id, 'FAILED');
+    await refund(id, attempt.id, 'FAILED');
+    await voidBill(id).expect(201);
+    const kept = await db.order.findUniqueOrThrow({ where: { id } });
+    expect(kept.voidedAt).not.toBeNull();
+    expect(kept.voidReason).toBe('Entered by mistake');
+    expect(await db.gatewayPayment.count({ where: { orderId: id } })).toBe(1);
+    expect(
+      await db.auditLog.count({
+        where: { action: 'order.voided', entityId: id },
+      }),
+    ).toBe(1);
+  });
+
+  it('keeps money: a paid bill with an unrefunded payment cannot be voided', async () => {
+    const { id } = await order('PAID');
+    await db.payment.create({
+      data: { orderId: id, method: 'CASH', amount: 1, createdById: user.id },
+    });
+    await voidBill(id).expect(409);
+    await db.refund.create({
+      data: {
+        orderId: id,
+        method: 'CASH',
+        amount: 1,
+        reason: 'test',
+        createdById: user.id,
+      },
+    });
+    await voidBill(id).expect(201);
+    expect(await db.payment.count({ where: { orderId: id } })).toBe(1);
+    expect(await db.refund.count({ where: { orderId: id } })).toBe(1);
+  });
+
+  it.each(['CREATED', 'NEEDS_REVIEW'] as const)(
+    'waits for a %s gateway payment before voiding',
     async (status) => {
-      const clean = await order();
-      const protectedOrder = await order();
-      await payment(protectedOrder.id, status);
-      const ids = [clean.id, protectedOrder.id];
-      await remove(ids).expect(409);
-      expect(await db.order.count({ where: { id: { in: ids } } })).toBe(2);
-      expect(await audits(ids)).toHaveLength(0);
+      const { id } = await order();
+      await payment(id, status);
+      await voidBill(id).expect(409);
+      expect(
+        (await db.order.findUniqueOrThrow({ where: { id } })).voidedAt,
+      ).toBeNull();
     },
   );
 
   it.each(['PENDING', 'SUCCEEDED', 'NEEDS_REVIEW'] as const)(
-    'keeps a cancelled order with an unlinked %s gateway refund',
+    'waits for an unlinked %s gateway refund before voiding',
     async (status) => {
       const { id } = await order();
       const attempt = await payment(id, 'FAILED');
-      const row = await refund(id, attempt.id, status);
-      await remove([id]).expect(409);
-      expect(await db.order.count({ where: { id } })).toBe(1);
-      expect(
-        await db.gatewayRefund.findUnique({ where: { id: row.id } }),
-      ).toMatchObject({ orderId: id, status });
+      await refund(id, attempt.id, status);
+      await voidBill(id).expect(409);
     },
   );
 
-  it('deletes clean finished orders once and retains their audit snapshots', async () => {
-    const paid = await order('PAID');
-    const cancelled = await order();
-    const attempt = await payment(cancelled.id, 'FAILED');
-    await payment(cancelled.id, 'EXPIRED');
-    await refund(cancelled.id, attempt.id, 'FAILED');
-    const ids = [paid.id, cancelled.id];
-    await remove([...ids, paid.id]).expect(201, { deleted: 2 });
-    expect(await db.order.count({ where: { id: { in: ids } } })).toBe(0);
-    const logs = await audits(ids);
-    expect(logs).toHaveLength(2);
-    expect(logs).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          entityId: cancelled.id,
-          userId: user.id,
-          metadata: expect.objectContaining({
-            orderNumber: cancelled.orderNumber,
-            status: 'CANCELLED',
-            payments: [],
-          }) as unknown,
-        }),
-      ]),
-    );
-  });
-
-  it('retains password, status, branch and fiscal checks', async () => {
+  it('needs a reason, refuses open bills and other branches', async () => {
     const finished = await order();
-    await remove([finished.id], 'wrong').expect(403);
+    await voidBill(finished.id, '').expect(400);
     const open = await order('OPEN');
-    await remove([finished.id, open.id]).expect(400);
+    await voidBill(open.id).expect(400);
     const other = await db.branch.create({
       data: { restaurantId: user.restaurantId, name: 'Other' },
     });
@@ -221,159 +223,9 @@ run('Finished order deletion', () => {
         branchId: other.id,
         createdById: user.id,
         orderNumber: randomUUID(),
-        status: 'PAID',
+        status: 'CANCELLED',
       },
     });
-    await remove([finished.id, outside.id]).expect(404);
-    await db.verifactuRecord.create({
-      data: {
-        restaurantId: user.restaurantId,
-        branchId,
-        orderId: finished.id,
-        issuerNif: 'TEST',
-        seq: 1,
-        type: 'ALTA',
-        invoiceType: 'F2',
-        invoiceNumber: '1',
-        issueDate: '01-01-2026',
-        taxTotalCents: 0,
-        totalCents: 0,
-        generatedAt: new Date().toISOString(),
-        hash: 'test',
-        xml: '<test/>',
-        environment: 'TEST',
-      },
-    });
-    await remove([finished.id]).expect(400);
-    expect(await db.order.count({ where: { id: finished.id } })).toBe(1);
-    expect(await audits([finished.id])).toHaveLength(0);
-  });
-
-  it('cannot reserve a payment link for an order deleted after the bill was read', async () => {
-    const { id } = await order('OPEN', 1);
-    const orders = app.get(OrdersService);
-    const bill = await orders.previewBill(branchId, id, {});
-    jest.spyOn(orders, 'previewBill').mockImplementationOnce(async () => {
-      await db.order.update({ where: { id }, data: { status: 'CANCELLED' } });
-      await remove([id]).expect(201);
-      return bill;
-    });
-    const providerCall = jest
-      .spyOn(stripeAdapter, 'createPayment')
-      .mockResolvedValue({
-        providerRef: randomUUID(),
-        checkoutUrl: 'https://example.com/pay',
-      });
-    await expect(
-      app
-        .get(GatewayPaymentsService)
-        .create(user.restaurantId, branchId, id, user.id, {}),
-    ).rejects.toMatchObject({ status: 404 });
-    expect(await db.gatewayPayment.count({ where: { orderId: id } })).toBe(0);
-    expect(providerCall).not.toHaveBeenCalled();
-  });
-
-  it('rejects deletion while the provider is still creating a reserved payment link', async () => {
-    const { id } = await order('OPEN', 1);
-    jest
-      .spyOn(stripeAdapter, 'createPayment')
-      .mockImplementationOnce(async () => {
-        await db.order.update({ where: { id }, data: { status: 'CANCELLED' } });
-        await remove([id]).expect(409);
-        return {
-          providerRef: randomUUID(),
-          checkoutUrl: 'https://example.com/pay',
-        };
-      });
-    await expect(
-      app
-        .get(GatewayPaymentsService)
-        .create(user.restaurantId, branchId, id, user.id, {}),
-    ).resolves.toMatchObject({ orderId: id, status: 'CREATED' });
-    expect(await db.order.count({ where: { id } })).toBe(1);
-    expect(await audits([id])).toHaveLength(0);
-  });
-
-  it.each([100, 120])(
-    'a late provider response for %i cents cannot revive an expired payment after deletion',
-    async (paidMinor) => {
-      const { id } = await order();
-      const attempt = await payment(id, 'CREATED');
-      jest
-        .spyOn(stripeAdapter, 'fetchStatus')
-        .mockImplementationOnce(async () => {
-          await db.gatewayPayment.update({
-            where: { id: attempt.id },
-            data: { status: 'EXPIRED' },
-          });
-          await remove([id]).expect(201);
-          return {
-            state: 'PAID',
-            currency: 'USD',
-            requestedMinor: 100,
-            paidMinor,
-          };
-        });
-      const current = await app.get(GatewayPaymentsService).refresh(attempt.id);
-      expect(current.status).toBe('EXPIRED');
-      expect(
-        await db.gatewayPayment.findUniqueOrThrow({
-          where: { id: attempt.id },
-        }),
-      ).toMatchObject({ status: 'EXPIRED' });
-    },
-  );
-
-  it('a late expiry cannot release a confirmed payment for deletion', async () => {
-    const { id } = await order();
-    const attempt = await payment(id, 'CREATED');
-    jest
-      .spyOn(stripeAdapter, 'fetchStatus')
-      .mockImplementationOnce(async () => {
-        await db.gatewayPayment.update({
-          where: { id: attempt.id },
-          data: { status: 'SUCCEEDED' },
-        });
-        return {
-          state: 'EXPIRED',
-          currency: 'USD',
-          requestedMinor: 100,
-          paidMinor: 0,
-        };
-      });
-    expect(
-      (await app.get(GatewayPaymentsService).refresh(attempt.id)).status,
-    ).toBe('SUCCEEDED');
-    await remove([id]).expect(409);
-  });
-
-  it('a late reconciliation cannot reopen a failed refund after deletion', async () => {
-    const { id } = await order();
-    const attempt = await payment(id, 'FAILED');
-    const row = await refund(id, attempt.id, 'PENDING');
-    const remoteId = 're_1';
-    await db.gatewayRefund.update({
-      where: { id: row.id },
-      data: {
-        providerRefundId: remoteId,
-        createdAt: new Date(Date.now() - 20 * 60_000),
-      },
-    });
-    jest
-      .spyOn(stripeAdapter, 'fetchRefundStatus')
-      .mockImplementationOnce(async () => {
-        await db.gatewayRefund.update({
-          where: { id: row.id },
-          data: { status: 'FAILED' },
-        });
-        await remove([id]).expect(201);
-        return { state: 'DONE', providerRefundId: remoteId };
-      });
-    await app
-      .get(GatewayPaymentsService)
-      .refundsNeedingReview(user.restaurantId);
-    expect(
-      await db.gatewayRefund.findUniqueOrThrow({ where: { id: row.id } }),
-    ).toMatchObject({ status: 'FAILED' });
+    await voidBill(outside.id).expect(404);
   });
 });

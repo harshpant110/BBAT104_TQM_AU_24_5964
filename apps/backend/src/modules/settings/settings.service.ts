@@ -12,6 +12,7 @@ import {
   type RestaurantSettingsDto,
 } from '@nodedr-restaurant/types';
 import { AuditService } from '../../audit/audit.service';
+import { gstChargeable } from '../gst/gst.calc';
 import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
@@ -43,6 +44,7 @@ export class SettingsService {
         loyaltyEarnPerCurrency: true,
         maxManualDiscountPercent: true,
         requireDiscountReason: true,
+        requireTillShiftForCash: true,
       },
     });
     const branch = await this.prisma.branch.findFirst({
@@ -58,6 +60,9 @@ export class SettingsService {
         taxMode: true,
         taxLabel: true,
         taxId: true,
+        gstRegistrationStatus: true,
+        gstRegistrationType: true,
+        gstEffectiveDate: true,
         serviceChargePercent: true,
         serviceChargeFlat: true,
         ticketMode: true,
@@ -68,7 +73,40 @@ export class SettingsService {
     if (!restaurant || !branch) {
       throw new NotFoundException('Restaurant or branch not found');
     }
-    return { restaurant, branch };
+    const collectsGst = gstChargeable(branch, new Date());
+    return {
+      restaurant,
+      branch: {
+        ...branch,
+        collectsGst,
+      },
+    };
+  }
+
+  /**
+   * RestroFlow approval limits, read-only. The Owner sets them (settings.manage);
+   * people who work under or approve them can see them.
+   */
+  async approvalLimits(restaurantId: string) {
+    const r = await this.prisma.restaurant.findUniqueOrThrow({
+      where: { id: restaurantId },
+      select: {
+        currency: true,
+        refundApprovalLimit: true,
+        cancelApprovalLimit: true,
+        maxManualDiscountPercent: true,
+        requireDiscountReason: true,
+        requireTillShiftForCash: true,
+      },
+    });
+    return {
+      currency: r.currency,
+      refundApprovalLimit: Number(r.refundApprovalLimit),
+      cancelApprovalLimit: Number(r.cancelApprovalLimit),
+      maxManualDiscountPercent: Number(r.maxManualDiscountPercent),
+      requireDiscountReason: r.requireDiscountReason,
+      requireTillShiftForCash: r.requireTillShiftForCash,
+    };
   }
 
   async get(restaurantId: string, branchId: string) {

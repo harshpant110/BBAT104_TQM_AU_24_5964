@@ -1,19 +1,21 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AllergenRevisionDto, AllergenReviewDto, AllergenSettingsDto, AllergenSourceDto, AllergenSummary } from "@nodedr-restaurant/types";
+import type { AllergenReviewOutcome, AllergenReviewStatus, AllergenRevisionDto, AllergenReviewDto, AllergenSettingsDto, AllergenSourceDto, AllergenSummary } from "@nodedr-restaurant/types";
 import { api } from "@/lib/api";
 
 export interface AllergenSettings { enabled: boolean; version: string; reference: string; catalog: { code: string; name: string }[] }
 export interface AllergenRecord {
   key: string; name: string; active: boolean; summary: AllergenSummary; fingerprint: string; heads: string[]; reviewHeads: string[]; reasons: string[];
-  review: { id: string; reviewedAt: string; nextReviewAt: string | null } | null;
+  reviewStatus: AllergenReviewStatus;
+  review: { id: string; outcome?: AllergenReviewOutcome; reviewedAt: string; nextReviewAt: string | null } | null;
 }
 export interface AllergenWorkspace { settings: AllergenSettings | null; suppliers: { id: string; name: string }[]; subjects: AllergenRecord[] }
 export interface AllergenDetail extends AllergenRecord {
   unknownProvenance: boolean;
+  expectedReviewOutcome: AllergenReviewOutcome;
   dependencies: { key: string; name: string; kind: string; quantity?: string }[];
-  history: { id: string; parentIds: string[]; catalog: { code: string; name: string }[]; catalogVersion: string; sourceScope: string; sources: AllergenSourceDto[]; createdAt: string; createdByName: string; reviews: { id: string; reviewedAt: string; reviewedByName: string; nextReviewAt: string | null }[] }[];
+  history: { id: string; parentIds: string[]; catalog: { code: string; name: string }[]; catalogVersion: string; sourceScope: string; sources: AllergenSourceDto[]; createdAt: string; createdByName: string; reviews: { id: string; outcome?: AllergenReviewOutcome; demoCoverage?: boolean; reviewedAt: string; reviewedByName: string; nextReviewAt: string | null }[] }[];
 }
 const query = (branchId: string) => `branchId=${encodeURIComponent(branchId)}`;
 const path = (key: string) => key.split(":").map(encodeURIComponent).join("/");

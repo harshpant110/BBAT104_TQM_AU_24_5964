@@ -13,14 +13,20 @@ import { Prisma } from '@prisma/client';
 import {
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSIONS,
+  RETIRED_STAFF_ROLES,
+  ROLE_LABELS,
+  ROLE_PRESET_VERSION,
   STAFF_ROLES,
   TAX_REGIME_PRESETS,
+  normalizeThemePreference,
   type LoginDto,
   type PinLoginDto,
   type RegisterDto,
   type SessionUser,
+  type ThemePreference,
 } from '@nodedr-restaurant/types';
 import * as bcrypt from 'bcrypt';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TwoFactorService } from './two-factor.service';
 import { SetupTokenService } from './setup-token.service';
@@ -30,13 +36,22 @@ import { AttemptLimiter } from './attempt-limiter';
 const SIGNUP_LOCK_KEY = 7_402_911_001;
 import {
   effectivePermissions,
-  permissionInclude,
+  emergencyAccessView,
+  sessionPermissionInclude as permissionInclude,
   type PermissionSource,
 } from './effective-permissions';
 
 // A PIN is 4-8 digits, so guessing it must be slowed per account, not only per address.
 const PIN_MAX_FAILURES = 8;
 const PIN_WINDOW_MS = 15 * 60_000;
+
+/** Upstream's multi-restaurant sign-up switch, kept only for the test suite. */
+export function multiTenantSignupAllowed(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' &&
+    process.env.ALLOW_PUBLIC_SIGNUP === 'true'
+  );
+}
 
 @Injectable()
 export class AuthService {
@@ -50,6 +65,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly twoFactor: TwoFactorService,
     private readonly setupToken: SetupTokenService,
+    private readonly audit: AuditService,
   ) {}
 
   private toSessionUser(user: {
@@ -59,7 +75,23 @@ export class AuthService {
     roleId: string;
     role: { name: string; permissions: { permission: { key: string } }[] };
     permissionOverrides?: PermissionSource['permissionOverrides'];
+    emergencyAccessGrants?: PermissionSource['emergencyAccessGrants'];
+    mustChangePassword?: boolean;
+    themePreference?: string | null;
   }): SessionUser {
+    const themePreference = normalizeThemePreference(user.themePreference);
+    if (user.mustChangePassword)
+      return {
+        id: user.id,
+        restaurantId: user.restaurantId,
+        name: user.name,
+        roleId: user.roleId,
+        roleName: user.role.name,
+        permissions: [],
+        emergencyAccess: null,
+        mustChangePassword: true,
+        themePreference,
+      };
     return {
       id: user.id,
       restaurantId: user.restaurantId,
@@ -67,6 +99,8 @@ export class AuthService {
       roleId: user.roleId,
       roleName: user.role.name,
       permissions: effectivePermissions(user),
+      emergencyAccess: emergencyAccessView(user),
+      themePreference,
     };
   }
 
@@ -129,6 +163,158 @@ export class AuthService {
       }),
     ]);
     return { ok: true };
+  }
+
+  /**
+   * Change my own password (RestroFlow). The current password is required;
+   * every other session of this account is signed out, and this one gets a
+   * fresh session. The audit entry never contains either password.
+   */
+  async changeOwnPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: permissionInclude,
+    });
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+    if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+    if (await bcrypt.compare(newPassword, user.passwordHash)) {
+      throw new BadRequestException(
+        'The new password must differ from the current one',
+      );
+    }
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash,
+        sessionsValidFrom: new Date(),
+        mustChangePassword: false,
+      },
+      include: permissionInclude,
+    });
+    await this.audit.record({
+      userId,
+      action: 'auth.password_changed',
+      entity: 'User',
+      entityId: userId,
+      metadata: { self: true, otherSessionsSignedOut: true },
+    });
+    return this.issueSession(updated);
+  }
+
+  async ownProfile(userId: string) {
+    const profile = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        themePreference: true,
+      },
+    });
+    return {
+      ...profile,
+      themePreference: normalizeThemePreference(profile.themePreference),
+    };
+  }
+
+  /** Return the authenticated user's persisted colour theme preference. */
+  async getOwnThemePreference(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { themePreference: true, isActive: true },
+    });
+    if (!user?.isActive) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+    return {
+      themePreference: normalizeThemePreference(user.themePreference),
+    };
+  }
+
+  /** Persist the authenticated user's colour theme without touching other accounts or fields. */
+  async updateOwnThemePreference(
+    userId: string,
+    themePreference: ThemePreference,
+  ) {
+    const before = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { themePreference: true, isActive: true },
+    });
+    if (!before?.isActive) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { themePreference },
+      select: { themePreference: true },
+    });
+    if (before.themePreference !== updated.themePreference) {
+      await this.audit.record({
+        userId,
+        action: 'user.theme_updated',
+        entity: 'User',
+        entityId: userId,
+        metadata: {
+          self: true,
+          themePreference: updated.themePreference,
+        },
+      });
+    }
+    return {
+      themePreference: normalizeThemePreference(updated.themePreference),
+    };
+  }
+
+  /** Change my own name and phone (RestroFlow ALL-006). Email, role and limits stay with managers. */
+  async updateOwnProfile(
+    userId: string,
+    dto: { name: string; phone?: string | null },
+  ) {
+    const before = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, phone: true, isActive: true },
+    });
+    if (!before?.isActive) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+    const phone = dto.phone === undefined ? before.phone : dto.phone || null;
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { name: dto.name, phone },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        themePreference: true,
+      },
+    });
+    const changed = (['name', 'phone'] as const).filter(
+      (k) => before[k] !== updated[k],
+    );
+    if (changed.length) {
+      await this.audit.record({
+        userId,
+        action: 'user.profile_updated',
+        entity: 'User',
+        entityId: userId,
+        metadata: { self: true, changed },
+      });
+    }
+    return {
+      ...updated,
+      themePreference: normalizeThemePreference(updated.themePreference),
+    };
   }
 
   async login(dto: LoginDto) {
@@ -212,10 +398,13 @@ export class AuthService {
     // Sign-up is first-run setup. Once the server has a restaurant, anyone on
     // the network creating another would get an OWNER role - which carries the
     // instance-wide backup, update and sync permissions - so it stays closed
-    // unless the host opts in (ALLOW_PUBLIC_SIGNUP=true) to run several tenants.
+    // RestroFlow runs exactly one restaurant: the upstream multi-tenant opt-in
+    // (ALLOW_PUBLIC_SIGNUP=true) is honoured only by the automated test suite
+    // (NODE_ENV=test), whose fixtures create extra restaurants; the database
+    // refuses a second restaurant as well (migration 20261217090000).
     // The very first owner always needs the server-side setup token, so a
     // freshly exposed install cannot be claimed by whoever finds the URL.
-    const allowPublic = process.env.ALLOW_PUBLIC_SIGNUP === 'true';
+    const allowPublic = multiTenantSignupAllowed();
     const hasRestaurant = await this.hasAnyRestaurant();
     if (hasRestaurant && !allowPublic) {
       throw new ForbiddenException(
@@ -267,6 +456,8 @@ export class AuthService {
       }
       const restaurant = await tx.restaurant.create({
         data: {
+          // Roles below are created straight from the RestroFlow defaults.
+          rolePresetVersion: ROLE_PRESET_VERSION,
           name: dto.restaurantName,
           currency: region?.currency,
           timezone: region?.timezone,
@@ -275,6 +466,7 @@ export class AuthService {
       const branch = await tx.branch.create({
         data: {
           restaurantId: restaurant.id,
+          isPrimary: true,
           name: dto.branchName,
           country: region?.country,
           taxRegime: region?.taxRegime,
@@ -288,7 +480,10 @@ export class AuthService {
           data: {
             restaurantId: restaurant.id,
             name: roleName,
-            label: roleName.replace(/_/g, ' '),
+            label: ROLE_LABELS[roleName],
+            retiredAt: RETIRED_STAFF_ROLES.includes(roleName)
+              ? new Date()
+              : null,
           },
         });
         if (roleName === 'OWNER') ownerRoleId = role.id;
@@ -330,7 +525,7 @@ export class AuthService {
   /** What the sign-up UI may know. Reveals nothing about the restaurant. */
   async signupState() {
     const isSetup = await this.hasAnyRestaurant();
-    const publicSignup = process.env.ALLOW_PUBLIC_SIGNUP === 'true';
+    const publicSignup = multiTenantSignupAllowed();
     return {
       isSetup,
       signupOpen: !isSetup || publicSignup,
@@ -409,11 +604,36 @@ export class AuthService {
   ) {
     const sessionUser = this.toSessionUser(user);
     // `did` binds the session to one phone: JwtStrategy refuses it once that phone is removed.
+    const now = Date.now();
+    // `act` (last activity) turns on the staff idle timeout; phones are exempt.
     const token = await this.jwt.signAsync(
       deviceId
-        ? { sub: user.id, did: deviceId, ms: Date.now() }
-        : { sub: user.id, ms: Date.now() },
+        ? { sub: user.id, did: deviceId, ms: now }
+        : { sub: user.id, ms: now, act: now },
     );
     return { token, user: sessionUser };
+  }
+
+  /**
+   * RestroFlow: the browser reports real user activity (keyboard, pointer, touch). Re-signs the
+   * same session with a fresh `act`, keeping its issue time (revocation) and expiry (absolute
+   * lifetime). Background polling never calls this, so an unattended screen still times out.
+   * Returns null when the session has no idle timeout to extend.
+   */
+  async touchSession(token: string) {
+    const claims = await this.jwt.verifyAsync<{
+      sub: string;
+      ms?: number;
+      act?: number;
+      exp: number;
+    }>(token);
+    if (typeof claims.act !== 'number') return null;
+    const remaining = claims.exp - Math.floor(Date.now() / 1000);
+    if (remaining <= 0) return null;
+    const fresh = await this.jwt.signAsync(
+      { sub: claims.sub, ms: claims.ms, act: Date.now() },
+      { expiresIn: remaining },
+    );
+    return { token: fresh, maxAgeMs: remaining * 1000 };
   }
 }

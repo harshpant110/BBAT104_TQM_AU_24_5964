@@ -5,6 +5,7 @@ import {
   STAFF_ROLES,
   type StaffRole,
 } from '@nodedr-restaurant/types';
+import { AllergensController } from '../../modules/allergens/allergens.controller';
 import { DashboardController } from '../../modules/dashboard/dashboard.controller';
 import { MenuController } from '../../modules/menu/menu.controller';
 import { TablesController } from '../../modules/tables/tables.controller';
@@ -13,6 +14,7 @@ import {
   assertCanViewReport,
   canViewReport,
   REPORT_CATALOG,
+  CUSTOMER_REPORT_KEYS,
   SALES_REPORT_KEYS,
 } from '../../modules/reports/reports.service';
 
@@ -49,10 +51,12 @@ function allowed(
 }
 
 describe('dashboard sales policy', () => {
-  const sales = ['ACCOUNTANT', 'ADMINISTRATOR', 'CASHIER', 'OWNER'];
+  // RestroFlow: the Manager sees the sales and revenue overview (MGR-005).
+  // Phase 4: the Cashier does not (the till summary covers their day).
+  const sales = ['ACCOUNTANT', 'ADMINISTRATOR', 'OWNER', 'RESTAURANT_MANAGER'];
 
   it.each(['getSummary', 'getTrends'])(
-    '%s is open only to owner/admin/accountant/cashier by default',
+    '%s is open only to owner/manager/admin/accountant by default',
     (method) => {
       const ok = STAFF_ROLES.filter((r) =>
         allowed(r, DashboardController, method),
@@ -62,13 +66,13 @@ describe('dashboard sales policy', () => {
   );
 
   it.each([
+    'CASHIER',
     'WAITER',
     'KITCHEN_STAFF',
     'CHEF',
     'BARTENDER',
     'DELIVERY_STAFF',
     'INVENTORY_MANAGER',
-    'RESTAURANT_MANAGER',
   ])('%s cannot read revenue or trends', (role) => {
     expect(allowed(role, DashboardController, 'getSummary')).toBe(false);
     expect(allowed(role, DashboardController, 'getTrends')).toBe(false);
@@ -154,16 +158,48 @@ describe('sales reports', () => {
     );
   });
 
-  it('are available to accountants and cashiers', () => {
+  it('are available to accountants (customer reports need customers.manage)', () => {
     for (const key of SALES_REPORT_KEYS) {
       expect(canViewReport(DEFAULT_ROLE_PERMISSIONS.ACCOUNTANT, key)).toBe(
-        true,
+        !CUSTOMER_REPORT_KEYS.has(key),
       );
+    }
+    // RestroFlow OWN-041: the Owner never sees customer reports; the Manager does.
+    for (const key of CUSTOMER_REPORT_KEYS) {
+      expect(canViewReport(DEFAULT_ROLE_PERMISSIONS.OWNER, key)).toBe(false);
+      expect(
+        canViewReport(DEFAULT_ROLE_PERMISSIONS.RESTAURANT_MANAGER, key),
+      ).toBe(true);
     }
   });
 
   it('only reference keys that exist in the catalog', () => {
     const keys = new Set<string>(REPORT_CATALOG.map((r) => r.key));
     for (const k of SALES_REPORT_KEYS) expect(keys.has(k)).toBe(true);
+  });
+});
+
+describe('allergen review policy', () => {
+  it('allows only RESTAURANT_MANAGER (not Owner, Chef, Cashier, Waiter, or Kitchen Staff) to review', () => {
+    expect(allowed('RESTAURANT_MANAGER', AllergensController, 'review')).toBe(
+      true,
+    );
+    for (const role of [
+      'OWNER',
+      'CHEF',
+      'CASHIER',
+      'WAITER',
+      'KITCHEN_STAFF',
+    ]) {
+      expect(allowed(role, AllergensController, 'review')).toBe(false);
+    }
+  });
+
+  it('preserves Owner view-only access and Chef manage-only access', () => {
+    expect(allowed('OWNER', AllergensController, 'workspace')).toBe(true);
+    expect(allowed('OWNER', AllergensController, 'revision')).toBe(false);
+    expect(allowed('CHEF', AllergensController, 'revision')).toBe(true);
+    expect(allowed('CHEF', AllergensController, 'review')).toBe(false);
+    expect(allowed('CASHIER', AllergensController, 'workspace')).toBe(false);
   });
 });

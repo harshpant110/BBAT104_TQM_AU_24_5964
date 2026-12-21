@@ -48,14 +48,10 @@ class SaleRefused extends Error {
   }
 }
 
-// Owners and administrators are never capped; other roles need the explicit
-// discounts.unlimited grant (same rule as the checkout screen).
+// Only the explicit discounts.unlimited grant lifts the cap (same rule as the
+// checkout screen; RestroFlow decides by permission, not by role name).
 function mayExceedDiscountCap(user: SessionUser): boolean {
-  return (
-    user.roleName === 'OWNER' ||
-    user.roleName === 'ADMINISTRATOR' ||
-    user.permissions.includes('discounts.unlimited')
-  );
+  return permissionSatisfied(user.permissions, 'discounts.unlimited');
 }
 
 @Injectable()
@@ -269,10 +265,10 @@ export class StandaloneService {
           name: u.name,
           role: u.role.label || u.role.name,
           // May approve discounts, refunds and cash on a shared phone.
+          // RestroFlow: approving is refunds.approve, not refunds.process
+          // (Cashiers process refunds but never approve them).
           manager:
-            u.role.name === 'OWNER' ||
-            u.role.name === 'ADMINISTRATOR' ||
-            permissionSatisfied(perms, 'refunds.process') ||
+            permissionSatisfied(perms, 'refunds.approve') ||
             permissionSatisfied(perms, 'discounts.unlimited'),
         };
       }),

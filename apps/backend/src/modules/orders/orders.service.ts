@@ -6,9 +6,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { foreignKeyViolation } from '../../common/foreign-key-error';
 import { Prisma } from '@prisma/client';
-import * as bcrypt from 'bcrypt';
+import { ApprovalService } from './approval.service';
 import { websiteBlockedItemsWhere } from './website-orderable';
 import {
   canTransitionKot,
@@ -18,7 +17,9 @@ import {
   type CheckoutDto,
   type CreateOrderDto,
   type RefundDto,
+  type ApprovalDto,
   type SessionUser,
+  permissionSatisfied,
   type TransferOrderItemsDto,
   type UpdateOrderDto,
   type UpdateOrderItemDto,
@@ -47,13 +48,29 @@ import { joinOrderNotes } from './order-notes';
 import {
   affordableLoyaltyPoints,
   computeBill,
+  itemDiscountsByLine,
+  sameDiscount,
   assertManualDiscountAllowed,
+  manualDiscountExceedsCap,
   discountPercentOf,
   manualDiscountEntry,
   settlePayments,
   type Bill,
 } from './settlement';
-import type { SplitOrderDto, TaxMode } from '@nodedr-restaurant/types';
+import type {
+  GstTreatment,
+  OrderGstDetailsDto,
+  SplitOrderDto,
+  TaxMode,
+} from '@nodedr-restaurant/types';
+import {
+  effectiveItemTaxRate,
+  gstBreakup,
+  gstChargeable,
+  gstInvoiceTypeFor,
+  preTaxAmountOf,
+  supplyTypeFor,
+} from '../gst/gst.calc';
 import {
   adjustOnlinePrice,
   type OnlinePriceAdjust,
@@ -135,6 +152,55 @@ export function planKotGroups<T extends KotPlanItem>(
   return [...groups.values()];
 }
 
+/**
+ * Orders a person may see: all of them with orders.view.all, otherwise the
+ * ones they created and the ones on tables assigned to them (RestroFlow:
+ * waiters see only their own orders).
+ */
+export function orderVisibilityScope(
+  user: Pick<SessionUser, 'id' | 'permissions'>,
+): Prisma.OrderWhereInput | undefined {
+  if (permissionSatisfied(user.permissions, 'orders.view.all'))
+    return undefined;
+  // Once a Manager reassigns an order, only the new waiter has it (RestroFlow phase 9).
+  return {
+    OR: [
+      { waiterId: user.id },
+      {
+        waiterId: null,
+        OR: [
+          { createdById: user.id },
+          { table: { assignedWaiterId: user.id } },
+        ],
+      },
+    ],
+  };
+}
+
+/** Branch fields the GST rules read (see modules/gst/gst.calc.ts). */
+export const GST_BRANCH_SELECT = {
+  taxRegime: true,
+  gstRegistrationStatus: true,
+  gstRegistrationType: true,
+  gstEffectiveDate: true,
+  gstNumber: true,
+  gstStateCode: true,
+} as const;
+
+/** The item as priced on a new bill line: only taxable items, and only when GST is collected, keep their rate. */
+function withGstRate<
+  T extends { taxRatePercent: Prisma.Decimal; gstTreatment: GstTreatment },
+>(item: T, gstCharged: boolean): T {
+  const rate = effectiveItemTaxRate(
+    Number(item.taxRatePercent),
+    item.gstTreatment,
+    gstCharged,
+  );
+  return rate === Number(item.taxRatePercent)
+    ? item
+    : { ...item, taxRatePercent: new Prisma.Decimal(rate) };
+}
+
 @Injectable()
 export class OrdersService {
   private readonly logger = new Logger(OrdersService.name);
@@ -151,18 +217,181 @@ export class OrdersService {
     private readonly verifactu: VerifactuService,
     private readonly referrals: ReferralsService,
     private readonly customers: CustomersService,
+    private readonly approvals: ApprovalService,
   ) {}
 
-  async listOpen(branchId: string, tableId?: string) {
+  async listOpen(
+    branchId: string,
+    tableId?: string,
+    scope?: Prisma.OrderWhereInput,
+  ) {
     return this.prisma.order.findMany({
-      where: { branchId, status: 'OPEN', ...(tableId ? { tableId } : {}) },
+      where: {
+        branchId,
+        status: 'OPEN',
+        ...(tableId ? { tableId } : {}),
+        ...(scope ? { AND: [scope] } : {}),
+      },
       include: {
         table: true,
         items: { include: { modifiers: true, comboComponents: true } },
         customer: true,
+        billRequestedBy: { select: { id: true, name: true } },
+        billTakenBy: { select: { id: true, name: true } },
+        // RestroFlow: what has been received on each open bill (part-paid
+        // bills on the cashier workspace), net of refunds given while open.
+        payments: { select: { method: true, amount: true } },
+        refunds: {
+          where: { beforeSettlement: true },
+          select: { amount: true },
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  /**
+   * RestroFlow order ownership: without orders.view.all a person only reaches
+   * orders they created or orders on a table assigned to them. Answers 404,
+   * not 403, so other orders' existence is not revealed.
+   */
+  async assertOrderVisible(branchId: string, id: string, user: SessionUser) {
+    const scope = orderVisibilityScope(user);
+    if (!scope) return;
+    const visible = await this.prisma.order.count({
+      where: { id, branchId, AND: [scope] },
+    });
+    if (!visible) throw new NotFoundException('Order not found');
+  }
+
+  /**
+   * RestroFlow phase 9: hand one order to another waiter (tables.manage). The previous waiter loses
+   * it at once; who created it is never rewritten; the change and its reason are audited.
+   */
+  async reassignWaiter(
+    branchId: string,
+    orderId: string,
+    waiterId: string,
+    reason: string,
+    actorId: string,
+  ) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, branchId },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        waiterId: true,
+        createdById: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.status !== 'OPEN') {
+      throw new BadRequestException(
+        'Only an open order can move to another waiter',
+      );
+    }
+    const ok = await this.prisma.user.count({
+      where: {
+        id: waiterId,
+        isActive: true,
+        branches: { some: { branchId } },
+        role: {
+          permissions: { some: { permission: { key: 'orders.create' } } },
+        },
+      },
+    });
+    if (!ok) {
+      throw new BadRequestException(
+        'Choose an active member of this branch who takes orders',
+      );
+    }
+    const from = order.waiterId ?? order.createdById;
+    if (from === waiterId) return { id: orderId, waiterId };
+    await this.prisma.order.update({
+      where: { id: orderId },
+      data: { waiterId },
+    });
+    await this.audit.record({
+      userId: actorId,
+      action: 'order.waiter_reassigned',
+      entity: 'Order',
+      entityId: orderId,
+      metadata: { orderNumber: order.orderNumber, from, to: waiterId, reason },
+    });
+    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    return { id: orderId, waiterId };
+  }
+
+  /**
+   * RestroFlow GST: buyer GSTIN and place of supply for a B2B tax invoice. Only on a
+   * bill issued as a tax invoice and before it is paid. A place of supply in another
+   * state turns CGST + SGST into IGST; the tax amount itself does not change.
+   */
+  async setGstDetails(
+    branchId: string,
+    orderId: string,
+    actorId: string,
+    dto: OrderGstDetailsDto,
+  ) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, branchId },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        gstInvoiceType: true,
+        supplierStateCode: true,
+        placeOfSupplyStateCode: true,
+        customerGstin: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    if (order.gstInvoiceType !== 'TAX_INVOICE')
+      throw new BadRequestException(
+        'GST details can only be added to a bill issued as a tax invoice',
+      );
+    if (order.status === 'PAID' || order.status === 'CANCELLED')
+      throw new BadRequestException(
+        'GST details cannot be changed after the bill is closed',
+      );
+    const placeOfSupplyStateCode =
+      dto.placeOfSupplyStateCode === undefined
+        ? order.placeOfSupplyStateCode
+        : (dto.placeOfSupplyStateCode ?? order.supplierStateCode);
+    const data = {
+      ...(dto.customerGstin !== undefined
+        ? { customerGstin: dto.customerGstin }
+        : {}),
+      ...(dto.customerGstName !== undefined
+        ? { customerGstName: dto.customerGstName }
+        : {}),
+      placeOfSupplyStateCode,
+      gstSupplyType: supplyTypeFor(
+        order.supplierStateCode,
+        placeOfSupplyStateCode,
+      ),
+    };
+    const updated = await this.prisma.order.update({
+      where: { id: orderId },
+      data,
+      select: {
+        id: true,
+        customerGstin: true,
+        customerGstName: true,
+        placeOfSupplyStateCode: true,
+        gstSupplyType: true,
+      },
+    });
+    await this.audit.record({
+      userId: actorId,
+      action: 'order.gst_details_set',
+      entity: 'Order',
+      entityId: orderId,
+      metadata: { orderNumber: order.orderNumber, ...data },
+    });
+    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    return updated;
   }
 
   async getOrder(branchId: string, id: string) {
@@ -171,11 +400,24 @@ export class OrdersService {
       include: {
         table: true,
         customer: true,
+        billRequestedBy: { select: { id: true, name: true } },
+        billTakenBy: { select: { id: true, name: true } },
         items: {
           include: { modifiers: true, comboComponents: true, menuItem: true },
         },
         kots: { include: { items: true, station: true } },
         payments: true,
+        refunds: {
+          select: {
+            id: true,
+            amount: true,
+            method: true,
+            reason: true,
+            beforeSettlement: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
@@ -204,13 +446,37 @@ export class OrdersService {
       include: {
         table: true,
         customer: true,
+        createdBy: { select: { id: true, name: true } },
+        billTakenBy: { select: { id: true, name: true } },
         items: { include: { modifiers: true, comboComponents: true } },
-        payments: true,
+        payments: { orderBy: { createdAt: 'asc' } },
+        refunds: { orderBy: { createdAt: 'asc' } },
         branch: { include: { restaurant: true } },
       },
     });
     if (!order) throw new NotFoundException('Order not found');
-    return order;
+    const paymentUserIds = [
+      ...new Set(
+        order.payments.map((p) => p.createdById).filter((x): x is string => !!x),
+      ),
+    ];
+    const cashiers = paymentUserIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: paymentUserIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const cashierById = new Map(cashiers.map((u) => [u.id, u.name]));
+    return {
+      ...order,
+      cashierName:
+        cashierById.get(
+          order.payments[order.payments.length - 1]?.createdById ?? '',
+        ) ??
+        order.billTakenBy?.name ??
+        order.createdBy?.name ??
+        null,
+    };
   }
 
   // Customer-facing channels (website / QR / integration) must never accept
@@ -266,7 +532,8 @@ export class OrdersService {
     dto: CreateOrderDto,
     options: {
       channel?: 'STAFF' | 'ONLINE';
-      requireAcceptance?: boolean;
+      /** 'ALWAYS' ignores the branch's auto-confirm (table-QR confirmation). */
+      requireAcceptance?: boolean | 'ALWAYS';
       clientRequestId?: string;
       integrationKeyId?: string;
       clientRequestHash?: string;
@@ -297,22 +564,32 @@ export class OrdersService {
         serviceChargePercent: true,
         serviceChargeFlat: true,
         restaurant: { select: { currency: true } },
+        ...GST_BRANCH_SELECT,
       },
     });
     if (!branch) throw new NotFoundException('Branch not found');
     const { taxMode } = branch;
+    // RestroFlow GST: decided once, when the order is created.
+    const gstAt = options.historical?.createdAt ?? new Date();
+    const gstCharged = gstChargeable(branch, gstAt);
+    const gstInvoiceType = gstInvoiceTypeFor(branch, gstAt);
     const currency = branch.restaurant.currency;
     // Online orders wait for staff approval unless this branch auto-confirms them.
     let acceptance: 'NOT_REQUIRED' | 'PENDING' | 'ACCEPTED' = 'NOT_REQUIRED';
     if (options.requireAcceptance) {
-      acceptance = branch.autoConfirmOrders ? 'ACCEPTED' : 'PENDING';
+      acceptance =
+        branch.autoConfirmOrders && options.requireAcceptance !== 'ALWAYS'
+          ? 'ACCEPTED'
+          : 'PENDING';
     }
     const menuItemIds = [...new Set(dto.items.map((i) => i.menuItemId))];
     if (channel === 'ONLINE')
       await this.assertOrderableOnWebsite(branchId, menuItemIds);
-    const menuItems = await this.prisma.menuItem.findMany({
-      where: { id: { in: menuItemIds }, branchId, isActive: true },
-    });
+    const menuItems = (
+      await this.prisma.menuItem.findMany({
+        where: { id: { in: menuItemIds }, branchId, isActive: true },
+      })
+    ).map((m) => withGstRate(m, gstCharged));
     if (menuItems.length !== menuItemIds.length) {
       throw new BadRequestException(
         'One or more menu items are invalid for this branch',
@@ -553,6 +830,11 @@ export class OrdersService {
           externalOrderId: options.externalOrderId,
           externalCustomerRef: options.externalCustomerRef,
           createdById: userId,
+          gstInvoiceType,
+          supplierGstin: gstInvoiceType ? branch.gstNumber : null,
+          supplierStateCode: gstInvoiceType ? branch.gstStateCode : null,
+          placeOfSupplyStateCode: gstInvoiceType ? branch.gstStateCode : null,
+          gstSupplyType: gstInvoiceType ? 'INTRA_STATE' : null,
           subtotal: totals.subtotal,
           taxAmount: totals.taxAmount,
           discountAmount: 0,
@@ -581,6 +863,8 @@ export class OrdersService {
               nameSnapshot: line.menuItem.name,
               unitPriceSnapshot: line.menuItem.price,
               taxRateSnapshot: line.menuItem.taxRatePercent,
+              hsnSacSnapshot: line.menuItem.hsnSacCode,
+              gstTreatmentSnapshot: line.menuItem.gstTreatment,
               recipeVersion: line.menuItem.recipeVersion,
               weightGrams: line.weighted?.weightGrams ?? null,
               weightPricePerKgSnapshot: line.weighted?.weightPricePerKg ?? null,
@@ -769,9 +1053,17 @@ export class OrdersService {
     const menuItemIds = [...new Set(items.map((i) => i.menuItemId))];
     if (options.websiteOnly)
       await this.assertOrderableOnWebsite(branchId, menuItemIds);
-    const menuItems = await this.prisma.menuItem.findMany({
-      where: { id: { in: menuItemIds }, branchId, isActive: true },
+    const gstBranch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: GST_BRANCH_SELECT,
     });
+    // Lines added later follow the GST rule in force when the order was opened.
+    const gstCharged = !gstBranch || gstChargeable(gstBranch, order.createdAt);
+    const menuItems = (
+      await this.prisma.menuItem.findMany({
+        where: { id: { in: menuItemIds }, branchId, isActive: true },
+      })
+    ).map((m) => withGstRate(m, gstCharged));
     if (menuItems.length !== menuItemIds.length) {
       throw new BadRequestException(
         'One or more menu items are invalid for this branch',
@@ -821,6 +1113,8 @@ export class OrdersService {
               nameSnapshot: line.menuItem.name,
               unitPriceSnapshot: line.menuItem.price,
               taxRateSnapshot: line.menuItem.taxRatePercent,
+              hsnSacSnapshot: line.menuItem.hsnSacCode,
+              gstTreatmentSnapshot: line.menuItem.gstTreatment,
               recipeVersion: line.menuItem.recipeVersion,
               weightGrams: line.weighted?.weightGrams ?? null,
               weightPricePerKgSnapshot: line.weighted?.weightPricePerKg ?? null,
@@ -914,6 +1208,7 @@ export class OrdersService {
       /** History tab: bill number or guest name contains this text. */
       q?: string;
     },
+    scope?: Prisma.OrderWhereInput,
   ) {
     const tab = filters.tab ?? 'active';
     const branchRow = await this.prisma.branch.findUnique({
@@ -951,6 +1246,7 @@ export class OrdersService {
         ...statusWhere,
         ...(filters.channel ? { channel: filters.channel } : {}),
         ...(filters.type ? { type: filters.type as never } : {}),
+        ...(scope ? { AND: [scope] } : {}),
         ...(tab === 'history' && q
           ? {
               OR: [
@@ -1107,102 +1403,6 @@ export class OrdersService {
   // over — the orders.delete permission AND an OWNER/ADMINISTRATOR role — and
   // the caller must re-enter their own password. Each removed order leaves an
   // audit row carrying a snapshot so the sale can still be reconstructed.
-  async deleteFinishedOrders(
-    branchId: string,
-    actor: SessionUser,
-    orderIds: string[],
-    password: string,
-  ) {
-    if (!['OWNER', 'ADMINISTRATOR'].includes(actor.roleName)) {
-      throw new ForbiddenException('Only an admin can delete transactions');
-    }
-    const user = await this.prisma.user.findUnique({
-      where: { id: actor.id },
-      select: { passwordHash: true },
-    });
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
-      throw new ForbiddenException('Incorrect admin password');
-    }
-
-    const ids = [...new Set(orderIds)];
-    if (!ids.length) return { deleted: 0 };
-    await this.prisma.$transaction(async (tx) => {
-      // Keep the eligibility check and audit snapshot consistent with the
-      // delete. Acquire overlapping batch locks in the same order.
-      const lockedOrders = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM orders
-        WHERE "branchId" = ${branchId} AND id IN (${Prisma.join(ids)})
-        ORDER BY id FOR UPDATE
-      `;
-      if (lockedOrders.length !== ids.length) {
-        throw new NotFoundException(
-          'Some selected transactions no longer exist',
-        );
-      }
-      const orders = await tx.order.findMany({
-        where: { id: { in: ids }, branchId },
-        include: { items: true },
-      });
-      const live = orders.filter(
-        (o) => !['PAID', 'CANCELLED'].includes(o.status),
-      );
-      if (live.length > 0) {
-        throw new BadRequestException(
-          `Only finished transactions can be deleted — ${live
-            .map((o) => `#${o.orderNumber}`)
-            .join(', ')} still in progress`,
-        );
-      }
-
-      try {
-        // The database enforces the same retention rules for sync and SQL.
-        // A fiscal rejection below rolls back this entire batch as well.
-        await tx.order.deleteMany({ where: { id: { in: ids }, branchId } });
-      } catch (error) {
-        const fk = foreignKeyViolation(error);
-        if (
-          fk &&
-          [
-            'payments_orderId_fkey',
-            'refunds_orderId_fkey',
-            'gateway_order_history',
-          ].includes(fk.constraint)
-        ) {
-          throw new ConflictException(
-            'Orders with payment or refund history cannot be deleted. Refund or void the transaction as appropriate, or review pending gateway activity.',
-          );
-        }
-        throw error;
-      }
-
-      const invoiced = await this.verifactu.ordersWithRecords(ids, tx);
-      if (invoiced.length > 0) {
-        throw new BadRequestException(
-          'Sales with a VERI*FACTU invoice cannot be deleted - the fiscal log must keep them. Refund the sale instead.',
-        );
-      }
-      await tx.auditLog.createMany({
-        data: orders.map((o) => ({
-          userId: actor.id,
-          action: 'order.deleted',
-          entity: 'Order',
-          entityId: o.id,
-          metadata: {
-            orderNumber: o.orderNumber,
-            status: o.status,
-            type: o.type,
-            totalAmount: o.totalAmount.toString(),
-            createdAt: o.createdAt.toISOString(),
-            items: o.items.map((i) => `${i.quantity}x ${i.nameSnapshot}`),
-            payments: [],
-          },
-        })),
-      });
-    });
-    this.realtime.emitToBranch(branchId, 'order.deleted', { orderIds: ids });
-    return { deleted: ids.length };
-  }
-
   // Frees a table only when nothing else is still open on it. Two bills can
   // share a table (a second round opened separately, a QR order), so "this
   // order is done" must not blank the table out from under the other one.
@@ -1282,14 +1482,23 @@ export class OrdersService {
   async cancelOrder(
     branchId: string,
     orderId: string,
-    userId: string,
+    // null: the guest cancelled their own online order (no staff account).
+    userId: string | null,
     reason?: string,
-    options: { source?: 'STAFF' | 'CUSTOMER'; confirmStarted?: boolean } = {},
+    options: {
+      source?: 'STAFF' | 'CUSTOMER';
+      confirmStarted?: boolean;
+      /** Staff cancelling: checked against the cancellation limit. */
+      actor?: Pick<SessionUser, 'id' | 'restaurantId' | 'permissions'>;
+      approval?: ApprovalDto;
+    } = {},
   ) {
     return this.withdrawOrder(branchId, orderId, userId, {
       reason,
       source: options.source ?? 'STAFF',
       confirmStarted: options.confirmStarted,
+      actor: options.actor,
+      approval: options.approval,
     });
   }
 
@@ -1301,12 +1510,14 @@ export class OrdersService {
   private async withdrawOrder(
     branchId: string,
     orderId: string,
-    userId: string,
+    userId: string | null,
     options: {
       reason?: string;
       source: 'STAFF' | 'CUSTOMER' | 'KITCHEN_REJECTED' | 'ONLINE_DECLINED';
       confirmStarted?: boolean;
       declineIncoming?: boolean;
+      actor?: Pick<SessionUser, 'id' | 'restaurantId' | 'permissions'>;
+      approval?: ApprovalDto;
     },
   ) {
     const reason = options.reason?.trim() || undefined;
@@ -1328,7 +1539,15 @@ export class OrdersService {
           : 'Only an open order can be cancelled',
       );
     }
-    if (order.payments.length > 0) {
+    // RestroFlow: a part-paid bill can be cancelled once every payment on it
+    // has been refunded (the payments and refunds stay on record).
+    if (
+      order.payments.length > 0 &&
+      round2(
+        order.payments.reduce((sum, p) => sum + Number(p.amount), 0) -
+          (await this.refundedWhileOpen(this.prisma, orderId)),
+      ) > 0
+    ) {
       throw new BadRequestException(
         'This order already has a payment - refund it instead of cancelling',
       );
@@ -1354,14 +1573,60 @@ export class OrdersService {
     if (!reason && (pastNew || options.declineIncoming)) {
       throw new BadRequestException('A reason is required');
     }
+    // RestroFlow approval limit: cancelling a bill worth more than the
+    // restaurant's cancellation limit needs orders.cancel.approve. The limit
+    // is never empty: 0 (the default) means every cancellation of a bill with
+    // items needs an approver, unless the person cancelling is one.
+    let cancelApprovedById: string | null = null;
+    if (options.actor) {
+      const limit = (
+        await this.prisma.branch.findUniqueOrThrow({
+          where: { id: branchId },
+          select: { restaurant: { select: { cancelApprovalLimit: true } } },
+        })
+      ).restaurant.cancelApprovalLimit;
+      const value = round2(
+        (
+          await this.prisma.orderItem.findMany({
+            where: { orderId },
+            select: { lineTotal: true },
+          })
+        ).reduce((sum, i) => sum + Number(i.lineTotal), 0),
+      );
+      if (value > Number(limit)) {
+        ({ approvedById: cancelApprovedById } = await this.approvals.authorize(
+          options.actor,
+          'orders.cancel.approve',
+          options.approval,
+          `Cancelling a bill above ${Number(limit)}`,
+        ));
+      }
+    }
 
     await this.prisma.$transaction(async (tx) => {
-      await this.assertOrderEditableInTx(tx, orderId);
+      // Lock the bill, then re-check that no money is held on it: a payment
+      // or refund can land between the first read and here. (Unlike other
+      // edits, a part-paid bill whose payments were all refunded can be
+      // cancelled; the status flip below still requires OPEN.)
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId} FOR UPDATE`;
+      const held = await tx.payment.aggregate({
+        where: { orderId },
+        _sum: { amount: true },
+      });
+      if (
+        round2(
+          Number(held._sum.amount ?? 0) -
+            (await this.refundedWhileOpen(tx, orderId)),
+        ) > 0
+      ) {
+        throw new BadRequestException(
+          'This order already has a payment - refund it instead of cancelling',
+        );
+      }
       const flipped = await tx.order.updateMany({
         where: {
           id: orderId,
           status: 'OPEN',
-          payments: { none: {} },
           ...(options.declineIncoming ? { acceptance: 'PENDING' } : {}),
         },
         data: {
@@ -1411,6 +1676,8 @@ export class OrdersService {
         kitchenStarted: alreadyStarted,
         ticketStatuses: statuses,
         total: order.totalAmount.toString(),
+        value: order.totalAmount.toString(),
+        ...(cancelApprovedById ? { approvedById: cancelApprovedById } : {}),
       },
     });
     void this.webhooks.emitForBranch(branchId, 'order.cancelled', {
@@ -1901,6 +2168,8 @@ export class OrdersService {
             nameSnapshot: item.nameSnapshot,
             unitPriceSnapshot: item.unitPriceSnapshot,
             taxRateSnapshot: item.taxRateSnapshot,
+            hsnSacSnapshot: item.hsnSacSnapshot,
+            gstTreatmentSnapshot: item.gstTreatmentSnapshot,
             recipeVersion: item.recipeVersion,
             weightGrams: item.weightGrams,
             weightPricePerKgSnapshot: item.weightPricePerKgSnapshot,
@@ -2015,6 +2284,18 @@ export class OrdersService {
     };
   }
 
+  /** Money refunded on this bill while it was still open (part-paid). */
+  private async refundedWhileOpen(
+    db: Pick<Prisma.TransactionClient, 'refund'>,
+    orderId: string,
+  ): Promise<number> {
+    const agg = await db.refund.aggregate({
+      where: { orderId, beforeSettlement: true },
+      _sum: { amount: true },
+    });
+    return round2(Number(agg._sum.amount ?? 0));
+  }
+
   // Everything that decides what a bill comes to, from the order as it stands
   // plus what the cashier entered. Once a payment has been taken the figures
   // are locked to what was stored then (a later round of payments must settle
@@ -2035,9 +2316,12 @@ export class OrdersService {
       branch: Prisma.BranchGetPayload<{ include: { restaurant: true } }>;
       auto: Awaited<ReturnType<MarketingService['resolveCheckoutDiscount']>>;
     },
+    /** Money refunded while the bill was open (see Refund.beforeSettlement): back on the balance due. */
+    refundedWhileOpen = 0,
   ) {
     const paid = round2(
-      order.payments.reduce((sum, p) => sum + Number(p.amount), 0),
+      order.payments.reduce((sum, p) => sum + Number(p.amount), 0) -
+        refundedWhileOpen,
     );
     const locked = order.payments.length > 0;
     const asked =
@@ -2045,6 +2329,7 @@ export class OrdersService {
       (adj.discountFlat ?? 0) > 0 ||
       (adj.tipAmount ?? 0) > 0 ||
       (adj.loyaltyPointsToRedeem ?? 0) > 0 ||
+      (adj.itemDiscounts?.length ?? 0) > 0 ||
       !!adj.couponCode;
 
     if (locked) {
@@ -2094,6 +2379,7 @@ export class OrdersService {
         taxRatePercent: Number(item.taxRateSnapshot),
       }),
     );
+    const lineDiscounts = itemDiscountsByLine(order.items, adj.itemDiscounts);
     // Coupon / happy-hour discount, worked out on the bill's own subtotal and
     // added to any manual discount. A bad coupon code throws here, before
     // anything is charged.
@@ -2118,6 +2404,7 @@ export class OrdersService {
     const pointValue = Number(branch.restaurant.loyaltyPointValue);
     const beforeLoyalty = computeBill({
       lines,
+      lineDiscounts,
       discountPercent: adj.discountPercent,
       discountFlat: adj.discountFlat,
       autoDiscount: auto.amount,
@@ -2137,6 +2424,7 @@ export class OrdersService {
     );
     const bill = computeBill({
       lines,
+      lineDiscounts,
       discountPercent: adj.discountPercent,
       discountFlat: adj.discountFlat,
       autoDiscount: auto.amount,
@@ -2155,12 +2443,69 @@ export class OrdersService {
   async previewBill(branchId: string, orderId: string, adj: BillPreviewDto) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
-      include: { items: true, payments: true, customer: true },
+      include: {
+        items: true,
+        payments: true,
+        customer: true,
+        branch: {
+          select: {
+            taxMode: true,
+            gstRegistrationStatus: true,
+          },
+        },
+      },
     });
     if (!order) throw new NotFoundException('Order not found');
     if (order.status === 'CANCELLED') {
       throw new BadRequestException('This order was cancelled');
     }
+    const buildTaxBreakdown = (
+      discountAmount: number,
+      taxAmount: number,
+      taxMode: TaxMode,
+      gstRegistrationStatus: 'REGISTERED' | 'UNREGISTERED' | null,
+    ) => {
+      const supplyType = order.gstSupplyType ?? 'INTRA_STATE';
+      const breakup = gstBreakup(
+        order.items.map((item) => ({
+          lineTotal: Number(item.lineTotal),
+          discountAmount: Number(item.discountAmount ?? 0),
+          taxRatePercent: Number(item.taxRateSnapshot),
+          hsnSac: item.hsnSacSnapshot,
+          treatment: item.gstTreatmentSnapshot ?? 'TAXABLE',
+        })),
+        discountAmount,
+        supplyType,
+      );
+      const preTaxSubtotal = round2(
+        order.items.reduce(
+          (sum, item) =>
+            sum +
+            preTaxAmountOf(
+              Number(item.lineTotal),
+              Number(item.taxRateSnapshot),
+            ),
+          0,
+        ),
+      );
+      const preTaxDiscountAmount =
+        discountAmount > 0
+          ? taxAmount > 0
+            ? Math.max(0, round2(preTaxSubtotal - breakup.taxableValue))
+            : round2(discountAmount)
+          : 0;
+      return {
+        taxMode,
+        gstRegistrationStatus,
+        supplyType,
+        preTaxSubtotal,
+        preTaxDiscountAmount,
+        taxableAmount: breakup.taxableValue,
+        cgstAmount: breakup.cgst,
+        sgstAmount: breakup.sgst,
+        igstAmount: breakup.igst,
+      };
+    };
     if (order.status === 'PAID') {
       const total = Number(order.totalAmount);
       return {
@@ -2185,15 +2530,24 @@ export class OrdersService {
         totalDue: total,
         amountPaid: total,
         balanceDue: 0,
+        ...buildTaxBreakdown(
+          Number(order.discountAmount),
+          Number(order.taxAmount),
+          order.branch.taxMode,
+          order.branch.gstRegistrationStatus,
+        ),
       };
     }
     const customerId = order.customerId;
-    const { bill, locked, paid, auto, pointsToRedeem } = await this.resolveBill(
-      branchId,
-      order,
-      adj,
-      customerId,
-    );
+    const { bill, locked, paid, auto, pointsToRedeem, branch } =
+      await this.resolveBill(
+        branchId,
+        order,
+        adj,
+        customerId,
+        undefined,
+        await this.refundedWhileOpen(this.prisma, orderId),
+      );
     const entry = locked
       ? order.discountType
         ? {
@@ -2216,6 +2570,12 @@ export class OrdersService {
         bill.loyaltyDiscountAmount > 0 ? pointsToRedeem : 0,
       amountPaid: paid,
       balanceDue: Math.max(round2(bill.totalDue - paid), 0),
+      ...buildTaxBreakdown(
+        bill.discountAmount,
+        bill.taxAmount,
+        branch?.taxMode ?? order.branch.taxMode,
+        branch?.gstRegistrationStatus ?? order.branch.gstRegistrationStatus,
+      ),
     };
   }
 
@@ -2273,6 +2633,8 @@ export class OrdersService {
     userId: string,
     dto: CheckoutDto,
     mayExceedDiscountCap = false,
+    /** Who is checking out, for an on-the-spot approval of a discount above the cap. */
+    approvalActor?: Pick<SessionUser, 'id' | 'restaurantId' | 'permissions'>,
   ) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
@@ -2326,6 +2688,8 @@ export class OrdersService {
       order,
       dto,
       effectiveCustomerId,
+      undefined,
+      await this.refundedWhileOpen(this.prisma, orderId),
     );
     let { bill, locked, paid, auto, pointsToRedeem } = firstBill;
     const preSubtotal = round2(
@@ -2338,15 +2702,105 @@ export class OrdersService {
       dto.discountFlat ?? 0,
     );
     // Only the first payment fixes the discount; later part-payments reuse it.
+    let discountApprovedById: string | null = null;
+    let usedRequestId: string | null = null;
+    // RestroFlow: staff take cash only inside their own open till shift (Owner setting).
+    if (
+      approvalActor &&
+      branch.restaurant.requireTillShiftForCash &&
+      dto.payments.some((p) => p.method === 'CASH')
+    ) {
+      const open = await this.prisma.cashierShift.count({
+        where: { cashierId: userId, branchId, status: 'OPEN' },
+      });
+      if (!open) {
+        throw new ConflictException({
+          message: 'Open your till shift before taking cash',
+          code: 'TILL_SHIFT_REQUIRED',
+        });
+      }
+    }
     if (!locked) {
-      assertManualDiscountAllowed({
+      const me = approvalActor
+        ? await this.prisma.user.findUnique({
+            where: { id: userId },
+            select: { discountLimitPercent: true, discountLimitAmount: true },
+          })
+        : null;
+      const restaurantCap = Number(branch.restaurant.maxManualDiscountPercent);
+      const capArgs = {
         subtotal: bill.subtotal,
         discountPercent: dto.discountPercent,
         discountFlat: dto.discountFlat,
-        maxPercent: Number(branch.restaurant.maxManualDiscountPercent),
-        requireReason: branch.restaurant.requireDiscountReason,
+        itemDiscount: (dto.itemDiscounts ?? []).reduce(
+          (sum, d) => round2(sum + d.amount),
+          0,
+        ),
+        // A personal limit can only be tighter than the restaurant cap.
+        maxPercent:
+          me?.discountLimitPercent != null
+            ? Math.min(restaurantCap, Number(me.discountLimitPercent))
+            : restaurantCap,
+        maxAmount:
+          me?.discountLimitAmount != null
+            ? Number(me.discountLimitAmount)
+            : null,
+      };
+      let mayExceedCap = mayExceedDiscountCap;
+      // Above the cap, an approver holding discounts.unlimited can allow it
+      // on the spot (RestroFlow phase 4).
+      // Without an approval this answers APPROVAL_REQUIRED, so the till can
+      // ask for one.
+      if (
+        !mayExceedCap &&
+        approvalActor &&
+        dto.approvalRequestId &&
+        manualDiscountExceedsCap(capArgs)
+      ) {
+        // RestroFlow phase 9: an approved request from the queue, for exactly this discount.
+        const req = await this.prisma.approvalRequest.findFirst({
+          where: {
+            id: dto.approvalRequestId,
+            orderId,
+            kind: 'DISCOUNT',
+            requestedById: userId,
+            status: 'APPROVED',
+          },
+        });
+        if (!req?.decidedById) {
+          throw new ForbiddenException({
+            message: 'This discount has not been approved',
+            code: 'APPROVAL_REQUIRED',
+          });
+        }
+        if (!sameDiscount(req.details as never, dto)) {
+          throw new BadRequestException(
+            'The discount differs from the one that was approved. Ask again.',
+          );
+        }
+        discountApprovedById = req.decidedById;
+        usedRequestId = req.id;
+        // The request's reason stands as the discount reason.
+        dto.discountReason ??= req.reason;
+        mayExceedCap = true;
+      }
+      if (!mayExceedCap && approvalActor && manualDiscountExceedsCap(capArgs)) {
+        ({ approvedById: discountApprovedById } =
+          await this.approvals.authorize(
+            approvalActor,
+            'discounts.unlimited',
+            dto.approval,
+            `A discount above ${capArgs.maxPercent}%`,
+          ));
+        mayExceedCap = true;
+      }
+      assertManualDiscountAllowed({
+        ...capArgs,
+        // An exceptional (approved) discount always needs a reason.
+        requireReason:
+          branch.restaurant.requireDiscountReason || !!discountApprovedById,
         reason: dto.discountReason,
-        mayExceedCap: mayExceedDiscountCap,
+        mayExceedCap,
       });
     }
 
@@ -2372,6 +2826,9 @@ export class OrdersService {
           include: { items: true, payments: true, customer: true },
         });
         if (!freshOrder) throw new NotFoundException('Order not found');
+        // Read under the same lock as the payments: a part-payment refunded
+        // while the bill was open goes back on the balance due.
+        const refundedInTx = await this.refundedWhileOpen(tx, orderId);
         // The coupon and branch lookups were done before the transaction (see resolveBill). They depend on the
         // bill's subtotal, so if items were added or removed in between, ask the cashier to retry.
         if (
@@ -2394,6 +2851,7 @@ export class OrdersService {
                 auto: firstBill.auto,
               }
             : undefined,
+          refundedInTx,
         ));
         balance = round2(bill.totalDue - paid);
         const freshPayments = freshOrder.payments as Array<{
@@ -2416,7 +2874,8 @@ export class OrdersService {
           );
         }
         paidAlready = round2(
-          freshPayments.reduce((sum, p) => sum + Number(p.amount), 0),
+          freshPayments.reduce((sum, p) => sum + Number(p.amount), 0) -
+            refundedInTx,
         );
         balance = round2(bill.totalDue - paidAlready);
         let actualPointsRedeemed = order.loyaltyPointsRedeemed;
@@ -2548,9 +3007,10 @@ export class OrdersService {
               discountAmount: bill.discountAmount,
               discountType: entry?.type ?? null,
               discountValue: entry?.value ?? null,
-              discountReason: entry
-                ? (dto.discountReason?.trim() ?? null)
-                : null,
+              discountReason:
+                entry || dto.itemDiscounts?.length
+                  ? (dto.discountReason?.trim() ?? null)
+                  : null,
               taxAmount: bill.taxAmount,
               serviceChargeAmount: bill.serviceChargeAmount,
               couponCode: auto.couponCode ?? null,
@@ -2560,6 +3020,25 @@ export class OrdersService {
               tipAmount: bill.tipAmount,
               totalAmount: bill.totalDue,
             };
+
+        if (usedRequestId) {
+          // Used once: a second checkout with the same approval is refused.
+          const used = await tx.approvalRequest.updateMany({
+            where: { id: usedRequestId, status: 'APPROVED' },
+            data: { status: 'USED', usedAt: new Date() },
+          });
+          if (used.count !== 1) {
+            throw new ConflictException('This approval was already used');
+          }
+        }
+        if (!locked) {
+          for (const d of dto.itemDiscounts ?? []) {
+            await tx.orderItem.update({
+              where: { id: d.orderItemId },
+              data: { discountAmount: round2(d.amount) },
+            });
+          }
+        }
 
         if (!settlement.fullyPaid) {
           await tx.order.update({
@@ -2697,6 +3176,13 @@ export class OrdersService {
         balanceAfter: settlement.balanceAfter,
         changeDue: settlement.changeDue,
         methods: settlement.payments.map((p) => `${p.method}:${p.amount}`),
+        ...(discountApprovedById
+          ? {
+              discountApprovedById,
+              discountAmount: bill.discountAmount,
+              discountReason: dto.discountReason ?? null,
+            }
+          : {}),
       },
     });
 
@@ -2745,7 +3231,10 @@ export class OrdersService {
       include: { payments: true, table: true },
     });
     const amountPaid = round2(
-      updated.payments.reduce((sum, p) => sum + Number(p.amount), 0),
+      updated.payments.reduce((sum, p) => sum + Number(p.amount), 0) -
+        (updated.status === 'PAID'
+          ? 0
+          : await this.refundedWhileOpen(this.prisma, orderId)),
     );
     const total = Number(updated.totalAmount);
     return {
@@ -3061,18 +3550,36 @@ export class OrdersService {
     clientRequestId?: string,
     /** Gateway reservation being finalized: excluded from the hold total and linked atomically below. */
     excludeReservationId?: string,
+    /** Who approved a refund above the refund limit (see authorizeRefund). */
+    approvedById?: string | null,
   ) {
     // The REST route validates this with a schema, but other callers (the MCP tools) reach this method directly:
     // a zero or negative "refund" would be stored as a ledger entry and raise what can still be refunded.
     if (!Number.isFinite(dto.amount) || dto.amount <= 0) {
       throw new BadRequestException('A refund must be more than zero');
     }
+    // RestroFlow: every refund records why it was given.
+    if (!dto.reason?.trim()) {
+      throw new BadRequestException('A reason is required for a refund');
+    }
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
     });
     if (!order) throw new NotFoundException('Order not found');
-    if (order.status !== 'PAID') {
-      throw new BadRequestException('Only a paid order can be refunded');
+    // RestroFlow: a part-paid bill (still OPEN, with money received) can be
+    // refunded too, up to the money actually received; see beforeSettlement.
+    if (order.status !== 'PAID' && order.status !== 'OPEN') {
+      throw new BadRequestException(
+        'Only a paid or part-paid bill can be refunded',
+      );
+    }
+    if (order.voidedAt) {
+      throw new BadRequestException('This bill has been voided');
+    }
+    if (order.status === 'OPEN' && dto.method === 'GIFT_CARD') {
+      throw new BadRequestException(
+        'Money received on a bill that is still open is refunded by cash, card, UPI or store credit, not to a gift card',
+      );
     }
     // There is no wallet to credit on a walk-in bill. Refusing here is
     // essential: otherwise the Refund row is created, the refundable balance
@@ -3093,11 +3600,34 @@ export class OrdersService {
       // refundable. Without this, two simultaneous refund requests could
       // both read the same pre-refund `refundable` amount and together
       // refund more than the order was ever paid for.
-      await tx.order.update({
+      const locked = await tx.order.update({
         where: { id: orderId },
         data: { updatedAt: new Date() },
+        select: { status: true, voidedAt: true },
       });
-      const refunds = await tx.refund.findMany({ where: { orderId } });
+      // Re-checked under the lock: a checkout may have settled the bill, or a
+      // cancel/void finished it, since the first read.
+      if (locked.voidedAt) {
+        throw new BadRequestException('This bill has been voided');
+      }
+      if (locked.status !== 'PAID' && locked.status !== 'OPEN') {
+        throw new BadRequestException(
+          'Only a paid or part-paid bill can be refunded',
+        );
+      }
+      const openBill = locked.status === 'OPEN';
+      if (openBill && dto.method === 'GIFT_CARD') {
+        throw new BadRequestException(
+          'Money received on a bill that is still open is refunded by cash, card, UPI or store credit, not to a gift card',
+        );
+      }
+      const allRefunds = await tx.refund.findMany({ where: { orderId } });
+      // Refunds made while the bill was open returned money that was then
+      // collected again at settlement, so a settled bill's refund cap and
+      // loyalty reversal count only the refunds made after it was settled.
+      const refunds = openBill
+        ? allRefunds
+        : allRefunds.filter((r) => !r.beforeSettlement);
       const alreadyRefunded = round2(
         refunds.reduce((sum, r) => sum + Number(r.amount), 0),
       );
@@ -3129,10 +3659,30 @@ export class OrdersService {
       const moneyPaid = round2(
         Number(order.totalAmount) - Number(order.loyaltyDiscountAmount),
       );
-      const refundable = round2(moneyPaid - alreadyRefunded - held);
+      // An open bill: only the money actually received so far, less what was
+      // already given back, can be refunded. The rest of the bill was never
+      // paid and stays on the balance due.
+      const received = openBill
+        ? round2(
+            (
+              await tx.payment.findMany({
+                where: { orderId },
+                select: { amount: true },
+              })
+            ).reduce((sum, p) => sum + Number(p.amount), 0),
+          )
+        : moneyPaid;
+      const refundable = round2(received - alreadyRefunded - held);
+      if (openBill && refundable <= 0) {
+        throw new BadRequestException(
+          'No money has been received on this bill yet, so there is nothing to refund',
+        );
+      }
       if (dto.amount > refundable) {
         throw new BadRequestException(
-          `Cannot refund ${dto.amount} — only ${refundable} can be refunded in money on this order (loyalty points are returned as points)`,
+          openBill
+            ? `Cannot refund ${dto.amount} — only ${refundable} has been received on this open bill`
+            : `Cannot refund ${dto.amount} — only ${refundable} can be refunded in money on this order (loyalty points are returned as points)`,
         );
       }
 
@@ -3140,9 +3690,11 @@ export class OrdersService {
         data: {
           orderId,
           amount: dto.amount,
-          reason: dto.reason,
+          reason: dto.reason.trim(),
           method: dto.method,
           createdById: userId,
+          approvedById: approvedById ?? null,
+          beforeSettlement: openBill,
           ...(clientRequestId ? { clientRequestId } : {}),
         },
       });
@@ -3171,18 +3723,23 @@ export class OrdersService {
           priorGiftCardRefunded,
         });
       }
-      await this.verifactu.recordRefund(tx, orderId, created.id, dto.amount);
-      await this.reverseRefundPoints(tx, {
-        branchId,
-        orderId,
-        customerId: order.customerId,
-        refundId: created.id,
-        refundAmount: dto.amount,
-        totalAmount: Number(order.totalAmount),
-        moneyPaid,
-        alreadyRefunded,
-        pointsRedeemed: order.loyaltyPointsRedeemed,
-      });
+      // An open bill has no issued invoice and has earned no points yet, so
+      // there is no fiscal credit note or loyalty reversal to record for it.
+      if (!openBill) {
+        await this.verifactu.recordRefund(tx, orderId, created.id, dto.amount);
+      }
+      if (!openBill)
+        await this.reverseRefundPoints(tx, {
+          branchId,
+          orderId,
+          customerId: order.customerId,
+          refundId: created.id,
+          refundAmount: dto.amount,
+          totalAmount: Number(order.totalAmount),
+          moneyPaid,
+          alreadyRefunded,
+          pointsRedeemed: order.loyaltyPointsRedeemed,
+        });
 
       // Money-only refunds never touch stock. Stock comes back only for the
       // units the staff member says were physically returned, capped at what
@@ -3285,10 +3842,138 @@ export class OrdersService {
         amount: dto.amount,
         method: dto.method,
         reason: dto.reason,
+        ...(refund.beforeSettlement ? { beforeSettlement: true } : {}),
+        ...(approvedById ? { approvedById } : {}),
       },
     });
 
     return refund;
+  }
+
+  /**
+   * RestroFlow approval limit for refunds: a refund larger than the
+   * restaurant's refund limit needs refunds.approve: held by the person
+   * refunding (Owner, Manager), or given on the spot by another approver's
+   * PIN or password. Nobody approves their own request.
+   */
+  async authorizeRefund(
+    actor: Pick<SessionUser, 'id' | 'restaurantId' | 'permissions'>,
+    branchId: string,
+    dto: Pick<RefundDto, 'amount' | 'approval'>,
+  ) {
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { restaurant: { select: { refundApprovalLimit: true } } },
+    });
+    if (!branch) throw new NotFoundException('Branch not found');
+    const limit = Number(branch.restaurant.refundApprovalLimit);
+    if (dto.amount <= limit) return { approvedById: null };
+    // Holders of refunds.approve (Owner, Manager) refund directly (Harsh,
+    // 2026-12-17); anyone else needs another person's approval, never their own.
+    return this.approvals.authorize(
+      actor,
+      'refunds.approve',
+      dto.approval,
+      `A refund above ${limit}`,
+    );
+  }
+
+  /**
+   * RestroFlow: a finished bill is voided, never deleted. Only a cancelled
+   * bill, or a paid bill whose money has been fully refunded (each refund is
+   * its own record), can be voided. The bill, its items, payments and refunds
+   * all stay; the void is recorded with who, when and why, and voided bills
+   * drop out of sales figures and appear in the voided-bills report.
+   */
+  async voidOrder(
+    branchId: string,
+    orderId: string,
+    userId: string,
+    reasonInput: string,
+  ) {
+    const reason = reasonInput?.trim();
+    if (!reason || reason.length < 3) {
+      throw new BadRequestException('A reason is required to void a bill');
+    }
+    const snapshot = await this.prisma.$transaction(async (tx) => {
+      // Same row lock as checkout and refund, so a payment or refund cannot
+      // land while the void is being decided.
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM orders WHERE id = ${orderId} AND "branchId" = ${branchId} FOR UPDATE
+      `;
+      if (!locked.length) throw new NotFoundException('Order not found');
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        include: { payments: true, refunds: true },
+      });
+      if (order.voidedAt) {
+        throw new ConflictException('This bill is already voided');
+      }
+      if (order.status !== 'PAID' && order.status !== 'CANCELLED') {
+        throw new BadRequestException(
+          'Only a finished bill can be voided. Cancel an open order, or settle and refund it, first.',
+        );
+      }
+      const paid = round2(
+        order.payments.reduce((sum, p) => sum + Number(p.amount), 0),
+      );
+      const refunded = round2(
+        order.refunds.reduce((sum, r) => sum + Number(r.amount), 0),
+      );
+      const held = round2(paid - refunded);
+      if (held > 0) {
+        throw new ConflictException(
+          `This bill still holds ${held} in payments. Refund it first (each refund is recorded), then void the bill.`,
+        );
+      }
+      const pendingGateway = await tx.gatewayPayment.count({
+        where: { orderId, status: { in: ['CREATED', 'NEEDS_REVIEW'] } },
+      });
+      const pendingGatewayRefunds = await tx.gatewayRefund.count({
+        where: {
+          orderId,
+          refundId: null,
+          status: { in: ['PENDING', 'SUCCEEDED', 'NEEDS_REVIEW'] },
+        },
+      });
+      if (pendingGateway > 0 || pendingGatewayRefunds > 0) {
+        throw new ConflictException(
+          'A card payment or refund for this bill is still being processed. Wait for it to finish, then void the bill.',
+        );
+      }
+      await tx.order.update({
+        where: { id: orderId },
+        data: { voidedAt: new Date(), voidReason: reason, voidedById: userId },
+      });
+      return { order, paid, refunded };
+    });
+    await this.audit.record({
+      userId,
+      action: 'order.voided',
+      entity: 'Order',
+      entityId: orderId,
+      metadata: {
+        orderNumber: snapshot.order.orderNumber,
+        status: snapshot.order.status,
+        type: snapshot.order.type,
+        totalAmount: snapshot.order.totalAmount.toString(),
+        paid: snapshot.paid,
+        refunded: snapshot.refunded,
+        reason,
+      },
+    });
+    this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
+    return this.prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        voidedAt: true,
+        voidReason: true,
+        voidedById: true,
+      },
+    });
   }
 
   async mergeOrders(
@@ -3486,6 +4171,13 @@ export class OrdersService {
           serviceChargePercentSnapshot: order.serviceChargePercentSnapshot,
           serviceChargeFlatSnapshot: order.serviceChargeFlatSnapshot,
           totalAmount: 0,
+          gstInvoiceType: order.gstInvoiceType,
+          supplierGstin: order.supplierGstin,
+          supplierStateCode: order.supplierStateCode,
+          placeOfSupplyStateCode: order.placeOfSupplyStateCode,
+          gstSupplyType: order.gstSupplyType,
+          customerGstin: order.customerGstin,
+          customerGstName: order.customerGstName,
         },
       });
 
@@ -3512,6 +4204,8 @@ export class OrdersService {
             nameSnapshot: item.nameSnapshot,
             unitPriceSnapshot: item.unitPriceSnapshot,
             taxRateSnapshot: item.taxRateSnapshot,
+            hsnSacSnapshot: item.hsnSacSnapshot,
+            gstTreatmentSnapshot: item.gstTreatmentSnapshot,
             recipeVersion: item.recipeVersion,
             weightGrams: item.weightGrams,
             weightPricePerKgSnapshot: item.weightPricePerKgSnapshot,
@@ -3857,6 +4551,8 @@ export class OrdersService {
         // names are printed under the item, so they are not double-counted.
         price: unitPriceInclusive,
         taxRatePercent,
+        hsnSacCode: menuItem.hsnSacCode ?? null,
+        gstTreatment: menuItem.gstTreatment ?? 'TAXABLE',
         // Active recipe version for this item's stock ingredient, looked up
         // once per order (batched); null when there is none.
         recipeVersion: menuItem.stockIngredientId
@@ -4258,6 +4954,7 @@ export class OrdersService {
           select: {
             id: true,
             orderNumber: true,
+            createdById: true,
             table: { select: { assignedWaiterId: true, number: true } },
           },
         },
@@ -4312,6 +5009,53 @@ export class OrdersService {
           data: { status: target },
         });
       }
+      // RestroFlow: deduct linked recipe ingredients once when all active kitchen
+      // tickets for the order are served. deductForOrder is idempotent per orderId
+      // (guarded by CONSUMPTION movements), so checkout will never deduct twice.
+      if (target === 'SERVED') {
+        const remaining = await tx.kot.count({
+          where: {
+            orderId: kot.order.id,
+            status: { notIn: ['SERVED', 'CANCELLED', 'REJECTED'] },
+          },
+        });
+        if (remaining === 0) {
+          const orderLines = await tx.orderItem.findMany({
+            where: { orderId: kot.order.id },
+            select: {
+              menuItemId: true,
+              quantity: true,
+              weightGrams: true,
+              comboComponents: {
+                select: {
+                  componentItemId: true,
+                  quantity: true,
+                  expandedComponents: true,
+                },
+              },
+            },
+          });
+          await this.inventory.deductForOrder(
+            tx,
+            branchId,
+            userId ?? kot.order.createdById,
+            kot.order.id,
+            orderLines.map((l) => ({
+              menuItemId: l.menuItemId,
+              quantity: l.quantity,
+              weightGrams: l.weightGrams,
+              comboSelections: l.comboComponents.map((c) => ({
+                componentItemId: c.componentItemId,
+                quantity: c.quantity,
+                expandedComponents: (c.expandedComponents ?? undefined) as
+                  | { menuItemId: string; quantity: number }[]
+                  | undefined,
+              })),
+            })),
+            'Order served',
+          );
+        }
+      }
       return tx.kot.findUniqueOrThrow({ where: { id: kotId } });
     });
 
@@ -4336,7 +5080,11 @@ export class OrdersService {
     // KOT's order carries a table only for dine-in; takeaway/delivery orders
     // have no table and therefore no assigned waiter to notify, which is
     // exactly the "skip silently if not set" case.
-    const assignedWaiterId = kot.order.table?.assignedWaiterId;
+    // RestroFlow: with no waiter assigned to the table (or no table, as on
+    // takeaway), the person who took the order is told instead.
+    const assignedWaiterId =
+      kot.order.table?.assignedWaiterId ??
+      (kot.order.createdById !== userId ? kot.order.createdById : null);
     if (target === 'READY' && assignedWaiterId) {
       try {
         await this.notifications.notifyUser(assignedWaiterId, branchId, {

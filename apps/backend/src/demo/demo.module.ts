@@ -11,6 +11,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Request, Response } from 'express';
+import { extractSessionToken } from '../auth/session-cookie';
 
 export const isDemo = () => process.env.DEMO_MODE === 'true';
 
@@ -36,9 +37,7 @@ export class DemoGuardMiddleware implements NestMiddleware {
   constructor(private readonly jwt: JwtService) {}
   use(req: Request, res: Response, next: NextFunction) {
     if (!isDemo()) return next();
-    const raw = /(?:^|;\s*)nodedr_session=([^;]+)/.exec(
-      req.headers.cookie ?? '',
-    )?.[1];
+    const raw = extractSessionToken(req);
     if (!raw) return next();
     let demo = false;
     try {

@@ -32,34 +32,9 @@ RUN pnpm --filter @nodedr-restaurant/types build
 RUN pnpm --filter @nodedr-restaurant/backend exec prisma generate
 RUN pnpm --filter @nodedr-restaurant/backend build
 
-# Docker CLI (optional in-container "update & restart" against mounted
-# docker.sock — see src/system/update.service.ts). Pulled from the official
-# docker:cli image rather than Alpine's community docker-cli package so the
-# binary is guaranteed present/current across both amd64 and arm64 builds.
-FROM docker:cli AS dockercli
-
-# Fetches the docker-compose CLI plugin binary in its own throwaway stage —
-# deliberately NOT via `apk add curl` in the runtime stage itself. Alpine's
-# package resolver can pull in a newer transitive openssl than the one
-# already pinned there, and the Prisma query engine binary (downloaded at
-# `prisma generate` time in the builder stage, matched to a specific
-# musl/openssl ABI) then fails at startup with "could not locate the Query
-# Engine for runtime linux-musl..." — verified by hitting exactly this
-# after first trying `apk add ... curl` inline below. Isolating the fetch
-# here keeps the runtime stage's apk install byte-for-byte what it was
-# before self-update existed.
-FROM alpine:3.20 AS compose-fetch
-ARG TARGETARCH=amd64
-RUN apk add --no-cache curl \
-  && case "$TARGETARCH" in \
-       amd64) DARCH=x86_64 ;; \
-       arm64) DARCH=aarch64 ;; \
-       *) DARCH=$TARGETARCH ;; \
-     esac \
-  && curl -fsSL --retry 3 --retry-delay 2 \
-     "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-linux-${DARCH}" \
-     -o /docker-compose \
-  && chmod +x /docker-compose
+# RestroFlow: no Docker CLI or compose plugin in the runtime image. They only
+# served the upstream one-click updater (which needs the host's docker.sock,
+# i.e. root on the host) and RestroFlow does not ship that updater.
 
 # --- runtime: slim image, only what's needed to run ---
 # Keeps the SAME directory depth as the workspace (/repo/apps/backend, not a
@@ -78,10 +53,7 @@ FROM node:22-alpine3.22 AS runtime
 # module (apps/backend/src/backup/) — version-pinned to match the
 # postgres:16-alpine server in docker-compose.yml, since pg_dump's custom
 # format is not guaranteed compatible across major versions.
-RUN apk add --no-cache openssl eudev-libs libstdc++ postgresql16-client
-RUN mkdir -p /usr/local/lib/docker/cli-plugins
-COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=compose-fetch /docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
+RUN apk add --no-cache openssl eudev-libs libstdc++ postgresql16-client font-dejavu
 WORKDIR /repo
 ENV NODE_ENV=production
 ARG APP_VERSION=dev

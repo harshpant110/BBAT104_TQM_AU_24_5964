@@ -20,6 +20,9 @@ export const updateStaffSchema = z.object({
   branchIds: z.array(z.string()).optional(),
   password: z.string().min(8).optional(),
   departmentId: z.string().min(1).nullable().optional(),
+  // RestroFlow: personal discount limits; null clears (restaurant cap only).
+  discountLimitPercent: z.coerce.number().min(0).max(100).nullable().optional(),
+  discountLimitAmount: z.coerce.number().min(0).max(10_000_000).nullable().optional(),
 });
 export type UpdateStaffDto = z.infer<typeof updateStaffSchema>;
 

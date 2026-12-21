@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { buildCsp } from "./lib/csp";
+import { localOriginRedirectUrl } from "./lib/local-origin";
 
 // Generate a cryptographically secure random nonce per request. Next.js reads
 // the nonce from the REQUEST's Content-Security-Policy header during rendering.
@@ -13,6 +14,16 @@ function generateNonce(): string {
 }
 
 export function proxy(request: NextRequest) {
+  const redirectTarget = localOriginRedirectUrl(
+    request.headers.get("host"),
+    request.nextUrl.pathname,
+    request.nextUrl.search,
+    process.env.FRONTEND_ORIGIN,
+  );
+  if (redirectTarget) {
+    return NextResponse.redirect(redirectTarget, 307);
+  }
+
   const nonce = generateNonce();
   const csp = buildCsp({
     nonce,

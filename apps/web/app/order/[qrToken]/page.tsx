@@ -5,6 +5,7 @@ import { AllergenSummary } from "@/components/allergens/allergen-summary";
 import { BellRing, CheckCircle2, Leaf, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { PauseBadge } from "@/components/menu/pause-badge";
+import { MenuItemImage } from "@/components/menu/menu-item-image";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
 import { withReportedMenuPauses } from "@/lib/menu-pauses";
 import { RatingCard } from "@/components/order/rating-card";
@@ -29,6 +30,7 @@ interface PublicMenuItem {
   id: string;
   name: string;
   description: string | null;
+  imageUrl?: string | null;
   price: string;
   soldByWeight?: boolean;
   weightPricePerKg?: string | null;
@@ -79,6 +81,8 @@ interface PublicStatus {
     paged: boolean;
     items?: { id: string; nameSnapshot: string; quantity: number; status: string }[];
   } | null;
+  // The table's running bill; only for a phone that joined the table session.
+  bill?: { subtotal: number; discount: number; tax: number; serviceCharge: number; total: number; paid: number; due: number };
   openRequests: ("WAITER" | "BILL")[];
 }
 
@@ -584,11 +588,17 @@ export default function PublicMenuPage({
                     const quantity = quantityOfItem(item.id);
                     return (
                       <div key={item.id} className="flex items-start justify-between gap-4 py-3">
-                        <div className="flex items-start gap-2">
+                        <div className="flex min-w-0 items-start gap-3">
+                          <MenuItemImage
+                            src={item.imageUrl}
+                            alt={item.name}
+                            className="h-16 w-16 rounded-xl border border-border/60"
+                            iconClassName="h-5 w-5"
+                          />
                           <Leaf
                             className={`mt-1 h-3.5 w-3.5 shrink-0 ${item.isVeg ? "text-success" : "text-destructive"}`}
                           />
-                          <div>
+                          <div className="min-w-0">
                             <p className="text-sm font-medium text-foreground">{item.name}</p>
                             <PauseBadge label={pauseLabels.get(item.id)} />
                             <AllergenSummary information={item.allergenInformation} compact />
@@ -726,6 +736,32 @@ export default function PublicMenuPage({
                   </li>
                 ))}
               </ul>}
+              {status.bill && status.bill.total > 0 && (
+                <section className="mt-3 border-t border-border pt-3 text-sm" aria-label={t("order.bill.title")} data-testid="running-bill">
+                  <h3 className="font-medium text-foreground">{t("order.bill.title")}</h3>
+                  <dl className="mt-1 flex flex-col gap-1">
+                  {(
+                    [
+                      ["order.bill.subtotal", status.bill.subtotal],
+                      ["order.bill.discount", -status.bill.discount],
+                      ["order.serviceCharge", status.bill.serviceCharge],
+                      [data?.taxMode === "EXCLUSIVE" ? "order.bill.tax" : "order.bill.taxIncluded", status.bill.tax],
+                    ] as const
+                  )
+                    .filter(([, v]) => v !== 0)
+                    .map(([k, v]) => (
+                      <div key={k} className="flex justify-between text-muted-foreground"><dt>{t(k)}</dt><dd>{formatPrice(v)}</dd></div>
+                    ))}
+                  <div className="flex justify-between font-semibold text-foreground"><dt>{t("order.bill.total")}</dt><dd>{formatPrice(status.bill.total)}</dd></div>
+                  {status.bill.paid > 0 && (
+                    <>
+                      <div className="flex justify-between text-muted-foreground"><dt>{t("order.bill.paid")}</dt><dd>{formatPrice(status.bill.paid)}</dd></div>
+                      <div className="flex justify-between font-semibold text-foreground"><dt>{t("order.bill.due")}</dt><dd>{formatPrice(status.bill.due)}</dd></div>
+                    </>
+                  )}
+                  </dl>
+                </section>
+              )}
             </div>
           )}
           <div className="flex gap-3">

@@ -71,6 +71,7 @@ import {
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "@/components/ai-elements/markdown-renderer";
 import { useBranch } from "@/hooks/use-branch";
+import { fetchWithSession } from "@/lib/session-slot";
 import { useQueryClient } from "@tanstack/react-query";
 import { QuestionCard, type QuestionCardData } from "@/components/ui/question-card";
 import { ApprovalReviewDeck, type ProposalData } from "@/components/ui/approval-review-deck";
@@ -356,7 +357,7 @@ export default function AskAssistantPage() {
     setExecutingToolId(toolCallId);
 
     try {
-      const res = await fetch("/api/v1/ai/execute-action", {
+      const res = await fetchWithSession("/api/v1/ai/execute-action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -565,7 +566,7 @@ export default function AskAssistantPage() {
     const abortController = new AbortController();
     chatAbortRef.current = abortController;
 
-    fetch("/api/v1/ai/chat", {
+    fetchWithSession("/api/v1/ai/chat", {
       signal: abortController.signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -854,7 +855,7 @@ export default function AskAssistantPage() {
                   src="/ai-mascot.png"
                   width={80}
                   height={53}
-                  alt={translate("OrderRestro Chef Robot")}
+                  alt={translate("RestroFlow Chef Robot")}
                   className="w-full h-full object-contain pixelated"
                 />
               </div>
@@ -984,12 +985,12 @@ export default function AskAssistantPage() {
                             src="/ai-mascot.png"
                             width={32}
                             height={21}
-                            alt={translate("OrderRestro Assistant")}
+                            alt={translate("RestroFlow Assistant")}
                             className="h-8 w-8 object-contain pixelated shrink-0"
                           />
                           <div className="flex flex-col">
                             <span className="text-sm font-bold text-foreground leading-tight">
-                              {translate("OrderRestro Assistant")}
+                              {translate("RestroFlow Assistant")}
                             </span>
                             <span className="text-[11px] text-muted-foreground">
                               {translate("Kitchen & Operations Copilot")}
@@ -1072,7 +1073,7 @@ export default function AskAssistantPage() {
                                       {part.actionTitle || translate("Run {command}?", { command: (part.command) ?? "" })}
                                     </ItemTitle>
                                     <ItemDescription className="text-xs">
-                                      {part.actionDescription || translate("Pushes actions to OrderRestro kitchen & menu records.")}
+                                      {part.actionDescription || translate("Pushes actions to RestroFlow kitchen & menu records.")}
                                     </ItemDescription>
                                   </ItemContent>
                                   <ItemActions>

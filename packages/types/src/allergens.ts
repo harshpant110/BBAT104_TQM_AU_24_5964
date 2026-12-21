@@ -61,6 +61,17 @@ export const allergenReviewSchema = z.object({
   nextReviewAt: instant.nullable().default(null),
 });
 export type AllergenReviewDto = z.infer<typeof allergenReviewSchema>;
+export const allergenReviewOutcomeSchema = z.enum([
+  "REVIEWED",
+  "REVIEWED_VERIFICATION_REQUIRED",
+]);
+export type AllergenReviewOutcome = z.infer<typeof allergenReviewOutcomeSchema>;
+export const allergenReviewStatusSchema = z.enum([
+  "PENDING_REVIEW",
+  "REVIEWED",
+  "REVIEWED_VERIFICATION_REQUIRED",
+]);
+export type AllergenReviewStatus = z.infer<typeof allergenReviewStatusSchema>;
 export const allergenSubjectKindSchema = z.enum([
   "ingredient",
   "menu",
@@ -72,6 +83,10 @@ export type AllergenSubjectKind = z.infer<typeof allergenSubjectKindSchema>;
 export interface AllergenSummary {
   enabled: boolean;
   complete: boolean;
+  /** Every declaration in the composition has a current staff review; unlisted allergens may still be unknown. */
+  reviewed?: boolean;
+  /** DEMO ONLY: complete through synthetic-data coverage confirmation; unknown rows mean "not declared". */
+  demoCoverage?: boolean;
   results: { code: string; name: string; state: AllergenState }[];
   legacyWarnings: string[];
   capturedAt: string;
@@ -96,6 +111,8 @@ export function combineAllergenSummaries(
   return {
     enabled: true,
     complete,
+    reviewed: summaries.every((s) => s?.enabled && s.reviewed),
+    demoCoverage: summaries.every((s) => s?.enabled && s.demoCoverage),
     capturedAt: known.map((s) => s.capturedAt).sort()[0],
     validUntil: known.flatMap(s => s.validUntil ? [s.validUntil] : []).sort()[0] ?? null,
     includesAlternatives: known.some((s) => s.includesAlternatives),

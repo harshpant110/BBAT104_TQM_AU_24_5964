@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -32,6 +33,12 @@ import { BranchAccessService } from '../../common/services/branch-access.service
 import { TableLifecycleService } from './table-lifecycle.service';
 import { TableSessionsService } from './table-sessions.service';
 import { TablesService } from './tables.service';
+import { waiterScope } from './waiter-scope';
+import { TableWaitersService } from './table-waiters.service';
+
+const assignWaiterSchema = z.object({
+  waiterId: z.string().min(1).nullable(),
+});
 
 @ApiTags('tables')
 @Controller('v1/tables')
@@ -41,6 +48,7 @@ export class TablesController {
     private readonly lifecycle: TableLifecycleService,
     private readonly tablesService: TablesService,
     private readonly branchAccess: BranchAccessService,
+    private readonly waiters: TableWaitersService,
   ) {}
 
   @Auth('tables.view')
@@ -50,7 +58,7 @@ export class TablesController {
     @Query('branchId') branchId: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.tablesService.listOpenRequests(branchId);
+    return this.tablesService.listOpenRequests(branchId, waiterScope(user));
   }
 
   @Auth('tables.view', 'orders.edit')
@@ -61,7 +69,18 @@ export class TablesController {
     @Param('id') id: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.tablesService.resolveRequest(branchId, id);
+    return this.tablesService.resolveRequest(branchId, id, waiterScope(user));
+  }
+
+  // RestroFlow: who may be given a table (staff on this branch who take orders).
+  @Auth('tables.manage')
+  @Get('waiters')
+  async waiterCandidates(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.waiters.candidates(branchId);
   }
 
   @Auth('tables.view')
@@ -196,7 +215,7 @@ export class TablesController {
     @Query('branchId') branchId: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.lifecycle.overview(branchId);
+    return this.lifecycle.overview(branchId, waiterScope(user));
   }
 
   @Auth('table.session')
@@ -299,6 +318,20 @@ export class TablesController {
     return this.tablesService.updateTable(branchId, id, body as never);
   }
 
+  // RestroFlow: assign (or clear, with null) the waiter who looks after a table.
+  @Auth('tables.manage')
+  @Patch(':id/waiter')
+  async assignWaiter(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(assignWaiterSchema))
+    body: { waiterId: string | null },
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.waiters.assign(branchId, id, body.waiterId, user.id);
+  }
+
   @Auth('tables.view', 'orders.edit')
   @Patch(':id/status')
   async updateStatus(
@@ -308,6 +341,17 @@ export class TablesController {
     @Body() body: { status: never; assignedWaiterId?: string },
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    // RestroFlow waiter isolation: a table's waiter decides whose orders that
+    // waiter can see, so only someone who manages tables may assign one. A
+    // waiter can still change the table's status.
+    if (
+      body.assignedWaiterId !== undefined &&
+      !permissionSatisfied(user.permissions, 'tables.manage')
+    ) {
+      throw new ForbiddenException(
+        'Only a manager can assign a waiter to a table',
+      );
+    }
     return this.tablesService.updateTableStatus(
       branchId,
       id,

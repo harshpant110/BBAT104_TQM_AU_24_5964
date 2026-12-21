@@ -456,3 +456,72 @@ describe('test slip', () => {
     expect(text).toContain('áéíóú ñ ü ¿? ¡! € £');
   });
 });
+
+describe('EXCLUSIVE GST thermal receipt', () => {
+  it('prints pre-tax subtotal, CGST/SGST and total without incl. wording', () => {
+    const job = buildReceiptEscPosJob({
+      restaurantName: 'The Saffron Table',
+      currency: 'INR',
+      locale: 'en-IN',
+      branch: {
+        name: 'Main Branch',
+        address: null,
+        phone: null,
+        gstNumber: '05ABCDE1234F1Z6',
+        taxRegime: 'INDIA_GST',
+        taxMode: 'EXCLUSIVE',
+        taxLabel: null,
+        taxId: '05ABCDE1234F1Z6',
+      },
+      order: {
+        orderNumber: 'GST-T1',
+        createdAt: new Date('2026-12-21T10:00:00Z'),
+        type: 'TAKEAWAY',
+        table: null,
+        customer: null,
+        subtotal: 724.5,
+        discountAmount: 0,
+        taxAmount: 34.5,
+        tipAmount: 0,
+        loyaltyPointsRedeemed: 0,
+        loyaltyDiscountAmount: 0,
+        totalAmount: 724.5,
+        gst: {
+          invoiceType: 'TAX_INVOICE',
+          registrationStatus: 'REGISTERED',
+          supplierGstin: '05ABCDE1234F1Z6',
+          supplierStateCode: '05',
+          placeOfSupplyStateCode: '05',
+          supplyType: 'INTRA_STATE',
+          customerGstin: null,
+          customerGstName: null,
+          legalName: 'The Saffron Table',
+          tradeName: null,
+        },
+        items: [
+          {
+            nameSnapshot: 'Paneer Butter Masala',
+            quantity: 1,
+            unitPriceSnapshot: 724.5,
+            lineTotal: 724.5,
+            taxRateSnapshot: 5,
+            hsnSacSnapshot: '996331',
+            gstTreatmentSnapshot: 'TAXABLE',
+            modifiers: [],
+          },
+        ],
+        payments: [{ method: 'CASH', amount: 724.5 }],
+      },
+      profile: resolveProfile({ paperWidthMm: 80 }),
+      timeZone: 'UTC',
+    });
+    const { text } = readJob(job.buffer);
+    expect(text).toContain('690.00');
+    expect(text).toContain('CGST @ 2.5%');
+    expect(text).toContain('SGST @ 2.5%');
+    expect(text).toContain('17.25');
+    expect(text).toContain('724.50');
+    expect(text).not.toContain('incl.');
+    expect(text).not.toContain('included');
+  });
+});

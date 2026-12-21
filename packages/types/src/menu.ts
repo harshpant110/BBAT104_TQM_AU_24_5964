@@ -47,6 +47,9 @@ export const menuItemSchema = z.object({
   soldByWeight: z.boolean().default(false),
   weightPricePerKg: z.coerce.number().positive().nullable().optional(),
   taxRatePercent: z.coerce.number().min(0).max(100).default(0),
+  // RestroFlow GST: HSN (goods) or SAC (services) code and how GST applies to this item.
+  hsnSacCode: z.string().trim().regex(/^\d{4,8}$/, "HSN/SAC codes have 4 to 8 digits").nullable().optional(),
+  gstTreatment: z.enum(["TAXABLE", "EXEMPT", "NIL_RATED", "NON_GST"]).optional(),
   costPrice: z.coerce.number().nonnegative().optional(),
   prepTimeMinutes: z.number().int().nonnegative().optional(),
   calories: z.number().int().nonnegative().optional(),

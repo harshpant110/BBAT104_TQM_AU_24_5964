@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type {
+  AllergenReviewOutcome,
+  AllergenReviewStatus,
   AllergenSourceDto,
   AllergenSummary,
   AllergenState,
@@ -17,6 +19,9 @@ export interface EvidenceReview {
   revisionId: string;
   fingerprint: string;
   coverageConfirmed: boolean;
+  outcome?: AllergenReviewOutcome;
+  /** DEMO ONLY: unknown results of this declaration are confirmed "not declared" for synthetic data. */
+  demoCoverage?: boolean;
   reviewedAt: string;
   nextReviewAt: string | null;
 }
@@ -49,6 +54,7 @@ export interface AllergenResolution {
   reasons: string[];
   review: EvidenceReview | null;
   reviewHeads: string[];
+  reviewStatus: AllergenReviewStatus;
 }
 
 // Object key order and database row order must not invalidate a review.
@@ -73,6 +79,12 @@ export function revisionHeads<T extends { id: string; parentIds: string[] }>(
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** Legacy tags match a catalog code or name, ignoring case and a plural "s" ("Egg" = "Eggs"). */
+function sameAllergen(value: string, a: { code: string; name: string }) {
+  const norm = (v: string) => v.trim().toLowerCase().replace(/s$/, '');
+  return norm(value) === norm(a.code) || norm(value) === norm(a.name);
+}
+
 /** One request-local resolver; no queries during recursive traversal. */
 export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
   const memo = new Map<string, AllergenResolution>();
@@ -80,6 +92,8 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
     summary: {
       enabled: graph.enabled,
       complete: false,
+      reviewed: false,
+      demoCoverage: false,
       results: graph.catalog.map((a) => ({ ...a, state: 'UNKNOWN' })),
       legacyWarnings: [],
       capturedAt: now.toISOString(),
@@ -90,6 +104,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
     reasons: [`${key}: ${reason}`],
     review: null,
     reviewHeads: [],
+    reviewStatus: 'PENDING_REVIEW',
   });
   function visit(key: string, path: Set<string>): AllergenResolution {
     if (path.has(key)) return fallback(key, 'Composition cycle');
@@ -171,12 +186,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
     ].sort();
     if (
       node.legacy.some(
-        (value) =>
-          !graph.catalog.some(
-            (a) =>
-              a.code.toLowerCase() === value.toLowerCase() ||
-              a.name.toLowerCase() === value.toLowerCase(),
-          ),
+        (value) => !graph.catalog.some((a) => sameAllergen(value, a)),
       )
     )
       add('Unmapped legacy allergen warning');
@@ -197,6 +207,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
       add('Whole-product declaration contradicts a component warning');
     }
     if (
+      !review?.demoCoverage &&
       sources.some((s) =>
         graph.catalog.some(
           (a) => !s.results[a.code] || s.results[a.code] === 'UNKNOWN',
@@ -218,9 +229,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
         (c) =>
           c.summary.results.find((r) => r.code === a.code)?.state ?? 'UNKNOWN',
       );
-      const legacyPresent = node.legacy.some((v) =>
-        [a.code.toLowerCase(), a.name.toLowerCase()].includes(v.toLowerCase()),
-      );
+      const legacyPresent = node.legacy.some((v) => sameAllergen(v, a));
       const all = [...warnings, ...childStates];
       const state: AllergenState =
         legacyPresent || all.includes('PRESENT')
@@ -235,13 +244,30 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
               : 'UNKNOWN';
       return { ...a, state };
     });
+    // DEMO ONLY: unknowns stay UNKNOWN; demo coverage on this item and every component lets it count as complete.
+    const demoCoverage =
+      !!review?.demoCoverage && children.every((c) => c.summary.demoCoverage);
+    const complete =
+      reasons.length === 0 &&
+      results.length > 0 &&
+      results.every((r) => r.state !== 'UNKNOWN' || demoCoverage);
+    const reviewStatus: AllergenReviewStatus = !review
+      ? 'PENDING_REVIEW'
+      : complete && review.outcome !== 'REVIEWED_VERIFICATION_REQUIRED'
+        ? 'REVIEWED'
+        : 'REVIEWED_VERIFICATION_REQUIRED';
+    // A current, unexpired review here and on every component; says nothing about absent allergens.
+    const reviewed =
+      graph.enabled &&
+      !!review &&
+      !expired(review.nextReviewAt) &&
+      children.every((c) => c.summary.reviewed);
     const result: AllergenResolution = {
       summary: {
         enabled: graph.enabled,
-        complete:
-          reasons.length === 0 &&
-          results.length > 0 &&
-          results.every((r) => r.state !== 'UNKNOWN'),
+        complete,
+        reviewed,
+        demoCoverage,
         results,
         legacyWarnings: [
           ...new Set([
@@ -268,6 +294,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
       reasons: [...new Set(reasons)],
       review,
       reviewHeads: currentReviews.map((r) => r.id),
+      reviewStatus,
     };
     // Cycles are path-dependent. Do not cache an incomplete cycle traversal.
     if (!reasons.some((r) => r.includes('Composition cycle')))
@@ -282,4 +309,39 @@ export function resolveAllergens(
   now = new Date(),
 ) {
   return createAllergenResolver(graph, now)(key);
+}
+
+/** Server-authoritative outcome recorded when a reviewer signs off the current version. */
+export function previewReviewOutcome(
+  graph: AllergenGraph,
+  key: string,
+  now = new Date(),
+  nextReviewAt: string | null = null,
+  demoCoverage = false,
+): AllergenReviewOutcome {
+  const node = graph.nodes[key];
+  if (!node || !graph.enabled) return 'REVIEWED_VERIFICATION_REQUIRED';
+  const current = createAllergenResolver(graph, now)(key);
+  if (current.heads.length !== 1) return 'REVIEWED_VERIFICATION_REQUIRED';
+  const candidate: EvidenceReview = {
+    id: '__candidate__',
+    parentIds: current.reviewHeads,
+    revisionId: current.heads[0],
+    fingerprint: current.fingerprint,
+    coverageConfirmed: true,
+    outcome: 'REVIEWED',
+    demoCoverage,
+    reviewedAt: now.toISOString(),
+    nextReviewAt,
+  };
+  const simulated: AllergenGraph = {
+    ...graph,
+    nodes: {
+      ...graph.nodes,
+      [key]: { ...node, reviews: [...node.reviews, candidate] },
+    },
+  };
+  return createAllergenResolver(simulated, now)(key).summary.complete
+    ? 'REVIEWED'
+    : 'REVIEWED_VERIFICATION_REQUIRED';
 }

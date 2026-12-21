@@ -3,6 +3,8 @@
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { Download, Lock } from "lucide-react";
+import { downloadWithSession } from "@/lib/session-slot";
+import { toast } from "@/lib/toast";
 import { useState } from "react";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { SettingsTabs } from "@/components/settings/settings-tabs";
@@ -85,13 +87,14 @@ export default function AuditLogPage() {
           {canExport && (
             <div className="flex flex-wrap gap-2">
               {(["xlsx", "pdf", "csv"] as const).map((f) => (
-                <a
+                <button
                   key={f}
-                  href={`/api/v1/audit-logs/export?${exportQs.toString()}${exportQs.size ? "&" : ""}format=${f}`}
+                  type="button"
+                  onClick={() => void downloadWithSession(`/api/v1/audit-logs/export?${exportQs.toString()}${exportQs.size ? "&" : ""}format=${f}`, `audit-logs.${f}`).catch(() => toast.error(t("Could not download file")))}
                   className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-secondary"
                 >
                   <Download className="mr-2 h-4 w-4" /> {f === "xlsx" ? t("Excel") : f.toUpperCase()}
-                </a>
+                </button>
               ))}
             </div>
           )}

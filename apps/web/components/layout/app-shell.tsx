@@ -1,9 +1,13 @@
 "use client";
 
+import { EmergencyBanner } from "@/components/layout/emergency-banner";
+import { ChangePasswordDialog } from "@/components/layout/change-password-dialog";
 import { useI18n } from "@/lib/i18n/context";
 import type { SessionUser } from "@nodedr-restaurant/types";
 import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { formatTabTitle } from "@/lib/tab-title";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { EntityDialogHost } from "@/components/layout/entity-dialog-host";
 import { NotificationBell } from "@/components/notifications/notification-bell";
@@ -16,6 +20,7 @@ import { BranchSwitcher } from "./branch-switcher";
 import { LanguageSwitcher } from "./language-switcher";
 import { Logo } from "./logo";
 import { DemoBanner } from "@/components/demo/demo-banner";
+import { CustomThemeSync } from "@/components/theme/custom-theme-sync";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { SidebarNav } from "./sidebar-nav";
 import { UserMenu } from "./user-menu";
@@ -51,7 +56,7 @@ function RestaurantBrand() {
     <>
       <Logo />
       <span className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground">
-        {restaurant?.name ?? "OrderRestro"}
+        {restaurant?.name ?? "RestroFlow"}
       </span>
     </>
   );
@@ -80,10 +85,19 @@ export function AppShell({
   const toggle = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem("orderrestro.sidebar.collapsed", n ? "1" : "0"); } catch { /* storage blocked */ } return n; });
   const { branchId: shellBranch } = useBranch();
   const { data: shellDisplay } = useDisplaySettings(shellBranch);
+  const pathname = usePathname();
+
+  // Centralized tab title strictly from this tab's authenticated role and active route.
+  useEffect(() => {
+    document.title = formatTabTitle(pathname ?? "/", user?.roleName);
+  }, [pathname, user?.roleName]);
 
   return (
     <div className="flex h-dvh flex-col bg-background">
+      <CustomThemeSync user={user} />
       <DemoBanner />
+      <EmergencyBanner user={user} />
+      {user?.mustChangePassword && <ChangePasswordDialog open required onOpenChange={() => {}} />}
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:ring-2 focus:ring-ring"
@@ -153,7 +167,7 @@ export function AppShell({
               {collapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
             </button>
             {/* The restaurant's name stays in view whether the sidebar is open or collapsed. */}
-            <span className="truncate text-sm font-semibold text-foreground">{shellDisplay?.restaurant?.name ?? "OrderRestro"}</span>
+            <span className="truncate text-sm font-semibold text-foreground">{shellDisplay?.restaurant?.name ?? "RestroFlow"}</span>
           </div>
           <div className="flex items-center gap-1">
             <LanguageSwitcher compact />

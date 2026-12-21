@@ -17,6 +17,17 @@ export function BranchSwitcher() {
 
   if (branches.length === 0) return null;
 
+  // RestroFlow runs one restaurant location: show where you are, offer no switching.
+  // The menu only appears for an upgraded install that already held several branches.
+  if (branches.length === 1) {
+    return (
+      <div className="flex w-full items-center gap-2 rounded-xl border border-sidebar-border bg-sidebar px-3 py-2 text-sm">
+        <Store className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="flex-1 truncate font-medium text-sidebar-foreground">{branches[0].name}</span>
+      </div>
+    );
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex w-full items-center gap-2 rounded-xl border border-sidebar-border bg-sidebar px-3 py-2 text-left text-sm hover:bg-sidebar-accent/50">

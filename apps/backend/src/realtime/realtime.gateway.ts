@@ -1,4 +1,9 @@
-import { isRevoked } from '../auth/jwt.strategy';
+import { isIdleExpired, isRevoked } from '../auth/jwt.strategy';
+import {
+  extractCookieValue,
+  parseSessionSlot,
+  SESSION_SLOT_HEADER,
+} from '../auth/session-cookie';
 import { Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -26,7 +31,7 @@ import { PrismaService } from '../prisma/prisma.service';
 @Injectable()
 @WebSocketGateway({
   cors: {
-    origin: process.env.CORS_ORIGIN ?? 'http://localhost:1995',
+    origin: process.env.CORS_ORIGIN ?? 'http://127.0.0.1:1995',
     credentials: true,
   },
 })
@@ -59,13 +64,18 @@ export class RealtimeGateway
       const token = this.extractSessionCookie(client);
       if (!token) throw new Error('No session cookie');
 
-      const payload = this.jwt.verify<{ sub: string; ms?: number }>(token);
+      const payload = this.jwt.verify<{
+        sub: string;
+        ms?: number;
+        act?: number;
+      }>(token);
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
       });
       if (!user || !user.isActive) throw new Error('Session no longer valid');
       if (isRevoked(payload.ms, user.sessionsValidFrom))
         throw new Error('Session was revoked');
+      if (isIdleExpired(payload.act)) throw new Error('Session idle');
 
       const branchId = client.handshake.query.branchId;
       if (typeof branchId !== 'string' || !branchId) {
@@ -118,16 +128,22 @@ export class RealtimeGateway
   }
 
   private extractSessionCookie(client: Socket): string | null {
-    const raw = client.handshake.headers.cookie;
-    if (!raw) return null;
-    for (const part of raw.split(';')) {
-      const idx = part.indexOf('=');
-      if (idx === -1) continue;
-      const name = part.slice(0, idx).trim();
-      if (name === 'nodedr_session') {
-        return decodeURIComponent(part.slice(idx + 1).trim());
-      }
+    const authSlot = (
+      client.handshake.auth as Record<string, unknown> | undefined
+    )?.sessionSlot;
+    const headerSlot = client.handshake.headers?.[SESSION_SLOT_HEADER];
+    if (
+      authSlot !== undefined &&
+      headerSlot !== undefined &&
+      authSlot !== headerSlot
+    ) {
+      throw new Error('Conflicting session slot');
     }
-    return null;
+    const rawSlot = authSlot !== undefined ? authSlot : headerSlot;
+    const parsed = parseSessionSlot(rawSlot);
+    if (parsed.invalid) {
+      throw new Error('Invalid session slot');
+    }
+    return extractCookieValue(client.handshake.headers.cookie, parsed.cookieName);
   }
 }

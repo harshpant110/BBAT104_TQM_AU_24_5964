@@ -18,7 +18,7 @@ export function formatCurrency(
 const ROLE_LABELS = {
   OWNER: "Owner",
   ADMINISTRATOR: "Administrator",
-  RESTAURANT_MANAGER: "Restaurant manager",
+  RESTAURANT_MANAGER: "Manager",
   CASHIER: "Cashier",
   WAITER: "Waiter",
   KITCHEN_STAFF: "Kitchen staff",

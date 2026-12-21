@@ -1,7 +1,7 @@
 "use client";
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
-import { ChevronLeft, MonitorSmartphone, ShoppingCart } from "lucide-react";
+import { ChevronLeft, MonitorSmartphone, ShoppingBag, ShoppingCart, UtensilsCrossed } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { StatusNote, useNoteToast } from "@/components/ui/status-note";
@@ -23,7 +23,7 @@ import type { Customer } from "@/hooks/use-customers";
 import { useComboComponents } from "@/hooks/use-combos";
 import { useCourses, useMenuItems, type MenuItem } from "@/hooks/use-menu";
 import { phoneDigits } from "@/lib/phone";
-import { toInclusivePrice } from "@/lib/pricing-preview";
+import { exclusiveCartTotals, round2, toInclusivePrice } from "@/lib/pricing-preview";
 import { findItemByCode, pushKey, SCAN_MAX_GAP_MS, type ScanBuffer } from "@/lib/pos-scan";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
 import { withReportedPauses } from "@/lib/menu-pauses";
@@ -68,6 +68,7 @@ function PosPageInner() {
   const { data: settings } = useDisplaySettings(branchId);
   const pauseLabels = useMenuPauseLabels(allItems, settings?.restaurant.timezone);
   const taxMode = settings?.branch.taxMode ?? "INCLUSIVE";
+  const collectsGst = settings?.branch.collectsGst ?? true;
   const ticketMode = settings?.branch.ticketMode ?? "KDS";
   const { note, clear: clearNote, toast } = useNoteToast();
   const floorsQuery = useFloors(branchId);
@@ -82,27 +83,22 @@ function PosPageInner() {
   // (the mobile-only total previously was the only aria-live on this page).
   const [cartAnnouncement, setCartAnnouncement] = useState("");
   const [orderType, setOrderType] = useState<PosOrderType>(preselectedTableId ? "DINE_IN" : "TAKEAWAY");
-  // Last-used order type on this device, so a dine-in/delivery counter
-  // doesn't have to switch away from the Takeaway default on every ticket.
-  // Applied once on mount; a preselected table from the floor plan wins.
-  useEffect(() => {
-    if (preselectedTableId) return;
-    try {
-      const saved = localStorage.getItem("pos-order-type");
-      if (saved === "DINE_IN" || saved === "DELIVERY" || saved === "TAKEAWAY") {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore from device storage, not derived state
-        setOrderType(saved);
-      }
-    } catch {
-      return;
-    }
-  }, [preselectedTableId]);
+  // Step 1 (Select order type) is always shown for a fresh order unless a
+  // deep link (?tableId= or ?addToOrder=) already specified the target.
+  const [orderTypeChosen, setOrderTypeChosen] = useState<boolean>(
+    !!preselectedTableId || !!preselectedAddToOrderId,
+  );
   const handleOrderTypeChange = (next: PosOrderType) => {
     // A customer identified by one tab's phone must never carry over to a
     // bill of another type typed for a different person.
     setCartCustomer(null);
     setRemovedCustomerDigits(null);
     setOrderType(next);
+    setOrderTypeChosen(true);
+    if (next === "TAKEAWAY") {
+      // Save any unsent dine-in draft before skipping straight to takeaway menu.
+      setTableId("");
+    }
     try {
       localStorage.setItem("pos-order-type", next);
     } catch {
@@ -112,6 +108,7 @@ function PosPageInner() {
   const [delivery, setDelivery] = useState<DeliveryDetails>({ customerName: "", address: "", pincode: "", phone: "" });
   const [takeaway, setTakeaway] = useState<TakeawayDetails>({ customerName: "", phone: "" });
   const [dineInPhone, setDineInPhone] = useState("");
+  const [guestCount, setGuestCount] = useState("");
   // Customer identified by the typed phone number at cart stage; attached
   // to the order at creation and handed to checkout already selected.
   const [cartCustomer, setCartCustomer] = useState<Customer | null>(null);
@@ -143,6 +140,7 @@ function PosPageInner() {
     setCartCustomer(null);
     setRemovedCustomerDigits(null);
     setDineInPhone("");
+    setGuestCount("");
     setTableIdRaw(next);
   };
   const [selectedBillId, setSelectedBillId] = useState<string | null>(null);
@@ -168,6 +166,7 @@ function PosPageInner() {
     setSeenPreselected(preselectedTableId);
     if (preselectedTableId && !activeOrder) {
       setOrderType("DINE_IN");
+      setOrderTypeChosen(true);
       setTableId(preselectedTableId);
     }
   }
@@ -178,6 +177,10 @@ function PosPageInner() {
   // Mirror the cart to the customer-facing display (/customer-display).
   useEffect(() => {
     if (activeOrder) return;
+    const displaySubtotal =
+      taxMode === "EXCLUSIVE"
+        ? exclusiveCartTotals(lines, collectsGst).total
+        : lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0);
     publishDisplay(
       lines.length === 0
         ? { kind: "idle" }
@@ -188,10 +191,10 @@ function PosPageInner() {
               quantity: l.quantity,
               total: l.unitPrice * l.quantity,
             })),
-            subtotal: lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0),
+            subtotal: displaySubtotal,
           },
     );
-  }, [lines, activeOrder]);
+  }, [lines, activeOrder, taxMode, collectsGst]);
 
   const createOrder = useCreateOrder(branchId);
   const addOrderItems = useAddOrderItems(branchId);
@@ -258,6 +261,7 @@ function PosPageInner() {
     setSeenAddToOrder(preselectedAddToOrderId);
     if (preselectedAddToOrderId) {
       setAddTargetId(preselectedAddToOrderId);
+      setOrderTypeChosen(true);
       setActiveOrder(null);
       setLines([]);
     }
@@ -289,6 +293,7 @@ function PosPageInner() {
     diner?: DinerAssignment,
     weighing?: Weighing,
     comboSelections?: ComboSelection[],
+    taxRatePercent?: number,
   ) => {
     const key = cartLineKey(menuItemId, modifierIds, portion, courseId, weightGrams, diner?.seatNumber, diner?.allergyNote, weighing?.grossWeightGrams, weighing?.tareWeightGrams, comboSelections);
     setLines((prev) => {
@@ -300,7 +305,7 @@ function PosPageInner() {
           return prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l));
         }
       }
-      return [...prev, { key, menuItemId, name, unitPrice, quantity: 1, modifierIds, modifierLabel, comboSelections, portion, courseId, courseName: courseId ? courseNameById.get(courseId) : undefined, weightGrams, seatNumber: diner?.seatNumber, allergyNote: diner?.allergyNote, grossWeightGrams: weighing?.grossWeightGrams, tareWeightGrams: weighing?.tareWeightGrams }];
+      return [...prev, { key, menuItemId, name, unitPrice, taxRatePercent, quantity: 1, modifierIds, modifierLabel, comboSelections, portion, courseId, courseName: courseId ? courseNameById.get(courseId) : undefined, weightGrams, seatNumber: diner?.seatNumber, allergyNote: diner?.allergyNote, grossWeightGrams: weighing?.grossWeightGrams, tareWeightGrams: weighing?.tareWeightGrams }];
     });
     setCartAnnouncement(translate("{name} added to cart", { name }));
   };
@@ -315,14 +320,21 @@ function PosPageInner() {
       setPickerItem(item);
       return;
     }
+    const rawPrice = Number(item.price);
+    const rate = Number(item.taxRatePercent ?? 0);
     addLine(
       item.id,
       item.name,
-      toInclusivePrice(Number(item.price), Number(item.taxRatePercent ?? 0), taxMode),
+      taxMode === "EXCLUSIVE" ? round2(rawPrice) : toInclusivePrice(rawPrice, rate, taxMode),
       [],
       "",
       undefined,
       item.defaultCourseId ?? undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      rate,
     );
   };
 
@@ -379,14 +391,13 @@ function PosPageInner() {
         ? Math.round(((Number(pickerItem.weightPricePerKg ?? 0) * weightGrams) / 1000) * 100) / 100
         : (portion?.customPrice ??
           (portion?.kind === "HALF" ? Number(pickerItem.halfPrice) : Number(pickerItem.price)));
+    const rate = Number(pickerItem.taxRatePercent ?? 0);
     addLine(
       pickerItem.id,
       pickerItem.name,
-      toInclusivePrice(
-        base + modifierTotal,
-        Number(pickerItem.taxRatePercent ?? 0),
-        taxMode,
-      ),
+      taxMode === "EXCLUSIVE"
+        ? round2(base + modifierTotal)
+        : toInclusivePrice(base + modifierTotal, rate, taxMode),
       modifierIds,
       modifierLabel,
       portion,
@@ -395,6 +406,7 @@ function PosPageInner() {
       diner,
       weighing,
       comboSelections,
+      rate,
     );
   };
 
@@ -541,6 +553,7 @@ function PosPageInner() {
       {
         type: orderType,
         tableId: orderType === "DINE_IN" ? tableId : undefined,
+        ...(orderType === "DINE_IN" && Number(guestCount) > 0 ? { guestCount: Number(guestCount) } : {}),
         ...(cartCustomer ? { customerId: cartCustomer.id } : {}),
         ...(!cartCustomer &&
         removedCustomerDigits !== null &&
@@ -659,27 +672,47 @@ function PosPageInner() {
     setRemovedCustomerDigits(null);
     setCreatedWithCustomer(false);
     setDineInPhone("");
+    setGuestCount("");
     setDelivery({ customerName: "", address: "", pincode: "", phone: "" });
     setTakeaway({ customerName: "", phone: "" });
     setScheduledFor("");
+    setOrderTypeChosen(false);
   };
 
-  const handleTablePick = (table: RestaurantTable) => setTableId(table.id);
+  const handleTablePick = (table: RestaurantTable) => {
+    setOrderType("DINE_IN");
+    setOrderTypeChosen(true);
+    setTableId(table.id);
+  };
 
-  // Counter-first: new tickets default to Takeaway so the menu shows at once;
-  // the table grid only appears when the cashier picks Dine-in (or arrives
-  // via ?tableId=...).
-  // Click-to-order: for a fresh dine-in ticket, land on a visual table grid
-  // first — the rest of the flow (menu, cart, bill-or-add-more) is
-  // unchanged once a table's picked. Takeaway orders and orders already
-  // mid-flow (tableId set, or viewing/paying an order) skip straight past
-  // it, same as arriving here from the Tables page's own "New order" link
-  // (?tableId=... pre-fills this and never shows the picker).
+  const handleChangeOrderTypeStep = () => {
+    setOrderTypeChosen(false);
+    setTableId("");
+  };
+
+  const handleChangeTableFromFloor = () => {
+    setOrderType("DINE_IN");
+    setOrderTypeChosen(true);
+    setTableId("");
+  };
+
+  // Three-step POS flow:
+  // Step 1: Select order type (Takeaway or Dine-in) — no tables shown yet.
+  // Step 2: Dine-in only -> pick a table on the visual floor scene.
+  //         Takeaway skips Step 2 completely and goes straight to Step 3.
+  // Step 3: Menu and cart -> send to kitchen / pay.
   const tableLabel = (() => {
     const t = tables.find((x) => x.id === tableId);
     return t ? (t.name ?? translate("Table {number}", { number: t.number })) : "";
   })();
-  const showTablePicker = orderType === "DINE_IN" && !tableId && !activeOrder;
+  const showOrderTypePicker =
+    !orderTypeChosen && !preselectedTableId && !addTargetId && !activeOrder && !tableId;
+  const showTablePicker =
+    !showOrderTypePicker && orderType === "DINE_IN" && !tableId && !activeOrder;
+  const mobileCartTotal =
+    taxMode === "EXCLUSIVE"
+      ? exclusiveCartTotals(lines, collectsGst).total
+      : lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
@@ -705,16 +738,97 @@ function PosPageInner() {
 
       <BranchNotice />
 
-      {showTablePicker ? (
-        <Card className="flex-1 overflow-hidden p-5">
-          <PosTablePicker
-            floors={floors ?? []}
-            onSelect={handleTablePick}
-            isLoading={floorsQuery.isLoading || branchLoading}
-            error={floorsQuery.isError ? floorsQuery.error : null}
-            onRetry={() => void floorsQuery.refetch()}
-            retrying={floorsQuery.isFetching}
-          />
+      {showOrderTypePicker ? (
+        <Card className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-6 sm:p-10">
+          <div className="flex max-w-xl flex-col items-center gap-2 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-muted-foreground">
+              <span className="rounded-full bg-primary/10 px-2.5 py-1 text-primary">
+                {translate("1. Order type")}
+              </span>
+              <span aria-hidden>→</span>
+              <span className="rounded-full bg-muted px-2.5 py-1">
+                {translate("2. Table (dine-in)")}
+              </span>
+              <span aria-hidden>→</span>
+              <span className="rounded-full bg-muted px-2.5 py-1">
+                {translate("3. Menu & bill")}
+              </span>
+            </div>
+            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              {translate("Choose order type")}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {translate("Select Takeaway to jump straight to the menu, or Dine-in to pick a table first.")}
+            </p>
+          </div>
+          <div className="grid w-full max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
+            <button
+              type="button"
+              data-testid="pos-select-takeaway"
+              onClick={() => handleOrderTypeChange("TAKEAWAY")}
+              className="group flex flex-col items-center gap-3 rounded-2xl border-2 border-border bg-card p-6 text-center shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <ShoppingBag className="h-7 w-7" aria-hidden />
+              </span>
+              <span className="text-lg font-semibold text-foreground">{translate("Takeaway")}</span>
+              <span className="text-xs text-muted-foreground">
+                {translate("Skip table selection and go straight to the menu")}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="pos-select-dinein"
+              onClick={() => handleOrderTypeChange("DINE_IN")}
+              className="group flex flex-col items-center gap-3 rounded-2xl border-2 border-border bg-card p-6 text-center shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            >
+              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                <UtensilsCrossed className="h-7 w-7" aria-hidden />
+              </span>
+              <span className="text-lg font-semibold text-foreground">{translate("Dine-in")}</span>
+              <span className="text-xs text-muted-foreground">
+                {translate("Pick an available table from the floor plan")}
+              </span>
+            </button>
+          </div>
+        </Card>
+      ) : showTablePicker ? (
+        <Card className="flex flex-1 flex-col gap-4 overflow-hidden p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex items-center gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleChangeOrderTypeStep}
+              >
+                <ChevronLeft className="mr-1 h-4 w-4" aria-hidden />
+                {translate("Change order type")}
+              </Button>
+              <span className="text-sm font-medium text-foreground">
+                {translate("Step 2 of 3 · Select a table")}
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => handleOrderTypeChange("TAKEAWAY")}
+            >
+              <ShoppingBag className="mr-1.5 h-4 w-4" aria-hidden />
+              {translate("Takeaway")}
+            </Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <PosTablePicker
+              floors={floors ?? []}
+              onSelect={handleTablePick}
+              isLoading={floorsQuery.isLoading || branchLoading}
+              error={floorsQuery.isError ? floorsQuery.error : null}
+              onRetry={() => void floorsQuery.refetch()}
+              retrying={floorsQuery.isFetching}
+            />
+          </div>
         </Card>
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-[1fr_360px]">
@@ -834,6 +948,8 @@ function PosPageInner() {
                 onDeliveryChange={setDelivery}
                 dineInPhone={dineInPhone}
                 onDineInPhoneChange={setDineInPhone}
+                guestCount={guestCount}
+                onGuestCountChange={setGuestCount}
                 customer={cartCustomer}
                 onCustomerChange={handleCartCustomerChange}
                 onExplicitCustomerRemove={setRemovedCustomerDigits}
@@ -843,10 +959,13 @@ function PosPageInner() {
                 onScheduledForChange={setScheduledFor}
                 branchId={branchId}
                 taxMode={taxMode}
+                collectsGst={collectsGst}
                 ticketMode={ticketMode}
                 courses={activeCourses}
                 onCourseChange={updateLineCourse}
                 onDinerChange={updateLineDiner}
+                onChangeTableFromFloor={orderType === "DINE_IN" && !addTargetId ? handleChangeTableFromFloor : undefined}
+                onChangeOrderTypeStep={!addTargetId && !preselectedTableId ? handleChangeOrderTypeStep : undefined}
               />
             )}
             </div>
@@ -854,7 +973,7 @@ function PosPageInner() {
         </div>
       )}
 
-      {!showTablePicker && !cartOpen && (lines.length > 0 || activeOrder || existingOrder) && (
+      {!showOrderTypePicker && !showTablePicker && !cartOpen && (lines.length > 0 || activeOrder || existingOrder) && (
         <button
           type="button"
           onClick={() => setCartOpen(true)}
@@ -871,7 +990,7 @@ function PosPageInner() {
           </span>
           {!activeOrder && lines.length > 0 && (
             <span className="text-sm font-semibold tabular-nums" aria-live="polite">
-              {fmt.currency(lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0))}
+              {fmt.currency(mobileCartTotal)}
             </span>
           )}
         </button>

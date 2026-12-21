@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Body,
+  ForbiddenException,
   Controller,
   Get,
   Param,
@@ -16,16 +17,18 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   branchSettingsSchema,
   restaurantSettingsSchema,
+  permissionSatisfied,
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { BranchAccessService } from '../../common/services/branch-access.service';
+import { imageUploadOptions } from '../../common/upload/image-upload.config';
 import {
-  assertValidImageSignature,
-  imageUploadOptions,
-} from '../../common/upload/image-upload.config';
+  IMAGE_PRESETS,
+  processUploadedImage,
+} from '../../common/upload/image-processing';
 import { SettingsService } from './settings.service';
 
 @ApiTags('settings')
@@ -44,6 +47,29 @@ export class SettingsController {
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     return this.settingsService.getDisplay(user.restaurantId, branchId);
+  }
+
+  /**
+   * RestroFlow: the refund, cancellation and discount limits, read-only, for
+   * anyone who works under them or approves against them (Manager, Cashier).
+   * Changing them stays with settings.manage (Owner).
+   */
+  @Auth()
+  @Get('approval-limits')
+  approvalLimits(@CurrentUser() user: SessionUser) {
+    const allowed = [
+      'settings.manage',
+      'refunds.process',
+      'refunds.approve',
+      'payments.collect',
+      'orders.cancel',
+      'orders.cancel.approve',
+      'discounts.apply',
+    ].some((p) => permissionSatisfied(user.permissions, p));
+    if (!allowed) {
+      throw new ForbiddenException('You do not have access to this');
+    }
+    return this.settingsService.approvalLimits(user.restaurantId);
   }
 
   @Auth('settings.manage')
@@ -73,15 +99,14 @@ export class SettingsController {
   @Auth('settings.manage')
   @Post('restaurant/logo')
   @UseInterceptors(FileInterceptor('file', imageUploadOptions))
-  uploadRestaurantLogo(@UploadedFile() file?: Express.Multer.File) {
+  async uploadRestaurantLogo(@UploadedFile() file?: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
-    // See menu.controller.ts's uploadItemImage — same rationale for
-    // checking the bytes on disk before this URL is saved and served back
-    // publicly as the restaurant's branding.
-    assertValidImageSignature(file.path);
-    return { url: `/api/uploads/${file.filename}` };
+    // See menu.controller.ts's uploadItemImage: same pipeline (real bytes,
+    // dimensions, metadata stripped), stored as PNG to keep transparency.
+    const img = await processUploadedImage(file, IMAGE_PRESETS.logo);
+    return { url: img.url };
   }
 
   @Auth('settings.manage')

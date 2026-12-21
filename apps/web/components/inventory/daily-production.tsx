@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { type DailyVoucher, dailyCsvUrl, useDailyReport } from "@/hooks/use-manufacturing";
 import { usePlaces, useStockItems } from "@/hooks/use-stock-journal";
+import { downloadWithSession } from "@/lib/session-slot";
+import { toast } from "@/lib/toast";
 
 const iso = (d: Date) => d.toLocaleDateString("en-CA");
 const n2 = (fmt: StaffFormat, v: string | null | undefined) => (v == null || v === "" ? "–" : Number(v).toLocaleString(fmt.localeTag, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -34,7 +36,7 @@ export function DailyProduction({ branchId }: { branchId: string | null }) {
     <section aria-label={t("Daily production")} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">{t("Daily production: what was consumed and what was made")}</h2>
-        <a className="text-xs underline" href={dailyCsvUrl(branchId, filters)}>{t("Export CSV (these filters)")}</a>
+        <button type="button" className="text-xs underline" onClick={() => void downloadWithSession(dailyCsvUrl(branchId, filters), "daily-production.csv").catch(() => toast.error(t("Could not download file")))}>{t("Export CSV (these filters)")}</button>
       </div>
       <Card className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="flex flex-col gap-1.5"><Label htmlFor="d-from">{t("From")}</Label><Input id="d-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>

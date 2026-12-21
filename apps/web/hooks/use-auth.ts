@@ -1,6 +1,8 @@
 "use client";
 
 import { clearOfflineCache } from "@/lib/offline-cache";
+import { clearSessionSlot, rotateSessionSlot } from "@/lib/session-slot";
+import { clearTabTheme, resetDocumentTheme, sanitizeThemePreference, writeTabTheme, writeTabThemeMode, baseModeForTheme } from "@/lib/themes";
 import { permissionSatisfied, type LoginDto, type RegisterDto, type SessionUser } from "@nodedr-restaurant/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { savedPushToken, savePushToken } from "@/lib/native";
@@ -9,7 +11,7 @@ import { api } from "@/lib/api";
 export function useCurrentUser() {
   return useQuery({
     queryKey: ["auth", "me"],
-    queryFn: () => api.get<{ user: SessionUser }>("/auth/me"),
+    queryFn: () => api.get<{ user: SessionUser; idleTimeoutMinutes?: number }>("/auth/me"),
     retry: false,
   });
 }
@@ -17,12 +19,20 @@ export function useCurrentUser() {
 export function useLogin() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (dto: LoginDto) => api.post<{ user: SessionUser }>("/auth/login", dto),
+    mutationFn: (dto: LoginDto) => {
+      // Allocate a fresh slot so a duplicated tab never overwrites another tab's session.
+      rotateSessionSlot();
+      return api.post<{ user: SessionUser }>("/auth/login", dto);
+    },
     onSuccess: (data) => {
       // Anything cached before this login belongs to nobody (or to the previous
       // user): drop it so branches and the rest load fresh for this account.
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       clearOfflineCache();
+      clearTabTheme();
+      const nextTheme = sanitizeThemePreference(data.user.themePreference);
+      writeTabTheme(nextTheme);
+      writeTabThemeMode(baseModeForTheme(nextTheme));
       queryClient.setQueryData(["auth", "me"], data);
     },
   });
@@ -31,12 +41,19 @@ export function useLogin() {
 export function useRegister() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (dto: RegisterDto) => api.post<{ user: SessionUser }>("/auth/register", dto),
+    mutationFn: (dto: RegisterDto) => {
+      rotateSessionSlot();
+      return api.post<{ user: SessionUser }>("/auth/register", dto);
+    },
     onSuccess: (data) => {
       // Same hygiene as login: a browser with an expired previous session can
       // otherwise show the new owner that person's cached orders and KDS data.
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       clearOfflineCache();
+      clearTabTheme();
+      const nextTheme = sanitizeThemePreference(data.user.themePreference);
+      writeTabTheme(nextTheme);
+      writeTabThemeMode(baseModeForTheme(nextTheme));
       queryClient.setQueryData(["auth", "me"], data);
     },
   });
@@ -57,6 +74,9 @@ export function useLogout() {
     onSuccess: () => {
       queryClient.clear();
       clearOfflineCache();
+      clearTabTheme();
+      resetDocumentTheme();
+      clearSessionSlot();
     },
   });
 }

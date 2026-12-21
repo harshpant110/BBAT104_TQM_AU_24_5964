@@ -10,6 +10,7 @@ export interface AttendanceRecord {
   user: { id: string; name: string };
   clockInAt: string;
   clockOutAt: string | null;
+  breakMinutes?: number;
   note: string | null;
 }
 
@@ -26,6 +27,15 @@ export function useAttendance(branchId: string | null, date: string, enabled: bo
     queryFn: () => api.get<AttendanceRecord[]>(`/attendance?branchId=${branchId}&date=${date}`),
     enabled: !!branchId && enabled,
     refetchInterval: 30_000,
+  });
+}
+
+export function useAttendanceRange(branchId: string | null, from: string, to: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["attendance", branchId, "range", from, to],
+    queryFn: () =>
+      api.get<AttendanceRecord[]>(`/attendance?branchId=${branchId}&from=${from}&to=${to}`),
+    enabled: !!branchId && enabled && !!from && !!to && from <= to,
   });
 }
 

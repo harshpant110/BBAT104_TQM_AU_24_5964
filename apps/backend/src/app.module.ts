@@ -1,4 +1,5 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { SessionSlotValidationMiddleware } from './auth/session-cookie';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -37,6 +38,9 @@ import { CustomersModule } from './modules/customers/customers.module';
 import { GiftCardsModule } from './modules/gift-cards/gift-cards.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { GstModule } from './modules/gst/gst.module';
+import { RestaurantProfileModule } from './modules/restaurant-profile/restaurant-profile.module';
+import { InternalFilesModule } from './modules/internal-files/internal-files.module';
 import { SyncModule } from './sync/sync.module';
 import { UsersModule } from './modules/users/users.module';
 import { PermissionsModule } from './permissions/permissions.module';
@@ -94,6 +98,9 @@ import { AllergensModule } from './modules/allergens/allergens.module';
     GiftCardsModule,
     InventoryModule,
     SettingsModule,
+    GstModule,
+    RestaurantProfileModule,
+    InternalFilesModule,
     SyncModule,
     VerifactuModule,
     AiModule,
@@ -122,4 +129,8 @@ import { AllergensModule } from './modules/allergens/allergens.module';
     { provide: APP_FILTER, useClass: PrismaExceptionFilter },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(SessionSlotValidationMiddleware).forRoutes('*');
+  }
+}

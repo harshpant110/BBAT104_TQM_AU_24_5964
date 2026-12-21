@@ -45,11 +45,11 @@ function TableCard({ t }: { t: TableBoardRow }) {
       </div>
       {t.reasons.length > 0 && <p className="text-xs text-muted-foreground">{t.reasons[0]}{t.reasons.length > 1 ? translate(" (+{value} more)", { value: t.reasons.length - 1 }) : ""}</p>}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-        <div><dt className="text-xs text-muted-foreground">{translate("Bill")}</dt><dd className="font-semibold tabular-nums">{t.orderCount ? fmt.currency(Number(t.billTotal)) : "–"}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">{translate("Bill")}</dt><dd className="font-semibold tabular-nums">{t.orderCount && t.billTotal !== null ? fmt.currency(Number(t.billTotal)) : "–"}</dd></div>
         <div><dt className="text-xs text-muted-foreground">{translate("Orders")}</dt><dd className="font-semibold tabular-nums">{t.orderCount}</dd></div>
         <div><dt className="text-xs text-muted-foreground">{translate("Seated")}</dt><dd>{since(translate, t.sessionOpenedAt)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">{translate("Last activity")}</dt><dd>{since(translate, t.lastActivityAt)}</dd></div>
-        {t.guestCount > 0 && <div><dt className="text-xs text-muted-foreground">{translate("Guests")}</dt><dd>{t.guestCount}</dd></div>}
+        {(t.guestCount ?? 0) > 0 && <div><dt className="text-xs text-muted-foreground">{translate("Guests")}</dt><dd>{t.guestCount}</dd></div>}
         {t.openedVia === "NFC" && <div><dt className="text-xs text-muted-foreground">{translate("Opened by")}</dt><dd>{translate("Guest tap")}</dd></div>}
       </dl>
     </Card>
@@ -73,7 +73,7 @@ export default function LiveTablesPage() {
       state: (a: TableBoardRow, b2: TableBoardRow) => ORDER.indexOf(a.state) - ORDER.indexOf(b2.state) || a.number.localeCompare(b2.number, undefined, { numeric: true }),
       number: (a: TableBoardRow, b2: TableBoardRow) => a.number.localeCompare(b2.number, undefined, { numeric: true }),
       activity: (a: TableBoardRow, b2: TableBoardRow) => (b2.lastActivityAt ?? "").localeCompare(a.lastActivityAt ?? ""),
-      bill: (a: TableBoardRow, b2: TableBoardRow) => Number(b2.billTotal) - Number(a.billTotal),
+      bill: (a: TableBoardRow, b2: TableBoardRow) => Number(b2.billTotal ?? 0) - Number(a.billTotal ?? 0),
     }[sort];
     return [...list].sort(by);
   }, [data, filter, floor, q, sort]);

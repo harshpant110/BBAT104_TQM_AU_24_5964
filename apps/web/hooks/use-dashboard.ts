@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 export interface DashboardSummary {
+  currency: string;
+  timezone?: string;
   todayRevenue: number;
   todayOrders: number;
   channels: { online: number; offline: number };

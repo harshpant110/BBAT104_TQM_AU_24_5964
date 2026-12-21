@@ -34,6 +34,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { BranchAccessService } from '../../common/services/branch-access.service';
 import { HrService } from './hr.service';
+import { assertNotOwnerSelfService } from '../../common/privilege-ceiling';
 
 @ApiTags('hr')
 @Controller('v1/hr')
@@ -107,6 +108,7 @@ export class HrController {
     @CurrentUser() u: SessionUser,
     @Body() body: LeaveRequestDto,
   ) {
+    assertNotOwnerSelfService(u, 'request leave');
     await this.access(u, body.branchId);
     return this.hr.requestLeave(u.id, body);
   }
@@ -143,7 +145,7 @@ export class HrController {
   }
 
   // --- Pay profiles ---
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @Get('pay')
   async pay(
     @CurrentUser() u: SessionUser,
@@ -153,7 +155,7 @@ export class HrController {
     return this.hr.listPay(branchId);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @AuditAction('hr.pay_set', 'User')
   @Put('pay/:userId')
   @UsePipes(new ZodValidationPipe(staffPaySchema))
@@ -168,7 +170,7 @@ export class HrController {
   }
 
   // --- Payroll ---
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @Get('payroll')
   async runs(
     @CurrentUser() u: SessionUser,
@@ -178,7 +180,7 @@ export class HrController {
     return this.hr.listRuns(branchId);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @Get('payroll/:id')
   async run(
     @CurrentUser() u: SessionUser,
@@ -189,7 +191,7 @@ export class HrController {
     return this.hr.getRun(branchId, id);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @AuditAction('payroll.created', 'PayrollRun')
   @Post('payroll')
   @UsePipes(new ZodValidationPipe(payrollRunSchema))
@@ -202,7 +204,7 @@ export class HrController {
     return this.hr.createRun(branchId, body.periodStart, body.periodEnd);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @AuditAction('payroll.finalized', 'PayrollRun')
   @Post('payroll/:id/finalize')
   async finalize(
@@ -214,7 +216,7 @@ export class HrController {
     return this.hr.finalizeRun(branchId, id, u);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @AuditAction('payroll.line_adjusted', 'PayrollRun')
   @Patch('payroll/:id/lines/:userId')
   async adjustLine(
@@ -229,7 +231,7 @@ export class HrController {
     return this.hr.adjustLine(branchId, id, userId, body, u);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @AuditAction('payroll.paid', 'PayrollRun')
   @Post('payroll/:id/pay')
   async payRun(
@@ -242,7 +244,7 @@ export class HrController {
     return this.hr.payRun(branchId, id, u.id, body, u);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @AuditAction('payroll.reopened', 'PayrollRun')
   @Post('payroll/:id/reopen')
   async reopen(
@@ -254,7 +256,7 @@ export class HrController {
     return this.hr.reopenRun(branchId, id, u);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @Get('payroll/:id/export.csv')
   @Header('Content-Type', 'text/csv; charset=utf-8')
   async exportCsv(
@@ -266,7 +268,7 @@ export class HrController {
     return this.hr.runCsv(branchId, id);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @Get('payroll/:id/lines/:userId/slip')
   async slip(
     @CurrentUser() u: SessionUser,
@@ -278,7 +280,7 @@ export class HrController {
     return this.hr.slip(branchId, id, userId);
   }
 
-  @Auth('staff.manage')
+  @Auth('payroll.manage')
   @AuditAction('payroll.deleted', 'PayrollRun')
   @Delete('payroll/:id')
   async deleteRun(

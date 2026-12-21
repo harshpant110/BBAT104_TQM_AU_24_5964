@@ -5,10 +5,10 @@
 export function realtimeInvalidations(event: string, branchId: string): string[][] {
   switch (event) {
     case "menu.updated":
-      return [["menu", "items", branchId]];
+      return [["menu", "items", branchId], ["menu", "kitchen"], ["inventory", "dish-recipes", branchId]];
     case "kot.created":
     case "kot.updated":
-      return [["kds"], ["dashboard"], ["orders"]];
+      return [["kds"], ["dashboard"], ["orders"], ["inventory"]];
     case "kot.reprinted":
       return [["kds"], ["orders"]];
     case "table.updated":
@@ -19,7 +19,16 @@ export function realtimeInvalidations(event: string, branchId: string): string[]
     case "order.deleted":
       // ["kds"]: incoming orders waiting to be accepted, and tickets that a
       // cancel/decline/payment changed, live on the kitchen screen too.
-      return [["dashboard"], ["floors", branchId], ["orders"], ["kds"], ["deliveries"], ["rider"]];
+      // ["inventory"]: served/checkout deductions; ["reports"]: payment/revenue updates.
+      return [["dashboard"], ["floors", branchId], ["orders"], ["kds"], ["deliveries"], ["rider"], ["table-overview"], ["inventory"], ["reports"]];
+    case "approval.requested":
+    case "approval.decided":
+      return [["approval-requests"], ["orders"], ["dashboard"]];
+    case "inventory.updated":
+      return [["inventory"], ["ingredients"], ["dashboard"]];
+    case "table.request":
+      // A guest pressed "call waiter" or "request bill" on the table QR page.
+      return [["table-requests"], ["table-overview"]];
     case "rider.assigned":
     case "rider.unassigned":
       return [["rider"], ["deliveries"]];
@@ -41,8 +50,12 @@ export const REALTIME_EVENTS = [
   "order.created",
   "order.updated",
   "order.deleted",
+  "approval.requested",
+  "approval.decided",
+  "inventory.updated",
   "reservation.created",
   "reservation.updated",
+  "table.request",
   "rider.assigned",
   "rider.unassigned",
 ] as const;

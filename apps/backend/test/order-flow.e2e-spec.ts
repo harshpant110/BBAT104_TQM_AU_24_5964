@@ -16,6 +16,7 @@ import { AppModule } from './../src/app.module';
 import { OrdersService } from './../src/modules/orders/orders.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { RealtimeGateway } from './../src/realtime/realtime.gateway';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.ORDER_FLOW_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -142,21 +143,22 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
       })
     ).id;
 
-    const roles = (await owner.get('/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
     for (const name of ROLES) {
       const email = `${name.toLowerCase()}-of-${tag}@demo.local`;
-      await owner
-        .post('/users', {
-          name: `${name} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: roles.find((r) => r.name === name)!.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      const body = {
+        name: `${name} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: roles.find((r) => r.name === name)!.id,
+        branchIds: [BRANCH],
+      };
+      // ACCOUNTANT is a retired role: stands for an account from before the upgrade.
+      if (name === 'ACCOUNTANT') await createStaff(app, null, body);
+      else await owner.post('/users', body).expect(201);
       const a = request.agent(app.getHttpServer());
       await a
         .post('/api/v1/auth/login')
@@ -283,10 +285,20 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
       });
     });
 
-    it('can be answered by cashier / kitchen / waiter, not by accounting', async () => {
-      for (const who of [cashier, waiter]) {
+    it('can be answered by cashier / kitchen, not by accounting or a waiter it does not belong to', async () => {
+      {
         const o = await newOnline();
-        expect((await who.post(`/orders/${o.id}/accept${q}`)).status).toBe(201);
+        expect((await cashier.post(`/orders/${o.id}/accept${q}`)).status).toBe(
+          201,
+        );
+      }
+      {
+        // RestroFlow: a waiter reaches only their own orders and their
+        // assigned tables; someone else's order answers 404.
+        const o = await newOnline();
+        expect((await waiter.post(`/orders/${o.id}/accept${q}`)).status).toBe(
+          404,
+        );
       }
       const o = await newOnline();
       expect((await accountant.post(`/orders/${o.id}/accept${q}`)).status).toBe(
@@ -833,7 +845,7 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
       expect((await detail(o.id)).payments).toHaveLength(1);
     });
 
-    it('kitchen cannot take payment; waiter can settle a bill but not discount it', async () => {
+    it('kitchen and waiter cannot take payment; waiter cannot discount', async () => {
       const o = await newDineIn(tables.D, [
         { menuItemId: item2Id, quantity: 2, modifierIds: [] },
       ]);
@@ -852,13 +864,15 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
           })
         ).status,
       ).toBe(403);
+      // RestroFlow phase 4: waiters print the bill but the cashier takes the
+      // payment (payments.collect).
       expect(
         (
           await waiter.post(`/orders/${o.id}/checkout${q}`, {
             payments: [{ method: 'CASH', amount: 100 }],
           })
         ).status,
-      ).toBe(201);
+      ).toBe(403);
     });
   });
 

@@ -34,6 +34,9 @@ import { BalanceSheetTab, BankTab, BudgetsTab } from "@/components/accounting/fi
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 const TABS = ["expenses", "petty cash", "cash close", "profit & loss", "balance sheet", "budgets", "bank", "gst", "branches"] as const;
+// GST returns (output tax, input credit, net payable) are Owner-level too (RestroFlow phase 4);
+// the Manager keeps the operational tax summary in Reports.
+const FINANCIAL_TABS: ReadonlySet<string> = new Set(["profit & loss", "balance sheet", "budgets", "bank", "gst", "branches"]);
 type Tab = (typeof TABS)[number];
 
 function monthRange() {
@@ -71,6 +74,7 @@ function Row({ label, value, strong }: { label: string; value: string; strong?: 
 const STATUS_BADGE: Record<string, string> = {
   PENDING: "Awaiting approval",
   REJECTED: "Rejected",
+  VOIDED: "Voided",
 };
 
 function Expenses({ branchId }: { branchId: string | null }) {
@@ -84,11 +88,12 @@ function Expenses({ branchId }: { branchId: string | null }) {
   const mine = useMyExpenses(branchId);
   const pending = usePendingExpenses(branchId, canApprove);
   const { data, isLoading } = canManage ? all : mine;
-  const { addExpense, deleteExpense, decideExpense } = useAccountingActions(branchId);
+  const { addExpense, voidExpense, decideExpense } = useAccountingActions(branchId);
   const [f, setF] = useState({ spentOn: iso(new Date()), category: "", amount: "", note: "", paidFromCash: false });
   // One key per attempt, renewed after success: a double tap or retry never adds a second expense.
   const [key, setKey] = useState(() => uuid());
   const [rejecting, setRejecting] = useState<string | null>(null);
+  const [voiding, setVoiding] = useState<string | null>(null);
   const total = data?.filter((e) => e.status === "APPROVED").reduce((s, e) => s + Number(e.amount), 0) ?? 0;
   const { note: status, show, clear } = useStatusNote();
 
@@ -148,6 +153,21 @@ function Expenses({ branchId }: { branchId: string | null }) {
           decideExpense.mutateAsync({ id: rejecting as string, approve: false, note: reason }).then(() => setRejecting(null))
         }
       />
+      <ReasonDialog
+        open={voiding !== null}
+        onOpenChange={(o) => !o && setVoiding(null)}
+        title={t("Void this expense?")}
+        description={t("It stops counting in every total. The record stays with your name and reason.")}
+        reasons={["Entered twice", "Wrong amount", "Not a business cost"].map((reason) => t(reason))}
+        confirmLabel={t("Void expense")}
+        keepLabel={t("Go back")}
+        onSubmit={(reason) =>
+          voidExpense
+            .mutateAsync({ id: voiding as string, reason })
+            .then(() => setVoiding(null))
+            .catch((err: unknown) => toast.error(errMsg(err, t("Something went wrong"))))
+        }
+      />
       <form onSubmit={submit} className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10 sm:grid-cols-2 lg:grid-cols-5">
         <Input aria-label={t("Expense date")} type="date" value={f.spentOn} onChange={(e) => setF({ ...f, spentOn: e.target.value })} />
         <Input aria-label={t("Expense category")} placeholder={t("Category (Rent, Supplies…)")} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} />
@@ -181,9 +201,9 @@ function Expenses({ branchId }: { branchId: string | null }) {
                     </Badge>
                   )}
                   <span className="tabular-nums">{fmt.currency(e.amount)}</span>
-                  {canManage && (
-                    <Button size="sm" variant="outline" onClick={() => deleteExpense.mutate(e.id, { onError: (err) => toast.error(errMsg(err, t("Something went wrong"))) })}>
-                      {t("Delete")}
+                  {canManage && e.status !== "VOIDED" && (
+                    <Button size="sm" variant="outline" onClick={() => setVoiding(e.id)}>
+                      {t("Void")}
                     </Button>
                   )}
                 </span>
@@ -413,8 +433,15 @@ export default function AccountingPage() {
   const [tab, setTab] = useState<Tab>("expenses");
   const { data: me } = useCurrentUser();
   // Someone who may only submit expenses sees just that tab; the rest of accounting needs accounting.manage.
+  // P&L, balance sheet, budgets, bank and branch comparison are Owner-level financial reports (reports.financial.view).
   const visible = TABS.filter((t) =>
-    t === "expenses" ? true : t === "petty cash" ? hasPermission(me?.user, "pettycash.manage") : hasPermission(me?.user, "accounting.manage"),
+    t === "expenses"
+      ? true
+      : t === "petty cash"
+        ? hasPermission(me?.user, "pettycash.manage")
+        : FINANCIAL_TABS.has(t)
+          ? hasPermission(me?.user, "accounting.manage") && hasPermission(me?.user, "reports.financial.view")
+          : hasPermission(me?.user, "accounting.manage"),
   );
   return (
     <div className="flex flex-col gap-6">

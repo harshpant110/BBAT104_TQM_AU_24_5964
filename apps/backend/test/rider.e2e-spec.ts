@@ -10,6 +10,7 @@ import { App } from 'supertest/types';
 import { PrismaClient } from '@prisma/client';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.RIDER_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -78,7 +79,7 @@ run('Rider app (e2e)', () => {
     locationName = (
       await prisma.branch.findUniqueOrThrow({ where: { id: BRANCH } })
     ).name;
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
@@ -87,17 +88,14 @@ run('Rider app (e2e)', () => {
       ['A', PHONE_A],
       ['B', PHONE_B],
     ] as const) {
-      await owner
-        .post('/api/v1/users')
-        .send({
-          name: `Rider ${n} ${tag}`,
-          email: `rider-${n}-${tag}@demo.local`,
-          phone,
-          password: PIN,
-          roleId,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      await createStaff(app, owner, {
+        name: `Rider ${n} ${tag}`,
+        email: `rider-${n}-${tag}@demo.local`,
+        phone,
+        password: PIN,
+        roleId,
+        branchIds: [BRANCH],
+      });
     }
     riderAId = (
       await prisma.user.findFirstOrThrow({ where: { phone: PHONE_A } })

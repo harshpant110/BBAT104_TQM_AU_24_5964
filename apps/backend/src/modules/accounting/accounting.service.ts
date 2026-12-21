@@ -182,11 +182,24 @@ export class AccountingService {
     });
   }
 
-  async deleteExpense(branchId: string, id: string) {
+  /**
+   * RestroFlow ALL-010: an expense is voided, never deleted. The row stays with
+   * who voided it, when and why, and it stops counting anywhere (every total
+   * reads APPROVED only). Same guards as the old delete: a closed day or a
+   * counted till shift that includes the payout keeps it.
+   */
+  async voidExpense(
+    branchId: string,
+    id: string,
+    userId: string,
+    reason: string,
+  ) {
     const expense = await this.prisma.expense.findFirst({
       where: { id, branchId },
     });
     if (!expense) throw new NotFoundException('Expense not found');
+    if (expense.status === 'VOIDED')
+      throw new BadRequestException('This expense is already voided');
     const closed = await this.prisma.cashClosing.findUnique({
       where: {
         branchId_businessDate: { branchId, businessDate: expense.spentOn },
@@ -196,8 +209,51 @@ export class AccountingService {
       throw new BadRequestException(
         'That day is already closed — the cash count includes this expense',
       );
-    await this.prisma.expense.delete({ where: { id } });
-    return { ok: true };
+    // RestroFlow: a till payout inside a counted cashier shift is part of that count's history.
+    if (
+      expense.paidFromCash &&
+      (await this.prisma.cashierShift.count({
+        where: {
+          branchId,
+          cashierId: expense.createdById,
+          status: { not: 'OPEN' },
+          openedAt: { lte: expense.createdAt },
+          closedAt: { gt: expense.createdAt },
+        },
+      }))
+    )
+      throw new BadRequestException(
+        'A cashier shift count already includes this expense',
+      );
+    return this.prisma.$transaction(async (tx) => {
+      const done = await tx.expense.updateMany({
+        where: { id, branchId, status: { not: 'VOIDED' } },
+        data: {
+          status: 'VOIDED',
+          voidedAt: new Date(),
+          voidedById: userId,
+          voidReason: reason,
+        },
+      });
+      if (done.count !== 1)
+        throw new BadRequestException('This expense is already voided');
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'expense.voided',
+          entity: 'Expense',
+          entityId: id,
+          metadata: {
+            branchId,
+            reason,
+            amount: expense.amount.toString(),
+            previousStatus: expense.status,
+            paidFromCash: expense.paidFromCash,
+          },
+        },
+      });
+      return { ok: true };
+    });
   }
 
   // --- Accounting export ---------------------------------------------------

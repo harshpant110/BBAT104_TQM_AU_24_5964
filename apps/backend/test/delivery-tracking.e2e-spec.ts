@@ -11,6 +11,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.TRACK_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -57,25 +58,22 @@ run('Delivery tracking (e2e)', () => {
       .post('/api/v1/auth/login')
       .send({ email: 'owner@demo.local', password: 'Password123!' })
       .expect(201);
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
     const mk = async (role: string, name: string) => {
       const email = `trk-${role.toLowerCase()}-${tag}@demo.local`;
       const u = (
-        await owner
-          .post('/api/v1/users')
-          .send({
-            name,
-            email,
-            password: 'Password123!',
-            roleId: roles.find((r) => r.name === role)!.id,
-            branchIds: [BRANCH],
-          })
-          .expect(201)
+        await createStaff(app, owner, {
+          name,
+          email,
+          password: 'Password123!',
+          roleId: roles.find((r) => r.name === role)!.id,
+          branchIds: [BRANCH],
+        })
       ).body;
-      return { id: u.id as string, email };
+      return { id: u.id, email };
     };
     const c = await mk('CASHIER', `Cashier ${tag}`);
     cashier = request.agent(app.getHttpServer());

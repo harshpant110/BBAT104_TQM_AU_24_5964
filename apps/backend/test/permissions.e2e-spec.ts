@@ -10,6 +10,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.PERMISSIONS_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -58,23 +59,20 @@ run('Role permissions (e2e)', () => {
       .send({ email: 'owner@demo.local', password: 'Password123!' })
       .expect(201);
     agents.OWNER = owner;
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
     for (const name of ROLES) {
       const role = roles.find((r) => r.name === name)!;
       const email = `${name.toLowerCase()}-${tag}@demo.local`;
-      await owner
-        .post('/api/v1/users')
-        .send({
-          name: `${name} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: role.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      await createStaff(app, owner, {
+        name: `${name} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: role.id,
+        branchIds: [BRANCH],
+      });
       const agent = request.agent(app.getHttpServer());
       await agent
         .post('/api/v1/auth/login')
@@ -95,19 +93,21 @@ run('Role permissions (e2e)', () => {
     body?: object,
   ) => (await agents[role][method](`/api/v1${path}`).send(body)).status;
 
-  it('only owner/admin/accountant/cashier can read dashboard revenue and trends', async () => {
-    for (const role of ['OWNER', 'ACCOUNTANT', 'CASHIER']) {
+  // RestroFlow: the Manager sees the sales and revenue overview (MGR-005).
+  // Phase 4: the Cashier does not (the till summary covers their day).
+  it('only owner/manager/admin/accountant can read dashboard revenue and trends', async () => {
+    for (const role of ['OWNER', 'ACCOUNTANT', 'RESTAURANT_MANAGER']) {
       expect(await status(role, 'get', `/dashboard/summary${q}`)).toBe(200);
       expect(await status(role, 'get', `/dashboard/trends${q}`)).toBe(200);
     }
     for (const role of [
+      'CASHIER',
       'WAITER',
       'KITCHEN_STAFF',
       'CHEF',
       'BARTENDER',
       'DELIVERY_STAFF',
       'INVENTORY_MANAGER',
-      'RESTAURANT_MANAGER',
     ]) {
       expect(await status(role, 'get', `/dashboard/summary${q}`)).toBe(403);
       expect(await status(role, 'get', `/dashboard/trends${q}`)).toBe(403);
@@ -124,7 +124,7 @@ run('Role permissions (e2e)', () => {
     ).toBe(403);
     expect(
       await status(
-        'RESTAURANT_MANAGER',
+        'WAITER',
         'get',
         `/reports/tax${q}&from=2026-01-01&to=2026-12-31`,
       ),

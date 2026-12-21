@@ -54,23 +54,24 @@
 }
 
 :root {
-  /* Product Design System v1.0 (see ~/.claude/skills/product-design-system and
-     DESIGN_SYSTEM.md). Warm-neutral surfaces, one violet action colour. */
+  /* Product Design System v1.0 + Q03 Custom Themes.
+     Default Light uses clean neutral surfaces; Violet keeps the violet accent. */
+  color-scheme: light;
   --background: #F7F7F5;
   --foreground: #18181B;
   --card: #FFFFFF;
   --card-foreground: #18181B;
   --popover: #FFFFFF;
   --popover-foreground: #18181B;
-  --primary: #6D4AFF;
-  --primary-hover: #5B3BE8;
+  --primary: #27272A;
+  --primary-hover: #18181B;
   --primary-foreground: #FFFFFF;
   --secondary: #F1F1EF;
   --secondary-foreground: #18181B;
   --muted: #F1F1EF;
   --muted-foreground: #52525B;
-  --accent: #F0EBFF;
-  --accent-foreground: #4C2EC7;
+  --accent: #ECECEE;
+  --accent-foreground: #18181B;
   --destructive: #C43D4D;
   --destructive-foreground: #FFFFFF;
   --success: #18845B;
@@ -79,7 +80,7 @@
   --border: #E4E4E7;
   --input: #D4D4D8;
   --ring: #3C82F6;
-  --chart-1: #6D4AFF;
+  --chart-1: #27272A;
   --chart-2: #18845B;
   --chart-3: #A65C00;
   --chart-4: #2863B8;
@@ -87,15 +88,16 @@
   --radius: 0.75rem;
   --sidebar: #FFFFFF;
   --sidebar-foreground: #18181B;
-  --sidebar-primary: #6D4AFF;
+  --sidebar-primary: #27272A;
   --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #F0EBFF;
-  --sidebar-accent-foreground: #4C2EC7;
+  --sidebar-accent: #ECECEE;
+  --sidebar-accent-foreground: #18181B;
   --sidebar-border: #E4E4E7;
   --sidebar-ring: #3C82F6;
 }
 
 .dark {
+  color-scheme: dark;
   --background: #111114;
   --foreground: #F4F4F5;
   --card: #19191E;
@@ -132,6 +134,333 @@
   --sidebar-accent-foreground: #D6CBFF;
   --sidebar-border: #34343C;
   --sidebar-ring: #80B4FF;
+}
+
+/* ---------------------------------------------------------------------------
+   Q03 Custom Themes — five distinct, WCAG-checked palettes extending .dark.
+   --------------------------------------------------------------------------- */
+:root[data-theme="default-light"] {
+  color-scheme: light;
+  --background: #F7F7F5;
+  --foreground: #18181B;
+  --card: #FFFFFF;
+  --card-foreground: #18181B;
+  --popover: #FFFFFF;
+  --popover-foreground: #18181B;
+  --primary: #27272A;
+  --primary-hover: #18181B;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F1F1EF;
+  --secondary-foreground: #18181B;
+  --muted: #F1F1EF;
+  --muted-foreground: #52525B;
+  --accent: #ECECEE;
+  --accent-foreground: #18181B;
+  --destructive: #C43D4D;
+  --destructive-foreground: #FFFFFF;
+  --success: #18845B;
+  --warning: #A65C00;
+  --info: #2863B8;
+  --border: #E4E4E7;
+  --input: #D4D4D8;
+  --ring: #3C82F6;
+  --chart-1: #27272A;
+  --chart-2: #18845B;
+  --chart-3: #A65C00;
+  --chart-4: #2863B8;
+  --chart-5: #71717A;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #18181B;
+  --sidebar-primary: #27272A;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #ECECEE;
+  --sidebar-accent-foreground: #18181B;
+  --sidebar-border: #E4E4E7;
+  --sidebar-ring: #3C82F6;
+}
+
+:root[data-theme="midnight-dark"],
+.dark[data-theme="midnight-dark"] {
+  color-scheme: dark;
+  --background: #111114;
+  --foreground: #F4F4F5;
+  --card: #19191E;
+  --card-foreground: #F4F4F5;
+  --popover: #19191E;
+  --popover-foreground: #F4F4F5;
+  --primary: #A18AFF;
+  --primary-hover: #B5A5FF;
+  --primary-foreground: #17102E;
+  --secondary: #222228;
+  --secondary-foreground: #F4F4F5;
+  --muted: #222228;
+  --muted-foreground: #A1A1AA;
+  --accent: #30284B;
+  --accent-foreground: #D6CBFF;
+  --destructive: #FF7A88;
+  --destructive-foreground: #18181B;
+  --success: #5BC69A;
+  --warning: #F2BA62;
+  --info: #80B4FF;
+  --border: #34343C;
+  --input: #45454F;
+  --ring: #80B4FF;
+  --chart-1: #A18AFF;
+  --chart-2: #5BC69A;
+  --chart-3: #F2BA62;
+  --chart-4: #80B4FF;
+  --chart-5: #A1A1AA;
+  --sidebar: #19191E;
+  --sidebar-foreground: #F4F4F5;
+  --sidebar-primary: #A18AFF;
+  --sidebar-primary-foreground: #17102E;
+  --sidebar-accent: #30284B;
+  --sidebar-accent-foreground: #D6CBFF;
+  --sidebar-border: #34343C;
+  --sidebar-ring: #80B4FF;
+  --shadow-card: none;
+  --shadow-card-hover: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-float: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+:root[data-theme="ocean-blue"] {
+  color-scheme: light;
+  --background: #F3F7FB;
+  --foreground: #0F172A;
+  --card: #FFFFFF;
+  --card-foreground: #0F172A;
+  --popover: #FFFFFF;
+  --popover-foreground: #0F172A;
+  --primary: #0369A1;
+  --primary-hover: #075985;
+  --primary-foreground: #FFFFFF;
+  --secondary: #E8F1F8;
+  --secondary-foreground: #0F172A;
+  --muted: #E8F1F8;
+  --muted-foreground: #475569;
+  --accent: #E0F2FE;
+  --accent-foreground: #0C4A6E;
+  --destructive: #C43D4D;
+  --destructive-foreground: #FFFFFF;
+  --success: #0F766E;
+  --warning: #A65C00;
+  --info: #0369A1;
+  --border: #D6E3EF;
+  --input: #B8CBE0;
+  --ring: #0284C7;
+  --chart-1: #0369A1;
+  --chart-2: #0F766E;
+  --chart-3: #A65C00;
+  --chart-4: #4F46E5;
+  --chart-5: #64748B;
+  --sidebar: #F8FBFE;
+  --sidebar-foreground: #0F172A;
+  --sidebar-primary: #0369A1;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #E0F2FE;
+  --sidebar-accent-foreground: #0C4A6E;
+  --sidebar-border: #D6E3EF;
+  --sidebar-ring: #0284C7;
+}
+
+.dark[data-theme="ocean-blue"] {
+  color-scheme: dark;
+  --background: #0B121B;
+  --foreground: #EFF6FF;
+  --card: #121C29;
+  --card-foreground: #EFF6FF;
+  --popover: #121C29;
+  --popover-foreground: #EFF6FF;
+  --primary: #38BDF8;
+  --primary-hover: #7DD3FC;
+  --primary-foreground: #082F49;
+  --secondary: #1A2736;
+  --secondary-foreground: #EFF6FF;
+  --muted: #1A2736;
+  --muted-foreground: #94A3B8;
+  --accent: #14324A;
+  --accent-foreground: #BAE6FD;
+  --destructive: #FF7A88;
+  --destructive-foreground: #18181B;
+  --success: #2DD4BF;
+  --warning: #F2BA62;
+  --info: #38BDF8;
+  --border: #24364A;
+  --input: #334A63;
+  --ring: #38BDF8;
+  --chart-1: #38BDF8;
+  --chart-2: #2DD4BF;
+  --chart-3: #F2BA62;
+  --chart-4: #A5B4FC;
+  --chart-5: #94A3B8;
+  --sidebar: #121C29;
+  --sidebar-foreground: #EFF6FF;
+  --sidebar-primary: #38BDF8;
+  --sidebar-primary-foreground: #082F49;
+  --sidebar-accent: #14324A;
+  --sidebar-accent-foreground: #BAE6FD;
+  --sidebar-border: #24364A;
+  --sidebar-ring: #38BDF8;
+}
+
+:root[data-theme="emerald-green"] {
+  color-scheme: light;
+  --background: #F3F8F5;
+  --foreground: #102018;
+  --card: #FFFFFF;
+  --card-foreground: #102018;
+  --popover: #FFFFFF;
+  --popover-foreground: #102018;
+  --primary: #047857;
+  --primary-hover: #065F46;
+  --primary-foreground: #FFFFFF;
+  --secondary: #E6F2EC;
+  --secondary-foreground: #102018;
+  --muted: #E6F2EC;
+  --muted-foreground: #42594E;
+  --accent: #D1FAE5;
+  --accent-foreground: #065F46;
+  --destructive: #C43D4D;
+  --destructive-foreground: #FFFFFF;
+  --success: #047857;
+  --warning: #A65C00;
+  --info: #2863B8;
+  --border: #CFE0D7;
+  --input: #AEC9BA;
+  --ring: #059669;
+  --chart-1: #047857;
+  --chart-2: #0369A1;
+  --chart-3: #A65C00;
+  --chart-4: #4F46E5;
+  --chart-5: #64748B;
+  --sidebar: #F7FBF8;
+  --sidebar-foreground: #102018;
+  --sidebar-primary: #047857;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #D1FAE5;
+  --sidebar-accent-foreground: #065F46;
+  --sidebar-border: #CFE0D7;
+  --sidebar-ring: #059669;
+}
+
+.dark[data-theme="emerald-green"] {
+  color-scheme: dark;
+  --background: #0B1410;
+  --foreground: #ECFDF5;
+  --card: #12201A;
+  --card-foreground: #ECFDF5;
+  --popover: #12201A;
+  --popover-foreground: #ECFDF5;
+  --primary: #34D399;
+  --primary-hover: #6EE7B7;
+  --primary-foreground: #062E1F;
+  --secondary: #192B23;
+  --secondary-foreground: #ECFDF5;
+  --muted: #192B23;
+  --muted-foreground: #94AEA1;
+  --accent: #123A2B;
+  --accent-foreground: #A7F3D0;
+  --destructive: #FF7A88;
+  --destructive-foreground: #18181B;
+  --success: #34D399;
+  --warning: #F2BA62;
+  --info: #80B4FF;
+  --border: #243D32;
+  --input: #315143;
+  --ring: #34D399;
+  --chart-1: #34D399;
+  --chart-2: #38BDF8;
+  --chart-3: #F2BA62;
+  --chart-4: #A5B4FC;
+  --chart-5: #94AEA1;
+  --sidebar: #12201A;
+  --sidebar-foreground: #ECFDF5;
+  --sidebar-primary: #34D399;
+  --sidebar-primary-foreground: #062E1F;
+  --sidebar-accent: #123A2B;
+  --sidebar-accent-foreground: #A7F3D0;
+  --sidebar-border: #243D32;
+  --sidebar-ring: #34D399;
+}
+
+:root[data-theme="violet"] {
+  color-scheme: light;
+  --background: #F6F5FA;
+  --foreground: #18181B;
+  --card: #FFFFFF;
+  --card-foreground: #18181B;
+  --popover: #FFFFFF;
+  --popover-foreground: #18181B;
+  --primary: #6D4AFF;
+  --primary-hover: #5B3BE8;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EFEBF8;
+  --secondary-foreground: #18181B;
+  --muted: #EFEBF8;
+  --muted-foreground: #52525B;
+  --accent: #F0EBFF;
+  --accent-foreground: #4C2EC7;
+  --destructive: #C43D4D;
+  --destructive-foreground: #FFFFFF;
+  --success: #18845B;
+  --warning: #A65C00;
+  --info: #2863B8;
+  --border: #E2DCEE;
+  --input: #CBC2E0;
+  --ring: #6D4AFF;
+  --chart-1: #6D4AFF;
+  --chart-2: #18845B;
+  --chart-3: #A65C00;
+  --chart-4: #2863B8;
+  --chart-5: #71717A;
+  --sidebar: #FAF9FD;
+  --sidebar-foreground: #18181B;
+  --sidebar-primary: #6D4AFF;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #F0EBFF;
+  --sidebar-accent-foreground: #4C2EC7;
+  --sidebar-border: #E2DCEE;
+  --sidebar-ring: #6D4AFF;
+}
+
+.dark[data-theme="violet"] {
+  color-scheme: dark;
+  --background: #12101A;
+  --foreground: #F4F3F8;
+  --card: #1A1726;
+  --card-foreground: #F4F3F8;
+  --popover: #1A1726;
+  --popover-foreground: #F4F3F8;
+  --primary: #A18AFF;
+  --primary-hover: #B5A5FF;
+  --primary-foreground: #17102E;
+  --secondary: #252136;
+  --secondary-foreground: #F4F3F8;
+  --muted: #252136;
+  --muted-foreground: #A6A1B8;
+  --accent: #30284B;
+  --accent-foreground: #D6CBFF;
+  --destructive: #FF7A88;
+  --destructive-foreground: #18181B;
+  --success: #5BC69A;
+  --warning: #F2BA62;
+  --info: #80B4FF;
+  --border: #37314F;
+  --input: #4A4269;
+  --ring: #A18AFF;
+  --chart-1: #A18AFF;
+  --chart-2: #5BC69A;
+  --chart-3: #F2BA62;
+  --chart-4: #80B4FF;
+  --chart-5: #A6A1B8;
+  --sidebar: #1A1726;
+  --sidebar-foreground: #F4F3F8;
+  --sidebar-primary: #A18AFF;
+  --sidebar-primary-foreground: #17102E;
+  --sidebar-accent: #30284B;
+  --sidebar-accent-foreground: #D6CBFF;
+  --sidebar-border: #37314F;
+  --sidebar-ring: #A18AFF;
 }
 
 /* Customer kiosk (/kiosk/*): always the light palette, whatever the device's
@@ -276,7 +605,7 @@
     letter-spacing: -0.015em;
   }
   ::selection {
-    background: rgb(109 74 255 / 0.18);
+    background: color-mix(in srgb, var(--primary) 18%, transparent);
   }
   :focus-visible {
     outline: 2px solid var(--ring);

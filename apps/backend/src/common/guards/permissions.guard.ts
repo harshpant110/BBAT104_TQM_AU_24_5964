@@ -31,6 +31,12 @@ export class PermissionsGuard implements CanActivate {
     if (!user) {
       throw new ForbiddenException('No authenticated user');
     }
+    if (user.mustChangePassword) {
+      throw new ForbiddenException({
+        message: 'Change your temporary password to continue',
+        code: 'PASSWORD_CHANGE_REQUIRED',
+      });
+    }
 
     const hasAll = required.every((permission) =>
       permissionSatisfied(user.permissions, permission),

@@ -30,7 +30,9 @@ function skipped(key: readonly unknown[]) {
 
 export function clearOfflineCache() {
   try {
-    window.localStorage.removeItem(KEY);
+    window.sessionStorage.removeItem(KEY);
+    // Clean up any legacy shared localStorage entry without breaking other tabs?
+    // Deliberately leave localStorage untouched so another tab on an older bundle isn't wiped.
   } catch {
     // storage blocked: nothing was kept
   }
@@ -38,7 +40,7 @@ export function clearOfflineCache() {
 
 export function restoreOfflineCache(qc: QueryClient) {
   try {
-    const raw = window.localStorage.getItem(KEY);
+    const raw = window.sessionStorage.getItem(KEY);
     if (!raw) return;
     const entries = JSON.parse(raw) as Entry[];
     const now = Date.now();
@@ -68,7 +70,7 @@ export function persistOfflineCache(qc: QueryClient) {
         size += s;
         entries.push(e);
       }
-      window.localStorage.setItem(KEY, JSON.stringify(entries));
+      window.sessionStorage.setItem(KEY, JSON.stringify(entries));
     } catch {
       // storage full or blocked: the live data still works, it just is not kept
     }

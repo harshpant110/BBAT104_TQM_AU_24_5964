@@ -83,8 +83,12 @@ export interface TableBoardRow {
   state: TableState;
   reasons: string[];
   orderCount: number;
-  billTotal: string;
-  guestCount: number;
+  /** RestroFlow: true when the table is assigned to the signed-in waiter. */
+  assignedToMe?: boolean;
+  /** False when a waiter looks at another waiter's table: no bill total or guest count then. */
+  visible?: boolean;
+  billTotal: string | null;
+  guestCount: number | null;
   sessionOpenedAt: string | null;
   openedVia: string | null;
   lastActivityAt: string | null;

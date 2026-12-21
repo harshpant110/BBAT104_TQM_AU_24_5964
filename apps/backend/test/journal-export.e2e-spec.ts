@@ -10,6 +10,7 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.JOURNAL_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -65,22 +66,19 @@ run('Accounting journal export (e2e)', () => {
     app.setGlobalPrefix('api', { exclude: [] });
     await app.init();
     owner = await login('owner@demo.local');
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
     const mk = async (role: string) => {
       const email = `jr-${role.toLowerCase()}-${tag}@demo.local`;
-      await owner
-        .post('/api/v1/users')
-        .send({
-          name: `${role} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: roles.find((r) => r.name === role)!.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      await createStaff(app, owner, {
+        name: `${role} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: roles.find((r) => r.name === role)!.id,
+        branchIds: [BRANCH],
+      });
       return login(email);
     };
     cashier = await mk('CASHIER');

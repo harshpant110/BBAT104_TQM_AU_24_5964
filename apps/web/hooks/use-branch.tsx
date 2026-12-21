@@ -37,7 +37,7 @@ export function BranchProvider({ children }: { children: React.ReactNode }) {
   // then a pure derivation from this plus the fetched branches, so no
   // effect/setState is needed to keep them in sync.
   const [manualBranchId, setManualBranchId] = useState<string | null>(() =>
-    typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY) : null,
+    typeof window !== "undefined" ? window.sessionStorage.getItem(STORAGE_KEY) : null,
   );
 
   const branchId = useMemo(() => {
@@ -48,7 +48,7 @@ export function BranchProvider({ children }: { children: React.ReactNode }) {
 
   const setBranchId = (id: string) => {
     setManualBranchId(id);
-    if (typeof window !== "undefined") localStorage.setItem(STORAGE_KEY, id);
+    if (typeof window !== "undefined") window.sessionStorage.setItem(STORAGE_KEY, id);
   };
 
   const state = branchViewState({ isPending, isError, count: branches?.length ?? 0 });

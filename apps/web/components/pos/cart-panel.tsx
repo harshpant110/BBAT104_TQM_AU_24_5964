@@ -1,7 +1,7 @@
 "use client";
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
-import { Bike, Clock, Minus, Pencil, Plus, ShoppingBag, ShoppingCart, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { Bike, ChevronLeft, Clock, Minus, Pencil, Plus, ShoppingBag, ShoppingCart, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { PauseBadge } from "@/components/menu/pause-badge";
 import { useI18n } from "@/lib/i18n/context";
@@ -21,7 +21,7 @@ import { cartLineName, type CartLine } from "@/components/pos/cart-line";
 import { PhoneCustomerLookup } from "@/components/pos/phone-customer";
 import type { Customer } from "@/hooks/use-customers";
 import type { RestaurantTable } from "@/hooks/use-tables";
-import { subtotalOf } from "@/lib/pricing-preview";
+import { exclusiveCartTotals, subtotalOf } from "@/lib/pricing-preview";
 
 export type PosOrderType = "DINE_IN" | "TAKEAWAY" | "DELIVERY";
 export interface DeliveryDetails {
@@ -64,6 +64,8 @@ export function CartPanel({
   onTakeawayChange,
   dineInPhone,
   onDineInPhoneChange,
+  guestCount = "",
+  onGuestCountChange,
   customer,
   onCustomerChange,
   onExplicitCustomerRemove,
@@ -71,10 +73,13 @@ export function CartPanel({
   onScheduledForChange,
   branchId = null,
   taxMode = "INCLUSIVE",
+  collectsGst = true,
   ticketMode = "KDS",
   courses = [],
   onCourseChange,
   onDinerChange,
+  onChangeTableFromFloor,
+  onChangeOrderTypeStep,
 }: {
   lines: CartLine[];
   pauseLabels: ReadonlyMap<string, string>;
@@ -116,6 +121,9 @@ export function CartPanel({
   /** Optional dine-in contact, only used when a customer is identified by phone. */
   dineInPhone: string;
   onDineInPhoneChange: (phone: string) => void;
+  /** Number of guests at the table (optional, dine-in only). */
+  guestCount?: string;
+  onGuestCountChange?: (count: string) => void;
   /** Customer identified by the typed phone number (attached at order creation). */
   customer: Customer | null;
   onCustomerChange: (customer: Customer | null) => void;
@@ -125,8 +133,10 @@ export function CartPanel({
   onScheduledForChange: (v: string) => void;
   /** Used to look up a returning customer's saved addresses by phone. */
   branchId?: string | null;
-  /** EXCLUSIVE branches show a pre-tax-free subtotal: prices are grossed up in addLine. */
+  /** EXCLUSIVE branches show pre-tax prices and add estimated GST separately. */
   taxMode?: "INCLUSIVE" | "EXCLUSIVE";
+  /** False when branch is unregistered or composition under GST. */
+  collectsGst?: boolean;
   ticketMode?: "KDS" | "BILL_ONLY";
   /** Active branch courses for the per-line course picker (empty = feature off). */
   courses?: { id: string; name: string }[];
@@ -137,11 +147,16 @@ export function CartPanel({
     seatNumber: number | undefined,
     allergyNote: string | undefined,
   ) => void;
+  /** Open the visual floor plan table picker to switch/pick a table. */
+  onChangeTableFromFloor?: () => void;
+  /** Return to Step 1 (Select order type) without creating an order. */
+  onChangeOrderTypeStep?: () => void;
 }) {
   const fmt = useStaffFormat();
   const { t: translate, t } = useI18n();
   const hasPaused = lines.some((line) => pauseLabels.has(line.menuItemId));
   const subtotal = subtotalOf(lines.map((l) => l.unitPrice * l.quantity));
+  const exclusivePreview = taxMode === "EXCLUSIVE" ? exclusiveCartTotals(lines, collectsGst) : null;
   // Pincode is optional: address + phone are enough to send the order;
   // the server only applies zone fees/minimums when a pincode is given.
   const deliveryReady =
@@ -210,31 +225,57 @@ export function CartPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <Tabs value={orderType} onValueChange={(v) => onOrderTypeChange(v as PosOrderType)} className="shrink-0">
-        <TabsList className="w-full">
-          <TabsTrigger value="TAKEAWAY" className="min-w-0 flex-1 shrink truncate">
-            <ShoppingBag className="mr-1.5 h-4 w-4" aria-hidden />
-            {translate("Takeaway")}
-          </TabsTrigger>
-          <TabsTrigger value="DINE_IN" className="min-w-0 flex-1 shrink truncate">
-            <UtensilsCrossed className="mr-1.5 h-4 w-4" aria-hidden />
-            {translate("Dine-in")}
-          </TabsTrigger>
-          <TabsTrigger value="DELIVERY" className="min-w-0 flex-1 shrink truncate">
-            <Bike className="mr-1.5 h-4 w-4" aria-hidden />
-            {translate("Delivery")}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex shrink-0 flex-col gap-2">
+        {onChangeOrderTypeStep && !existingOrderNumber && (
+          <button
+            type="button"
+            onClick={onChangeOrderTypeStep}
+            className="flex w-fit items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
+            {translate("Change order type")}
+          </button>
+        )}
+        <Tabs value={orderType} onValueChange={(v) => onOrderTypeChange(v as PosOrderType)}>
+          <TabsList className="w-full">
+            <TabsTrigger value="TAKEAWAY" className="min-w-0 flex-1 shrink truncate">
+              <ShoppingBag className="mr-1.5 h-4 w-4" aria-hidden />
+              {translate("Takeaway")}
+            </TabsTrigger>
+            <TabsTrigger value="DINE_IN" className="min-w-0 flex-1 shrink truncate">
+              <UtensilsCrossed className="mr-1.5 h-4 w-4" aria-hidden />
+              {translate("Dine-in")}
+            </TabsTrigger>
+            {/* RestroFlow: delivery is out of scope; the tab only shows for an existing delivery order. */}
+            {orderType === "DELIVERY" && (
+              <TabsTrigger value="DELIVERY" className="min-w-0 flex-1 shrink truncate">
+                <Bike className="mr-1.5 h-4 w-4" aria-hidden />
+                {translate("Delivery")}
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </Tabs>
+      </div>
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div className="flex flex-col gap-4">
       {orderType === "DINE_IN" && (
       <div className="flex shrink-0 flex-col gap-2">
         <div className="flex flex-col gap-1">
-          <label htmlFor="pos-table" className="text-xs font-medium text-muted-foreground">
-            {translate("Table")}
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="pos-table" className="text-xs font-medium text-muted-foreground">
+              {translate("Table")}
+            </label>
+            {onChangeTableFromFloor && (
+              <button
+                type="button"
+                onClick={onChangeTableFromFloor}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                {translate("Change table")}
+              </button>
+            )}
+          </div>
         <Select value={tableId} onValueChange={(v) => onTableChange(v ?? "")}>
           <SelectTrigger id="pos-table" className="w-full">
             <SelectValue placeholder={translate("Select table")}>
@@ -256,6 +297,22 @@ export function CartPanel({
         </div>
         {!existingOrderNumber && (
           <>
+            {onGuestCountChange && (
+              <div className="flex flex-col gap-1">
+                <label htmlFor="pos-guest-count" className="text-xs font-medium text-muted-foreground">
+                  {translate("Guests (optional)")}
+                </label>
+                <Input
+                  id="pos-guest-count"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={99}
+                  value={guestCount}
+                  onChange={(e) => onGuestCountChange(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                />
+              </div>
+            )}
             <div className="flex flex-col gap-1">
               <label htmlFor="pos-dinein-phone" className="text-xs font-medium text-muted-foreground">
                 {translate("Phone (optional)")}
@@ -688,14 +745,42 @@ export function CartPanel({
 
       <div className="flex shrink-0 flex-col gap-3 border-t border-border pt-4">
         {lines.length > 0 && (
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">
-              {taxMode === "EXCLUSIVE" ? translate("Subtotal (tax added on bill)") : translate("Subtotal (incl. tax)")}
-            </span>
-            <span className="font-semibold tabular-nums text-foreground">
-              {fmt.currency(subtotal)}
-            </span>
-          </div>
+          exclusivePreview ? (
+            <div className="flex flex-col gap-1 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">{translate("Subtotal")}</span>
+                <span className="tabular-nums text-foreground">{fmt.currency(exclusivePreview.subtotal)}</span>
+              </div>
+              {exclusivePreview.tax > 0 ? (
+                <>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>{translate("CGST")}</span>
+                    <span className="tabular-nums">{fmt.currency(exclusivePreview.cgst)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>{translate("SGST")}</span>
+                    <span className="tabular-nums">{fmt.currency(exclusivePreview.sgst)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>{translate("GST (not charged)")}</span>
+                  <span className="tabular-nums">{fmt.currency(0)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between border-t border-border/60 pt-1">
+                <span className="font-medium text-foreground">{translate("Estimated total")}</span>
+                <span className="font-semibold tabular-nums text-foreground">{fmt.currency(exclusivePreview.total)}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">{translate("Subtotal (incl. tax)")}</span>
+              <span className="font-semibold tabular-nums text-foreground">
+                {fmt.currency(subtotal)}
+              </span>
+            </div>
+          )
         )}
         {hasPaused && <p role="status" className="text-sm text-warning">{t("menu.removePaused")}</p>}
         <Button className="h-11 w-full" disabled={!canSubmit} onClick={onSubmit}>

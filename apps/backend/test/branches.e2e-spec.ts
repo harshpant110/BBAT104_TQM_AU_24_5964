@@ -11,6 +11,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff as createStaffAccount } from './restroflow-fixtures';
 
 const run = process.env.BRANCHES_E2E ? describe : describe.skip;
 const tag = randomUUID().slice(0, 6);
@@ -76,21 +77,18 @@ run('Branch list per login (e2e)', () => {
     suffix: string,
     branchIds: string[],
   ) => {
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
     const email = `${suffix}-${tag}@demo.local`;
-    await owner
-      .post('/api/v1/users')
-      .send({
-        name: `${suffix} ${tag}`,
-        email,
-        password: 'Password123!',
-        roleId: roles.find((r) => r.name === role)!.id,
-        branchIds,
-      })
-      .expect(201);
+    await createStaffAccount(app, owner, {
+      name: `${suffix} ${tag}`,
+      email,
+      password: 'Password123!',
+      roleId: roles.find((r) => r.name === role)!.id,
+      branchIds,
+    });
     return email;
   };
 

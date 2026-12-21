@@ -19,6 +19,7 @@ import { AllergenGraphService } from './allergen-graph.service';
 import {
   allergenFingerprint,
   createAllergenResolver,
+  previewReviewOutcome,
 } from './allergen-resolver';
 
 type Actor = { id: string; name: string; restaurantId: string };
@@ -138,6 +139,8 @@ export class AllergensService {
             },
           },
         });
+        const now = new Date();
+        const resolved = createAllergenResolver(graph, now)(key);
         return {
           key,
           name: node.name,
@@ -146,7 +149,8 @@ export class AllergensService {
             name: graph.nodes[d.key]?.name ?? d.key,
           })),
           unknownProvenance: node.unknownProvenance,
-          ...createAllergenResolver(graph)(key),
+          ...resolved,
+          expectedReviewOutcome: previewReviewOutcome(graph, key, now),
           history: history?.revisions ?? [],
         };
       },
@@ -166,6 +170,8 @@ export class AllergensService {
     id: string,
     dto: AllergenRevisionDto,
     actor: Actor,
+    /** DEMO ONLY (review-demo-allergens script, never the API): marks the audit entry. */
+    demo?: { source: string; note: string; reason: string },
   ) {
     return this.transaction(async (tx) => {
       const graph = await this.loader.load(branchId, tx);
@@ -250,7 +256,17 @@ export class AllergensService {
           action: 'allergens.revision',
           entity: 'AllergenRevision',
           entityId: revision.id,
-          metadata: { branchId, subject: key, parentIds: current.heads },
+          metadata: {
+            branchId,
+            subject: key,
+            parentIds: current.heads,
+            ...(demo && {
+              demo: true,
+              demoBackfill: demo.source,
+              demoReason: demo.reason,
+              note: demo.note,
+            }),
+          },
         },
         tx,
       );
@@ -263,6 +279,8 @@ export class AllergensService {
     id: string,
     dto: AllergenReviewDto,
     actor: Actor,
+    /** DEMO ONLY (review-demo-allergens script, never the API): synthetic-data coverage confirmation. */
+    demo?: { coverage: boolean; source: string; note: string },
   ) {
     return this.transaction(async (tx) => {
       const graph = await this.loader.load(branchId, tx);
@@ -271,7 +289,8 @@ export class AllergensService {
         throw new NotFoundException(
           'Allergen subject not found in this branch',
         );
-      const current = createAllergenResolver(graph)(key);
+      const now = new Date();
+      const current = createAllergenResolver(graph, now)(key);
       if (
         !graph.enabled ||
         current.heads.length !== 1 ||
@@ -283,13 +302,23 @@ export class AllergensService {
         throw new ConflictException(
           'Declaration or composition changed. Reload and inspect it again.',
         );
-      if (dto.nextReviewAt && Date.parse(dto.nextReviewAt) <= Date.now())
+      if (dto.nextReviewAt && Date.parse(dto.nextReviewAt) <= now.getTime())
         throw new BadRequestException('Next review must be in the future');
+      const demoCoverage = demo?.coverage === true;
+      const outcome = previewReviewOutcome(
+        graph,
+        key,
+        now,
+        dto.nextReviewAt ?? null,
+        demoCoverage,
+      );
       const review = await tx.allergenReview.create({
         data: {
           revisionId: dto.revisionId,
           fingerprint: dto.fingerprint,
           coverageConfirmed: dto.coverageConfirmed,
+          outcome,
+          demoCoverage,
           parentIds: current.reviewHeads,
           reviewedById: actor.id,
           reviewedByName: actor.name,
@@ -307,6 +336,13 @@ export class AllergensService {
             subject: key,
             fingerprint: dto.fingerprint,
             revisionId: dto.revisionId,
+            outcome,
+            ...(demo && {
+              demo: true,
+              demoBackfill: demo.source,
+              demoCoverage,
+              note: demo.note,
+            }),
           },
         },
         tx,

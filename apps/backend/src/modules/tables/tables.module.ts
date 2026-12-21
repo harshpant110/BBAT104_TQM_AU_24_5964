@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BranchAccessService } from '../../common/services/branch-access.service';
+import { TableWaitersService } from './table-waiters.service';
 import { AuditModule } from '../../audit/audit.module';
 import { TableLifecycleService } from './table-lifecycle.service';
 import { TableSessionsService } from './table-sessions.service';
@@ -13,6 +14,7 @@ import { TablesService } from './tables.service';
     TablesService,
     TableSessionsService,
     TableLifecycleService,
+    TableWaitersService,
     BranchAccessService,
   ],
   exports: [TablesService, TableSessionsService, TableLifecycleService],

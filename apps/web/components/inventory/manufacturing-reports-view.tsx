@@ -16,6 +16,8 @@ import { useBranch } from "@/hooks/use-branch";
 import { type MfgReport, mfgCsvUrl, useMfgReport, useMfgSettings } from "@/hooks/use-manufacturing";
 import { useStockItems } from "@/hooks/use-stock-journal";
 import { DailyProduction } from "@/components/inventory/daily-production";
+import { downloadWithSession } from "@/lib/session-slot";
+import { toast } from "@/lib/toast";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const num = (fmt: StaffFormat, v: string | null | undefined, dp = 2) => (v == null ? "–" : Number(v).toLocaleString(fmt.localeTag, { minimumFractionDigits: dp, maximumFractionDigits: dp }));
@@ -25,7 +27,7 @@ function Section({ title, csv, children }: { title: string; csv?: string; childr
   const { t } = useI18n();
   return (
     <section aria-label={title} className="flex flex-col gap-2">
-      <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{title}</h2>{csv && <a className="text-xs underline" href={csv}>{t("Export CSV")}</a>}</div>
+      <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{title}</h2>{csv && <button type="button" className="text-xs underline" onClick={() => void downloadWithSession(csv, "manufacturing-report.csv").catch(() => toast.error(t("Could not download file")))}>{t("Export CSV")}</button>}</div>
       {children}
     </section>
   );

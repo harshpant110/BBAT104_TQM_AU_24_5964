@@ -11,6 +11,7 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createStaff } from './restroflow-fixtures';
 
 const run = process.env.REPORTS_E2E ? describe : describe.skip;
 const BRANCH = 'demo-branch';
@@ -55,22 +56,19 @@ run('Reports: old invoices and bill view (e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     owner = await login('owner@demo.local');
-    const roles = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const roles = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
     const mk = async (role: string) => {
       const email = `rep-${role.toLowerCase()}-${tag}@demo.local`;
-      await owner
-        .post('/api/v1/users')
-        .send({
-          name: `${role} ${tag}`,
-          email,
-          password: 'Password123!',
-          roleId: roles.find((r) => r.name === role)!.id,
-          branchIds: [BRANCH],
-        })
-        .expect(201);
+      await createStaff(app, owner, {
+        name: `${role} ${tag}`,
+        email,
+        password: 'Password123!',
+        roleId: roles.find((r) => r.name === role)!.id,
+        branchIds: [BRANCH],
+      });
       return login(email);
     };
     accountant = await mk('ACCOUNTANT');

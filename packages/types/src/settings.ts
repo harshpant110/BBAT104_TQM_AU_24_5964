@@ -42,6 +42,12 @@ export const restaurantSettingsSchema = z.object({
   onlinePriceAdjustValue: z.coerce.number().min(-100000).max(100000).optional(),
   maxManualDiscountPercent: z.coerce.number().min(0).max(100).optional(),
   requireDiscountReason: z.boolean().optional(),
+  // Approval limits (RestroFlow phase 4). Refunds above refundApprovalLimit
+  // and cancellations of bills above cancelApprovalLimit need an approver.
+  refundApprovalLimit: z.coerce.number().min(0).max(100000000).optional(),
+  cancelApprovalLimit: z.coerce.number().min(0).max(100000000).optional(),
+  // RestroFlow phase 9: cash only inside an open till shift.
+  requireTillShiftForCash: z.boolean().optional(),
 });
 export type RestaurantSettingsDto = z.infer<typeof restaurantSettingsSchema>;
 
@@ -60,6 +66,12 @@ export const branchSettingsSchema = z.object({
   // Online order / table-booking handling (false = staff accept manually).
   autoConfirmOrders: z.boolean().optional(),
   autoConfirmReservations: z.boolean().optional(),
+  // RestroFlow: a new table-QR tab waits for a waiter's Accept.
+  confirmQrOrders: z.boolean().optional(),
+  // RestroFlow: guests may order takeaway from the restaurant website.
+  websiteTakeawayEnabled: z.boolean().optional(),
+  // RestroFlow: guests may book a table on the restaurant website.
+  websiteBookingEnabled: z.boolean().optional(),
   reservationEmailsEnabled: z.boolean().optional(),
   reservationRemindersEnabled: z.boolean().optional(),
   reservationReminderLeadHours: z.number().int().min(1).max(168).optional(),

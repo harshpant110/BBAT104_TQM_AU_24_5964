@@ -12,11 +12,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useBranch } from "@/hooks/use-branch";
 import { api, ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
+import { toast } from "@/lib/toast";
 import { localDate, monthToDate } from "@/lib/report-dates";
 import { cn } from "@/lib/utils";
 import { SchedulesPanel } from "@/components/reports/schedules-panel";
 import { openEntity } from "@/lib/entity-events";
 import { BillViewDialog } from "@/components/reports/bill-view-dialog";
+import { ReportSummary, type ReportSection } from "@/components/reports/report-summary";
 
 interface CatalogEntry {
   key: string;
@@ -37,8 +40,9 @@ const PRESETS: { label: string; get: () => { from: string; to: string } }[] = [
   { label: "Today", get: () => ({ from: daysAgo(0), to: daysAgo(0) }) },
   { label: "Yesterday", get: () => ({ from: daysAgo(1), to: daysAgo(1) }) },
   { label: "Last 7 days", get: () => ({ from: daysAgo(6), to: daysAgo(0) }) },
-  { label: "This month", get: monthToDate },
+  { label: "Last 15 days", get: () => ({ from: daysAgo(14), to: daysAgo(0) }) },
   { label: "Last 30 days", get: () => ({ from: daysAgo(29), to: daysAgo(0) }) },
+  { label: "This month", get: monthToDate },
   { label: "Last 90 days", get: () => ({ from: daysAgo(89), to: daysAgo(0) }) },
   {
     label: "This year",
@@ -47,6 +51,18 @@ const PRESETS: { label: string; get: () => { from: string; to: string } }[] = [
   // The server accepts up to five years in one report, so every old invoice is reachable.
   { label: "All time", get: () => ({ from: daysAgo(1829), to: daysAgo(0) }) },
 ];
+const SECTIONS: { key: ReportSection; label: string; group: string | null; hint: string }[] = [
+  { key: "overview", label: "Overview", group: null, hint: "The headline numbers for the period: revenue, bills, refunds and discounts." },
+  { key: "sales", label: "Sales", group: "Sales", hint: "What sold, by item, category and day." },
+  { key: "payments", label: "Payments", group: "Payments", hint: "Money collected by method, refunds, unpaid bills and cashier shifts." },
+  { key: "orders", label: "Orders", group: "Orders", hint: "Orders by type and status, cancellations, voids, tables and reservations." },
+  { key: "inventory", label: "Inventory", group: "Inventory", hint: "Stock on hand, movements, waste and valuation." },
+  { key: "staff", label: "Staff", group: "Staff", hint: "Attendance, hours worked and sales by staff member." },
+  { key: "gst", label: "GST", group: "GST", hint: "Taxable value and CGST, SGST and IGST on bills, for your accountant. RestroFlow does not file returns." },
+];
+const OVERVIEW_KEYS = ["sales-daily", "invoices", "payment-methods"];
+const SALES_SECTIONS = new Set<ReportSection>(["overview", "sales", "payments", "orders", "gst"]);
+const PAGE_SIZE = 50;
 const MONEY_COLS = /sales|tax|discount|tips|total|amount|refund|revenue|cost|margin|value|price/i;
 function reportCell(fmt: StaffFormat, value: string | number | null, column: string) {
   if (typeof value === "number") {
@@ -74,8 +90,11 @@ export default function ReportsPage() {
   const { branchId } = useBranch();
   const { data: me } = useCurrentUser();
   const canExport = hasPermission(me?.user, "data.export");
-  const [key, setKey] = useState("sales-daily");
+  const [section, setSection] = useState<ReportSection>("overview");
+  const [selKey, setKey] = useState("sales-daily");
   const [find, setFind] = useState("");
+  const [sort, setSort] = useState<{ col: number; desc: boolean } | null>(null);
+  const [page, setPage] = useState(0);
   const [viewBill, setViewBill] = useState<string | null>(null);
   const canTakeOrders = hasPermission(me?.user, "orders.create");
   const [range, setRange] = useState(() => ({
@@ -87,48 +106,78 @@ export default function ReportsPage() {
     queryKey: ["reports", "catalog"],
     queryFn: () => api.get<CatalogEntry[]>("/reports"),
   });
+  const perms = me?.user;
+  const canSummary = (s: ReportSection) =>
+    SALES_SECTIONS.has(s) ? hasPermission(perms, "dashboard.sales.view")
+    : s === "staff" ? hasPermission(perms, "attendance.manage") || hasPermission(perms, "staff.manage")
+    : true;
+  const reportsFor = (s: (typeof SECTIONS)[number]) =>
+    (catalog ?? []).filter((c) => (s.group ? c.group === s.group : OVERVIEW_KEYS.includes(c.key)));
+  const sections = SECTIONS.filter((s) => canSummary(s.key) || reportsFor(s).length > 0);
+  const current = sections.find((s) => s.key === section) ?? sections[0];
+  const reports = current ? reportsFor(current) : [];
+  // A tab can open with a report the person cannot see: fall back to the tab's first one.
+  const key = reports.some((c) => c.key === selKey) ? selKey : (reports[0]?.key ?? selKey);
   const qs = `branchId=${branchId}&from=${range.from}&to=${range.to}`;
   const { data, isLoading, error } = useQuery({
     queryKey: ["reports", key, branchId, range.from, range.to],
     queryFn: () => api.get<ReportResult>(`/reports/${key}?${qs}`),
-    enabled: !!branchId && range.from <= range.to,
+    enabled: !!branchId && range.from <= range.to && reports.length > 0,
     retry: false,
   });
 
-  const groups = [...new Set(catalog?.map((c) => c.group))];
+  const openSection = (s: ReportSection) => {
+    setSection(s);
+    const first = reportsFor(SECTIONS.find((x) => x.key === s)!)[0];
+    if (first) openReport(first.key);
+  };
+  const openReport = (k: string) => {
+    setKey(k);
+    setSort(null);
+    setPage(0);
+    setFind("");
+  };
+
+  const q = find.trim().toLowerCase();
+  const indexed = (data?.rows ?? []).map((r, i) => ({ r, i })).filter(({ r }) => !q || r.some((c) => String(c ?? "").toLowerCase().includes(q)));
+  if (sort) {
+    indexed.sort((a, b) => {
+      const x = a.r[sort.col], y = b.r[sort.col];
+      const cmp = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""), undefined, { numeric: true });
+      return sort.desc ? -cmp : cmp;
+    });
+  }
+  const pages = Math.max(1, Math.ceil(indexed.length / PAGE_SIZE));
+  const shown = indexed.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   return (
     <div className="flex flex-col gap-6">
       <div className="print:hidden">
         <h1 className="text-[32px] font-semibold tracking-tight text-foreground">{t("Reports")}</h1>
-        <p className="text-sm text-muted-foreground">{t("Pick a day or range, open any bill, then print or export to Excel, PDF or CSV")}</p>
+        <p className="text-sm text-muted-foreground">{t("Pick a period, read the summary, then open any report below to search, sort, print or export it")}</p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
-        <nav className="flex flex-col gap-4 print:hidden" aria-label={t("Reports")}>
-          {groups.map((g) => (
-            <div key={g} className="flex flex-col gap-1">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{fmt.label(g)}</p>
-              {catalog
-                ?.filter((c) => c.group === g)
-                .map((c) => (
-                  <button
-                    key={c.key}
-                    type="button"
-                    onClick={() => setKey(c.key)}
-                    className={cn(
-                      "rounded-lg px-3 py-1.5 text-left text-sm transition-colors",
-                      key === c.key ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-secondary",
-                    )}
-                  >
-                    {fmt.label(c.title)}
-                  </button>
-                ))}
-            </div>
-          ))}
-        </nav>
+      <div role="tablist" aria-label={t("Report sections")} className="flex gap-1 overflow-x-auto border-b border-border print:hidden">
+        {sections.map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            role="tab"
+            aria-selected={current?.key === s.key}
+            onClick={() => openSection(s.key)}
+            className={cn(
+              "-mb-px shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors",
+              current?.key === s.key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t(s.label)}
+          </button>
+        ))}
+      </div>
 
+      <div className="flex flex-col gap-6">
         <div className="flex min-w-0 flex-col gap-4">
+          {current && <p className="text-sm text-muted-foreground print:hidden">{t(current.hint)}</p>}
           <div className="flex flex-wrap gap-2 print:hidden">
             {PRESETS.map((p) => {
               const r = p.get();
@@ -150,26 +199,48 @@ export default function ReportsPage() {
             })}
           </div>
           <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <span className="text-xs text-muted-foreground">{t("Custom")}</span>
             <Input aria-label={t("Report from date")} type="date" className="w-40" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
             <Input aria-label={t("Report to date")} type="date" className="w-40" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
-            {data?.rowOrderIds && (
-              <Input aria-label={t("Find a bill")} placeholder={t("Find bill, customer, payment…")} className="w-56" value={find} onChange={(e) => setFind(e.target.value)} />
-            )}
+            <Input aria-label={t("Search this report")} placeholder={data?.rowOrderIds ? t("Find bill, customer, payment…") : t("Search this report")} className="w-56" value={find} onChange={(e) => { setFind(e.target.value); setPage(0); }} />
             <Button variant="outline" size="sm" onClick={() => window.print()}>
               <Printer className="mr-2 h-4 w-4" /> {t("Print")}
             </Button>
             {canExport &&
               (["xlsx", "pdf", "csv"] as const).map((f) => (
-                <a
+                <button
                   key={f}
-                  href={`/api/v1/reports/${key}/export?${qs}&format=${f}`}
+                  type="button"
+                  onClick={() => void downloadWithSession(`/api/v1/reports/${key}/export?${qs}&format=${f}`, `${key}.${f}`).catch(() => toast.error(t("Could not download file")))}
                   className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-secondary"
                 >
                   <Download className="mr-2 h-4 w-4" /> {f === "xlsx" ? t("Excel") : f.toUpperCase()}
-                </a>
+                </button>
               ))}
           </div>
 
+          {current && canSummary(current.key) && <ReportSummary section={current.key} branchId={branchId} from={range.from} to={range.to} />}
+
+          {reports.length > 1 && (
+            <div className="flex flex-wrap gap-2 print:hidden" aria-label={t("Reports in this section")}>
+              {reports.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => openReport(c.key)}
+                  aria-pressed={key === c.key}
+                  className={cn(
+                    "rounded-lg border px-3 py-1.5 text-sm transition-colors",
+                    key === c.key ? "border-primary bg-primary text-primary-foreground" : "border-border text-foreground hover:bg-secondary",
+                  )}
+                >
+                  {fmt.label(c.title)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {reports.length > 0 && (<>
           <Card className="overflow-x-auto p-4">
             <h2 className="mb-3 text-lg font-semibold text-foreground">{fmt.label(data?.title ?? catalog?.find((c) => c.key === key)?.title ?? "")}</h2>
             {key === "production-variance" && (
@@ -191,15 +262,23 @@ export default function ReportsPage() {
               <table className="w-full text-sm">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>
-                    {data.columns.map((c) => (
-                      <th key={c} className="py-1 pr-4 font-medium">{fmt.label(c)}</th>
+                    {data.columns.map((c, j) => (
+                      <th key={c} className="py-1 pr-4 font-medium" aria-sort={sort?.col === j ? (sort.desc ? "descending" : "ascending") : undefined}>
+                        <button
+                          type="button"
+                          className="hover:text-foreground"
+                          onClick={() => setSort(sort?.col === j ? { col: j, desc: !sort.desc } : { col: j, desc: false })}
+                        >
+                          {fmt.label(c)}
+                          {sort?.col === j ? (sort.desc ? " ↓" : " ↑") : ""}
+                        </button>
+                      </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.map((r, i) => {
+                  {shown.map(({ r, i }) => {
                     const orderId = data.rowOrderIds?.[i];
-                    if (find.trim() && orderId && !r.some((c) => String(c ?? "").toLowerCase().includes(find.trim().toLowerCase()))) return null;
                     const dayDrill = key === "sales-daily" && typeof r[0] === "string";
                     const go = () => {
                       if (orderId) {
@@ -207,7 +286,8 @@ export default function ReportsPage() {
                         else setViewBill(orderId);
                       }
                       else if (dayDrill) {
-                        setKey("invoices");
+                        setSection("payments");
+                        openReport("invoices");
                         setRange({ from: String(r[0]), to: String(r[0]) });
                       }
                     };
@@ -251,7 +331,15 @@ export default function ReportsPage() {
             ) : (
               <p className="py-8 text-center text-sm text-muted-foreground">{t("No data for this period.")}</p>
             )}
+            {data && pages > 1 && (
+              <div className="mt-3 flex items-center justify-end gap-2 text-sm print:hidden">
+                <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>{t("Previous")}</Button>
+                <span className="text-muted-foreground">{t("Page {page} of {pages}", { page: fmt.number(page + 1), pages: fmt.number(pages) })}</span>
+                <Button variant="outline" size="sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>{t("Next")}</Button>
+              </div>
+            )}
           </Card>
+          </>)}
 
           <BillViewDialog branchId={branchId} orderId={viewBill} onClose={() => setViewBill(null)} />
 

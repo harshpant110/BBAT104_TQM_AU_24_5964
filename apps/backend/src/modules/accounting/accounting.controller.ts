@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  GoneException,
   Param,
   Post,
   Query,
@@ -19,7 +20,9 @@ import {
   expenseSchema,
   type CashClosingDto,
   type ExpenseDto,
+  voidExpenseSchema,
   type SessionUser,
+  type VoidExpenseDto,
 } from '@nodedr-restaurant/types';
 import { Auth } from '../../common/decorators/auth.decorator';
 import { AuditAction } from '../../audit/audit-action';
@@ -122,7 +125,7 @@ export class AccountingController {
   }
 
   // Journal for an accountant: CSV or Excel, balanced vouchers. Needs the export permission as well.
-  @Auth('accounting.manage', 'data.export')
+  @Auth('accounting.manage', 'data.export', 'reports.financial.view')
   @AuditAction('accounting.exported', 'Journal')
   @Get('export/journal')
   async exportJournal(
@@ -147,16 +150,25 @@ export class AccountingController {
     res.send(body);
   }
 
+  // RestroFlow ALL-010: expenses are never deleted (410); they are voided with a reason.
   @Auth('accounting.manage')
-  @AuditAction('expense.deleted', 'Expense')
   @Delete('expenses/:id')
-  async deleteExpense(
+  deleteExpense() {
+    throw new GoneException(
+      'Expenses are no longer deleted. Void the expense instead: the record is kept with the reason.',
+    );
+  }
+
+  @Auth('accounting.manage')
+  @Post('expenses/:id/void')
+  async voidExpense(
     @CurrentUser() u: SessionUser,
     @Query('branchId') branchId: string,
     @Param('id') id: string,
+    @Body(new ZodValidationPipe(voidExpenseSchema)) body: VoidExpenseDto,
   ) {
     await this.access(u, branchId);
-    return this.accounting.deleteExpense(branchId, id);
+    return this.accounting.voidExpense(branchId, id, u.id, body.reason);
   }
 
   @Auth('accounting.manage')
@@ -198,7 +210,7 @@ export class AccountingController {
     return this.accounting.closeDay(branchId, u.id, body);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('profit-loss')
   async pnl(
     @CurrentUser() u: SessionUser,
@@ -210,7 +222,10 @@ export class AccountingController {
     return this.accounting.profitAndLoss(branchId, from, to);
   }
 
-  @Auth('accounting.manage')
+  // Full GST reporting (output tax, input credit, net payable) is the
+  // Owner's (RestroFlow phase 4 GST split). The Manager keeps the
+  // operational tax summary report; the Cashier sees tax on each bill.
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('gst')
   async gst(
     @CurrentUser() u: SessionUser,
@@ -222,7 +237,7 @@ export class AccountingController {
     return this.accounting.gstReport(branchId, from, to);
   }
 
-  @Auth('accounting.manage')
+  @Auth('accounting.manage', 'reports.financial.view')
   @Get('branches')
   branches(
     @CurrentUser() u: SessionUser,

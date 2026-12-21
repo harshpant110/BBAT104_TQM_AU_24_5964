@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type { JwtService } from '@nestjs/jwt';
 import type { RegisterDto } from '@nodedr-restaurant/types';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { AuditService } from '../audit/audit.service';
 import { AuthService } from './auth.service';
 import type { SetupTokenService } from './setup-token.service';
 import type { TwoFactorService } from './two-factor.service';
@@ -19,6 +20,7 @@ describe('First-run signup localization contract', () => {
         {} as JwtService,
         {} as TwoFactorService,
         token as unknown as SetupTokenService,
+        {} as AuditService,
       );
       let error: unknown;
       try {

@@ -11,6 +11,12 @@ ground phase-by-phase for engineering; that one is organized by product
 category for anyone (including the website) that wants "what does OrderRestro
 actually do today."
 
+## RestroFlow (fork, branch `feature/restroflow-development`)
+
+- [x] Phases 1-9 and the final verification pass. Details: [`restroflow/README.md`](./restroflow/README.md), [`restroflow/final-report.md`](./restroflow/final-report.md).
+- [x] 2026-12-19 demo environment: GST management, seven-tab Reports, forced first-login password change, Saffron Table demo seed and website theme. Details: [`RESTROFLOW_SYSTEM_AUDIT.md`](./RESTROFLOW_SYSTEM_AUDIT.md), [`RESTROFLOW_IMPROVEMENT_BACKLOG.md`](./RESTROFLOW_IMPROVEMENT_BACKLOG.md), [`RESTROFLOW_GST.md`](./RESTROFLOW_GST.md), [`RESTROFLOW_DEMO_DATA.md`](./RESTROFLOW_DEMO_DATA.md), [`RESTROFLOW_VERIFICATION.md`](./RESTROFLOW_VERIFICATION.md).
+- [ ] Deferred: customer accounts, online payment gateway, delivery, HTTPS setup on the restaurant's server.
+
 ## Current phase: 5–8 core features shipped (see each phase for what is and is not built)
 
 Started 2026-08-03. Phases 0-3 finished and verified the same day. Phase 4's

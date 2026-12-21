@@ -1,3 +1,10 @@
+# RestroFlow: keep container logs bounded so a busy service can't fill the disk.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -5,7 +12,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: nodedr
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nodedr_dev_pw}
+      # RestroFlow: no built-in fallback password. Postgres reads this only when
+      # the pg_data volume is first created; to change it later use
+      # scripts/restroflow/rotate-secrets.sh (see docs/restroflow/operations.md).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: nodedr_restaurant
     # Not published to the host — only the backend needs it, over the
     # internal Docker network. Uncomment `ports` below for local psql access.
@@ -20,6 +30,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    logging: *default-logging
 
   backend:
     build:
@@ -27,18 +38,21 @@ services:
       dockerfile: apps/backend/Dockerfile
       args:
         APP_VERSION: "${APP_VERSION:-dev}"
-    # Same name CI publishes. `up --build` tags the local build with it, and
-    # the in-app "Update now" button (see the `updater` service below) pulls
-    # the published image of a newer version under it.
-    image: ghcr.io/raktim94/nodedr-restaurant-pos-backend:${APP_VERSION:-dev}
+    # Local RestroFlow image name. Deliberately NOT the upstream
+    # ghcr.io/raktim94/* name, so `docker compose pull` can never fetch stock
+    # OrderRestro over a RestroFlow build.
+    image: restroflow-backend:${APP_VERSION:-dev}
     container_name: nodedr-restaurant-backend
     restart: unless-stopped
     environment:
-      DATABASE_URL: "postgresql://nodedr:${POSTGRES_PASSWORD:-nodedr_dev_pw}@postgres:5432/nodedr_restaurant"
+      DATABASE_URL: "postgresql://nodedr:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/nodedr_restaurant"
       JWT_SECRET: ${JWT_SECRET:?set a real JWT_SECRET in .env for anything beyond local dev}
       JWT_EXPIRES_IN: "12h"
       PORT: "4000"
-      CORS_ORIGIN: "${FRONTEND_ORIGIN:-http://localhost:1995}"
+      # RestroFlow: staff browser sessions end after this many minutes without
+      # any keyboard/mouse/touch activity (0 = off). Paired phones are exempt.
+      STAFF_IDLE_TIMEOUT_MINUTES: "${STAFF_IDLE_TIMEOUT_MINUTES:-30}"
+      CORS_ORIGIN: "${FRONTEND_ORIGIN:-http://127.0.0.1:1995}"
       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
       # Number of trusted proxy hops in front of the backend (empty = ignore
       # X-Forwarded-*). See docs/website-integration.md before setting it.
@@ -66,11 +80,11 @@ services:
       VERIFACTU_PRODUCER_COUNTRY: "${VERIFACTU_PRODUCER_COUNTRY:-}"
       VERIFACTU_SYSTEM_ID: "${VERIFACTU_SYSTEM_ID:-}"
       SYNC_API_KEY: "${SYNC_API_KEY:-}"
-      # In-app updates (Settings > Updates): the backend asks the `updater`
-      # container below to pull the latest published images. Unset these two
-      # and the Update button simply says this install can't update itself.
-      UPDATER_URL: "http://updater:8080"
-      UPDATER_TOKEN: "${UPDATER_TOKEN:-nodedr-restaurant-updater}"
+      # RestroFlow: the upstream OrderRestro one-click updater is intentionally
+      # NOT wired in. It pulls upstream ghcr.io/raktim94 images, which would
+      # replace RestroFlow with stock OrderRestro. With UPDATER_URL unset the
+      # backend reports that this install cannot update itself. Update by
+      # pulling the RestroFlow repository and running `docker compose up -d --build`.
       # Optional: S3 backup config can also be set from Settings > Backup
       # (persisted to the `backup_config` DB row, which takes priority over
       # these). Uncomment for a headless/CasaOS-style deployment that
@@ -85,6 +99,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # Migrations run before the API listens; give a large upgrade time.
+      start_period: 120s
+    logging: *default-logging
     # Not published to the host — reachable only via the web service's
     # server-side /api proxy, same reasoning as nodedr-pos (keeps the API
     # off the LAN, shrinks attack surface).
@@ -128,33 +150,28 @@ services:
         # Next bakes rewrite destinations at BUILD time — this must be a
         # build ARG, not a runtime env (see apps/web/Dockerfile comment).
         BACKEND_URL: "http://backend:4000"
-    image: ghcr.io/raktim94/nodedr-restaurant-pos-web:${APP_VERSION:-dev}
+    image: restroflow-web:${APP_VERSION:-dev}
     container_name: nodedr-restaurant-web
     restart: unless-stopped
-    ports:
-      - "${HOST_PORT:-1995}:3000"
-    depends_on:
-      - backend
-
-  # One-click updates. A tiny sidecar (see updater/server.js) that does
-  # NOTHING on its own — no polling, no auto-update. When an admin presses
-  # Settings > Updates > "Update now", the backend tells it which published
-  # version to move to; it pulls that exact version of the backend and web
-  # images and recreates those two containers with the same settings (data
-  # volumes untouched, rolled back if it fails). It needs the Docker socket,
-  # which is why it is its own container on the internal network (no
-  # published port) instead of privilege handed to the app backend.
-  updater:
-    build:
-      context: ./updater
-    image: ghcr.io/raktim94/nodedr-restaurant-pos-updater:latest
-    container_name: nodedr-restaurant-updater
-    restart: unless-stopped
     environment:
-      UPDATER_TOKEN: "${UPDATER_TOKEN:-nodedr-restaurant-updater}"
-      TARGET_CONTAINERS: "nodedr-restaurant-backend,nodedr-restaurant-web"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      # Used only by proxy.ts to redirect local `localhost:<port>` requests to
+      # `127.0.0.1:<port>` when FRONTEND_ORIGIN is explicitly local loopback.
+      FRONTEND_ORIGIN: "${FRONTEND_ORIGIN:-http://127.0.0.1:1995}"
+    ports:
+      # HOST_BIND=127.0.0.1 when a reverse proxy on this machine terminates TLS,
+      # so the plain-HTTP port is not reachable from the network.
+      - "${HOST_BIND:-0.0.0.0}:${HOST_PORT:-1995}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      # Goes through the web container's /api proxy, so it checks both services.
+      test: ["CMD", "node", "-e", "fetch('http://'+require('os').hostname()+':3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
 
 volumes:
   pg_data:

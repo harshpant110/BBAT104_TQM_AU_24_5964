@@ -15,6 +15,7 @@ import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { BranchAccessService } from '../../common/services/branch-access.service';
 import { AttendanceService } from './attendance.service';
+import { assertNotOwnerSelfService } from '../../common/privilege-ceiling';
 
 const clockInSchema = z.object({
   branchId: z.string().min(1),
@@ -75,6 +76,7 @@ export class AttendanceController {
     @Body(new ZodValidationPipe(clockInSchema))
     body: z.infer<typeof clockInSchema>,
   ) {
+    assertNotOwnerSelfService(user, 'clock in');
     await this.branchAccess.assertAccess(user.restaurantId, body.branchId);
     return this.attendance.clockIn(user.id, body.branchId, body.note);
   }
@@ -86,6 +88,8 @@ export class AttendanceController {
     @CurrentUser() user: SessionUser,
     @Body(new ZodValidationPipe(eventSchema)) body: z.infer<typeof eventSchema>,
   ) {
+    // An Owner can still close a shift opened before the exemption.
+    if (body.type === 'IN') assertNotOwnerSelfService(user, 'clock in');
     await this.branchAccess.assertAccess(user.restaurantId, body.branchId);
     return this.attendance.recordEvent(user.id, user.restaurantId, body);
   }
@@ -106,10 +110,12 @@ export class AttendanceController {
     @CurrentUser() user: SessionUser,
     @Query('branchId') branchId: string,
     @Query('date') date?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
     @Query('userId') userId?: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.attendance.list(branchId, date, userId);
+    return this.attendance.list(branchId, date, userId, from, to);
   }
 
   // Manager correction (forgotten clock-out, wrong time). Needs a reason, is

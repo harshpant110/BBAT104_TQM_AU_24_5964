@@ -258,6 +258,7 @@ export class PublicMenuService {
         items,
         guestName,
         opts.payment,
+        via !== 'NONE',
       );
       if (claimId) await this.confirmKey(claimId, result.id);
     } catch (e) {
@@ -289,6 +290,7 @@ export class PublicMenuService {
     items: CartItemDto[],
     guestName: string,
     payment?: 'CASH' | 'ONLINE',
+    sessionHolder = false,
   ) {
     // A guest who already ordered once this visit and scans again to add more should land on the same
     // tab, not open a second order for the table; mirrors how staff add a round from the POS.
@@ -298,8 +300,22 @@ export class PublicMenuService {
     // Only merge into this guest's own QR tab with a compatible payment choice.
     // A staff order or an online-held tab must never absorb a cash round (or
     // vice versa): addItems starts kitchen tickets immediately otherwise.
+    // RestroFlow: phones that joined the same live table session share one tab
+    // (one bill), whatever names they typed; a tab left over from an earlier
+    // visit is never reused.
+    const session =
+      sessionHolder && openOrder
+        ? await this.prisma.tableSession.findFirst({
+            where: { tableId: table.id, status: 'ACTIVE' },
+            orderBy: { openedAt: 'desc' },
+            select: { openedAt: true },
+          })
+        : null;
     const sameGuest =
-      !openOrder?.guestName || !guestName || openOrder.guestName === guestName;
+      (!!session && openOrder!.createdAt >= session.openedAt) ||
+      !openOrder?.guestName ||
+      !guestName ||
+      openOrder.guestName === guestName;
     const paymentCompatible = openOrder
       ? !payment ||
         (payment === 'ONLINE'
@@ -353,6 +369,9 @@ export class PublicMenuService {
         channel: 'ONLINE',
         payIntent: payment,
         heldForPayment: payment === 'ONLINE',
+        ...(table.floor.branch.confirmQrOrders
+          ? { requireAcceptance: 'ALWAYS' as const }
+          : {}),
       },
     );
   }
@@ -642,7 +661,51 @@ export class PublicMenuService {
         lastPayment: lastPay?.status ?? null,
         paged: !!call && ['PENDING', 'SENT'].includes(call.state),
       },
+      bill: await this.runningBill(table.id),
       openRequests: requests.map((r) => r.type),
+    };
+  }
+
+  /**
+   * RestroFlow: the table's running bill, summed over every unsettled order on
+   * it (guest rounds and staff rounds). Totals only: no payment records, no
+   * cashier, no discount reasons.
+   */
+  private async runningBill(tableId: string) {
+    const orders = await this.prisma.order.findMany({
+      where: { tableId, status: { in: ['OPEN', 'BILLED'] } },
+      select: {
+        subtotal: true,
+        discountAmount: true,
+        loyaltyDiscountAmount: true,
+        taxAmount: true,
+        serviceChargeAmount: true,
+        totalAmount: true,
+        payments: { select: { amount: true } },
+        refunds: {
+          where: { beforeSettlement: true },
+          select: { amount: true },
+        },
+      },
+    });
+    const sum = (f: (o: (typeof orders)[number]) => number) =>
+      Math.round(orders.reduce((t, o) => t + f(o), 0) * 100) / 100;
+    const total = sum((o) => Number(o.totalAmount));
+    const paid = sum(
+      (o) =>
+        o.payments.reduce((t, p) => t + Number(p.amount), 0) -
+        o.refunds.reduce((t, r) => t + Number(r.amount), 0),
+    );
+    return {
+      subtotal: sum((o) => Number(o.subtotal)),
+      discount: sum(
+        (o) => Number(o.discountAmount) + Number(o.loyaltyDiscountAmount),
+      ),
+      tax: sum((o) => Number(o.taxAmount)),
+      serviceCharge: sum((o) => Number(o.serviceChargeAmount)),
+      total,
+      paid,
+      due: Math.max(0, Math.round((total - paid) * 100) / 100),
     };
   }
 
@@ -667,17 +730,29 @@ export class PublicMenuService {
     });
     this.realtime.emitToBranch(branchId, 'table.request', { id: request.id });
     const tableName = table.name ?? `Table ${table.number}`;
+    const payload = {
+      type: type === 'BILL' ? 'table.bill' : 'table.waiter',
+      title:
+        type === 'BILL'
+          ? `${tableName} wants the bill`
+          : `${tableName} needs a waiter`,
+      body: 'Requested from the table QR code',
+      entity: 'Table',
+      entityId: table.id,
+    };
     try {
-      await this.notifications.notifyByPermission(branchId, 'tables.manage', {
-        type: type === 'BILL' ? 'table.bill' : 'table.waiter',
-        title:
-          type === 'BILL'
-            ? `${tableName} wants the bill`
-            : `${tableName} needs a waiter`,
-        body: 'Requested from the table QR code',
-        entity: 'Table',
-        entityId: table.id,
-      });
+      // RestroFlow: the waiter who owns the table hears it first; managers still see every table.
+      if (table.assignedWaiterId)
+        await this.notifications.notifyUser(
+          table.assignedWaiterId,
+          branchId,
+          payload,
+        );
+      await this.notifications.notifyByPermission(
+        branchId,
+        'tables.manage',
+        payload,
+      );
     } catch {
       // Best-effort: the request row and live event already exist.
     }

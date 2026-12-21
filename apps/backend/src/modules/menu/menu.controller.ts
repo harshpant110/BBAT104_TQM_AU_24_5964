@@ -29,10 +29,11 @@ import { Auth } from '../../common/decorators/auth.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { BranchAccessService } from '../../common/services/branch-access.service';
+import { imageUploadOptions } from '../../common/upload/image-upload.config';
 import {
-  assertValidImageSignature,
-  imageUploadOptions,
-} from '../../common/upload/image-upload.config';
+  IMAGE_PRESETS,
+  processUploadedImage,
+} from '../../common/upload/image-processing';
 import { z } from 'zod';
 import { MenuService } from './menu.service';
 
@@ -230,16 +231,17 @@ export class MenuController {
   @Auth('menu.manage')
   @Post('items/upload-image')
   @UseInterceptors(FileInterceptor('file', imageUploadOptions))
-  uploadItemImage(@UploadedFile() file?: Express.Multer.File) {
+  async uploadItemImage(@UploadedFile() file?: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('No file uploaded');
     }
     // fileFilter (imageUploadOptions) only saw the client-declared
-    // filename/mimetype before any bytes were read — verify the bytes
-    // actually on disk match a real image signature before this URL is
-    // ever handed back to be saved on a menu item and served publicly.
-    assertValidImageSignature(file.path);
-    return { url: `/api/uploads/${file.filename}` };
+    // filename/mimetype before any bytes were read. The RestroFlow image
+    // pipeline checks the real bytes, size and dimensions, strips metadata
+    // and stores an optimized copy plus a thumbnail before this URL is
+    // saved on a menu item and served publicly.
+    const img = await processUploadedImage(file, IMAGE_PRESETS.menuItem);
+    return { url: img.url, thumbnailUrl: img.thumbnailUrl };
   }
 
   @Auth('menu.manage')
@@ -252,6 +254,41 @@ export class MenuController {
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     return this.menuService.updateItem(branchId, id, user.id, body as never);
+  }
+
+  // RestroFlow KIT-016: kitchen staff mark a dish unavailable (and back) without
+  // seeing prices or editing the menu. Same audited pause as the menu screen.
+  @Auth('kds.manage')
+  @Get('kitchen/availability')
+  async kitchenAvailability(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    if (typeof branchId !== 'string' || !branchId)
+      throw new BadRequestException('branchId is required');
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.menuService.kitchenAvailability(branchId);
+  }
+
+  @Auth('kds.manage')
+  @Patch('kitchen/items/:id/pause')
+  @UsePipes(new ZodValidationPipe(menuItemPauseSchema))
+  async kitchenPause(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Param('id') id: string,
+    @Body() body: MenuItemPauseDto,
+  ) {
+    if (typeof branchId !== 'string' || !branchId)
+      throw new BadRequestException('branchId is required');
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    const item = await this.menuService.setItemPause(
+      branchId,
+      id,
+      user.id,
+      body,
+    );
+    return { id: item.id, pausedUntil: item.pausedUntil };
   }
 
   @Auth('menu.manage')

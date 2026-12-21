@@ -12,6 +12,9 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBranch } from "@/hooks/use-branch";
+import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
+import { useStaff } from "@/hooks/use-staff";
+import { Badge } from "@/components/ui/badge";
 import {
   useHrActions,
   useLeave,
@@ -29,8 +32,59 @@ const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 const fmtDate = (fmt: StaffFormat, s: string) => new Date(s).toLocaleDateString(fmt.localeTag, { day: "numeric", month: "short" });
 const fmtTime = (fmt: StaffFormat, s: string) => new Date(s).toLocaleTimeString(fmt.localeTag, { hour: "2-digit", minute: "2-digit" });
-const TABS = ["schedule", "leave", "payroll", "performance"] as const;
+const TABS = ["staff", "schedule", "leave", "payroll", "performance"] as const;
 type Tab = (typeof TABS)[number];
+
+function StaffDirectory({ branchId }: { branchId: string | null }) {
+  const { t } = useI18n();
+  const fmt = useStaffFormat();
+  const { data: staff, isLoading, isError, refetch } = useStaff();
+  const shown = (staff ?? []).filter(
+    (m) => !branchId || m.branches.length === 0 || m.branches.some((b) => b.branch.id === branchId),
+  );
+  if (isError) {
+    return (
+      <Card className="flex flex-col items-center gap-2 p-6 text-center text-sm">
+        <p className="text-destructive">{t("Could not load staff. Try again.")}</p>
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>{t("Retry")}</Button>
+      </Card>
+    );
+  }
+  return (
+    <Card className="overflow-x-auto p-0">
+      {isLoading ? (
+        <div className="p-4"><Skeleton className="h-24 rounded-lg" /></div>
+      ) : shown.length === 0 ? (
+        <p className="p-6 text-center text-sm text-muted-foreground">{t("No staff assigned to this branch yet.")}</p>
+      ) : (
+        <table className="w-full text-left text-sm">
+          <thead>
+            <tr className="border-b border-border text-xs text-muted-foreground">
+              <th className="px-4 py-3 font-medium">{t("Name")}</th>
+              <th className="px-4 py-3 font-medium">{t("Role")}</th>
+              <th className="px-4 py-3 font-medium">{t("Contact")}</th>
+              <th className="px-4 py-3 font-medium">{t("Branch")}</th>
+              <th className="px-4 py-3 font-medium">{t("Status")}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {shown.map((m) => (
+              <tr key={m.id}>
+                <td className="px-4 py-3 font-medium text-foreground">{m.name}</td>
+                <td className="px-4 py-3 text-muted-foreground">{m.role?.label ?? fmt.role(m.role?.name)}</td>
+                <td className="px-4 py-3 text-muted-foreground">{[m.email, m.phone].filter(Boolean).join(" · ") || "—"}</td>
+                <td className="px-4 py-3 text-muted-foreground">{m.branches.map((b) => b.branch.name).join(", ") || "—"}</td>
+                <td className="px-4 py-3">
+                  <Badge variant={m.isActive ? "secondary" : "outline"}>{m.isActive ? t("Active") : t("Inactive")}</Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
+}
 
 function Schedule({ branchId }: { branchId: string | null }) {
   const fmt = useStaffFormat();
@@ -38,7 +92,11 @@ function Schedule({ branchId }: { branchId: string | null }) {
   const [from, setFrom] = useState(() => iso(new Date()));
   const to = iso(addDays(new Date(from), 6));
   const { data: shifts, isLoading } = useShifts(branchId, from, to);
-  const { data: staff } = usePay(branchId);
+  // Use the staff directory (users.manage) instead of payroll (payroll.manage, Owner-only) so Managers can schedule staff.
+  const { data: allStaff } = useStaff();
+  const staff = (allStaff ?? []).filter(
+    (m) => m.isActive && (!branchId || m.branches.length === 0 || m.branches.some((b) => b.branch.id === branchId)),
+  );
   const { addShift, deleteShift } = useHrActions(branchId);
   const [form, setForm] = useState({ userId: "", date: iso(new Date()), start: "09:00", end: "17:00" });
 
@@ -64,8 +122,8 @@ function Schedule({ branchId }: { branchId: string | null }) {
           className="rounded-lg border border-border bg-background px-2 py-2 text-sm"
         >
           <option value="">{t("Staff…")}</option>
-          {staff?.map((s) => (
-            <option key={s.userId} value={s.userId}>
+          {staff.map((s) => (
+            <option key={s.id} value={s.id}>
               {s.name}
             </option>
           ))}
@@ -369,18 +427,27 @@ function TeamView() {
   const { t: translate } = useI18n();
   const { branchId } = useBranch();
   const params = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => {
-    const t = params.get("tab");
-    return TABS.find((x) => x === t) ?? "schedule";
+  const { data: me } = useCurrentUser();
+  // Payroll and pay rates are Owner-level (payroll.manage); staff directory needs users.manage.
+  const canViewUsers = hasPermission(me?.user, "users.manage");
+  const visible = TABS.filter((x) => {
+    if (x === "staff") return canViewUsers;
+    if (x === "payroll") return hasPermission(me?.user, "payroll.manage");
+    return true;
   });
+  const [picked, setTab] = useState<Tab>(() => {
+    const t = params.get("tab");
+    return TABS.find((x) => x === t) ?? (canViewUsers ? "staff" : "schedule");
+  });
+  const tab: Tab = visible.includes(picked) ? picked : visible[0] ?? "schedule";
   return (
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-[32px] font-semibold tracking-tight text-foreground">{translate("Team")}</h1>
-        <p className="text-sm text-muted-foreground">{translate("Schedules, leave, payroll and performance")}</p>
+        <p className="text-sm text-muted-foreground">{translate("Staff directory, schedules, leave, payroll and performance")}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
+        {visible.map((t) => (
           <button
             key={t}
             type="button"
@@ -394,6 +461,7 @@ function TeamView() {
           </button>
         ))}
       </div>
+      {tab === "staff" && <StaffDirectory branchId={branchId} />}
       {tab === "schedule" && <Schedule branchId={branchId} />}
       {tab === "leave" && <Leave branchId={branchId} />}
       {tab === "payroll" && <Payroll branchId={branchId} />}

@@ -1,0 +1,77 @@
+name: RestroFlow backend image check
+
+# Builds the production backend image (apps/backend/Dockerfile, Alpine) WITHOUT publishing it, proves the
+# image-upload pipeline (sharp) works inside it, and measures the image size against the commit before sharp
+# became a declared backend dependency. Results are reported as notices on the run.
+# Runs only for the RestroFlow development branch; it never logs in to or pushes to any registry.
+on:
+  push:
+    branches: [feature/restroflow-development]
+    paths:
+      - "apps/backend/**"
+      - "packages/types/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/restroflow-backend-image.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restroflow-backend-image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The last commit before `sharp` was declared in apps/backend/package.json.
+  BASELINE: e373d4f
+
+jobs:
+  image:
+    name: Build backend image, test sharp, compare size
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - name: Build current backend image (not pushed)
+        run: docker build -f apps/backend/Dockerfile -t restroflow-backend:current .
+
+      - name: sharp works inside the production image
+        run: |
+          docker run --rm -w /repo/apps/backend restroflow-backend:current node -e '
+            const sharp = require("sharp");
+            const { processUploadedImage, IMAGE_PRESETS } = require("./dist/src/common/upload/image-processing.js");
+            const fs = require("fs");
+            (async () => {
+              process.env.UPLOADS_DIR = "/tmp/up";
+              const src = "/tmp/in.jpg";
+              await sharp({ create: { width: 3000, height: 2000, channels: 3, background: "#c55" } })
+                .jpeg().withExif({ IFD0: { Make: "Cam" }, IFD3: { GPSLatitudeRef: "N", GPSLatitude: "18/1 31/1 0/1" } })
+                .toFile(src);
+              const out = await processUploadedImage({ path: src, size: fs.statSync(src).size }, IMAGE_PRESETS.photo);
+              const meta = await sharp("/tmp/up/" + out.url.split("/").pop()).metadata();
+              if (meta.format !== "webp" || meta.width !== 1920 || meta.exif) throw new Error("unexpected output " + JSON.stringify(meta));
+              const priv = await sharp({ create: { width: 400, height: 400, channels: 3, background: "#333" } }).png().toFile("/tmp/w.png");
+              const inner = await processUploadedImage({ path: "/tmp/w.png", size: 1 }, IMAGE_PRESETS.internal, "internal");
+              if (!fs.existsSync("/tmp/up/.private/" + inner.url.split("/").pop())) throw new Error("internal file not stored privately");
+              console.log("sharp", sharp.versions.sharp, "libvips", sharp.versions.vips, "OK:", out.url, out.thumbnailUrl, inner.url);
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
+          echo "::notice title=sharp in production image::sharp loads and the RestroFlow image pipeline works inside the Alpine backend image"
+
+      - name: Build baseline backend image (not pushed)
+        run: |
+          git worktree add /tmp/baseline "$BASELINE"
+          docker build -f /tmp/baseline/apps/backend/Dockerfile -t restroflow-backend:baseline /tmp/baseline
+
+      - name: Compare sizes
+        run: |
+          cur=$(docker image inspect restroflow-backend:current --format '{{.Size}}')
+          base=$(docker image inspect restroflow-backend:baseline --format '{{.Size}}')
+          sharp_cur=$(docker run --rm restroflow-backend:current sh -c 'du -sk /repo/node_modules/.pnpm/sharp@* /repo/node_modules/.pnpm/@img+sharp-* 2>/dev/null | awk "{s+=\$1} END {print s}"')
+          sharp_base=$(docker run --rm restroflow-backend:baseline sh -c 'du -sk /repo/node_modules/.pnpm/sharp@* /repo/node_modules/.pnpm/@img+sharp-* 2>/dev/null | awk "{s+=\$1} END {print s}"')
+          docker run --rm restroflow-backend:baseline sh -c 'ls -d /repo/node_modules/.pnpm/sharp@* /repo/node_modules/.pnpm/@img+sharp-*' || true
+          msg="current=$((cur/1000000)) MB baseline($BASELINE)=$((base/1000000)) MB delta=$(((cur-base)/1000)) kB; sharp packages: current=${sharp_cur:-0} kB baseline=${sharp_base:-0} kB"
+          echo "$msg"
+          echo "::notice title=backend image size::$msg"

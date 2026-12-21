@@ -11,6 +11,8 @@ import { Label } from "@/components/ui/label";
 import { useBranch } from "@/hooks/use-branch";
 import { analysisCsvUrl, useAnalysis } from "@/hooks/use-manufacturing";
 import { useStockItems } from "@/hooks/use-stock-journal";
+import { downloadWithSession } from "@/lib/session-slot";
+import { toast } from "@/lib/toast";
 
 const iso = (d: Date) => d.toLocaleDateString("en-CA");
 const n = (fmt: StaffFormat, v: string | null | undefined, dp = 2) => (v == null ? "–" : Number(v).toLocaleString(fmt.localeTag, { minimumFractionDigits: dp, maximumFractionDigits: dp }));
@@ -38,7 +40,7 @@ export default function YieldAnalysisPage() {
         <div className="flex flex-col gap-1.5"><Label htmlFor="y-from">{t("From")}</Label><Input id="y-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
         <div className="flex flex-col gap-1.5"><Label htmlFor="y-to">{t("To")}</Label><Input id="y-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
         <div className="flex flex-col gap-1.5"><Label htmlFor="y-prod">{t("Product")}</Label><select id="y-prod" className={selectClass} value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">{t("All products")}</option>{(items ?? []).filter((i) => i.kind === "PREPARED").map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></div>
-        <div className="flex items-end"><a className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-muted" href={analysisCsvUrl(branchId, filters)}>{t("Export CSV")}</a></div>
+        <div className="flex items-end"><button type="button" className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-muted" onClick={() => void downloadWithSession(analysisCsvUrl(branchId, filters), "yield-analysis.csv").catch(() => toast.error(t("Could not download file")))}>{t("Export CSV")}</button></div>
       </Card>
       {isLoading ? <Card className="py-8 text-center text-sm text-muted-foreground">{t("Loading…")}</Card>
         : isError ? <Card className="p-4 text-sm text-destructive">{t("You need the report permission to see this analysis.")}</Card>

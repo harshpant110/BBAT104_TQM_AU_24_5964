@@ -20,6 +20,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useApplyUpdate, useUpdateCheck } from "@/hooks/use-updates";
 import { ApiError } from "@/lib/api";
+import { fetchWithSession } from "@/lib/session-slot";
 
 // After "Update now" the updater sidecar pulls the new images (the app keeps
 // running meanwhile) and then restarts the backend. Each tick asks the
@@ -41,9 +42,8 @@ function pollUntilBackUp(t: Translate, onFailed: () => void, onDone: () => void)
       return;
     }
     try {
-      const res = await fetch("/api/v1/system/update/progress", {
+      const res = await fetchWithSession("/api/v1/system/update/progress", {
         cache: "no-store",
-        credentials: "include",
       });
       if (res.ok) {
         const p = (await res.json()) as { state: string; error?: string | null };

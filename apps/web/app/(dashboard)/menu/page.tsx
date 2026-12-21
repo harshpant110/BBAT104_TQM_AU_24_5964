@@ -17,7 +17,7 @@ import { PauseBadge } from "@/components/menu/pause-badge";
 import { PauseSalesDialog } from "@/components/menu/pause-sales-dialog";
 import { StatusNote, useStatusNote } from "@/components/ui/status-note";
 import { Badge } from "@/components/ui/badge";
-import { UploadImage } from "@/components/ui/upload-image";
+import { MenuItemImage } from "@/components/menu/menu-item-image";
 import { Button } from "@/components/ui/button";
 import { ResponsiveTabs } from "@/components/ui/nav-picker";
 import { Card } from "@/components/ui/card";
@@ -331,18 +331,12 @@ function BranchMenu({ branchId }: { branchId: string | null }) {
               {items.map((item) => (
                 <li key={item.id} className="flex flex-col gap-2.5 py-3.5 first:pt-0 last:pb-0">
                   <div className="flex items-start gap-3">
-                    {item.imageUrl ? (
-                      <UploadImage
-                        src={item.imageUrl}
-                        width={48}
-                        height={48}
-                        className="h-12 w-12 shrink-0 rounded-xl bg-secondary object-cover border border-border/50"
-                      />
-                    ) : (
-                      <div className="h-12 w-12 shrink-0 rounded-xl bg-secondary/70 border border-border/40 flex items-center justify-center text-muted-foreground/50">
-                        {item.isVeg ? <Leaf className="h-5 w-5 text-emerald-500/50" /> : <Layers className="h-5 w-5" />}
-                      </div>
-                    )}
+                    <MenuItemImage
+                      src={item.imageUrl}
+                      alt={item.name}
+                      className="h-12 w-12 rounded-xl border border-border/50"
+                      iconClassName="h-5 w-5"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                         {item.isVeg && <Leaf className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />}
@@ -421,18 +415,12 @@ function BranchMenu({ branchId }: { branchId: string | null }) {
                     <TableRow key={item.id} className="border-border/50 hover:bg-muted/40 transition-colors">
                       <TableCell className="font-semibold text-foreground py-2.5">
                         <div className="flex items-center gap-3">
-                          {item.imageUrl ? (
-                            <UploadImage
-                              src={item.imageUrl}
-                              width={36}
-                              height={36}
-                              className="h-9 w-9 shrink-0 rounded-lg bg-secondary object-cover border border-border/40"
-                            />
-                          ) : (
-                            <div className="h-9 w-9 shrink-0 rounded-lg bg-secondary/60 border border-border/40 flex items-center justify-center text-muted-foreground/40">
-                              {item.isVeg ? <Leaf className="h-4 w-4 text-emerald-500/50" /> : <Layers className="h-4 w-4" />}
-                            </div>
-                          )}
+                          <MenuItemImage
+                            src={item.imageUrl}
+                            alt={item.name}
+                            className="h-9 w-9 rounded-lg border border-border/40"
+                            iconClassName="h-4 w-4"
+                          />
                           {item.isVeg && <Leaf className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />}
                           <div className="flex min-w-0 flex-col items-start gap-1">
                             <span className="max-w-[28ch] [overflow-wrap:anywhere]" title={item.name}>{item.name}</span>

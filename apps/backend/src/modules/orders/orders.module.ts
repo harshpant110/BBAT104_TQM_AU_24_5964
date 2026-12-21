@@ -1,3 +1,5 @@
+import { ApprovalRequestsController } from './approval-requests.controller';
+import { ApprovalRequestsService } from './approval-requests.service';
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../../audit/audit.module';
 import { BranchAccessService } from '../../common/services/branch-access.service';
@@ -12,6 +14,10 @@ import { VerifactuModule } from '../verifactu/verifactu.module';
 import { KotPrintService } from './kot-print.service';
 import { OrdersController } from './orders.controller';
 import { OrdersDuesService } from './orders-dues.service';
+import { ApprovalService } from './approval.service';
+import { BillHandoffService } from './bill-handoff.service';
+import { TillSummaryService } from './till-summary.service';
+import { BranchTimeService } from '../../common/services/branch-time.service';
 import { OrdersService } from './orders.service';
 import { ScheduledOrdersService } from './scheduled-orders.service';
 
@@ -27,14 +33,19 @@ import { ScheduledOrdersService } from './scheduled-orders.service';
     BillShareModule,
     CustomersModule,
   ],
-  controllers: [OrdersController],
+  controllers: [OrdersController, ApprovalRequestsController],
   providers: [
     OrdersService,
+    ApprovalService,
+    ApprovalRequestsService,
+    TillSummaryService,
+    BillHandoffService,
+    BranchTimeService,
     OrdersDuesService,
     KotPrintService,
     ScheduledOrdersService,
     BranchAccessService,
   ],
-  exports: [OrdersService, KotPrintService],
+  exports: [OrdersService, KotPrintService, ApprovalService],
 })
 export class OrdersModule {}

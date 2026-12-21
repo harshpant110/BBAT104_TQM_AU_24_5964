@@ -16,6 +16,7 @@ import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { OrdersService } from './../src/modules/orders/orders.service';
 import { PrismaService } from './../src/prisma/prisma.service';
+import { createLegacyCustomRole, createStaff } from './restroflow-fixtures';
 
 const run = process.env.SECAUDIT_E2E ? describe : describe.skip;
 const tag = randomUUID().slice(0, 6);
@@ -40,11 +41,14 @@ run('Security audit regressions (e2e)', () => {
   };
   const mkUser = async (name: string, roleId: string) => {
     const email = `${name}-${tag}@demo.local`;
-    const res = await owner
-      .post('/api/v1/users')
-      .send({ name, email, password: PW, roleId, branchIds: ['demo-branch'] })
-      .expect(201);
-    return { email, id: res.body.id as string };
+    const res = await createStaff(app, owner, {
+      name,
+      email,
+      password: PW,
+      roleId,
+      branchIds: ['demo-branch'],
+    });
+    return { email, id: res.body.id };
   };
 
   beforeAll(async () => {
@@ -69,7 +73,7 @@ run('Security audit regressions (e2e)', () => {
     const me = (await owner.get('/api/v1/auth/me').expect(200)).body.user;
     ownerId = me.id;
     ownerEmail = 'owner@demo.local';
-    const list = (await owner.get('/api/v1/users/roles').expect(200)).body as {
+    const list = (await owner.get('/api/v1/roles').expect(200)).body as {
       id: string;
       name: string;
     }[];
@@ -89,16 +93,35 @@ run('Security audit regressions (e2e)', () => {
 
     beforeAll(async () => {
       // A custom role that may only manage staff and roles: not an owner, not an administrator.
+      // RestroFlow refuses this role through the API (roles.manage is
+      // Owner-only, users.manage only on the Owner and Manager roles), so it
+      // is built directly, as a pre-RestroFlow install could have it, to keep
+      // proving the ceiling holds for such a role.
+      await owner
+        .post('/api/v1/roles')
+        .send({
+          name: `STAFFMGR_${tag}`,
+          label: 'Staff manager',
+          permissionKeys: ['users.manage', 'roles.manage'],
+        })
+        .expect(400);
+      const ownerRow = await prisma.user.findUniqueOrThrow({
+        where: { id: ownerId },
+      });
+      const keys = await prisma.permission.findMany({
+        where: { key: { in: ['users.manage', 'roles.manage'] } },
+      });
       customRoleId = (
-        await owner
-          .post('/api/v1/roles')
-          .send({
+        await prisma.role.create({
+          data: {
+            restaurantId: ownerRow.restaurantId,
             name: `STAFFMGR_${tag}`,
             label: 'Staff manager',
-            permissionKeys: ['users.manage', 'roles.manage'],
-          })
-          .expect(201)
-      ).body.id;
+            isSystem: false,
+            permissions: { create: keys.map((k) => ({ permissionId: k.id })) },
+          },
+        })
+      ).id;
       const u = await mkUser('staffmgr', customRoleId);
       staffAdminId = u.id;
       staffAdmin = await login(u.email);
@@ -200,26 +223,29 @@ run('Security audit regressions (e2e)', () => {
             permissionKeys: ['backup.manage'],
           })
         ).status,
-      ).toBe(403);
+      ).toBe(400); // RestroFlow creates no roles at all
+      expect(
+        await prisma.role.count({ where: { name: `GREEDY_${tag}` } }),
+      ).toBe(0);
       const r = await rolePerms(customRoleId);
       expect(JSON.stringify(r)).not.toContain('backup.manage');
     });
 
     it('positive control: it can still manage things within its own access', async () => {
-      const sub = await staffAdmin.post('/api/v1/roles').send({
+      // RestroFlow creates no roles, so the in-reach role is a pre-RestroFlow
+      // custom role with no permissions, and its account predates the upgrade.
+      const sub = await createLegacyCustomRole(app, 'demo-branch', {
         name: `SUB_${tag}`,
         label: 'Sub',
-        permissionKeys: ['users.manage'],
+        permissionKeys: [],
       });
-      expect(sub.status).toBe(201);
-      const created = await staffAdmin.post('/api/v1/users').send({
+      const created = await createStaff(app, null, {
         name: 'sub',
         email: `sub-${tag}@demo.local`,
         password: PW,
-        roleId: sub.body.id,
+        roleId: sub.id,
         branchIds: ['demo-branch'],
       });
-      expect(created.status).toBe(201);
       expect(
         (
           await staffAdmin
@@ -227,6 +253,18 @@ run('Security audit regressions (e2e)', () => {
             .send({ name: 'sub renamed' })
         ).status,
       ).toBe(200);
+      // ...but nobody can put a new account on a non-RestroFlow role.
+      expect(
+        (
+          await staffAdmin.post('/api/v1/users').send({
+            name: 'sub2',
+            email: `sub2-${tag}@demo.local`,
+            password: PW,
+            roleId: sub.id,
+            branchIds: ['demo-branch'],
+          })
+        ).status,
+      ).toBe(400);
     });
 
     it('counts permissions granted to a person directly, not only their role', async () => {
@@ -490,7 +528,19 @@ run('Security audit regressions (e2e)', () => {
       });
 
     it('a waiter cannot sell below the menu price or type a discount, and nothing is recorded', async () => {
-      const w = await login((await mkUser('wtr', roles.WAITER)).email);
+      const waiter = await mkUser('wtr', roles.WAITER);
+      // RestroFlow phase 4: waiters no longer take payment at all (see the
+      // next test). The price guard is still proven for a waiter the Owner
+      // has allowed to take payments, who holds no discount permission.
+      await prisma.userPermissionOverride.create({
+        data: {
+          user: { connect: { id: waiter.id } },
+          permission: { connect: { key: 'payments.collect' } },
+          effect: 'GRANT',
+          reason: 'test',
+        },
+      });
+      const w = await login(waiter.email);
       for (const [n, over, price] of [
         [1, {}, 0],
         [2, {}, dish.price - 1],
@@ -507,6 +557,12 @@ run('Security audit regressions (e2e)', () => {
         (await post(w, 5, {}, dish.price).expect(201)).body.results[0].status,
       ).toBe('created');
       expect(await sold(5)).toBe(1);
+    });
+
+    it('a waiter without payments.collect cannot record a phone sale (RestroFlow)', async () => {
+      const w = await login((await mkUser('wtr2', roles.WAITER)).email);
+      expect((await post(w, 6, {}, dish.price)).status).toBe(403);
+      expect(await sold(6)).toBe(0);
     });
 
     it('when the restaurant requires a discount reason, the phone must supply one: the server no longer invents it', async () => {

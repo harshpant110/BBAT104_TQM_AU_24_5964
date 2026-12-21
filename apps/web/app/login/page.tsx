@@ -1,10 +1,12 @@
 "use client";
 
+import { NAV_ITEMS } from "@/components/layout/nav-items";
+import { landingHref } from "@/lib/route-access";
 import { loginSchema, type LoginDto } from "@nodedr-restaurant/types";
 import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useForm } from "react-hook-form";
 import { AlertCircle } from "lucide-react";
 import { Logo } from "@/components/layout/logo";
@@ -20,10 +22,14 @@ import { formResolver } from "@/lib/form-validation";
 import { useI18n } from "@/lib/i18n/context";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
+import { formatTabTitle } from "@/lib/tab-title";
 
 export default function LoginPage() {
   const { locale, t } = useI18n();
   const router = useRouter();
+  useEffect(() => {
+    document.title = formatTabTitle("/login");
+  }, []);
   const login = useLogin();
   const { data: demo } = useDemoInfo();
   // Only offer registration when the server really accepts it (fresh install or opted-in hosting).
@@ -33,6 +39,12 @@ export default function LoginPage() {
   // Shown inline under the form (a toast vanishes before it can be read).
   const [error, setError] = useState<string | null>(null);
   const prefersReducedMotion = useReducedMotion();
+  // RestroFlow: the staff shell sends an idle-timed-out screen here with ?reason=idle.
+  const idleNotice = useSyncExternalStore(
+    () => () => undefined,
+    () => new URLSearchParams(window.location.search).get("reason") === "idle",
+    () => false,
+  );
   const {
     register,
     handleSubmit,
@@ -43,10 +55,11 @@ export default function LoginPage() {
     setError(null);
     login.mutate(dto, {
       onSuccess: (data) => {
-        // A delivery rider has no back-office screens: open their deliveries.
-        const user = (data as { user?: { roleName?: string; permissions?: string[] } }).user;
-        const rider = user?.roleName === "DELIVERY_STAFF" && user.permissions?.includes("delivery.rider");
-        router.push(rider ? "/my-deliveries" : "/dashboard");
+        // RestroFlow: each role lands on its own workspace, decided by permissions
+        // (dashboard for Owner/Manager/Cashier, POS for waiters, KDS for the kitchen,
+        // deliveries for a rider).
+        const user = (data as { user?: { permissions?: string[] } }).user;
+        router.push(landingHref(user?.permissions ?? [], NAV_ITEMS) ?? "/dashboard");
       },
       onError: (err) => {
         if (err instanceof ApiError && err.message === "TWO_FACTOR_REQUIRED") {
@@ -84,12 +97,17 @@ export default function LoginPage() {
             <Logo size={44} />
           </Link>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            OrderRestro
+            RestroFlow
           </h1>
           <p className="text-sm text-muted-foreground">{t("login.title")}</p>
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
+          {idleNotice && !error && (
+            <p role="status" data-testid="idle-notice" className="rounded-lg border border-border bg-muted px-3 py-2.5 text-sm text-foreground">
+              {t("login.signedOutIdle")}
+            </p>
+          )}
           <div className="flex flex-col gap-2">
             <Label htmlFor="email">{t("login.identifier")}</Label>
             <Input

@@ -3,13 +3,14 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import { deploymentSecretProblems } from './common/deployment-secrets';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { AppModule } from './app.module';
 import { configureJsonBodyParsers } from './common/json-body-parsers';
 import { noindexMiddleware } from './common/noindex.middleware';
-import { uploadsDir } from './common/upload/image-upload.config';
+import { serveUploads } from './common/upload/serve-uploads';
 
 // Known example/placeholder secrets that appear verbatim in this repo's own
 // .env.example, docker-compose.yml, and the CasaOS/ZimaOS app-store
@@ -97,6 +98,12 @@ function resolveJwtSecret(): string {
 
 async function bootstrap() {
   process.env.JWT_SECRET = resolveJwtSecret();
+  const secrets = deploymentSecretProblems(process.env);
+  for (const w of secrets.warnings) console.warn(`SECURITY WARNING: ${w}`);
+  if (secrets.fatal.length) {
+    for (const f of secrets.fatal) console.error(`Refusing to start: ${f}`);
+    process.exit(1);
+  }
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     rawBody: true, // signed aggregator webhooks are verified against the exact bytes received
   });
@@ -130,7 +137,7 @@ async function bootstrap() {
   // and a website's backend calls the Integration API server-to-server, so the
   // only origin that needs CORS is the dashboard itself. Several can be listed,
   // comma-separated; never "*" (credentials are on).
-  const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:1995')
+  const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://127.0.0.1:1995')
     .split(',')
     .map((o) => o.trim())
     .filter((o) => o && o !== '*');
@@ -139,7 +146,7 @@ async function bootstrap() {
     credentials: true,
   });
   app.setGlobalPrefix('api');
-  app.useStaticAssets(uploadsDir(), { prefix: '/api/uploads/' });
+  serveUploads(app);
 
   // Full route/schema map — genuinely useful in dev, but an unauthenticated
   // information-disclosure surface (every endpoint shape, DTO field, and
@@ -151,8 +158,10 @@ async function bootstrap() {
     process.env.ENABLE_SWAGGER === 'true'
   ) {
     const config = new DocumentBuilder()
-      .setTitle('Nodedr OrderRestro API')
-      .setDescription('REST API for the Nodedr OrderRestro management system')
+      .setTitle('RestroFlow API')
+      .setDescription(
+        'REST API for the RestroFlow restaurant management system (based on OrderRestro)',
+      )
       .setVersion('1.0')
       .addCookieAuth('nodedr_session')
       .addBearerAuth({ type: 'http', scheme: 'bearer' }, 'integration-key')
@@ -163,8 +172,6 @@ async function bootstrap() {
 
   const port = process.env.PORT ?? 4000;
   await app.listen(port);
-  console.log(
-    `Nodedr OrderRestro API listening on :${port} (docs at /api/docs)`,
-  );
+  console.log(`RestroFlow API listening on :${port} (docs at /api/docs)`);
 }
 void bootstrap();

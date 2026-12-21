@@ -30,3 +30,25 @@ export function canOpen(pathname: string, held: readonly string[], routes: reado
 export function firstAllowedHref(held: readonly string[], routes: readonly GatedRoute[]): string | undefined {
   return routes.find((r) => !r.permission || permissionSatisfied(held, r.permission))?.href;
 }
+
+/**
+ * RestroFlow role-based landing page, decided by permissions (not role names):
+ * people who run the business (reports.access: Owner, Manager) start on the
+ * dashboard; order-takers and the till (Cashier, Waiter) on the POS; the
+ * kitchen on the Kitchen Display; anyone else on the first screen they may open.
+ */
+const MANAGEMENT_LANDING = ["/dashboard", "/pos", "/kds", "/my-deliveries"] as const;
+const FLOOR_LANDING = ["/pos", "/kds", "/dashboard", "/my-deliveries"] as const;
+
+export function landingHref(held: readonly string[], routes: readonly GatedRoute[]): string | undefined {
+  // RestroFlow Phase 5: every staff member starts on their role workspace
+  // (/workspace picks Owner, Manager, Cashier, Waiter or Kitchen by permission).
+  const home = routes.find((r) => r.href === "/workspace");
+  if (home && (!home.permission || permissionSatisfied(held, home.permission))) return home.href;
+  const order = permissionSatisfied(held, "reports.access") ? MANAGEMENT_LANDING : FLOOR_LANDING;
+  for (const href of order) {
+    const route = routes.find((r) => r.href === href);
+    if (route && (!route.permission || permissionSatisfied(held, route.permission))) return href;
+  }
+  return firstAllowedHref(held, routes);
+}

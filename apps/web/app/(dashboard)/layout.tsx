@@ -4,12 +4,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { useCurrentUser } from "@/hooks/use-auth";
+import { useIdleSession } from "@/hooks/use-idle-session";
 import { BranchProvider, useBranch } from "@/hooks/use-branch";
 import { useRealtime } from "@/hooks/use-realtime";
 import { NativeBridge } from "@/components/native/native-bridge";
 import { BtPrinterDialog } from "@/components/native/bt-printer-dialog";
 import { NAV_ITEMS } from "@/components/layout/nav-items";
-import { canOpen, firstAllowedHref } from "@/lib/route-access";
+import { canOpen, landingHref } from "@/lib/route-access";
 import { ApiError, setUnauthorizedHandler } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { StaffLocaleProvider } from "@/lib/i18n/staff-provider";
@@ -44,22 +45,24 @@ function StaffDashboard({ children }: { children: React.ReactNode }) {
   // must not: /login cannot load without the server, so the phone would land on a
   // browser error page and lose its place.
   const sessionEnded = isError && error instanceof ApiError && (error.status === 401 || error.status === 403);
+  const signInHref = isError && error instanceof ApiError && error.code === "SESSION_IDLE" ? "/login?reason=idle" : "/login";
+  useIdleSession(data?.idleTimeoutMinutes, pathname ?? "");
   const permissions = data?.user.permissions;
   const allowed = !permissions || canOpen(pathname ?? "", permissions, NAV_ITEMS);
-  const fallback = permissions ? firstAllowedHref(permissions, NAV_ITEMS) : undefined;
+  const fallback = permissions ? landingHref(permissions, NAV_ITEMS) : undefined;
 
   useEffect(() => {
     if (!isLoading && sessionEnded) {
-      router.replace("/login");
+      router.replace(signInHref);
     }
-  }, [isLoading, sessionEnded, router]);
+  }, [isLoading, sessionEnded, signInHref, router]);
 
   // Any authenticated query getting 401 means the session ended. Clear the
   // cached identity too, or the shell would keep claiming we are signed in.
   useEffect(() => {
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((code) => {
       queryClient.removeQueries();
-      router.replace("/login");
+      router.replace(code === "SESSION_IDLE" ? "/login?reason=idle" : "/login");
     });
     return () => setUnauthorizedHandler(null);
   }, [queryClient, router]);

@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { resolveWsUrl } from "@/lib/ws-url";
+import { socketSessionAuth } from "@/lib/session-slot";
 import type { Translate } from "@/lib/i18n/context";
 import { formatTicketAnnouncement } from "@/lib/kds-announcements";
 import type { KotTicket } from "./use-kds";
@@ -69,7 +70,11 @@ export function useKdsAnnouncements(
   // that have no ticket yet.
   useEffect(() => {
     if (!branchId) return;
-    const socket = io(resolveWsUrl(), { query: { branchId }, withCredentials: true });
+    const socket = io(resolveWsUrl(), {
+      query: { branchId },
+      auth: socketSessionAuth(),
+      withCredentials: true,
+    });
     socket.on(
       "kot.created",
       (payload: { id?: string; orderNumber?: string } | undefined) => {

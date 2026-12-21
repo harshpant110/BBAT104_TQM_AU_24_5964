@@ -12,7 +12,10 @@ import {
   SetPermissionOverridesDto,
   UpdateStaffDto,
 } from '@nodedr-restaurant/types';
-import { permissionSatisfied } from '@nodedr-restaurant/types';
+import {
+  ACTIVE_STAFF_ROLES,
+  permissionSatisfied,
+} from '@nodedr-restaurant/types';
 import { foreignKeyViolation } from '../../common/foreign-key-error';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
@@ -20,6 +23,7 @@ import { AuditService } from '../../audit/audit.service';
 import {
   assertMayManageRole,
   userCeilingSubject,
+  assertRoleAssignable,
 } from '../../common/privilege-ceiling';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -30,6 +34,8 @@ const SELECT = {
   phone: true,
   isActive: true,
   createdAt: true,
+  discountLimitPercent: true,
+  discountLimitAmount: true,
   roleId: true,
   role: { select: { id: true, name: true, label: true } },
   departmentId: true,
@@ -60,9 +66,14 @@ export class UsersService {
     });
   }
 
+  /** The role picker on the staff forms: only the six assignable staff roles. */
   listRoles(restaurantId: string) {
     return this.prisma.role.findMany({
-      where: { restaurantId },
+      where: {
+        restaurantId,
+        retiredAt: null,
+        name: { in: [...ACTIVE_STAFF_ROLES] },
+      },
       orderBy: { label: 'asc' },
     });
   }
@@ -73,7 +84,7 @@ export class UsersService {
     dto: CreateStaffDto,
     actor: SessionUser,
   ) {
-    await this.assertRoleInRestaurant(restaurantId, dto.roleId);
+    await this.assertRoleInRestaurant(restaurantId, dto.roleId, true);
     assertMayManageRole(
       actor,
       await this.roleWithKeys(restaurantId, dto.roleId),
@@ -142,6 +153,7 @@ export class UsersService {
     if (dto.roleId && dto.roleId !== existing.roleId) {
       if (id === actor.id)
         throw new ForbiddenException('You cannot change your own role.');
+      await this.assertRoleInRestaurant(restaurantId, dto.roleId, true);
       assertMayManageRole(
         actor,
         await this.roleWithKeys(restaurantId, dto.roleId),
@@ -170,6 +182,14 @@ export class UsersService {
     if (dto.roleId) {
       await this.assertRoleInRestaurant(restaurantId, dto.roleId);
     }
+    const limitsChanged =
+      dto.discountLimitPercent !== undefined ||
+      dto.discountLimitAmount !== undefined;
+    if (limitsChanged && id === actor.id) {
+      throw new ForbiddenException(
+        'You cannot change your own discount limit.',
+      );
+    }
     if (dto.branchIds) {
       await this.assertBranchesInRestaurant(restaurantId, dto.branchIds);
     }
@@ -188,6 +208,8 @@ export class UsersService {
         roleId: dto.roleId,
         departmentId: dto.departmentId,
         isActive: dto.isActive,
+        discountLimitPercent: dto.discountLimitPercent,
+        discountLimitAmount: dto.discountLimitAmount,
         passwordHash,
         // A new password ends every session signed in with the old one.
         ...(passwordHash ? { sessionsValidFrom: new Date() } : {}),
@@ -219,6 +241,12 @@ export class UsersService {
         roleId: dto.roleId,
         isActive: dto.isActive,
         branchIds: dto.branchIds,
+        ...(limitsChanged
+          ? {
+              discountLimitPercent: dto.discountLimitPercent,
+              discountLimitAmount: dto.discountLimitAmount,
+            }
+          : {}),
         passwordChanged: Boolean(dto.password),
       },
     });
@@ -501,13 +529,18 @@ export class UsersService {
     });
   }
 
-  private async assertRoleInRestaurant(restaurantId: string, roleId: string) {
+  private async assertRoleInRestaurant(
+    restaurantId: string,
+    roleId: string,
+    assigning = false,
+  ) {
     const role = await this.prisma.role.findFirst({
       where: { id: roleId, restaurantId },
     });
     if (!role) {
       throw new BadRequestException('Role not found for this restaurant');
     }
+    if (assigning) assertRoleAssignable(role);
   }
 
   private async assertBranchesInRestaurant(

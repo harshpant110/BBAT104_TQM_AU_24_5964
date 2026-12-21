@@ -40,23 +40,55 @@ enum TaxMode {
   EXCLUSIVE
 }
 
+// RestroFlow GST (India). See packages/types/src/gst.ts and docs/RESTROFLOW_GST.md.
+enum GstRegistrationStatus {
+  REGISTERED
+  UNREGISTERED
+}
+
+enum GstRegistrationType {
+  REGULAR
+  COMPOSITION
+}
+
+enum GstTreatment {
+  TAXABLE
+  EXEMPT
+  NIL_RATED
+  NON_GST
+}
+
+enum GstSupplyType {
+  INTRA_STATE
+  INTER_STATE
+}
+
+enum GstInvoiceType {
+  TAX_INVOICE
+  BILL_OF_SUPPLY
+}
+
 enum TicketMode {
   KDS
   BILL_ONLY
 }
 
 model Restaurant {
-  departments Department[]
-  id          String       @id @default(cuid())
-  name        String
-  legalName   String?
+  departments       Department[]
+  id                String       @id @default(cuid())
+  name              String
+  // RestroFlow: last role preset applied to this restaurant's system roles
+  // (packages/types ROLE_PRESET_VERSION). Applied once, so later edits by the
+  // Owner are never overwritten.
+  rolePresetVersion Int          @default(0)
+  legalName         String?
   // The restaurant's own branding, shown in the app shell (sidebar header,
   // login screen) in place of the Nodedr OrderRestro product mark — this is
   // white-label self-hosted software, so the operator's brand should lead;
   // the product name stays as a small credit line instead (see BrandFooter).
-  logoUrl     String?
-  currency    String       @default("INR")
-  timezone    String       @default("Asia/Kolkata")
+  logoUrl           String?
+  currency          String       @default("INR")
+  timezone          String       @default("Asia/Kolkata")
 
   // UPI payee for the dynamic QR shown at checkout and on the customer
   // display (NPCI deep link, see apps/web/lib/upi.ts). Optional: when unset
@@ -68,9 +100,9 @@ model Restaurant {
   // qr-schemes.ts): scheme is UPI | PIX | EPC | QRIS, qrAccount is the Pix
   // key / IBAN / static QRIS text (UPI keeps using upiVpa). upiPayeeName is
   // the payee name for every scheme. Null scheme + a upiVpa = legacy UPI.
-  qrScheme     String?
-  qrAccount    String?
-  qrPayeeCity  String?
+  qrScheme    String?
+  qrAccount   String?
+  qrPayeeCity String?
 
   // Loyalty program config — previously hardcoded constants in
   // OrdersService, now per-restaurant and settings-editable. Point value
@@ -106,8 +138,26 @@ model Restaurant {
   maxManualDiscountPercent Decimal @default(100) @db.Decimal(5, 2)
   requireDiscountReason    Boolean @default(false)
 
+  // RestroFlow approval limits (phase 4). A refund larger than
+  // refundApprovalLimit, or a cancellation of a bill worth more than
+  // cancelApprovalLimit, needs refunds.approve / orders.cancel.approve: held by
+  // the person doing it, or given on the spot by an approver's PIN or
+  // password. 0 (the default for both) = every refund, and every
+  // cancellation of a bill with items, needs an approver. Never empty.
+  refundApprovalLimit     Decimal @default(0) @db.Decimal(12, 2)
+  cancelApprovalLimit     Decimal @default(0) @db.Decimal(12, 2)
+  // RestroFlow phase 9: cash can only be taken inside an open till shift (Owner can turn off).
+  requireTillShiftForCash Boolean @default(true)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // RestroFlow restaurant profile and public website content.
+  profile      RestaurantProfile?
+  openingHours RestaurantOpeningHours[]
+  specialHours RestaurantSpecialHours[]
+  closures     RestaurantClosure[]
+  photos       RestaurantPhoto[]
 
   branches                  Branch[]
   roles                     Role[]
@@ -125,6 +175,10 @@ model Restaurant {
 
 model Branch {
   id                String             @id @default(cuid())
+  // RestroFlow: the one branch the public website and other restaurant-wide
+  // views use. Exactly one per restaurant (partial unique index in the
+  // migration 20261217090000_restroflow_single_restaurant).
+  isPrimary         Boolean            @default(false)
   allergenConfig    AllergenConfig?
   allergenSubjects  AllergenSubject[]
   restaurantId      String
@@ -141,6 +195,8 @@ model Branch {
   bankTransactions  BankTransaction[]
   reportSchedules   ReportSchedule[]
   cashClosings      CashClosing[]
+  cashierShifts     CashierShift[]
+  approvalRequests  ApprovalRequest[]
   coupons           Coupon[]
   promotions        Promotion[]
   campaigns         Campaign[]
@@ -170,6 +226,21 @@ model Branch {
   taxLabel  String?
   taxId     String?
 
+  // RestroFlow GST registration (Settings > Finance > Tax & GST). The GSTIN is
+  // gstNumber. Null status = never set: tax is charged from the item rates as
+  // before. UNREGISTERED, COMPOSITION or a date before gstEffectiveDate = no
+  // GST is collected on new bills.
+  gstRegistrationStatus    GstRegistrationStatus?
+  gstRegistrationType      GstRegistrationType?
+  gstLegalName             String?
+  gstTradeName             String?
+  gstAddress               String?
+  gstStateCode             String?
+  gstEffectiveDate         DateTime?              @db.Date
+  gstDefaultSacCode        String?
+  // Registration certificate, kept as a file of an Operations document.
+  gstCertificateDocumentId String?
+
   // Optional service charge added to every bill at this branch: a
   // percentage of the discounted subtotal plus a flat amount. Snapshotted
   // onto each order (amount + percent + flat) so later settings changes
@@ -177,23 +248,29 @@ model Branch {
   serviceChargePercent Decimal @default(0) @db.Decimal(12, 3)
   serviceChargeFlat    Decimal @default(0) @db.Decimal(12, 2)
 
-  ticketMode TicketMode @default(KDS)
+  ticketMode              TicketMode @default(KDS)
   // Fast kitchen flow (KDS branches only): a NEW ticket may jump straight to
   // PREPARING ("Start cooking") instead of ACCEPTED first. Still audit-logged.
-  kdsFastFlow Boolean @default(false)
+  kdsFastFlow             Boolean    @default(false)
   // Emergency stop for customer-facing ordering (kiosk + table QR): when on,
   // unauthenticated order creation is refused; staff POS is unaffected.
-  customerOrderingPaused Boolean @default(false)
+  customerOrderingPaused  Boolean    @default(false)
   // Online order / table-booking handling: false = staff must accept each
   // one from the dashboard; true = accepted automatically on arrival.
-  autoConfirmOrders       Boolean @default(false)
-  autoConfirmReservations Boolean @default(false)
+  autoConfirmOrders       Boolean    @default(false)
+  // RestroFlow: a new table-QR tab waits for a waiter to accept it before the kitchen sees it.
+  confirmQrOrders         Boolean    @default(false)
+  // RestroFlow: guest takeaway ordering on the restaurant website (off until the restaurant turns it on).
+  websiteTakeawayEnabled  Boolean    @default(false)
+  // RestroFlow: table booking on the restaurant website (off until the restaurant turns it on).
+  websiteBookingEnabled   Boolean    @default(false)
+  autoConfirmReservations Boolean    @default(false)
 
   // Reservation guest emails (#200/#232): confirmation + reminder emails
   // to the guest, staff reminders, and how far ahead reminders start.
-  reservationEmailsEnabled      Boolean @default(true)
-  reservationRemindersEnabled   Boolean @default(true)
-  reservationReminderLeadHours  Int     @default(24)
+  reservationEmailsEnabled     Boolean @default(true)
+  reservationRemindersEnabled  Boolean @default(true)
+  reservationReminderLeadHours Int     @default(24)
 
   // Self-service kiosk (2026-10-17). kioskToken is the opaque, unguessable
   // credential in the public /kiosk/<token> URL (same idea as
@@ -223,27 +300,27 @@ model Branch {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  floors          Floor[]
-  nfcTags         NfcTag[]
-  users           UserBranch[]
-  menuItems       MenuItem[]
-  categories      MenuCategory[]
-  modifierGroups  ModifierGroup[]
-  stations        KitchenStation[]
-  courses         BranchCourse[]
-  orders          Order[]
-  customers       Customer[]
-  reservations    Reservation[]
+  floors              Floor[]
+  nfcTags             NfcTag[]
+  users               UserBranch[]
+  menuItems           MenuItem[]
+  categories          MenuCategory[]
+  modifierGroups      ModifierGroup[]
+  stations            KitchenStation[]
+  courses             BranchCourse[]
+  orders              Order[]
+  customers           Customer[]
+  reservations        Reservation[]
   reservationPayments ReservationPayment[]
-  waitlistEntries WaitlistEntry[]
-  giftCards       GiftCard[]
-  ingredients     Ingredient[]
-  suppliers       Supplier[]
-  purchaseOrders  PurchaseOrder[]
-  goodsReceipts   GoodsReceipt[]
-  stockBatches    StockBatch[]
-  stockMovements  StockMovement[]
-  wasteLogs       WasteLog[]
+  waitlistEntries     WaitlistEntry[]
+  giftCards           GiftCard[]
+  ingredients         Ingredient[]
+  suppliers           Supplier[]
+  purchaseOrders      PurchaseOrder[]
+  goodsReceipts       GoodsReceipt[]
+  stockBatches        StockBatch[]
+  stockMovements      StockMovement[]
+  wasteLogs           WasteLog[]
 
   purchaseRequests   PurchaseRequest[]
   supplierQuotations SupplierQuotation[]
@@ -336,8 +413,11 @@ model Role {
 
   name      String
   label     String
-  isSystem  Boolean  @default(true) // seeded default role vs. custom role
-  createdAt DateTime @default(now())
+  isSystem  Boolean   @default(true) // seeded default role vs. custom role
+  // RestroFlow: a retired system role is kept (its accounts keep working) but
+  // is no longer offered for new assignments.
+  retiredAt DateTime?
+  createdAt DateTime  @default(now())
 
   permissions RolePermission[]
   users       User[]
@@ -374,13 +454,20 @@ model User {
   passwordHash            String
   pinHash                 String? // quick-switch PIN login on a shared terminal
   isActive                Boolean   @default(true)
+  // RestroFlow phase 9: this person's own discount limits (null = the restaurant cap only).
+  discountLimitPercent    Decimal?  @db.Decimal(5, 2)
+  discountLimitAmount     Decimal?  @db.Decimal(12, 2)
   // Personal dashboard layout (widget order/visibility, reporting window).
   dashboardPrefs          Json?
+  // Personal colour theme preference (default-light, midnight-dark, ocean-blue, emerald-green, violet).
+  themePreference         String    @default("default-light")
   twoFactorSecret         String? // AES-GCM sealed TOTP secret (see auth/totp.ts)
   twoFactorEnabled        Boolean   @default(false)
   twoFactorRecoveryHashes String[]  @default([]) // bcrypt hashes of unused one-time recovery codes
   // Sessions issued at or before this moment are dead (set when an admin changes the password).
   sessionsValidFrom       DateTime?
+  // RestroFlow: a temporary password was issued; every permission is withheld until the person sets their own.
+  mustChangePassword      Boolean   @default(false)
   twoFactorLastStep       Int? // last accepted TOTP step: a code works once
 
   // Delivery rider app: on duty, and the last position the rider's phone reported.
@@ -392,14 +479,17 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  branches      UserBranch[]
-  waiterTables  Table[]        @relation("TableWaiter")
-  ordersCreated Order[]        @relation("OrderCreatedBy")
-  auditLogs     AuditLog[]
-  refundsIssued Refund[]
-  notifications Notification[] @relation("NotificationRecipient")
-  posDevices    PosDevice[]
-  deviceTokens  DeviceToken[]
+  branches       UserBranch[]
+  waiterTables   Table[]        @relation("TableWaiter")
+  ordersCreated  Order[]        @relation("OrderCreatedBy")
+  ordersAsWaiter Order[]        @relation("OrderWaiter")
+  billsRequested Order[]        @relation("OrderBillRequestedBy")
+  billsTaken     Order[]        @relation("OrderBillTakenBy")
+  auditLogs      AuditLog[]
+  refundsIssued  Refund[]
+  notifications  Notification[] @relation("NotificationRecipient")
+  posDevices     PosDevice[]
+  deviceTokens   DeviceToken[]
 
   purchaseOrdersCreated   PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
   goodsReceiptsReceived   GoodsReceipt[]       @relation("GoodsReceiptReceivedBy")
@@ -415,6 +505,7 @@ model User {
   payrollLines            PayrollLine[]
   expensesCreated         Expense[]
   pettyCashEntries        PettyCashEntry[]     @relation("PettyCashEntryBy")
+  cashierShifts           CashierShift[]       @relation("CashierShiftCashier")
   purchaseReturns         PurchaseReturn[]     @relation("PurchaseReturnBy")
 
   purchaseRequestsRequested PurchaseRequest[]   @relation("PurchaseRequestRequestedBy")
@@ -423,8 +514,9 @@ model User {
   supplierInvoicesRecorded  SupplierInvoice[]   @relation("SupplierInvoiceRecordedBy")
   supplierPaymentsRecorded  SupplierPayment[]   @relation("SupplierPaymentRecordedBy")
 
-  backupsTriggered Backup[] @relation("BackupTriggeredBy")
-  reservationPayments ReservationPayment[] @relation("ReservationPaymentCreatedBy")
+  backupsTriggered      Backup[]               @relation("BackupTriggeredBy")
+  emergencyAccessGrants EmergencyAccessGrant[]
+  reservationPayments   ReservationPayment[]   @relation("ReservationPaymentCreatedBy")
 
   staffApiKeys              StaffApiKey[]
   integrationApiKeysCreated IntegrationApiKey[] @relation("IntegrationApiKeyCreatedBy")
@@ -573,10 +665,10 @@ model Backup {
   // (JSON.stringify throws on it), and every real deployment target here
   // (self-hosted restaurant DB + uploads dir) stays well under 2GB. Revisit
   // if a real deployment's dump ever approaches that ceiling.
-  sizeBytes    Int?
-  s3KeyDb      String?
-  s3KeyUploads String?
-  sha256       String?
+  sizeBytes     Int?
+  s3KeyDb       String?
+  s3KeyUploads  String?
+  sha256        String?
   sha256Uploads String?
 
   // Null for scheduled/cron-triggered runs (see backup.service.ts's
@@ -757,9 +849,9 @@ model BranchCourse {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  menuItems MenuItem[]
+  menuItems  MenuItem[]
   orderItems OrderItem[]
-  kots      Kot[]
+  kots       Kot[]
 
   @@index([branchId, sortOrder])
   @@map("branch_courses")
@@ -804,10 +896,10 @@ enum IngredientUnit {
 }
 
 model Ingredient {
-  id       String @id @default(cuid())
+  id              String           @id @default(cuid())
   allergenSubject AllergenSubject?
-  branchId String
-  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branchId        String
+  branch          Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
   name         String
   sku          String?
@@ -1006,10 +1098,10 @@ model ProductionRun {
 }
 
 model Supplier {
-  id       String @id @default(cuid())
+  id              String           @id @default(cuid())
   allergenSources AllergenSource[]
-  branchId String
-  branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branchId        String
+  branch          Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
   name        String
   contactName String?
@@ -1475,27 +1567,30 @@ model WasteLog {
 }
 
 model MenuItem {
-  id         String          @id @default(cuid())
+  id              String           @id @default(cuid())
   allergenSubject AllergenSubject?
-  branchId   String
-  branch     Branch          @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  categoryId String
-  category   MenuCategory    @relation(fields: [categoryId], references: [id])
-  stationId  String?
-  station    KitchenStation? @relation(fields: [stationId], references: [id], onDelete: SetNull)
+  branchId        String
+  branch          Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  categoryId      String
+  category        MenuCategory     @relation(fields: [categoryId], references: [id])
+  stationId       String?
+  station         KitchenStation?  @relation(fields: [stationId], references: [id], onDelete: SetNull)
   // Course this item belongs to by default at the till; staff can override
   // per cart line. Null = no default course.
   defaultCourseId String?
-  defaultCourse   BranchCourse? @relation(fields: [defaultCourseId], references: [id], onDelete: SetNull)
+  defaultCourse   BranchCourse?    @relation(fields: [defaultCourseId], references: [id], onDelete: SetNull)
 
   name        String
   sku         String?
   description String?
   imageUrl    String?
 
-  price          Decimal  @db.Decimal(12, 2) // tax-inclusive selling price (see nodedr-pos GST lesson in ARCHITECTURE.md)
-  taxRatePercent Decimal  @default(0) @db.Decimal(5, 2)
-  costPrice      Decimal? @db.Decimal(12, 2)
+  price          Decimal      @db.Decimal(12, 2) // tax-inclusive selling price (see nodedr-pos GST lesson in ARCHITECTURE.md)
+  taxRatePercent Decimal      @default(0) @db.Decimal(5, 2)
+  // RestroFlow GST: HSN/SAC code and treatment (only TAXABLE items carry their rate onto a bill).
+  hsnSacCode     String?
+  gstTreatment   GstTreatment @default(TAXABLE)
+  costPrice      Decimal?     @db.Decimal(12, 2)
 
   prepTimeMinutes Int?
   calories        Int?
@@ -1514,15 +1609,15 @@ model MenuItem {
   seasonStart   DateTime?
   seasonEnd     DateTime?
 
-  barcode  String?
-  isActive Boolean @default(true)
-  isCombo  Boolean @default(false)
+  barcode        String?
+  isActive       Boolean @default(true)
+  isCombo        Boolean @default(false)
   // Choice combos (isCombo + comboMaxSelect > 0): the buyer picks
   // components with quantities summing between comboMinSelect and
   // comboMaxSelect. Both 0 = fixed-recipe combo (ComboComponent.quantity
   // per sale), the original behaviour.
-  comboMinSelect Int @default(0)
-  comboMaxSelect Int @default(0)
+  comboMinSelect Int     @default(0)
+  comboMaxSelect Int     @default(0)
 
   inventoryTracking    InventoryTracking @default(NONE)
   stockIngredientId    String?
@@ -1572,10 +1667,10 @@ model ModifierGroup {
 }
 
 model Modifier {
-  id      String        @id @default(cuid())
+  id              String           @id @default(cuid())
   allergenSubject AllergenSubject?
-  groupId String
-  group   ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  groupId         String
+  group           ModifierGroup    @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
   name            String // e.g. "Extra Cheese", "No Onion"
   priceAdjustment Decimal  @default(0) @db.Decimal(12, 2)
@@ -1729,12 +1824,12 @@ model ComboComponent {
 // time (like modifier snapshots): stock deduction/refund restore expand
 // these quantities, never the combo's current definition.
 model OrderItemComboComponent {
-  id                String    @id @default(cuid())
-  orderItemId       String
-  orderItem         OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  componentItemId   String
-  nameSnapshot      String
-  quantity          Int
+  id                 String    @id @default(cuid())
+  orderItemId        String
+  orderItem          OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  componentItemId    String
+  nameSnapshot       String
+  quantity           Int
   // Frozen leaf expansion for one unit of this pick, computed at sale
   // time ([{menuItemId, quantity}]): checkout deduction and refund
   // restore read stock from here, so later edits to a nested combo's
@@ -1840,29 +1935,42 @@ model Order {
   customerId String?
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
-  createdById String
-  createdBy   User   @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  createdById      String
+  createdBy        User              @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  // RestroFlow phase 9: the waiter now responsible for this order after a Manager reassigned it.
+  // Null = the creator (and the table's assigned waiter) as before. createdById never changes.
+  waiterId         String?
+  waiter           User?             @relation("OrderWaiter", fields: [waiterId], references: [id], onDelete: SetNull)
+  approvalRequests ApprovalRequest[]
 
-  subtotal              Decimal @default(0) @db.Decimal(12, 2)
-  discountAmount        Decimal @default(0) @db.Decimal(12, 2)
-  taxAmount             Decimal @default(0) @db.Decimal(12, 2) // informational breakup only — see ARCHITECTURE.md inclusive-pricing note
+  subtotal                     Decimal @default(0) @db.Decimal(12, 2)
+  discountAmount               Decimal @default(0) @db.Decimal(12, 2)
+  taxAmount                    Decimal @default(0) @db.Decimal(12, 2) // informational breakup only — see ARCHITECTURE.md inclusive-pricing note
   // Service charge snapshot (branch % + flat at sale time); the amount is
   // inside totalAmount and is not itself taxed (see pricing.ts).
-  serviceChargeAmount         Decimal @default(0) @db.Decimal(12, 2)
+  serviceChargeAmount          Decimal @default(0) @db.Decimal(12, 2)
   serviceChargePercentSnapshot Decimal @default(0) @db.Decimal(12, 3)
   serviceChargeFlatSnapshot    Decimal @default(0) @db.Decimal(12, 2)
-  tipAmount             Decimal @default(0) @db.Decimal(12, 2)
+  tipAmount                    Decimal @default(0) @db.Decimal(12, 2)
   // Points the guest asked to use when ordering online; applied to the bill at checkout.
-  requestedRedeemPoints Int     @default(0)
-  loyaltyPointsRedeemed Int     @default(0)
-  loyaltyDiscountAmount Decimal @default(0) @db.Decimal(12, 2)
-  totalAmount           Decimal @default(0) @db.Decimal(12, 2)
+  requestedRedeemPoints        Int     @default(0)
+  loyaltyPointsRedeemed        Int     @default(0)
+  loyaltyDiscountAmount        Decimal @default(0) @db.Decimal(12, 2)
+  totalAmount                  Decimal @default(0) @db.Decimal(12, 2)
 
   notes         String?
   cancelReason  String?
   cancelledAt   DateTime?
   cancelledById String?
   cancelSource  CancelSource?
+
+  // RestroFlow: a bill is voided, never deleted. The record, its payments and
+  // refunds all stay (the money is reversed by the refund records), the day
+  // book marks it and the voided-bills report lists it. Only a cancelled bill,
+  // or a paid bill whose money has been fully refunded, can be voided.
+  voidedAt   DateTime?
+  voidReason String?
+  voidedById String?
 
   // Who accepted an incoming order and when (acceptance gate only).
   acceptedAt   DateTime?
@@ -1924,9 +2032,29 @@ model Order {
   couponCode    String?
   promotionName String?
 
+  // RestroFlow GST, fixed when the order is created (null = plain bill, as before).
+  gstInvoiceType         GstInvoiceType?
+  supplierGstin          String?
+  supplierStateCode      String?
+  placeOfSupplyStateCode String?
+  gstSupplyType          GstSupplyType?
+  // B2B: the buyer's GSTIN and registered name, when they ask for a tax invoice in their name.
+  customerGstin          String?
+  customerGstName        String?
+
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   billedAt  DateTime?
+
+  // RestroFlow waiter-to-cashier bill handoff: the waiter asks for the bill,
+  // a cashier takes it and settles it. Settlement itself stays behind
+  // payments.collect; these only route the work.
+  billRequestedAt   DateTime?
+  billRequestedById String?
+  billRequestedBy   User?     @relation("OrderBillRequestedBy", fields: [billRequestedById], references: [id], onDelete: SetNull)
+  billTakenAt       DateTime?
+  billTakenById     String?
+  billTakenBy       User?     @relation("OrderBillTakenBy", fields: [billTakenById], references: [id], onDelete: SetNull)
 
   items               OrderItem[]
   kots                Kot[]
@@ -1938,6 +2066,8 @@ model Order {
   @@unique([branchId, clientRequestId])
   @@unique([branchId, externalSource, externalOrderId])
   @@index([branchId, status])
+  @@index([branchId, voidedAt])
+  @@index([branchId, billRequestedAt])
   @@index([branchId, deliveryStatus])
   @@index([integrationKeyId])
   @@map("orders")
@@ -1952,14 +2082,19 @@ model OrderItem {
 
   // Snapshotted at order time so later menu edits never rewrite history
   // (same discipline as nodedr-pos snapshotting name/taxRate/unit onto InvoiceItem).
-  nameSnapshot      String
-  unitPriceSnapshot Decimal @db.Decimal(12, 2)
-  taxRateSnapshot   Decimal @db.Decimal(5, 2)
+  nameSnapshot         String
+  unitPriceSnapshot    Decimal       @db.Decimal(12, 2)
+  taxRateSnapshot      Decimal       @db.Decimal(5, 2)
+  // RestroFlow GST snapshots (null on lines from before GST management).
+  hsnSacSnapshot       String?
+  gstTreatmentSnapshot GstTreatment?
 
-  quantity    Int           @default(1)
-  lineTotal   Decimal       @db.Decimal(12, 2)
-  kitchenNote String?
-  status      KotItemStatus @default(NEW)
+  quantity       Int           @default(1)
+  lineTotal      Decimal       @db.Decimal(12, 2)
+  // RestroFlow phase 9: item discount fixed at the first payment (lineTotal stays gross).
+  discountAmount Decimal       @default(0) @db.Decimal(12, 2)
+  kitchenNote    String?
+  status         KotItemStatus @default(NEW)
 
   // Per-diner assignment (#203): which seat/diner this line is for and any
   // allergy/dietary instruction staff recorded for that diner. Staff-entered
@@ -1972,32 +2107,32 @@ model OrderItem {
   // item's halfPortionRatio, else 1), frozen when the sale was paid. The production COST of the
   // line lives in OrderItemCost, a separate table, because order rows are returned to waiters,
   // kiosks and customers and a cost must never travel with them.
-  portion      String? // HALF | FULL | CUSTOM as ordered; null for plain items
-  portionRatio Decimal        @default(1) @db.Decimal(5, 3)
+  portion                  String? // HALF | FULL | CUSTOM as ordered; null for plain items
+  portionRatio             Decimal        @default(1) @db.Decimal(5, 3)
   // Course assigned at order time, snapshotted by name so renames/deletes
   // never rewrite old tickets. Null = no course (original single flow).
-  courseId           String?
-  course             BranchCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  courseNameSnapshot String?
+  courseId                 String?
+  course                   BranchCourse?  @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  courseNameSnapshot       String?
   // Snapshot of the ProductRecipe.version active when this line was sold, so
   // sales-based theoretical consumption can be reconstructed after later
   // recipe edits. Null = no active recipe recorded (older orders).
-  recipeVersion Int?
+  recipeVersion            Int?
   // Weighed lines: grams weighed for this line and the per-kg price frozen
   // at sale time (null on ordinary quantity-priced lines). Quantity stays
   // 1 on weighed lines; unitPriceSnapshot holds the weighed charge.
   // weightGrams is always NET; gross/tare snapshot how it was derived
   // when the till weighed a container (gross - tare = net, server-checked).
-  weightGrams          Int?
-  grossWeightGrams     Int?
-  tareWeightGrams      Int?
-  weightPricePerKgSnapshot Decimal? @db.Decimal(12, 2)
-  cost         OrderItemCost?
+  weightGrams              Int?
+  grossWeightGrams         Int?
+  tareWeightGrams          Int?
+  weightPricePerKgSnapshot Decimal?       @db.Decimal(12, 2)
+  cost                     OrderItemCost?
 
-  modifiers    OrderItemModifier[]
+  modifiers       OrderItemModifier[]
   comboComponents OrderItemComboComponent[]
-  kotItems     KotItem[]
-  stockReturns OrderItemStockReturn[]
+  kotItems        KotItem[]
+  stockReturns    OrderItemStockReturn[]
 
   @@index([orderId])
   @@map("order_items")
@@ -2060,15 +2195,15 @@ enum KotItemStatus {
 }
 
 model Kot {
-  id        String          @id @default(cuid())
-  orderId   String
-  order     Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  stationId String?
-  station   KitchenStation? @relation(fields: [stationId], references: [id], onDelete: SetNull)
+  id                 String          @id @default(cuid())
+  orderId            String
+  order              Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  stationId          String?
+  station            KitchenStation? @relation(fields: [stationId], references: [id], onDelete: SetNull)
   // Course this ticket belongs to (grouped with station at creation);
   // snapshot name so course edits/deletes never rewrite printed history.
   courseId           String?
-  course             BranchCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  course             BranchCourse?   @relation(fields: [courseId], references: [id], onDelete: SetNull)
   courseNameSnapshot String?
 
   ticketNumber   String
@@ -2153,33 +2288,33 @@ model Reservation {
   tableId String?
   table   Table?  @relation(fields: [tableId], references: [id], onDelete: SetNull)
 
-  specialRequests String?
+  specialRequests         String?
   // Amount requested from the guest (branch currency). Money actually
   // received lives in ReservationPayment rows; this column alone never
   // meant "paid". depositStatus is server-derived from those rows.
   // Unguessable token for the guest's public manage/cancel link (#200).
   // Null on reservations created before this column existed (backfilled
   // lazily when a guest email is first sent).
-  publicToken     String?           @unique
+  publicToken             String?           @unique
   // Client-supplied retry key (website double-tap / dropped response);
   // unique per branch so a replay returns the original booking.
-  idempotencyKey  String?
-  deposit         Decimal?          @db.Decimal(12, 2)
-  depositStatus   DepositStatus     @default(NONE)
+  idempotencyKey          String?
+  deposit                 Decimal?          @db.Decimal(12, 2)
+  depositStatus           DepositStatus     @default(NONE)
   // Set once, when the held deposit is applied to a bill as a Payment.
   depositAppliedOrderId   String?
   depositAppliedPaymentId String?
-  status          ReservationStatus @default(RESERVED)
-  channel         OrderChannel      @default(STAFF)
-  reminderSentAt  DateTime?
+  status                  ReservationStatus @default(RESERVED)
+  channel                 OrderChannel      @default(STAFF)
+  reminderSentAt          DateTime?
 
   depositPayments ReservationPayment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([branchId, reservedAt])
   @@unique([branchId, idempotencyKey])
+  @@index([branchId, reservedAt])
   @@map("reservations")
 }
 
@@ -2204,11 +2339,11 @@ enum ReservationPaymentKind {
 // deposits are deliberately absent until #193 validation exists: an
 // unconfirmed gateway attempt must never read as paid here.
 model ReservationPayment {
-  id            String                 @id @default(cuid())
+  id            String      @id @default(cuid())
   reservationId String
-  reservation   Reservation            @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
   branchId      String
-  branch        Branch                 @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branch        Branch      @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
   kind           ReservationPaymentKind
   amount         Decimal                @db.Decimal(12, 2)
@@ -2281,14 +2416,22 @@ model Refund {
   orderId String
   order   Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
 
-  amount          Decimal       @db.Decimal(12, 2)
-  reason          String?
-  method          PaymentMethod // how the refund was issued back to the guest
-  createdById     String
-  createdBy       User          @relation(fields: [createdById], references: [id])
-  createdAt       DateTime      @default(now())
+  amount           Decimal       @db.Decimal(12, 2)
+  reason           String?
+  method           PaymentMethod // how the refund was issued back to the guest
+  createdById      String
+  createdBy        User          @relation(fields: [createdById], references: [id])
+  // Who authorized a refund above the refund limit (RestroFlow phase 4);
+  // null when none was needed.
+  approvedById     String?
+  // RestroFlow: true when the money was refunded while the bill was still
+  // open (part-paid). Such a refund returns money actually received and puts
+  // that amount back on the balance due; it is not a refund of the settled
+  // bill, so the settled-bill refund cap and loyalty reversal ignore it.
+  beforeSettlement Boolean       @default(false)
+  createdAt        DateTime      @default(now())
   // Set when the refund was made on a phone offline: its event id, so a re-send never refunds twice.
-  clientRequestId String?       @unique
+  clientRequestId  String?       @unique
 
   stockReturns OrderItemStockReturn[]
 
@@ -2562,6 +2705,10 @@ model Expense {
   decidedById  String?
   decidedAt    DateTime?
   decisionNote String?
+  // RestroFlow ALL-010: expenses are voided with a reason, never deleted.
+  voidedAt     DateTime?
+  voidedById   String?
+  voidReason   String?
 
   createdById     String
   createdBy       User     @relation(fields: [createdById], references: [id])
@@ -2580,6 +2727,7 @@ enum ExpenseStatus {
   PENDING
   APPROVED
   REJECTED
+  VOIDED // RestroFlow: replaces deletion; the record stays with its reason
 }
 
 enum PettyCashKind {
@@ -2639,6 +2787,70 @@ model CashClosing {
 
   @@unique([branchId, businessDate])
   @@map("cash_closings")
+}
+
+// RestroFlow: one cashier's till session. Cash collected, refunded and paid
+// out by that cashier between openedAt and closedAt is what the drawer should
+// hold. closedAt is fixed at the first submission; every count is an
+// immutable CashierShiftSubmission. A Manager/Owner (never the cashier)
+// approves or rejects; a rejected shift is corrected by a new submission.
+model CashierShift {
+  id           String             @id @default(cuid())
+  branchId     String
+  branch       Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  cashierId    String
+  cashier      User               @relation("CashierShiftCashier", fields: [cashierId], references: [id], onDelete: Restrict)
+  status       CashierShiftStatus @default(OPEN)
+  openingFloat Decimal            @db.Decimal(12, 2)
+  openedAt     DateTime           @default(now())
+  closedAt     DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  submissions CashierShiftSubmission[]
+
+  // One OPEN shift per cashier: partial unique index in the migration.
+  @@index([branchId, status])
+  @@index([cashierId, openedAt])
+  @@map("cashier_shifts")
+}
+
+model CashierShiftSubmission {
+  id      String       @id @default(cuid())
+  shiftId String
+  shift   CashierShift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  attempt Int
+
+  cashSales        Decimal  @db.Decimal(12, 2)
+  cashRefunds      Decimal  @db.Decimal(12, 2)
+  cashExpenses     Decimal  @db.Decimal(12, 2)
+  /// Till payouts still waiting for approval at count time (shown, not deducted).
+  pendingExpenses  Decimal  @default(0) @db.Decimal(12, 2)
+  /// Phase 9: payments and refunds by method, discounts and cancellations in the window (frozen).
+  summary          Json?
+  expectedCash     Decimal  @db.Decimal(12, 2)
+  countedCash      Decimal  @db.Decimal(12, 2)
+  variance         Decimal  @db.Decimal(12, 2)
+  note             String?
+  correctionReason String? // required from the second attempt on
+  submittedById    String
+  submittedAt      DateTime @default(now())
+
+  status            CashierShiftStatus @default(SUBMITTED)
+  decidedById       String?
+  decidedAt         DateTime?
+  decisionReason    String?
+  investigationNote String?
+
+  @@unique([shiftId, attempt])
+  @@map("cashier_shift_submissions")
+}
+
+enum CashierShiftStatus {
+  OPEN
+  SUBMITTED
+  REJECTED
+  APPROVED
 }
 
 // ---------------------------------------------------------------------------
@@ -3204,7 +3416,7 @@ model Referral {
 // Every change to a customer's points balance from referrals / redemptions /
 // earning, with a unique idempotency key so replaying the same event is a no-op.
 model PointsLedger {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   branchId       String
   customerId     String?
   customer       Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
@@ -3212,8 +3424,8 @@ model PointsLedger {
   reason         String // REFERRAL_REFERRER | REFERRAL_REFERRED | REDEEM | EARN
   referralId     String?
   orderId        String?
-  idempotencyKey String   @unique
-  createdAt      DateTime @default(now())
+  idempotencyKey String    @unique
+  createdAt      DateTime  @default(now())
 
   @@index([customerId, createdAt])
   @@map("points_ledger")
@@ -4142,70 +4354,250 @@ model StockJournalLine {
 
 // Food declarations are evidence, never a food-safety certification.
 model AllergenConfig {
-  branchId String @id
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  enabled Boolean @default(false)
-  version String
-  catalog Json @default("[]")
-  reference String @default("")
+  branchId  String   @id
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  enabled   Boolean  @default(false)
+  version   String
+  catalog   Json     @default("[]")
+  reference String   @default("")
   updatedAt DateTime @updatedAt
+
   @@map("allergen_configs")
 }
+
 model AllergenSubject {
-  id String @id @default(cuid())
-  branchId String
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  ingredientId String? @unique
-  ingredient Ingredient? @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
-  menuItemId String? @unique
-  menuItem MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
-  modifierId String? @unique
-  modifier Modifier? @relation(fields: [modifierId], references: [id], onDelete: Restrict)
-  revisions AllergenRevision[]
+  id           String             @id @default(cuid())
+  branchId     String
+  branch       Branch             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  ingredientId String?            @unique
+  ingredient   Ingredient?        @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  menuItemId   String?            @unique
+  menuItem     MenuItem?          @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  modifierId   String?            @unique
+  modifier     Modifier?          @relation(fields: [modifierId], references: [id], onDelete: Restrict)
+  revisions    AllergenRevision[]
+
   @@index([branchId])
   @@map("allergen_subjects")
 }
+
 model AllergenRevision {
-  id String @id @default(cuid())
-  subjectId String
-  subject AllergenSubject @relation(fields: [subjectId], references: [id], onDelete: Restrict)
-  parentIds String[] @default([])
-  sourceIds String[]
+  id             String           @id @default(cuid())
+  subjectId      String
+  subject        AllergenSubject  @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  parentIds      String[]         @default([])
+  sourceIds      String[]
   catalogVersion String
-  catalog Json
-  sourceScope String
-  createdById String
-  createdByName String
-  createdAt DateTime @default(now())
-  sources AllergenSource[]
-  reviews AllergenReview[]
+  catalog        Json
+  sourceScope    String
+  createdById    String
+  createdByName  String
+  createdAt      DateTime         @default(now())
+  sources        AllergenSource[]
+  reviews        AllergenReview[]
+
   @@index([subjectId, createdAt])
   @@map("allergen_revisions")
 }
+
 model AllergenSource {
-  id String @id @default(cuid())
-  revisionId String
-  revision AllergenRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict)
-  supplierId String?
-  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  reference String
+  id           String           @id @default(cuid())
+  revisionId   String
+  revision     AllergenRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  supplierId   String?
+  supplier     Supplier?        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  reference    String
   evidenceDate String
-  validUntil DateTime?
-  results Json
+  validUntil   DateTime?
+  results      Json
+
   @@index([revisionId])
   @@map("allergen_sources")
 }
+
 model AllergenReview {
-  parentIds String[] @default([])
-  id String @id @default(cuid())
-  revisionId String
-  revision AllergenRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict)
-  fingerprint String
+  parentIds         String[]         @default([])
+  id                String           @id @default(cuid())
+  revisionId        String
+  revision          AllergenRevision @relation(fields: [revisionId], references: [id], onDelete: Restrict)
+  fingerprint       String
   coverageConfirmed Boolean
-  reviewedById String
-  reviewedByName String
-  reviewedAt DateTime @default(now())
-  nextReviewAt DateTime?
+  outcome           String           @default("REVIEWED_VERIFICATION_REQUIRED")
+  /// DEMO ONLY: synthetic-data coverage confirmation, set by review-demo-allergens.
+  demoCoverage      Boolean          @default(false)
+  reviewedById      String
+  reviewedByName    String
+  reviewedAt        DateTime         @default(now())
+  nextReviewAt      DateTime?
+
   @@index([revisionId, reviewedAt])
   @@map("allergen_reviews")
+}
+
+// RestroFlow: an Owner's temporary, self-activated operational access to
+// cover a shift. Never edited after creation except to end it; rows are kept
+// as history. Permissions apply only to interactive sessions, never to
+// staff API keys.
+model EmergencyAccessGrant {
+  id           String    @id @default(cuid())
+  restaurantId String
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permissions  String[]
+  reason       String
+  startsAt     DateTime  @default(now())
+  expiresAt    DateTime
+  endedAt      DateTime?
+  // "ended_by_owner" | "expired"
+  endedReason  String?
+  endNote      String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, endedAt])
+  @@index([restaurantId, createdAt])
+  @@index([endedAt, expiresAt])
+  @@map("emergency_access_grants")
+}
+
+// RestroFlow: the one restaurant's public identity and website content.
+// Name and logo stay on Restaurant (they already drive the app shell).
+// Everything is optional: the website shows an empty state until the Owner
+// fills it in. Nothing here is invented or seeded.
+model RestaurantProfile {
+  id               String     @id @default(cuid())
+  restaurantId     String     @unique
+  restaurant       Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tagline          String?
+  about            String?
+  heroImageUrl     String?
+  addressLine1     String?
+  addressLine2     String?
+  city             String?
+  region           String?
+  postalCode       String?
+  country          String?
+  phone            String?
+  email            String?
+  latitude         Decimal?   @db.Decimal(9, 6)
+  longitude        Decimal?   @db.Decimal(9, 6)
+  directions       String?
+  // { instagram, facebook, x, youtube, tiktok, tripadvisor, google, website } -> https URLs
+  socialLinks      Json       @default("{}")
+  reservationsNote String?
+  takeawayNote     String?
+  updatedAt        DateTime   @updatedAt
+  createdAt        DateTime   @default(now())
+
+  @@map("restaurant_profiles")
+}
+
+// Weekly opening hours. Several periods per day are allowed (lunch, dinner);
+// a day with no rows is closed. Times are "HH:MM" in the restaurant's
+// timezone; closesAt earlier than opensAt means the period runs past midnight.
+model RestaurantOpeningHours {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  // 0 = Sunday ... 6 = Saturday
+  dayOfWeek    Int
+  opensAt      String
+  closesAt     String
+  sortOrder    Int        @default(0)
+
+  @@index([restaurantId, dayOfWeek])
+  @@map("restaurant_opening_hours")
+}
+
+// Holiday hours and temporary closures for one calendar date (restaurant
+// timezone). closed = true ignores opensAt/closesAt.
+model RestaurantSpecialHours {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  date         DateTime   @db.Date
+  closed       Boolean    @default(false)
+  opensAt      String?
+  closesAt     String?
+  note         String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([restaurantId, date])
+  @@map("restaurant_special_hours")
+}
+
+// Temporary closures over whole days (renovation, staff holiday). Inclusive
+// dates in the restaurant's timezone; the restaurant is closed all day on each.
+model RestaurantClosure {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  startsOn     DateTime   @db.Date
+  endsOn       DateTime   @db.Date
+  note         String?
+  createdAt    DateTime   @default(now())
+
+  @@index([restaurantId, endsOn])
+  @@map("restaurant_closures")
+}
+
+// Food photographs and the restaurant gallery shown on the website.
+model RestaurantPhoto {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  // FOOD | GALLERY
+  kind         String
+  url          String
+  caption      String?
+  altText      String?
+  sortOrder    Int        @default(0)
+  isPublished  Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([restaurantId, kind, sortOrder])
+  @@map("restaurant_photos")
+}
+
+// RestroFlow phase 9: approval requests. Staff ask, a Manager/Owner decides from their own screen
+// (the on-the-spot PIN approval still exists). DISCOUNT: approved, then used once at checkout.
+// CANCEL: approving cancels the order (after it reached the kitchen).
+enum ApprovalRequestKind {
+  DISCOUNT
+  CANCEL
+}
+
+enum ApprovalRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  USED
+  WITHDRAWN
+}
+
+model ApprovalRequest {
+  id             String                @id @default(cuid())
+  branchId       String
+  // Cascade only matters for the upstream branch/order deletion paths; every decision is also in the audit log.
+  branch         Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  orderId        String
+  order          Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  kind           ApprovalRequestKind
+  status         ApprovalRequestStatus @default(PENDING)
+  requestedById  String
+  reason         String
+  /// DISCOUNT: { discountPercent?, discountFlat?, itemDiscounts? } exactly as it will be charged.
+  details        Json?
+  /// Discount amount, or the bill value for a cancellation, when asked.
+  amount         Decimal               @db.Decimal(12, 2)
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionReason String?
+  usedAt         DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([branchId, status])
+  @@index([orderId])
+  @@map("approval_requests")
 }

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { KotPrintService } from '../orders/kot-print.service';
 import { OrdersService } from '../orders/orders.service';
@@ -36,16 +37,32 @@ export class KdsService {
           select: {
             orderNumber: true,
             type: true,
-            table: true,
+            table: { select: { id: true, number: true, name: true } },
             guestName: true,
             notes: true,
             channel: true,
-            customer: { select: { name: true, phone: true } },
+            // Kitchen sees the pickup name only: no phone (KIT-046).
+            customer: { select: { name: true } },
           },
         },
         items: {
           include: {
-            orderItem: { include: { modifiers: true, comboComponents: true } },
+            // Explicit select so prices never reach kitchen screens (KIT-052).
+            orderItem: {
+              select: {
+                id: true,
+                nameSnapshot: true,
+                quantity: true,
+                kitchenNote: true,
+                seatNumber: true,
+                allergyNote: true,
+                status: true,
+                modifiers: { select: { id: true, nameSnapshot: true } },
+                comboComponents: {
+                  select: { id: true, nameSnapshot: true, quantity: true },
+                },
+              },
+            },
           },
         },
       },
@@ -69,7 +86,7 @@ export class KdsService {
         createdAt: true,
         scheduledFor: true,
         table: { select: { number: true, name: true } },
-        customer: { select: { name: true, phone: true } },
+        customer: { select: { name: true } },
         items: {
           select: {
             id: true,
@@ -91,10 +108,14 @@ export class KdsService {
 
   // What a waiter or cashier may see of the kitchen: where each live ticket
   // is, with no customer contact details. Open to anyone who can take orders.
-  async progress(branchId: string) {
+  async progress(branchId: string, scope?: Prisma.OrderWhereInput) {
     const kots = await this.prisma.kot.findMany({
       where: {
-        order: { branchId, status: 'OPEN' },
+        order: {
+          branchId,
+          status: 'OPEN',
+          ...(scope ? { AND: [scope] } : {}),
+        },
         status: { notIn: ['CANCELLED', 'REJECTED'] },
       },
       select: {
