@@ -4,7 +4,12 @@ import {
   type AllergenNode,
   type EvidenceReview,
 } from '../modules/allergens/allergen-resolver';
-import { isDemoReviewDone, planDemoReviews } from './demo-allergen-review-plan';
+import {
+  EARLIER_LIST,
+  isDemoReviewDone,
+  planDemoReviews,
+  revalidatedSources,
+} from './demo-allergen-review-plan';
 
 const NOW = new Date('2026-12-21T12:00:00Z');
 const node = (key: string, deps: string[] = []): AllergenNode => ({
@@ -133,6 +138,62 @@ describe('demo allergen review plan', () => {
       'Missing source coverage',
     );
     expect(plan.waiting).toEqual(['dish']);
+    expect(run(g)).toBe(0);
+  });
+
+  it('carries the same sources onto the current allergen list and refuses real list changes', () => {
+    const catalog = [{ code: 'milk' }, { code: 'eggs' }];
+    const sources = node('x').revisions[0].sources;
+    const plan = revalidatedSources(catalog, [...catalog].reverse(), sources);
+    expect(plan).toEqual({ sources });
+    expect('sources' in plan && plan.sources[0].results).toEqual({
+      milk: 'PRESENT',
+      eggs: 'UNKNOWN',
+    });
+    expect(
+      revalidatedSources(catalog, [...catalog, { code: 'sesame' }], sources),
+    ).toEqual({
+      refused: 'allergen list codes changed (added: sesame; removed: none)',
+    });
+    expect(
+      revalidatedSources(catalog, catalog, [{ ...sources[0], results: {} }]),
+    ).toEqual({ refused: 'a source has no result for every allergen' });
+  });
+
+  it('a declaration on an earlier allergen list blocks the demo review until revalidated, then reaches REVIEWED', () => {
+    const g = graph(node('ing'), node('dish', ['ing']));
+    // Settings were saved after the declarations: the graph loader flags every head.
+    for (const n of Object.values(g.nodes)) n.sourceProblems = [EARLIER_LIST];
+    expect(run(g)).toBe(1);
+    const stuck = planDemoReviews(g, NOW);
+    expect(stuck.ready).toEqual([]);
+    expect(stuck.blocked[0].reasons).toContain(`ing: ${EARLIER_LIST}`);
+    expect(stuck.waiting).toEqual(['dish']);
+    expect(run(g)).toBe(0);
+
+    // The revalidation: a new revision per subject, same sources, on the current list.
+    for (const n of Object.values(g.nodes)) {
+      const head = n.revisions.at(-1)!;
+      const plan = revalidatedSources(g.catalog, g.catalog, head.sources);
+      if (!('sources' in plan)) throw new Error(plan.refused);
+      n.revisions.push({
+        ...head,
+        id: `${n.key}-v2`,
+        parentIds: [head.id],
+        sources: plan.sources,
+      });
+      n.sourceProblems = [];
+    }
+    expect(run(g)).toBe(2);
+    for (const key of ['ing', 'dish']) {
+      const r = resolveAllergens(g, key, NOW);
+      expect(r.reviewStatus).toBe('REVIEWED');
+      expect(r.summary.results.map((x) => x.state)).toEqual([
+        'PRESENT',
+        'UNKNOWN',
+      ]);
+    }
+    expect(g.nodes.ing.revisions).toHaveLength(2);
     expect(run(g)).toBe(0);
   });
 });

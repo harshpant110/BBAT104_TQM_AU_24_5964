@@ -170,6 +170,8 @@ export class AllergensService {
     id: string,
     dto: AllergenRevisionDto,
     actor: Actor,
+    /** DEMO ONLY (review-demo-allergens script, never the API): marks the audit entry. */
+    demo?: { source: string; note: string; reason: string },
   ) {
     return this.transaction(async (tx) => {
       const graph = await this.loader.load(branchId, tx);
@@ -254,7 +256,17 @@ export class AllergensService {
           action: 'allergens.revision',
           entity: 'AllergenRevision',
           entityId: revision.id,
-          metadata: { branchId, subject: key, parentIds: current.heads },
+          metadata: {
+            branchId,
+            subject: key,
+            parentIds: current.heads,
+            ...(demo && {
+              demo: true,
+              demoBackfill: demo.source,
+              demoReason: demo.reason,
+              note: demo.note,
+            }),
+          },
         },
         tx,
       );

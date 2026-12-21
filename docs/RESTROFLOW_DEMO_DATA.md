@@ -126,6 +126,18 @@ docker compose exec backend node dist/src/restroflow-demo/review-demo-allergens.
   components before dishes. An item that a new review still could not move to REVIEWED is skipped
   and the reasons are printed, so re-runs record nothing. Verified locally: 95 stuck reviews were
   corrected to REVIEWED in one run, and the next run recorded 0.
+- **Earlier allergen list (fix, 2026-12-21).** Every save of Settings → Allergens gives the
+  branch list a new random version (`allergens.settings` audit entry, before → after), even when
+  nothing changed. Declarations keep the version they were recorded against
+  (`demo-template-v1` from `extend-demo-dec23.sql`), so after a save the resolver flags them
+  with “Declaration uses an earlier allergen list” and blocks REVIEWED. That's by design for a
+  real list change. For the demo, the script first gives each such declaration a **new revision**
+  through `saveRevision`: same sources (reference, date, supplier, results) and the same scope,
+  recorded against the current list. The parent is the old revision, which stays in the history.
+  The author is “<Manager> (DEMO revalidation)”, and the audit entry carries `demo: true` and the reason.
+  It is refused when the list's allergen codes changed, or when a source lacks a result for an
+  allergen. Nothing is added or changed in any result. A dry run prints the list saves found in
+  the audit log and what would be revalidated.
 
 ## Verified on a test database (2026-12-19)
 

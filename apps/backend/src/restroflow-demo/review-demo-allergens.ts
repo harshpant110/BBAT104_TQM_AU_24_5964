@@ -12,7 +12,10 @@
  *   that allergens a declaration leaves UNKNOWN were not declared. Results stay
  *   UNKNOWN (never turned into DECLARED_ABSENT); the resolver then counts the item as
  *   complete, so it reaches REVIEWED. Positive results are untouched.
- * - Never edits or creates declarations.
+ * - Never edits a declaration. A declaration recorded against an earlier version of the
+ *   branch allergen list (the list is re-versioned on every Settings save) gets a new
+ *   revision with the same sources and scope on the current version, via saveRevision;
+ *   refused if the list's allergen codes changed. Nothing else creates declarations.
  * - Reviewer is the demo Manager (manager@gmail.com); the review name and every
  *   audit entry carry the demo designation. It is not a real-world inspection.
  * - Ingredients and modifiers are reviewed before the dishes that use them, because
@@ -37,7 +40,12 @@ import {
 import { AllergenGraphService } from '../modules/allergens/allergen-graph.service';
 import { AllergensService } from '../modules/allergens/allergens.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { planDemoReviews } from './demo-allergen-review-plan';
+import {
+  EARLIER_LIST,
+  planDemoReviews,
+  revalidatedSources,
+} from './demo-allergen-review-plan';
+import { createAllergenResolver } from '../modules/allergens/allergen-resolver';
 import { DEMO_MARK, DEMO_STAFF } from './demo-data';
 
 const log = (msg: string) => console.log(`[demo-allergen-review] ${msg}`);
@@ -98,6 +106,74 @@ async function main() {
       restaurantId: restaurant.id,
     };
 
+    // Step 1: declarations recorded against an earlier version of the allergen list get a
+    // new revision on the current version with the same sources (the review step needs it).
+    const config = configs[0];
+    const graph0 = await prisma.$transaction((tx) => loader.load(branchId, tx));
+    const resolve0 = createAllergenResolver(graph0);
+    const stale = Object.values(graph0.nodes).filter(
+      (n) =>
+        n.active &&
+        n.sourceProblems?.includes(EARLIER_LIST) &&
+        resolve0(n.key).heads.length === 1,
+    );
+    const settingsChanges = await prisma.auditLog.findMany({
+      where: { action: 'allergens.settings', entityId: branchId },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true, userId: true, metadata: true },
+    });
+    if (stale.length) {
+      log(
+        `${stale.length} active declaration(s) were recorded against an earlier allergen list; the current list version is ${config.version}.`,
+      );
+      for (const c of settingsChanges)
+        log(
+          `Allergen list saved ${c.createdAt.toISOString()} by user ${c.userId ?? 'system'}: ${JSON.stringify(c.metadata)}`,
+        );
+    }
+    const revalidated: string[] = [];
+    for (const n of stale) {
+      const headId = resolve0(n.key).heads[0];
+      const head = await prisma.allergenRevision.findUniqueOrThrow({
+        where: { id: headId },
+        select: { catalog: true, catalogVersion: true },
+      });
+      const plan = revalidatedSources(
+        head.catalog as { code: string }[],
+        graph0.catalog,
+        n.revisions.find((r) => r.id === headId)!.sources,
+      );
+      if ('refused' in plan) {
+        log(
+          `Not revalidated: ${n.name} (list ${head.catalogVersion}): ${plan.refused}`,
+        );
+        continue;
+      }
+      if (!confirm) continue;
+      const [kind, id] = n.key.split(':') as [AllergenSubjectKind, string];
+      await allergens.saveRevision(
+        branchId,
+        kind,
+        id,
+        {
+          expectedHeads: [headId],
+          sourceScope: n.revisions.find((r) => r.id === headId)!.sourceScope,
+          sources: plan.sources,
+        },
+        { ...actor, name: `${manager.name} (DEMO revalidation)` },
+        {
+          source: 'review-demo-allergens',
+          reason: `same sources carried from allergen list ${head.catalogVersion} to ${config.version}`,
+          note: DEMO_NOTE,
+        },
+      );
+      revalidated.push(n.key);
+    }
+    if (!confirm && stale.length)
+      log(
+        `Dry run: ${stale.length} declaration(s) would get a revalidated revision (same sources, current list) before the reviews.`,
+      );
+
     const reviewed: { key: string; outcome: string }[] = [];
     // Each pass reviews subjects whose components are done (demo-covered and REVIEWED).
     for (let pass = 0; pass < 100; pass++) {
@@ -145,7 +221,7 @@ async function main() {
       }
     }
 
-    if (reviewed.length)
+    if (reviewed.length || revalidated.length)
       await audit.record({
         userId: manager.id,
         action: 'demo.allergen_review_backfill',
@@ -156,6 +232,7 @@ async function main() {
           demoCoverage: true,
           note: DEMO_NOTE,
           reviews: reviewed.length,
+          revalidatedDeclarations: revalidated.length,
           outcomes: countBy(reviewed.map((r) => r.outcome)),
         },
       });
@@ -164,7 +241,7 @@ async function main() {
     const active = subjects.filter((s) => s.active);
     if (confirm)
       log(
-        `Recorded ${reviewed.length} demo review(s)${reviewed.length ? '' : ' (nothing to correct)'}.`,
+        `Revalidated ${revalidated.length} declaration(s); recorded ${reviewed.length} demo review(s)${reviewed.length + revalidated.length ? '' : ' (nothing to correct)'}.`,
       );
     log(
       `Active declarations by status: ${JSON.stringify(countBy(active.map((s) => s.reviewStatus)))}`,
