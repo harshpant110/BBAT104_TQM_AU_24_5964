@@ -17,8 +17,10 @@
  *   audit entry carry the demo designation. It is not a real-world inspection.
  * - Ingredients and modifiers are reviewed before the dishes that use them, because
  *   a component's new review invalidates any earlier review of the dish.
- * - Re-running reviews only items without a current demo-coverage review, so history
- *   is never duplicated.
+ * - A subject is done only when its current review is demo-covered AND recorded as
+ *   REVIEWED. Others get a new review (history is append-only, nothing is edited); one
+ *   that a new review still could not move to REVIEWED is skipped and its reasons are
+ *   printed, so a re-run records nothing.
  * See docs/RESTROFLOW_DEMO_DATA.md.
  */
 import { NestFactory } from '@nestjs/core';
@@ -35,6 +37,7 @@ import {
 import { AllergenGraphService } from '../modules/allergens/allergen-graph.service';
 import { AllergensService } from '../modules/allergens/allergens.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { planDemoReviews } from './demo-allergen-review-plan';
 import { DEMO_MARK, DEMO_STAFF } from './demo-data';
 
 const log = (msg: string) => console.log(`[demo-allergen-review] ${msg}`);
@@ -96,44 +99,38 @@ async function main() {
     };
 
     const reviewed: { key: string; outcome: string }[] = [];
-    // Each pass reviews subjects whose components already hold a demo-coverage review.
-    const done = (s?: { review: { demoCoverage?: boolean } | null }) =>
-      s?.review?.demoCoverage === true;
+    // Each pass reviews subjects whose components are done (demo-covered and REVIEWED).
     for (let pass = 0; pass < 100; pass++) {
-      const [{ subjects }, graph] = await Promise.all([
-        allergens.workspace(branchId),
-        prisma.$transaction((tx) => loader.load(branchId, tx)),
-      ]);
-      const status = new Map(subjects.map((s) => [s.key, s]));
-      const pending = subjects.filter(
-        (s) => s.active && s.heads.length === 1 && !done(s),
+      const graph = await prisma.$transaction((tx) =>
+        loader.load(branchId, tx),
       );
-      const ready = pending.filter((s) =>
-        graph.nodes[s.key].dependencies.every((d) => done(status.get(d.key))),
-      );
-      if (!ready.length) {
-        if (pending.length)
+      const { ready, waiting, blocked } = planDemoReviews(graph);
+      const name = (key: string) => graph.nodes[key]?.name ?? key;
+      if (!ready.length || !confirm) {
+        for (const b of blocked)
           log(
-            `${pending.length} pending subject(s) wait on a component that cannot be reviewed: ${pending.map((s) => s.name).join(', ')}`,
+            `Not reviewed again, a new review would still need verification: ${name(b.key)} (${b.reasons.join('; ')})`,
+          );
+        if (waiting.length)
+          log(
+            `${waiting.length} subject(s) wait on a component that is not done: ${waiting.map(name).join(', ')}`,
+          );
+        if (!confirm)
+          log(
+            `Dry run: ${ready.length} subject(s) ready in the first pass (their dishes follow in later passes); nothing recorded. Re-run with --confirm.`,
           );
         break;
       }
-      if (!confirm) {
-        log(
-          `Dry run: ${pending.length} active declaration(s) without a demo-coverage review; nothing recorded. Re-run with --confirm.`,
-        );
-        return;
-      }
-      for (const s of ready) {
-        const [kind, id] = s.key.split(':') as [AllergenSubjectKind, string];
+      for (const step of ready) {
+        const [kind, id] = step.key.split(':') as [AllergenSubjectKind, string];
         const review = await allergens.review(
           branchId,
           kind,
           id,
           {
-            revisionId: s.heads[0],
-            expectedReviewHeads: s.reviewHeads,
-            fingerprint: s.fingerprint,
+            revisionId: step.revisionId,
+            expectedReviewHeads: step.expectedReviewHeads,
+            fingerprint: step.fingerprint,
             coverageConfirmed: true,
             nextReviewAt: null,
           },
@@ -144,7 +141,7 @@ async function main() {
             note: DEMO_NOTE,
           },
         );
-        reviewed.push({ key: s.key, outcome: review.outcome });
+        reviewed.push({ key: step.key, outcome: review.outcome });
       }
     }
 
@@ -165,9 +162,10 @@ async function main() {
 
     const { subjects } = await allergens.workspace(branchId);
     const active = subjects.filter((s) => s.active);
-    log(
-      `Recorded ${reviewed.length} demo review(s)${reviewed.length ? '' : ' (all already demo-covered)'}.`,
-    );
+    if (confirm)
+      log(
+        `Recorded ${reviewed.length} demo review(s)${reviewed.length ? '' : ' (nothing to correct)'}.`,
+      );
     log(
       `Active declarations by status: ${JSON.stringify(countBy(active.map((s) => s.reviewStatus)))}`,
     );

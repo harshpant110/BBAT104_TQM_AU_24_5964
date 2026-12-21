@@ -120,6 +120,12 @@ docker compose exec backend node dist/src/restroflow-demo/review-demo-allergens.
 - A normal Manager review recorded later (without demo coverage) supersedes the demo one, and the
   item goes back to REVIEWED — VERIFICATION REQUIRED. Run the script again to restore it.
 - Legacy tags now match the catalog ignoring a plural “s” (“Egg” = “Eggs”).
+- **Completion check (fix, 2026-12-21).** An item counts as done only when its current review is
+  demo-covered **and** recorded as REVIEWED. A demo-covered review stuck at
+  REVIEWED — VERIFICATION REQUIRED gets a new corrective review (old reviews stay in the history),
+  components before dishes. An item that a new review still could not move to REVIEWED is skipped
+  and the reasons are printed, so re-runs record nothing. Verified locally: 95 stuck reviews were
+  corrected to REVIEWED in one run, and the next run recorded 0.
 
 ## Verified on a test database (2026-12-19)
 
