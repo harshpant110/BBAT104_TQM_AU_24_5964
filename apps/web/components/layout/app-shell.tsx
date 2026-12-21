@@ -20,6 +20,7 @@ import { BranchSwitcher } from "./branch-switcher";
 import { LanguageSwitcher } from "./language-switcher";
 import { Logo } from "./logo";
 import { DemoBanner } from "@/components/demo/demo-banner";
+import { CustomThemeSync } from "@/components/theme/custom-theme-sync";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { SidebarNav } from "./sidebar-nav";
 import { UserMenu } from "./user-menu";
@@ -93,6 +94,7 @@ export function AppShell({
 
   return (
     <div className="flex h-dvh flex-col bg-background">
+      <CustomThemeSync user={user} />
       <DemoBanner />
       <EmergencyBanner user={user} />
       {user?.mustChangePassword && <ChangePasswordDialog open required onOpenChange={() => {}} />}

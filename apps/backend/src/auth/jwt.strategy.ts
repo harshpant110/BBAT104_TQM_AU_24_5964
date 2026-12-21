@@ -1,7 +1,10 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
-import type { SessionUser } from '@nodedr-restaurant/types';
+import {
+  normalizeThemePreference,
+  type SessionUser,
+} from '@nodedr-restaurant/types';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import {
   effectivePermissions,
@@ -118,6 +121,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       }
     }
 
+    const themePreference = normalizeThemePreference(user.themePreference);
     if (user.mustChangePassword)
       return {
         id: user.id,
@@ -128,6 +132,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         permissions: [],
         emergencyAccess: null,
         mustChangePassword: true,
+        themePreference,
       };
 
     return {
@@ -138,6 +143,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       roleName: user.role.name,
       permissions: effectivePermissions(user),
       emergencyAccess: emergencyAccessView(user),
+      themePreference,
     };
   }
 }

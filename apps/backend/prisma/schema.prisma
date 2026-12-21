@@ -459,6 +459,8 @@ model User {
   discountLimitAmount     Decimal?  @db.Decimal(12, 2)
   // Personal dashboard layout (widget order/visibility, reporting window).
   dashboardPrefs          Json?
+  // Personal colour theme preference (default-light, midnight-dark, ocean-blue, emerald-green, violet).
+  themePreference         String    @default("default-light")
   twoFactorSecret         String? // AES-GCM sealed TOTP secret (see auth/totp.ts)
   twoFactorEnabled        Boolean   @default(false)
   twoFactorRecoveryHashes String[]  @default([]) // bcrypt hashes of unused one-time recovery codes
