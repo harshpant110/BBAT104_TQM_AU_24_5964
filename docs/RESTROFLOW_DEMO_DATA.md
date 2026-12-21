@@ -82,7 +82,7 @@ are written with that day's times using the till's own cash calculation
 ## Demo allergen reviews (2026-12-21, DEMO ONLY)
 
 After the allergen declarations exist (`scripts/restroflow/record-allergen-review.mjs --apply`),
-one command records the demo Manager's review of every active declaration:
+one command records the demo Manager's review, with demo coverage confirmation, of every active declaration:
 
 ```sh
 docker compose up -d --build      # needs the web and backend images from this branch
@@ -102,15 +102,24 @@ docker compose exec backend node dist/src/restroflow-demo/review-demo-allergens.
 - **Idempotent.** Only subjects still “Pending review” are reviewed, so a second run records
   nothing. Ingredients and modifiers are reviewed before the dishes that use them, because a
   component's new review invalidates an earlier review of the dish.
-- **Honest outcome.** The server decides the outcome. The demo declarations list only the
-  allergens a recipe shows and leave the rest *Unknown* (nothing is declared absent without
-  evidence), so every review is recorded as **REVIEWED — VERIFICATION REQUIRED**. After the run:
-  95 active, 95 reviews completed, 0 pending, 55 contain declared allergens, 40 have none declared,
-  95 still flagged “verification pending” / “unresolved warnings” (the unknown allergens).
-  Takeaway cards show “Allergen declarations reviewed. Allergens not listed are not confirmed
-  absent — ask staff if you have an allergy.” with the declared allergens, instead of the
-  “incomplete” alarm. A full **REVIEWED** needs a real declaration revision that marks each
-  remaining allergen absent from supplier or recipe evidence; the script never does that.
+- **Demo coverage confirmation (added later on 2026-12-21).** Each review the script records
+  sets `allergen_reviews.demoCoverage = true` (migration `20261221190000`). For this synthetic
+  data it confirms that allergens a declaration leaves *Unknown* were not declared. Results
+  stay `UNKNOWN` in the database (nothing becomes `DECLARED_ABSENT`). The resolver drops the
+  “Source declaration has unknown results” warning for that item and counts it complete only
+  when it **and every component** carry a current demo-coverage review. The server then records
+  **REVIEWED**. Only the script can set the flag, because the review API does not accept it.
+  Audit entries carry `demo: true`, `demoCoverage: true` and the demo note, and the review history
+  shows “DEMO coverage confirmation”.
+- **Result on the rebuilt demo database:** 95 active, 95 reviews completed (all REVIEWED),
+  0 pending, 0 verification pending, 0 unresolved warnings, 55 contain declared allergens,
+  40 have none declared. 95 revisions and 95 sources are unchanged, with 0 `DECLARED_ABSENT`
+  values. A second run records nothing. Takeaway cards read “Allergen declarations reviewed
+  (demo data). Allergens not listed were not declared.” and list the declared allergens.
+  In the staff view, unknown rows read “Not declared (demo)”.
+- A normal Manager review recorded later (without demo coverage) supersedes the demo one, and the
+  item goes back to REVIEWED — VERIFICATION REQUIRED. Run the script again to restore it.
+- Legacy tags now match the catalog ignoring a plural “s” (“Egg” = “Eggs”).
 
 ## Verified on a test database (2026-12-19)
 

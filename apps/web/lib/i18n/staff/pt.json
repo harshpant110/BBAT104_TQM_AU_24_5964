@@ -4560,5 +4560,6 @@
   "⛔ **Permission Denied**\n\n{errorText}": "⛔ **Permissão negada**\n\n{errorText}",
   "✅ **Action Approved & Persisted to Database**": "✅ **Ação aprovada e salva no banco de dados**",
   "✅ **Action Approved & Persisted to Database**\n\n{message}": "✅ **Ação aprovada e salva no banco de dados**\n\n{message}",
-  "❌ **Action Cancelled**\n\nNo changes were applied to your restaurant records. System remains in current state.": "❌ **Ação cancelada**\n\nNenhuma alteração foi aplicada aos registros do restaurante. O sistema permanece no estado atual."
+  "❌ **Action Cancelled**\n\nNo changes were applied to your restaurant records. System remains in current state.": "❌ **Ação cancelada**\n\nNenhuma alteração foi aplicada aos registros do restaurante. O sistema permanece no estado atual.",
+  "DEMO coverage confirmation — synthetic data, not a real inspection": "Confirmação de cobertura DEMO: dados sintéticos, não é uma inspeção real"
 }

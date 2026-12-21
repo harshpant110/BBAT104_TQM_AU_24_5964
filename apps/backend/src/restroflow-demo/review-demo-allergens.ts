@@ -1,19 +1,24 @@
 /**
- * DEMO ONLY: records the Manager review of every active allergen declaration
- * in the Saffron Table demo restaurant (synthetic data for the TQM project).
+ * DEMO ONLY: records the Manager review, with demo coverage confirmation, of every
+ * active allergen declaration in the Saffron Table demo restaurant (synthetic data
+ * for the TQM project).
  *
  *   node dist/src/restroflow-demo/review-demo-allergens.js            # dry run
  *   node dist/src/restroflow-demo/review-demo-allergens.js --confirm  # record
  *
- * - Goes through AllergensService.review, so the server decides the outcome
- *   (REVIEWED only when every allergen is declared; otherwise
- *   REVIEWED_VERIFICATION_REQUIRED) and the usual fingerprint and audit checks apply.
- * - Never edits or creates declarations: allergen results stay exactly as declared.
+ * - Goes through AllergensService.review, so the server decides the outcome and the
+ *   usual fingerprint and audit checks apply.
+ * - Demo coverage (allergen_reviews.demoCoverage) confirms, for synthetic data only,
+ *   that allergens a declaration leaves UNKNOWN were not declared. Results stay
+ *   UNKNOWN (never turned into DECLARED_ABSENT); the resolver then counts the item as
+ *   complete, so it reaches REVIEWED. Positive results are untouched.
+ * - Never edits or creates declarations.
  * - Reviewer is the demo Manager (manager@gmail.com); the review name and every
  *   audit entry carry the demo designation. It is not a real-world inspection.
  * - Ingredients and modifiers are reviewed before the dishes that use them, because
  *   a component's new review invalidates any earlier review of the dish.
- * - Re-running reviews only what is still pending, so history is never duplicated.
+ * - Re-running reviews only items without a current demo-coverage review, so history
+ *   is never duplicated.
  * See docs/RESTROFLOW_DEMO_DATA.md.
  */
 import { NestFactory } from '@nestjs/core';
@@ -91,7 +96,9 @@ async function main() {
     };
 
     const reviewed: { key: string; outcome: string }[] = [];
-    // Each pass reviews pending subjects whose components are already reviewed.
+    // Each pass reviews subjects whose components already hold a demo-coverage review.
+    const done = (s?: { review: { demoCoverage?: boolean } | null }) =>
+      s?.review?.demoCoverage === true;
     for (let pass = 0; pass < 100; pass++) {
       const [{ subjects }, graph] = await Promise.all([
         allergens.workspace(branchId),
@@ -99,15 +106,10 @@ async function main() {
       ]);
       const status = new Map(subjects.map((s) => [s.key, s]));
       const pending = subjects.filter(
-        (s) =>
-          s.active &&
-          s.reviewStatus === 'PENDING_REVIEW' &&
-          s.heads.length === 1,
+        (s) => s.active && s.heads.length === 1 && !done(s),
       );
       const ready = pending.filter((s) =>
-        graph.nodes[s.key].dependencies.every(
-          (d) => status.get(d.key)?.reviewStatus !== 'PENDING_REVIEW',
-        ),
+        graph.nodes[s.key].dependencies.every((d) => done(status.get(d.key))),
       );
       if (!ready.length) {
         if (pending.length)
@@ -118,7 +120,7 @@ async function main() {
       }
       if (!confirm) {
         log(
-          `Dry run: ${pending.length} active declaration(s) pending review; nothing recorded. Re-run with --confirm.`,
+          `Dry run: ${pending.length} active declaration(s) without a demo-coverage review; nothing recorded. Re-run with --confirm.`,
         );
         return;
       }
@@ -137,8 +139,8 @@ async function main() {
           },
           actor,
           {
-            demo: true,
-            demoBackfill: 'review-demo-allergens',
+            coverage: true,
+            source: 'review-demo-allergens',
             note: DEMO_NOTE,
           },
         );
@@ -154,6 +156,7 @@ async function main() {
         entityId: branchId,
         metadata: {
           demo: true,
+          demoCoverage: true,
           note: DEMO_NOTE,
           reviews: reviewed.length,
           outcomes: countBy(reviewed.map((r) => r.outcome)),
@@ -163,7 +166,7 @@ async function main() {
     const { subjects } = await allergens.workspace(branchId);
     const active = subjects.filter((s) => s.active);
     log(
-      `Recorded ${reviewed.length} demo review(s)${reviewed.length ? '' : ' (nothing pending)'}.`,
+      `Recorded ${reviewed.length} demo review(s)${reviewed.length ? '' : ' (all already demo-covered)'}.`,
     );
     log(
       `Active declarations by status: ${JSON.stringify(countBy(active.map((s) => s.reviewStatus)))}`,

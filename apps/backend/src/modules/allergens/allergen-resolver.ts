@@ -20,6 +20,8 @@ export interface EvidenceReview {
   fingerprint: string;
   coverageConfirmed: boolean;
   outcome?: AllergenReviewOutcome;
+  /** DEMO ONLY: unknown results of this declaration are confirmed "not declared" for synthetic data. */
+  demoCoverage?: boolean;
   reviewedAt: string;
   nextReviewAt: string | null;
 }
@@ -77,6 +79,12 @@ export function revisionHeads<T extends { id: string; parentIds: string[] }>(
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** Legacy tags match a catalog code or name, ignoring case and a plural "s" ("Egg" = "Eggs"). */
+function sameAllergen(value: string, a: { code: string; name: string }) {
+  const norm = (v: string) => v.trim().toLowerCase().replace(/s$/, '');
+  return norm(value) === norm(a.code) || norm(value) === norm(a.name);
+}
+
 /** One request-local resolver; no queries during recursive traversal. */
 export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
   const memo = new Map<string, AllergenResolution>();
@@ -85,6 +93,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
       enabled: graph.enabled,
       complete: false,
       reviewed: false,
+      demoCoverage: false,
       results: graph.catalog.map((a) => ({ ...a, state: 'UNKNOWN' })),
       legacyWarnings: [],
       capturedAt: now.toISOString(),
@@ -177,12 +186,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
     ].sort();
     if (
       node.legacy.some(
-        (value) =>
-          !graph.catalog.some(
-            (a) =>
-              a.code.toLowerCase() === value.toLowerCase() ||
-              a.name.toLowerCase() === value.toLowerCase(),
-          ),
+        (value) => !graph.catalog.some((a) => sameAllergen(value, a)),
       )
     )
       add('Unmapped legacy allergen warning');
@@ -203,6 +207,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
       add('Whole-product declaration contradicts a component warning');
     }
     if (
+      !review?.demoCoverage &&
       sources.some((s) =>
         graph.catalog.some(
           (a) => !s.results[a.code] || s.results[a.code] === 'UNKNOWN',
@@ -224,9 +229,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
         (c) =>
           c.summary.results.find((r) => r.code === a.code)?.state ?? 'UNKNOWN',
       );
-      const legacyPresent = node.legacy.some((v) =>
-        [a.code.toLowerCase(), a.name.toLowerCase()].includes(v.toLowerCase()),
-      );
+      const legacyPresent = node.legacy.some((v) => sameAllergen(v, a));
       const all = [...warnings, ...childStates];
       const state: AllergenState =
         legacyPresent || all.includes('PRESENT')
@@ -241,10 +244,13 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
               : 'UNKNOWN';
       return { ...a, state };
     });
+    // DEMO ONLY: unknowns stay UNKNOWN; demo coverage on this item and every component lets it count as complete.
+    const demoCoverage =
+      !!review?.demoCoverage && children.every((c) => c.summary.demoCoverage);
     const complete =
       reasons.length === 0 &&
       results.length > 0 &&
-      results.every((r) => r.state !== 'UNKNOWN');
+      results.every((r) => r.state !== 'UNKNOWN' || demoCoverage);
     const reviewStatus: AllergenReviewStatus = !review
       ? 'PENDING_REVIEW'
       : complete && review.outcome !== 'REVIEWED_VERIFICATION_REQUIRED'
@@ -261,6 +267,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
         enabled: graph.enabled,
         complete,
         reviewed,
+        demoCoverage,
         results,
         legacyWarnings: [
           ...new Set([
@@ -310,6 +317,7 @@ export function previewReviewOutcome(
   key: string,
   now = new Date(),
   nextReviewAt: string | null = null,
+  demoCoverage = false,
 ): AllergenReviewOutcome {
   const node = graph.nodes[key];
   if (!node || !graph.enabled) return 'REVIEWED_VERIFICATION_REQUIRED';
@@ -322,6 +330,7 @@ export function previewReviewOutcome(
     fingerprint: current.fingerprint,
     coverageConfirmed: true,
     outcome: 'REVIEWED',
+    demoCoverage,
     reviewedAt: now.toISOString(),
     nextReviewAt,
   };

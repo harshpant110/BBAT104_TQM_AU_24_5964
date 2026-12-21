@@ -267,8 +267,8 @@ export class AllergensService {
     id: string,
     dto: AllergenReviewDto,
     actor: Actor,
-    /** Extra audit metadata, e.g. the demo-only backfill designation. */
-    auditMetadata: Record<string, unknown> = {},
+    /** DEMO ONLY (review-demo-allergens script, never the API): synthetic-data coverage confirmation. */
+    demo?: { coverage: boolean; source: string; note: string },
   ) {
     return this.transaction(async (tx) => {
       const graph = await this.loader.load(branchId, tx);
@@ -292,11 +292,13 @@ export class AllergensService {
         );
       if (dto.nextReviewAt && Date.parse(dto.nextReviewAt) <= now.getTime())
         throw new BadRequestException('Next review must be in the future');
+      const demoCoverage = demo?.coverage === true;
       const outcome = previewReviewOutcome(
         graph,
         key,
         now,
         dto.nextReviewAt ?? null,
+        demoCoverage,
       );
       const review = await tx.allergenReview.create({
         data: {
@@ -304,6 +306,7 @@ export class AllergensService {
           fingerprint: dto.fingerprint,
           coverageConfirmed: dto.coverageConfirmed,
           outcome,
+          demoCoverage,
           parentIds: current.reviewHeads,
           reviewedById: actor.id,
           reviewedByName: actor.name,
@@ -322,7 +325,12 @@ export class AllergensService {
             fingerprint: dto.fingerprint,
             revisionId: dto.revisionId,
             outcome,
-            ...auditMetadata,
+            ...(demo && {
+              demo: true,
+              demoBackfill: demo.source,
+              demoCoverage,
+              note: demo.note,
+            }),
           },
         },
         tx,

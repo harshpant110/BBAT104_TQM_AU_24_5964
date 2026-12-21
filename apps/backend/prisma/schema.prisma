@@ -4421,6 +4421,8 @@ model AllergenReview {
   fingerprint       String
   coverageConfirmed Boolean
   outcome           String           @default("REVIEWED_VERIFICATION_REQUIRED")
+  /// DEMO ONLY: synthetic-data coverage confirmation, set by review-demo-allergens.
+  demoCoverage      Boolean          @default(false)
   reviewedById      String
   reviewedByName    String
   reviewedAt        DateTime         @default(now())

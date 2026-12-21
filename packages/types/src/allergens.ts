@@ -85,6 +85,8 @@ export interface AllergenSummary {
   complete: boolean;
   /** Every declaration in the composition has a current staff review; unlisted allergens may still be unknown. */
   reviewed?: boolean;
+  /** DEMO ONLY: complete through synthetic-data coverage confirmation; unknown rows mean "not declared". */
+  demoCoverage?: boolean;
   results: { code: string; name: string; state: AllergenState }[];
   legacyWarnings: string[];
   capturedAt: string;
@@ -110,6 +112,7 @@ export function combineAllergenSummaries(
     enabled: true,
     complete,
     reviewed: summaries.every((s) => s?.enabled && s.reviewed),
+    demoCoverage: summaries.every((s) => s?.enabled && s.demoCoverage),
     capturedAt: known.map((s) => s.capturedAt).sort()[0],
     validUntil: known.flatMap(s => s.validUntil ? [s.validUntil] : []).sort()[0] ?? null,
     includesAlternatives: known.some((s) => s.includesAlternatives),

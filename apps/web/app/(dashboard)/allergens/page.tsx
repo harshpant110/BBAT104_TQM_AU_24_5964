@@ -18,11 +18,11 @@ function declaredAllergens(item: AllergenRecord) {
   );
 }
 
+// Mapped legacy tags already show as "Contains"; unmapped ones raise their own reason.
 function hasUnresolvedWarnings(item: AllergenRecord) {
   return (
     item.reasons.some((r) => !r.endsWith(": Declaration or composition needs review")) ||
-    item.summary.legacyWarnings.length > 0 ||
-    item.summary.results.some((r) => r.state === "UNKNOWN")
+    (!item.summary.demoCoverage && item.summary.results.some((r) => r.state === "UNKNOWN"))
   );
 }
 

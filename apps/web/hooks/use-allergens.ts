@@ -15,7 +15,7 @@ export interface AllergenDetail extends AllergenRecord {
   unknownProvenance: boolean;
   expectedReviewOutcome: AllergenReviewOutcome;
   dependencies: { key: string; name: string; kind: string; quantity?: string }[];
-  history: { id: string; parentIds: string[]; catalog: { code: string; name: string }[]; catalogVersion: string; sourceScope: string; sources: AllergenSourceDto[]; createdAt: string; createdByName: string; reviews: { id: string; outcome?: AllergenReviewOutcome; reviewedAt: string; reviewedByName: string; nextReviewAt: string | null }[] }[];
+  history: { id: string; parentIds: string[]; catalog: { code: string; name: string }[]; catalogVersion: string; sourceScope: string; sources: AllergenSourceDto[]; createdAt: string; createdByName: string; reviews: { id: string; outcome?: AllergenReviewOutcome; demoCoverage?: boolean; reviewedAt: string; reviewedByName: string; nextReviewAt: string | null }[] }[];
 }
 const query = (branchId: string) => `branchId=${encodeURIComponent(branchId)}`;
 const path = (key: string) => key.split(":").map(encodeURIComponent).join("/");
