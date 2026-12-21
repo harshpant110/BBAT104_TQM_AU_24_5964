@@ -267,6 +267,8 @@ export class AllergensService {
     id: string,
     dto: AllergenReviewDto,
     actor: Actor,
+    /** Extra audit metadata, e.g. the demo-only backfill designation. */
+    auditMetadata: Record<string, unknown> = {},
   ) {
     return this.transaction(async (tx) => {
       const graph = await this.loader.load(branchId, tx);
@@ -320,6 +322,7 @@ export class AllergensService {
             fingerprint: dto.fingerprint,
             revisionId: dto.revisionId,
             outcome,
+            ...auditMetadata,
           },
         },
         tx,

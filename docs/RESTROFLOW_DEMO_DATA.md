@@ -79,6 +79,39 @@ are written with that day's times using the till's own cash calculation
 (`CashierShiftsService.figures`), because counts are immutable once written.
 **Audit log entries are append-only and keep the time the seed ran.**
 
+## Demo allergen reviews (2026-12-21, DEMO ONLY)
+
+After the allergen declarations exist (`scripts/restroflow/record-allergen-review.mjs --apply`),
+one command records the demo Manager's review of every active declaration:
+
+```sh
+docker compose up -d --build      # needs the web and backend images from this branch
+docker compose exec backend node dist/src/restroflow-demo/review-demo-allergens.js            # dry run
+docker compose exec backend node dist/src/restroflow-demo/review-demo-allergens.js --confirm  # record
+```
+
+- **Demo designation.** The reviewer is the demo Manager (`manager@gmail.com`), shown as
+  “<name> (DEMO review)”. Every `allergens.review` audit entry carries `demo: true`,
+  `demoBackfill: "review-demo-allergens"` and a note that this is synthetic data, not a
+  real-world inspection; one `demo.allergen_review_backfill` entry summarises each run.
+- **Restricted.** Refuses unless the database has exactly one restaurant, was filled by the
+  demo seed (`demo.seed_day` entries), has one branch with allergen declarations enabled and the
+  demo Manager is active and holds `allergens.review`.
+- **Non-destructive.** It only adds reviews through the normal review service. Declarations,
+  sources and allergen results are never changed (all tables are append-only anyway).
+- **Idempotent.** Only subjects still “Pending review” are reviewed, so a second run records
+  nothing. Ingredients and modifiers are reviewed before the dishes that use them, because a
+  component's new review invalidates an earlier review of the dish.
+- **Honest outcome.** The server decides the outcome. The demo declarations list only the
+  allergens a recipe shows and leave the rest *Unknown* (nothing is declared absent without
+  evidence), so every review is recorded as **REVIEWED — VERIFICATION REQUIRED**. After the run:
+  95 active, 95 reviews completed, 0 pending, 55 contain declared allergens, 40 have none declared,
+  95 still flagged “verification pending” / “unresolved warnings” (the unknown allergens).
+  Takeaway cards show “Allergen declarations reviewed. Allergens not listed are not confirmed
+  absent — ask staff if you have an allergy.” with the declared allergens, instead of the
+  “incomplete” alarm. A full **REVIEWED** needs a real declaration revision that marks each
+  remaining allergen absent from supplier or recipe evidence; the script never does that.
+
 ## Verified on a test database (2026-12-19)
 
 Fresh first-run install → seed → seed again:
