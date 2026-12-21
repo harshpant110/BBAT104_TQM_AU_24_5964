@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   CalendarClock,
   Clock,
   Bike,
@@ -29,6 +30,8 @@ export interface NavItem {
   href: string;
   icon: LucideIcon;
   permission?: string;
+  /** Visible when the user holds any one of these permissions. */
+  permissionsAny?: string[];
   /** Gates a sub-page by URL without adding a menu entry (reached from a workspace link). */
   hidden?: boolean;
 }
@@ -54,6 +57,13 @@ export const NAV_ITEMS: NavItem[] = [
   { labelKey: "nav.inventory", href: "/inventory", icon: Package, permission: "journal.manage" },
   // RestroFlow Phase 5: the kitchen logs waste (production.record) without the rest of Inventory.
   { labelKey: "Log waste", href: "/inventory/waste", icon: Package, permission: "production.record", hidden: true },
+  // Dish recipes for Chef, Kitchen staff, Manager and Owner (editing stays gated by inventory.manage; purchase costs gated by reports.financial.view).
+  {
+    labelKey: "Recipes",
+    href: "/recipes",
+    icon: BookOpen,
+    permissionsAny: ["inventory.manage", "kds.manage", "allergens.manage", "reports.access"],
+  },
   { labelKey: "nav.myDeliveries", href: "/my-deliveries", icon: Bike, permission: "delivery.rider" },
   { labelKey: "nav.delivery", href: "/delivery", icon: Truck, permission: "delivery.manage" },
   { labelKey: "nav.team", href: "/team", icon: Users, permission: "staff.manage" },
@@ -76,7 +86,7 @@ export interface NavGroup {
 /** Sidebar sections. Dashboard stays on top by itself; each group opens and closes from its heading. */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "sales", labelKey: "nav.group.sales", icon: ShoppingCart, hrefs: ["/pos", "/orders", "/tables", "/reservations"] },
-  { id: "kitchen", labelKey: "nav.group.kitchen", icon: ChefHat, hrefs: ["/menu", "/kds", "/inventory"] },
+  { id: "kitchen", labelKey: "nav.group.kitchen", icon: ChefHat, hrefs: ["/menu", "/recipes", "/kds", "/inventory"] },
   { id: "food-safety", labelKey: "Food safety", icon: ShieldCheck, hrefs: ["/allergens"] },
   { id: "people", labelKey: "nav.group.people", icon: UsersRound, hrefs: ["/customers", "/delivery", "/my-deliveries"] },
   { id: "business", labelKey: "nav.group.business", icon: Landmark, hrefs: ["/accounting", "/reports", "/marketing"] },

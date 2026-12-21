@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCurrentUser } from "@/hooks/use-auth";
+import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useBranch } from "@/hooks/use-branch";
 import { useI18n } from "@/lib/i18n/context";
 import { useManagedOrders } from "@/hooks/use-orders";
@@ -26,6 +26,7 @@ import {
   useSaveDashboardPrefs,
 } from "@/hooks/use-dashboard";
 import { formatCurrency } from "@/lib/format";
+import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useRealtimeState } from "@/lib/realtime-status";
 import { cn } from "@/lib/utils";
 
@@ -44,14 +45,59 @@ function StatCard({
   value: string;
   icon: typeof Wallet;
   accent?: "success" | "warning";
-  /** Where the full records behind this number live. */
-  href: string;
+  /** Where the full records behind this number live (omitted when the role cannot open that page). */
+  href?: string;
   /** hero = the one number to look at first; compact = supporting figures. */
   size?: "hero" | "default" | "compact";
   className?: string;
 }) {
   const hero = size === "hero";
   const compact = size === "compact";
+  const card = (
+    <Card
+      className={cn(
+        "relative flex h-full flex-col justify-between overflow-hidden border border-border/80 bg-card transition-all duration-150 shadow-2xs rounded-2xl",
+        href && "hover:border-primary/50 hover:shadow-xs",
+        hero
+          ? "gap-4 p-5 sm:p-6"
+          : compact
+            ? "gap-2 p-3.5 sm:p-4"
+            : "gap-3 p-4 sm:p-5",
+        accent === "warning" && !hero && "border-warning/30",
+      )}
+    >
+      {hero && (
+        <div className="absolute top-0 left-0 h-1 w-full bg-primary" />
+      )}
+      <div className="flex items-center justify-between">
+        <span className={cn("font-medium text-muted-foreground", compact ? "text-xs" : "text-xs sm:text-[13px]")}>
+          {label}
+        </span>
+        <div
+          className={cn(
+            "flex items-center justify-center rounded-xl",
+            compact ? "h-7 w-7" : "h-9 w-9",
+            accent === "success" && "bg-success/15 text-success",
+            accent === "warning" && "bg-warning/15 text-warning",
+            !accent && (hero ? "bg-primary/15 text-primary" : "bg-secondary text-foreground"),
+          )}
+        >
+          <Icon className={compact ? "h-3.5 w-3.5" : "h-4 w-4 sm:h-[18px] sm:w-[18px]"} />
+        </div>
+      </div>
+      <div className="flex flex-col">
+        <span
+          className={cn(
+            "font-bold tabular-nums tracking-tight text-foreground",
+            hero ? "text-2xl sm:text-3xl lg:text-4xl" : compact ? "text-base sm:text-lg" : "text-xl sm:text-2xl",
+          )}
+        >
+          {value}
+        </span>
+      </div>
+    </Card>
+  );
+  if (!href) return <div className={className}>{card}</div>;
   return (
     <Link
       href={href}
@@ -61,47 +107,7 @@ function StatCard({
         className,
       )}
     >
-      <Card
-        className={cn(
-          "relative flex h-full flex-col justify-between overflow-hidden border border-border/80 bg-card transition-all duration-150 hover:border-primary/50 hover:shadow-xs shadow-2xs rounded-2xl",
-          hero
-            ? "gap-4 p-5 sm:p-6"
-            : compact
-              ? "gap-2 p-3.5 sm:p-4"
-              : "gap-3 p-4 sm:p-5",
-          accent === "warning" && !hero && "border-warning/30",
-        )}
-      >
-        {hero && (
-          <div className="absolute top-0 left-0 h-1 w-full bg-primary" />
-        )}
-        <div className="flex items-center justify-between">
-          <span className={cn("font-medium text-muted-foreground", compact ? "text-xs" : "text-xs sm:text-[13px]")}>
-            {label}
-          </span>
-          <div
-            className={cn(
-              "flex items-center justify-center rounded-xl",
-              compact ? "h-7 w-7" : "h-9 w-9",
-              accent === "success" && "bg-success/15 text-success",
-              accent === "warning" && "bg-warning/15 text-warning",
-              !accent && (hero ? "bg-primary/15 text-primary" : "bg-secondary text-foreground"),
-            )}
-          >
-            <Icon className={compact ? "h-3.5 w-3.5" : "h-4 w-4 sm:h-[18px] sm:w-[18px]"} />
-          </div>
-        </div>
-        <div className="flex flex-col">
-          <span
-            className={cn(
-              "font-bold tabular-nums tracking-tight text-foreground",
-              hero ? "text-2xl sm:text-3xl lg:text-4xl" : compact ? "text-base sm:text-lg" : "text-xl sm:text-2xl",
-            )}
-          >
-            {value}
-          </span>
-        </div>
-      </Card>
+      {card}
     </Link>
   );
 }
@@ -115,19 +121,31 @@ function TableStatusRow({
   label: string;
   count: number;
   dotClass: string;
-  href: string;
+  href?: string;
 }) {
+  const inner = (
+    <>
+      <div className="flex items-center gap-2">
+        <span className={cn("h-2 w-2 rounded-full", dotClass)} />
+        <span className="text-muted-foreground font-medium">{label}</span>
+      </div>
+      <span className="font-bold tabular-nums text-foreground">{count}</span>
+    </>
+  );
+  if (!href) {
+    return (
+      <div className="-mx-2 flex items-center justify-between rounded-xl px-2.5 py-2 text-xs sm:text-sm">
+        {inner}
+      </div>
+    );
+  }
   return (
     <Link
       href={href}
       aria-label={`${label}: ${count}. Open`}
       className="-mx-2 flex items-center justify-between rounded-xl px-2.5 py-2 text-xs sm:text-sm outline-none transition hover:bg-secondary/70 focus-visible:ring-2 focus-visible:ring-primary active:scale-98"
     >
-      <div className="flex items-center gap-2">
-        <span className={cn("h-2 w-2 rounded-full", dotClass)} />
-        <span className="text-muted-foreground font-medium">{label}</span>
-      </div>
-      <span className="font-bold tabular-nums text-foreground">{count}</span>
+      {inner}
     </Link>
   );
 }
@@ -135,6 +153,7 @@ function TableStatusRow({
 export default function DashboardPage() {
   const { branchId } = useBranch();
   const { t } = useI18n();
+  const fmt = useStaffFormat();
   const { data, isLoading } = useDashboardSummary(branchId);
   const { data: prefsData } = useDashboardPrefs();
   const prefs = prefsData ?? DEFAULT_DASHBOARD_PREFS;
@@ -143,6 +162,16 @@ export default function DashboardPage() {
   const [viewingOrderId, setViewingOrderId] = useState<string | null>(null);
   const [customizing, setCustomizing] = useState(false);
   const { data: me } = useCurrentUser();
+  const can = (p: string) => hasPermission(me?.user, p);
+  const kdsHref = can("kds.manage") ? "/kds" : undefined;
+  const ordersHistoryHref = can("orders.create") ? "/orders?tab=history" : can("reports.access") ? "/reports" : undefined;
+  const ordersActiveHref = can("orders.create") ? "/orders?tab=active" : can("reports.access") ? "/reports" : undefined;
+  const tablesHref = can("tables.view") ? "/tables" : undefined;
+  const inventoryHref = can("journal.manage") ? "/inventory?filter=low" : undefined;
+  const customersHref = can("customers.manage") ? "/customers" : undefined;
+  const teamHref = can("staff.manage") ? "/team" : undefined;
+  const payrollHref = can("payroll.manage") ? "/team?tab=payroll" : undefined;
+  const reportsHref = can("reports.access") ? "/reports" : undefined;
   const realtime = useRealtimeState();
   const [now] = useState(() => new Date());
   const hour = now.getHours();
@@ -231,7 +260,7 @@ export default function DashboardPage() {
 
       <BranchNotice />
 
-      <PendingOrdersBanner branchId={branchId} />
+      <PendingOrdersBanner branchId={can("orders.create") ? branchId : null} />
 
       <QuickActions />
 
@@ -245,34 +274,34 @@ export default function DashboardPage() {
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
-            label="Today's Revenue"
-            value={formatCurrency(data.todayRevenue)}
+            label={t("Today's Revenue")}
+            value={fmt.currency(data.todayRevenue ?? 0, data.currency)}
             icon={Wallet}
             accent="success"
-            href="/reports"
+            href={reportsHref}
             size="hero"
             className="sm:col-span-2 lg:col-span-1"
           />
           <StatCard
-            label="Today's Orders"
+            label={t("Today's Orders")}
             value={String(data.todayOrders)}
             icon={ReceiptText}
-            href="/orders?tab=history"
+            href={ordersHistoryHref}
           />
           <StatCard
-            label="Occupied Tables"
+            label={t("Occupied Tables")}
             value={`${data.tables.occupied} / ${data.tables.available + data.tables.occupied + data.tables.reserved + data.tables.cleaning}`}
             icon={ClipboardList}
-            href="/tables"
+            href={tablesHref}
           />
           <StatCard
-            label="Kitchen Queue"
+            label={t("Kitchen Queue")}
             value={String(
               data.kitchenQueue.new + data.kitchenQueue.accepted + data.kitchenQueue.preparing,
             )}
             icon={Flame}
             accent="warning"
-            href="/kds"
+            href={kdsHref}
           />
         </div>
       )}
@@ -282,40 +311,40 @@ export default function DashboardPage() {
         <div {...slot("top", "attention", "grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5")}>
           <StatCard
             size="compact"
-            label="Pending payments"
+            label={t("Pending payments")}
             value={
               data.pendingPayments.count === 0
                 ? "0"
-                : `${data.pendingPayments.count} (${formatCurrency(data.pendingPayments.balance)})`
+                : `${data.pendingPayments.count} (${fmt.currency(data.pendingPayments.balance, data.currency)})`
             }
             icon={HandCoins}
             accent={data.pendingPayments.count > 0 ? "warning" : undefined}
-            href="/orders?tab=active"
+            href={ordersActiveHref}
           />
           {data.lowStock !== null && (
             <StatCard
               size="compact"
-              label="Low stock items"
+              label={t("Low stock items")}
               value={String(data.lowStock)}
               icon={AlertTriangle}
               accent={data.lowStock > 0 ? "warning" : undefined}
-              href="/inventory?filter=low"
+              href={inventoryHref}
             />
           )}
           {data.customers !== null && (
-            <StatCard size="compact" label="Active customers" value={String(data.customers)} icon={Users} href="/customers" />
+            <StatCard size="compact" label={t("Active customers")} value={String(data.customers)} icon={Users} href={customersHref} />
           )}
           {data.employees !== null && (
-            <StatCard size="compact" label="Active team" value={String(data.employees)} icon={UserRound} href="/team" />
+            <StatCard size="compact" label={t("Active team")} value={String(data.employees)} icon={UserRound} href={teamHref} />
           )}
           {data.unpaidPayrollRuns !== null && (
             <StatCard
               size="compact"
-              label="Payroll pending"
+              label={t("Payroll pending")}
               value={String(data.unpaidPayrollRuns)}
               icon={Wallet}
               accent={data.unpaidPayrollRuns > 0 ? "warning" : undefined}
-              href="/team?tab=payroll"
+              href={payrollHref}
             />
           )}
         </div>
@@ -328,7 +357,7 @@ export default function DashboardPage() {
           data={trends?.revenue ?? []}
           valueKey="amount"
           color="var(--success)"
-          valueFormatter={(v) => formatCurrency(v)}
+          valueFormatter={(v) => formatCurrency(v, data?.currency, fmt.localeTag)}
           isLoading={trendsLoading}
           emptyMessage={`No paid orders in the last ${prefs.trendDays} days yet.`}
         />
@@ -338,7 +367,7 @@ export default function DashboardPage() {
           data={trends?.waste ?? []}
           valueKey="cost"
           color="var(--warning)"
-          valueFormatter={(v) => formatCurrency(v)}
+          valueFormatter={(v) => formatCurrency(v, data?.currency, fmt.localeTag)}
           isLoading={trendsLoading}
           emptyMessage={`No waste logged in the last ${prefs.trendDays} days — nice.`}
         />
@@ -348,16 +377,18 @@ export default function DashboardPage() {
         <Card {...slot("card", "tables", "flex flex-col gap-1.5 p-5 sm:p-6")}>
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-base font-bold text-foreground">{t("Tables")}</h2>
-            <Link href="/tables" className="text-xs font-semibold text-primary hover:underline">
-              {t("Tables")}
-            </Link>
+            {tablesHref && (
+              <Link href={tablesHref} className="text-xs font-semibold text-primary hover:underline">
+                {t("Tables")}
+              </Link>
+            )}
           </div>
           {data && (
             <div className="flex flex-col divide-y divide-border/60">
-              <TableStatusRow label="Available" count={data.tables.available} dotClass="bg-success" href="/tables" />
-              <TableStatusRow label="Occupied" count={data.tables.occupied} dotClass="bg-primary" href="/tables" />
-              <TableStatusRow label="Reserved" count={data.tables.reserved} dotClass="bg-warning" href="/tables" />
-              <TableStatusRow label="Cleaning" count={data.tables.cleaning} dotClass="bg-muted-foreground" href="/tables" />
+              <TableStatusRow label={t("Available")} count={data.tables.available} dotClass="bg-success" href={tablesHref} />
+              <TableStatusRow label={t("Occupied")} count={data.tables.occupied} dotClass="bg-primary" href={tablesHref} />
+              <TableStatusRow label={t("Reserved")} count={data.tables.reserved} dotClass="bg-warning" href={tablesHref} />
+              <TableStatusRow label={t("Cleaning")} count={data.tables.cleaning} dotClass="bg-muted-foreground" href={tablesHref} />
             </div>
           )}
         </Card>
@@ -368,16 +399,18 @@ export default function DashboardPage() {
               <ChefHat className="h-[18px] w-[18px] text-primary" />
               {t("Kitchen queue")}
             </h2>
-            <Link href="/kds" className="text-xs font-semibold text-primary hover:underline">
-              {t("Kitchen queue")}
-            </Link>
+            {kdsHref && (
+              <Link href={kdsHref} className="text-xs font-semibold text-primary hover:underline">
+                {t("Kitchen queue")}
+              </Link>
+            )}
           </div>
           {data && (
             <div className="flex flex-col divide-y divide-border/60">
-              <TableStatusRow label="New incoming" count={data.kitchenQueue.new} dotClass="bg-primary" href="/kds" />
-              <TableStatusRow label="Accepted" count={data.kitchenQueue.accepted} dotClass="bg-warning" href="/kds" />
-              <TableStatusRow label="Preparing" count={data.kitchenQueue.preparing} dotClass="bg-warning" href="/kds" />
-              <TableStatusRow label="Ready for pickup" count={data.kitchenQueue.ready} dotClass="bg-success" href="/kds" />
+              <TableStatusRow label={t("New incoming")} count={data.kitchenQueue.new} dotClass="bg-primary" href={kdsHref} />
+              <TableStatusRow label={t("Accepted")} count={data.kitchenQueue.accepted} dotClass="bg-warning" href={kdsHref} />
+              <TableStatusRow label={t("Preparing")} count={data.kitchenQueue.preparing} dotClass="bg-warning" href={kdsHref} />
+              <TableStatusRow label={t("Ready for pickup")} count={data.kitchenQueue.ready} dotClass="bg-success" href={kdsHref} />
             </div>
           )}
         </Card>
@@ -388,9 +421,11 @@ export default function DashboardPage() {
               <Timer className="h-[18px] w-[18px] text-primary" />
               {t("Orders")}
             </h2>
-            <Link href="/orders?tab=history" className="text-xs font-semibold text-primary hover:underline">
-              {t("All orders")}
-            </Link>
+            {ordersHistoryHref && (
+              <Link href={ordersHistoryHref} className="text-xs font-semibold text-primary hover:underline">
+                {t("All orders")}
+              </Link>
+            )}
           </div>
           <div className="flex flex-col divide-y divide-border/60">
             {data?.recentOrders.length === 0 && (
@@ -419,7 +454,7 @@ export default function DashboardPage() {
                       </Badge>
                     </div>
                     <span className="font-bold tabular-nums text-foreground">
-                      {formatCurrency(order.totalAmount)}
+                      {fmt.currency(order.totalAmount, data.currency)}
                     </span>
                   </button>
                   <RefundDialog
@@ -505,7 +540,9 @@ function PendingOrdersBanner({ branchId }: { branchId: string | null }) {
         </div>
         <div>
           <p className="text-sm font-bold text-foreground">
-            {data.length} {t("Online")}{data.length === 1 ? "" : "s"} {t("Pending")}
+            {data.length === 1
+              ? t("1 online order pending")
+              : t("{count} online orders pending", { count: data.length })}
           </p>
           <p className="text-xs text-muted-foreground mt-0.5"></p>
         </div>

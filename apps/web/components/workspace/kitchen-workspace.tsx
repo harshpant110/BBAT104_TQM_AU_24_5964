@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlarmClock, ChefHat, Flame, HandPlatter, Package, Trash2 } from "lucide-react";
+import { AlarmClock, BookOpen, ChefHat, Flame, HandPlatter, Package, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useKdsTickets, type KotTicket } from "@/hooks/use-kds";
@@ -75,10 +75,16 @@ export function KitchenWorkspace({ branchId, can, today }: WorkspaceContext) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <WorkspaceHeader title={t("Kitchen workspace")} subtitle={t("What is waiting, cooking, late and ready across the kitchen and bar")} />
         {can("kds.manage") && (
-          <Button nativeButton={false} render={<Link href="/kds" />}>
-            <ChefHat className="h-4 w-4" aria-hidden />
-            {t("Open the Kitchen Display")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" nativeButton={false} render={<Link href="/recipes" />}>
+              <BookOpen className="h-4 w-4" aria-hidden />
+              {t("Recipes")}
+            </Button>
+            <Button nativeButton={false} render={<Link href="/kds" />}>
+              <ChefHat className="h-4 w-4" aria-hidden />
+              {t("Open the Kitchen Display")}
+            </Button>
+          </div>
         )}
       </div>
 

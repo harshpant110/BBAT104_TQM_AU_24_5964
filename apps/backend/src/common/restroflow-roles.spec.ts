@@ -406,11 +406,12 @@ describe('RestroFlow six staff roles (Harsh 2026-12-19)', () => {
     });
   });
 
-  it('Chef is Kitchen staff plus allergen declarations, never verification', () => {
+  it('Chef is Kitchen staff plus allergen declarations, never verification; only Manager holds allergens.review', () => {
     for (const k of D.KITCHEN_STAFF) expect(D.CHEF).toContain(k);
     expect(D.CHEF).toContain('allergens.manage');
     expect(D.KITCHEN_STAFF).not.toContain('allergens.manage');
-    for (const r of ACTIVE_STAFF_ROLES) {
+    expect(D.RESTAURANT_MANAGER).toContain('allergens.review');
+    for (const r of ACTIVE_STAFF_ROLES.filter((x) => x !== 'RESTAURANT_MANAGER')) {
       expect(D[r]).not.toContain('allergens.review');
     }
   });

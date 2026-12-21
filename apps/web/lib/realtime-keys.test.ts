@@ -24,7 +24,19 @@ test("kitchen pushes refresh the kitchen screen", () => {
 
 test("a staff menu pause or early return refreshes the affected branch's item queries", () => {
   assert.ok(REALTIME_EVENTS.includes("menu.updated"));
-  assert.deepEqual(keys("menu.updated"), ["menu/items/b1"]);
+  assert.deepEqual(keys("menu.updated"), ["menu/items/b1", "menu/kitchen", "inventory/dish-recipes/b1"]);
+});
+
+test("approval and inventory events refresh the relevant role caches", () => {
+  assert.ok(REALTIME_EVENTS.includes("approval.requested"));
+  assert.ok(REALTIME_EVENTS.includes("approval.decided"));
+  assert.ok(REALTIME_EVENTS.includes("inventory.updated"));
+  assert.ok(keys("approval.requested").includes("approval-requests"));
+  assert.ok(keys("approval.decided").includes("orders"));
+  assert.ok(keys("inventory.updated").includes("inventory"));
+  assert.ok(keys("kot.updated").includes("inventory"));
+  assert.ok(keys("order.updated").includes("reports"));
+  assert.ok(keys("order.updated").includes("inventory"));
 });
 
 test("every subscribed event maps to at least one cache", () => {

@@ -47,7 +47,7 @@ export function useCustomers(branchId: string | null, search?: string) {
   return useQuery({
     queryKey: ["customers", branchId, search],
     queryFn: () =>
-      api.get<Customer[]>(`/customers?branchId=${branchId}${search ? `&search=${search}` : ""}`),
+      api.get<Customer[]>(`/customers?branchId=${encodeURIComponent(branchId!)}${search ? `&search=${encodeURIComponent(search)}` : ""}`),
     enabled: !!branchId,
   });
 }

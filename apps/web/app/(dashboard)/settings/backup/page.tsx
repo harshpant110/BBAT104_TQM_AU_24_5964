@@ -33,6 +33,7 @@ import {
 } from "@/hooks/use-backups";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
+import { downloadWithSession } from "@/lib/session-slot";
 import { ApiError } from "@/lib/api";
 
 const STATUS_VARIANT: Record<BackupStatusValue, "outline" | "secondary" | "destructive"> = {
@@ -143,7 +144,7 @@ export default function BackupPage() {
             {t("backup.downloadDescription")}
           </p>
         </div>
-        <Button nativeButton={false} render={<a href={LOCAL_BACKUP_URL} download />}>{t("backup.downloadLocal")}</Button>
+        <Button type="button" onClick={() => void downloadWithSession(LOCAL_BACKUP_URL, "restroflow-backup.tar.gz").catch(() => toast.error(t("Could not download file")))}>{t("backup.downloadLocal")}</Button>
       </div>
     </Card>
   );
@@ -338,7 +339,7 @@ export default function BackupPage() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          nativeButton={false} render={<a href={backupDownloadUrl(b.id)} />}
+                          onClick={() => void downloadWithSession(backupDownloadUrl(b.id), `backup-${b.id}.tar.gz`).catch(() => toast.error(t("Could not download file")))}
                         >
                           {t("backup.download")}
                         </Button>

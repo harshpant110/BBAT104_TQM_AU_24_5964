@@ -32,22 +32,14 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { Auth } from '../common/decorators/auth.decorator';
 import { AuthService } from './auth.service';
 import { idleTimeoutMs } from './jwt.strategy';
+import {
+  extractSessionToken,
+  requireRequestSessionCookie,
+  sessionCookieOptions,
+} from './session-cookie';
 import { TwoFactorService } from './two-factor.service';
 
-const SESSION_COOKIE = 'nodedr_session';
 const COOKIE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
-
-// A `Secure` cookie is silently dropped by every browser on a plain
-// `http://` origin — including the default `http://<lan-ip>:1995` this app
-// is normally reached at. Deriving this from `NODE_ENV === 'production'`
-// (the old behavior) meant every Docker deployment set `Secure` on the
-// session cookie yet was served over HTTP, so login "succeeded" but the
-// browser never stored the cookie and every following request came back
-// 401 Unauthorized. Default to false; opt in explicitly via COOKIE_SECURE
-// once the app is actually served over HTTPS (see README).
-function isCookieSecure(): boolean {
-  return process.env.COOKIE_SECURE === 'true';
-}
 
 @ApiTags('auth')
 @Controller('v1/auth')
@@ -64,10 +56,12 @@ export class AuthController {
   @UsePipes(new ZodValidationPipe(registerSchema))
   async register(
     @Body() body: unknown,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const { cookieName } = requireRequestSessionCookie(req);
     const { token, user } = await this.authService.register(body as never);
-    this.setSessionCookie(res, token);
+    this.setSessionCookie(res, token, cookieName);
     return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
@@ -78,19 +72,25 @@ export class AuthController {
   @UsePipes(new ZodValidationPipe(loginSchema))
   async login(
     @Body() body: unknown,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const { cookieName } = requireRequestSessionCookie(req);
     const { token, user } = await this.authService.login(body as never);
-    this.setSessionCookie(res, token);
+    this.setSessionCookie(res, token, cookieName);
     return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
   // Public demo only: no password. 404 unless the server runs in DEMO_MODE.
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('demo-login')
-  async demoLogin(@Res({ passthrough: true }) res: Response) {
+  async demoLogin(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { cookieName } = requireRequestSessionCookie(req);
     const { token, user } = await this.authService.demoLogin();
-    this.setSessionCookie(res, token);
+    this.setSessionCookie(res, token, cookieName);
     return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
@@ -105,10 +105,12 @@ export class AuthController {
   @UsePipes(new ZodValidationPipe(pinLoginSchema))
   async pinLogin(
     @Body() body: unknown,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const { cookieName } = requireRequestSessionCookie(req);
     const { token, user } = await this.authService.pinLogin(body as never);
-    this.setSessionCookie(res, token);
+    this.setSessionCookie(res, token, cookieName);
     return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
@@ -119,15 +121,17 @@ export class AuthController {
   async changePassword(
     @CurrentUser() user: SessionUser,
     @Body(new ZodValidationPipe(changePasswordSchema)) body: ChangePasswordDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const { cookieName } = requireRequestSessionCookie(req);
     const { token, user: sessionUser } =
       await this.authService.changeOwnPassword(
         user.id,
         body.currentPassword,
         body.newPassword,
       );
-    this.setSessionCookie(res, token);
+    this.setSessionCookie(res, token, cookieName);
     return {
       user: sessionUser,
       idleTimeoutMinutes: idleTimeoutMs() / 60_000,
@@ -159,27 +163,22 @@ export class AuthController {
   async deleteMe(
     @CurrentUser() user: SessionUser,
     @Body() body: { password?: string },
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const { cookieName } = requireRequestSessionCookie(req);
     await this.authService.deleteOwnAccount(
       user.id,
       String(body?.password ?? ''),
     );
-    res.clearCookie(SESSION_COOKIE, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isCookieSecure(),
-    });
+    res.clearCookie(cookieName, sessionCookieOptions());
     return { ok: true };
   }
 
   @Post('logout')
-  logout(@Res({ passthrough: true }) res: Response) {
-    res.clearCookie(SESSION_COOKIE, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isCookieSecure(),
-    });
+  logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const { cookieName } = requireRequestSessionCookie(req);
+    res.clearCookie(cookieName, sessionCookieOptions());
     return { ok: true };
   }
 
@@ -242,16 +241,12 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const { cookieName } = requireRequestSessionCookie(req);
     const touched = await this.authService.touchSession(
-      String(req.cookies?.[SESSION_COOKIE] ?? ''),
+      extractSessionToken(req) ?? '',
     );
     if (touched) {
-      res.cookie(SESSION_COOKIE, touched.token, {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: isCookieSecure(),
-        maxAge: touched.maxAgeMs,
-      });
+      res.cookie(cookieName, touched.token, sessionCookieOptions(touched.maxAgeMs));
     }
     return { idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
@@ -266,12 +261,7 @@ export class AuthController {
     return this.authService.signupState();
   }
 
-  private setSessionCookie(res: Response, token: string) {
-    res.cookie(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: isCookieSecure(),
-      maxAge: COOKIE_MAX_AGE_MS,
-    });
+  private setSessionCookie(res: Response, token: string, cookieName: string) {
+    res.cookie(cookieName, token, sessionCookieOptions(COOKIE_MAX_AGE_MS));
   }
 }

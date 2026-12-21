@@ -170,11 +170,27 @@ export class AttendanceService {
     });
   }
 
-  /** Records for a branch, optionally one local day (YYYY-MM-DD) or one user. */
-  async list(branchId: string, date?: string, userId?: string) {
+  /** Records for a branch, optionally one local day (YYYY-MM-DD), a date range, or one user. */
+  async list(
+    branchId: string,
+    date?: string,
+    userId?: string,
+    from?: string,
+    to?: string,
+  ) {
     let range: { gte: Date; lt: Date } | undefined;
-    if (date) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)))
+    const isDate = (s: string) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+    if (from || to) {
+      const start = from ?? to!;
+      const end = to ?? from!;
+      if (!isDate(start) || !isDate(end))
+        throw new BadRequestException('from and to must be YYYY-MM-DD');
+      if (end < start)
+        throw new BadRequestException('"to" cannot be before "from"');
+      range = zonedRange(start, end, await this.time.tzForBranch(branchId));
+    } else if (date) {
+      if (!isDate(date))
         throw new BadRequestException('date must be YYYY-MM-DD');
       range = zonedRange(date, date, await this.time.tzForBranch(branchId));
     }

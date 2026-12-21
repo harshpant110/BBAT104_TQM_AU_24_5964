@@ -137,7 +137,7 @@ async function bootstrap() {
   // and a website's backend calls the Integration API server-to-server, so the
   // only origin that needs CORS is the dashboard itself. Several can be listed,
   // comma-separated; never "*" (credentials are on).
-  const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:1995')
+  const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://127.0.0.1:1995')
     .split(',')
     .map((o) => o.trim())
     .filter((o) => o && o !== '*');

@@ -37,6 +37,8 @@ export interface Ingredient {
   currentStock: string;
   costPerUnit: string;
   isActive: boolean;
+  updatedAt?: string;
+  _count?: { recipeLines: number };
 }
 
 export interface Supplier {

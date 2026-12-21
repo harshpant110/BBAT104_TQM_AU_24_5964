@@ -12,6 +12,7 @@ import {
   type RestaurantSettingsDto,
 } from '@nodedr-restaurant/types';
 import { AuditService } from '../../audit/audit.service';
+import { gstChargeable } from '../gst/gst.calc';
 import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
@@ -59,6 +60,9 @@ export class SettingsService {
         taxMode: true,
         taxLabel: true,
         taxId: true,
+        gstRegistrationStatus: true,
+        gstRegistrationType: true,
+        gstEffectiveDate: true,
         serviceChargePercent: true,
         serviceChargeFlat: true,
         ticketMode: true,
@@ -69,7 +73,14 @@ export class SettingsService {
     if (!restaurant || !branch) {
       throw new NotFoundException('Restaurant or branch not found');
     }
-    return { restaurant, branch };
+    const collectsGst = gstChargeable(branch, new Date());
+    return {
+      restaurant,
+      branch: {
+        ...branch,
+        collectsGst,
+      },
+    };
   }
 
   /**

@@ -62,6 +62,7 @@ export class BillHandoffService {
       select: {
         id: true,
         status: true,
+        acceptance: true,
         orderNumber: true,
         billRequestedAt: true,
         _count: { select: { items: true } },
@@ -72,6 +73,10 @@ export class BillHandoffService {
     if (order.status !== 'OPEN')
       throw new BadRequestException(
         'Only an open bill can be sent to the cashier',
+      );
+    if (order.acceptance === 'PENDING' || order.acceptance === 'REJECTED')
+      throw new BadRequestException(
+        'Accept this order before sending the bill to the cashier',
       );
     if (order._count.items === 0)
       throw new BadRequestException('This bill has no items yet');

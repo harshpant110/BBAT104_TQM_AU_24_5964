@@ -74,6 +74,15 @@ export interface BillPreview {
   totalDue: number;
   amountPaid: number;
   balanceDue: number;
+  taxMode?: "INCLUSIVE" | "EXCLUSIVE";
+  gstRegistrationStatus?: "REGISTERED" | "UNREGISTERED" | null;
+  supplyType?: "INTRA_STATE" | "INTER_STATE";
+  preTaxSubtotal?: number;
+  preTaxDiscountAmount?: number;
+  taxableAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
 }
 
 export type BillAdjustments = Pick<
@@ -147,6 +156,9 @@ export interface OpenOrder {
   refunds?: { amount: string }[];
   /** RestroFlow bill handoff: when a waiter asked the cashier to settle it. */
   billRequestedAt?: string | null;
+  billTakenAt?: string | null;
+  billRequestedBy?: { id: string; name: string } | null;
+  billTakenBy?: { id: string; name: string } | null;
 }
 
 export type OrderChannel = "STAFF" | "ONLINE";
@@ -188,6 +200,10 @@ export interface OrderDetail {
   totalAmount: string;
   createdAt: string;
   billedAt: string | null;
+  billRequestedAt?: string | null;
+  billTakenAt?: string | null;
+  billRequestedBy?: { id: string; name: string } | null;
+  billTakenBy?: { id: string; name: string } | null;
   table: { id: string; name: string | null; number: string } | null;
   customer: Customer | null;
   /** Money taken on the bill, and refunds of it (RestroFlow: part-paid bills too). */
@@ -252,6 +268,9 @@ export interface ManagedOrder {
   deliveryLat?: number | null;
   deliveryLng?: number | null;
   deliveryPlace?: string | null;
+  subtotal?: string;
+  discountAmount?: string;
+  taxAmount?: string;
   totalAmount: string;
   createdAt: string;
   table: { id: string; name: string | null; number: number } | null;

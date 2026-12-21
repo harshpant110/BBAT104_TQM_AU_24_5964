@@ -22,6 +22,8 @@ import {
 import { useOpenOrders } from "@/hooks/use-orders";
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
+import { toast } from "@/lib/toast";
 import { useI18n } from "@/lib/i18n/context";
 import { Panel, Stat, StatGrid } from "./shared";
 
@@ -157,14 +159,14 @@ function SettlementRows({ s }: { s: SettlementSummary }) {
 function CsvLink({ id }: { id: string }) {
   const { t } = useI18n();
   return (
-    <a
-      href={`/api/v1/cashier-shifts/${id}/settlement.csv`}
-      download={`till-shift-${id}.csv`}
+    <button
+      type="button"
+      onClick={() => void downloadWithSession(`/api/v1/cashier-shifts/${id}/settlement.csv`, `till-shift-${id}.csv`).catch(() => toast.error(t("Could not download file")))}
       className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
     >
       <Download className="h-3 w-3" aria-hidden />
       {t("Download settlement")}
-    </a>
+    </button>
   );
 }
 

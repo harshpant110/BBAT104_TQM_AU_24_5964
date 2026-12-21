@@ -9,6 +9,8 @@ export interface CartLine {
   menuItemId: string;
   name: string;
   unitPrice: number;
+  /** Item GST rate snapshot used for client-side EXCLUSIVE tax preview. */
+  taxRatePercent?: number;
   quantity: number;
   modifierIds: string[];
   modifierLabel?: string;

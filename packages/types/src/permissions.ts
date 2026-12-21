@@ -159,7 +159,7 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
 };
 
 /** Bumped when the RestroFlow default grants change in a way existing restaurants must receive once. */
-export const ROLE_PRESET_VERSION = 4;
+export const ROLE_PRESET_VERSION = 5;
 
 /**
  * Where accounts on a retired role move (preset v2), following the merges
@@ -262,7 +262,7 @@ const KITCHEN_DEFAULT: PermissionKey[] = [
 
 // Head of the kitchen: everything Kitchen staff does, plus keeping the
 // allergen declarations of dishes and recipes up to date. Drafting a
-// declaration never verifies it (allergens.review stays with no role).
+// declaration never verifies it (only RESTAURANT_MANAGER holds allergens.review).
 const CHEF_DEFAULT: PermissionKey[] = [...KITCHEN_DEFAULT, "allergens.manage"];
 
 // Day-to-day operations, inventory, staff (Cashier/Waiter/Kitchen accounts
@@ -279,7 +279,7 @@ const MANAGER_DEFAULT: PermissionKey[] = [
   "attendance.manage", "staff.manage", "users.manage", "accounting.manage", "expenses.submit", "expenses.approve",
   "pettycash.manage",
   "marketing.manage", "operations.manage", "table.session", "ratings.view", "nfc.manage",
-  "allergens.view", "allergens.manage", "website.manage",
+  "allergens.view", "allergens.manage", "allergens.review", "website.manage",
 ];
 
 const ALL_KEYS = PERMISSIONS.map((p) => p.key);

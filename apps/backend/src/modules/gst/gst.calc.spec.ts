@@ -8,6 +8,7 @@ import {
   gstBreakup,
   gstChargeable,
   gstInvoiceTypeFor,
+  preTaxAmountOf,
   splitTax,
   supplyTypeFor,
   type GstBranchConfig,
@@ -152,6 +153,28 @@ describe('gstBreakup', () => {
     );
     expect(b.total).toBe(105);
     expect(b.tax).toBe(5);
+  });
+  it('recovers pre-tax amount and reconciles EXCLUSIVE ₹690 @ 5% with and without discount', () => {
+    expect(preTaxAmountOf(724.5, 5)).toBe(690);
+    const noDisc = gstBreakup(
+      [{ lineTotal: 724.5, taxRatePercent: 5 }],
+      0,
+      'INTRA_STATE',
+    );
+    expect(noDisc.taxableValue).toBe(690);
+    expect(noDisc.cgst).toBe(17.25);
+    expect(noDisc.sgst).toBe(17.25);
+    expect(noDisc.tax).toBe(34.5);
+    expect(noDisc.total).toBe(724.5);
+
+    const with10Pct = gstBreakup(
+      [{ lineTotal: 724.5, taxRatePercent: 5 }],
+      72.45,
+      'INTRA_STATE',
+    );
+    expect(with10Pct.taxableValue).toBe(621);
+    expect(with10Pct.tax).toBe(31.05);
+    expect(with10Pct.total).toBe(652.05);
   });
 });
 

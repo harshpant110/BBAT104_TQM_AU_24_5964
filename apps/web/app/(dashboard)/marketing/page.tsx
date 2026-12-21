@@ -18,6 +18,7 @@ import {
   usePromotions,
 } from "@/hooks/use-marketing";
 import { ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
 import { cn } from "@/lib/utils";
 
 const errMsg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
@@ -238,9 +239,13 @@ function Campaigns({ branchId }: { branchId: string | null }) {
                 </p>
               </div>
               <div className="flex gap-2">
-                <a href={`/api/v1/marketing/campaigns/${c.id}/audience.csv?branchId=${branchId}`} className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-secondary">
+                <button
+                  type="button"
+                  onClick={() => void downloadWithSession(`/api/v1/marketing/campaigns/${c.id}/audience.csv?branchId=${branchId}`, "audience.csv").catch(() => toast.error(t("Could not download file")))}
+                  className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-secondary"
+                >
                   <Download className="mr-2 h-4 w-4" /> {t("Audience CSV")}
-                </a>
+                </button>
                 <Button
                   size="sm"
                   disabled={sendCampaign.isPending}

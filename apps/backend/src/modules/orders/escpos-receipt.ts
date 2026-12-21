@@ -23,6 +23,12 @@ import {
   resolveProfile,
   type PrinterProfile,
 } from './escpos/encoder';
+import {
+  gstBreakup,
+  preTaxAmountOf,
+  splitTax,
+} from '../gst/gst.calc';
+import { round2 } from '../../common/money';
 import { receiptGstView, type ReceiptGst } from '../gst/gst.receipt';
 import type { GstTreatment } from '@nodedr-restaurant/types';
 
@@ -187,14 +193,27 @@ export function buildReceiptEscPosJob({
   }
   w.rule();
 
+  const isExclusive = branch.taxMode === 'EXCLUSIVE';
+  const itemPreTaxTotal = (item: (typeof order.items)[number]) =>
+    isExclusive
+      ? preTaxAmountOf(item.lineTotal, Number(item.taxRateSnapshot))
+      : item.lineTotal;
+  const preTaxSubtotal = isExclusive
+    ? round2(order.items.reduce((sum, item) => sum + itemPreTaxTotal(item), 0))
+    : order.subtotal;
+
   for (const item of order.items) {
+    const displayLineTotal = itemPreTaxTotal(item);
+    const displayUnitPrice = isExclusive
+      ? round2(displayLineTotal / (item.quantity || 1))
+      : item.unitPriceSnapshot;
     w.text(item.nameSnapshot, { bold: true });
     for (const mod of item.modifiers) w.text(`  + ${mod.nameSnapshot}`);
     for (const c of item.comboComponents ?? [])
       w.text(`  ${c.quantity}x ${c.nameSnapshot}`);
     w.row(
-      `${item.quantity} x ${money(item.unitPriceSnapshot)}`,
-      money(item.lineTotal),
+      `${item.quantity} x ${money(displayUnitPrice)}`,
+      money(displayLineTotal),
       { indent: 2 },
     );
     if (item.weightGrams != null) {
@@ -210,12 +229,38 @@ export function buildReceiptEscPosJob({
   }
   w.rule();
 
-  if (branch.taxMode === 'EXCLUSIVE') {
-    w.row('Subtotal', money(order.subtotal - order.taxAmount));
+  if (isExclusive) {
+    const supplyType = order.gst?.supplyType ?? 'INTRA_STATE';
+    const breakup =
+      order.items.length > 0
+        ? gstBreakup(
+            order.items.map((i) => ({
+              lineTotal: i.lineTotal,
+              discountAmount: i.discountAmount ?? 0,
+              taxRatePercent: Number(i.taxRateSnapshot),
+              treatment: i.gstTreatmentSnapshot ?? 'TAXABLE',
+            })),
+            order.discountAmount,
+            supplyType,
+          )
+        : null;
+    w.row('Subtotal', money(preTaxSubtotal));
     if (order.discountAmount > 0) {
+      const preTaxDiscount =
+        breakup && breakup.tax > 0
+          ? Math.max(0, round2(preTaxSubtotal - breakup.taxableValue))
+          : order.taxAmount > 0
+            ? Math.max(
+                0,
+                round2(
+                  preTaxSubtotal -
+                    (order.subtotal - order.discountAmount - order.taxAmount),
+                ),
+              )
+            : order.discountAmount;
       w.row(
         discountLabel(order.discountPercent),
-        `-${money(order.discountAmount)}`,
+        `-${money(preTaxDiscount)}`,
       );
     }
     const gstExcl = receiptGstView(
@@ -223,9 +268,24 @@ export function buildReceiptEscPosJob({
       order.items,
       order.discountAmount,
     );
-    if (gstExcl) {
+    if (gstExcl && gstExcl.taxRows.length > 0) {
       for (const [label, value] of gstExcl.taxRows) w.row(label, money(value));
-    } else if (order.taxAmount > 0) w.row(taxLabel, money(order.taxAmount));
+      if (gstExcl.note) w.row(gstExcl.note, '');
+    } else if (order.taxAmount > 0) {
+      if (TAX_REGIME_PRESETS[branch.taxRegime].splitCgstSgst) {
+        const split = splitTax(order.taxAmount, supplyType);
+        if (split.igst > 0) {
+          w.row('IGST', money(split.igst));
+        } else {
+          w.row('CGST', money(split.cgst));
+          w.row('SGST', money(split.sgst));
+        }
+      } else {
+        w.row(taxLabel, money(order.taxAmount));
+      }
+    } else if (gstExcl?.note) {
+      w.row(gstExcl.note, '');
+    }
   } else {
     w.row('Subtotal', money(order.subtotal));
     if (order.discountAmount > 0) {
@@ -284,10 +344,20 @@ export function buildReceiptEscPosJob({
       }
     }
   }
+  const thermalPayStatus = order.isProvisional
+    ? 'UNPAID'
+    : order.balanceDue !== undefined && order.balanceDue > 0
+      ? 'PARTIAL'
+      : order.payments.length > 0
+        ? 'PAID'
+        : 'UNPAID';
   if (order.amountPaid !== undefined && order.balanceDue !== undefined) {
     w.rule();
     w.row('Amount paid', money(order.amountPaid));
     w.row('Balance due', money(order.balanceDue), { bold: true });
+    w.row('Payment status', thermalPayStatus, { bold: true });
+  } else if (!order.isProvisional && order.payments.length > 0) {
+    w.row('Payment status', thermalPayStatus, { bold: true });
   }
 
   if (order.verifactu && !order.isProvisional) {

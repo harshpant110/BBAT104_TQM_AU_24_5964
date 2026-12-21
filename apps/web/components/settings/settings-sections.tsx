@@ -441,13 +441,19 @@ function GeneralSettingsForm({
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor="r-currency">{t("Currency")}</Label>
-              <Input
+              <select
                 id="r-currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                maxLength={3}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 required
-              />
+              >
+                <option value="INR">{t("INR — Indian Rupee")}</option>
+                <option value="USD">{t("USD — US Dollar")}</option>
+                {currency && currency !== "INR" && currency !== "USD" && (
+                  <option value={currency}>{currency}</option>
+                )}
+              </select>
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="r-timezone">{t("Timezone")}</Label>
@@ -878,16 +884,19 @@ function GeneralSettingsForm({
       </Card>
       )}
 
-      <p className="text-xs text-muted-foreground">{t("Nodedr OrderRestro is free software under the GNU AGPL-3.0. The source code of the version you are using is available to every user of this service at")} <a
-          className="underline"
-          href="https://github.com/Raktim94/nodedr-restaurant-pos"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          github.com/Raktim94/nodedr-restaurant-pos
-        </a>
-        .
-      </p>
+      <div className="flex flex-col gap-1 border-t border-border pt-4">
+        <p className="text-xs font-medium text-foreground">{t("Based on OrderRestro")}</p>
+        <p className="text-xs text-muted-foreground">{t("Nodedr OrderRestro is free software under the GNU AGPL-3.0. The source code of the version you are using is available to every user of this service at")} <a
+            className="underline"
+            href="https://github.com/Raktim94/nodedr-restaurant-pos"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            github.com/Raktim94/nodedr-restaurant-pos
+          </a>
+          .
+        </p>
+      </div>
     </div>
   );
 }

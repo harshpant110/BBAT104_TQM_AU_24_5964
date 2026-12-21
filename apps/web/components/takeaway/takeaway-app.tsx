@@ -27,6 +27,8 @@ type TakeawayMenu = KioskMenu & {
   open: boolean;
   reason: "DISABLED" | "PAUSED" | null;
   minOrderAmount: number;
+  collectsGst?: boolean;
+  gstRegistrationStatus?: "REGISTERED" | "UNREGISTERED" | null;
 };
 interface Placed {
   orderNumber: string;
@@ -235,20 +237,35 @@ export function TakeawayApp() {
           </div>
 
           <dl className="flex flex-col gap-1 border-t border-border pt-3 text-sm">
+            <div className="flex justify-between text-muted-foreground">
+              <dt>{t("order.bill.subtotal")}</dt>
+              <dd className="tabular-nums">{fmt(subtotal)}</dd>
+            </div>
             {serviceCharge > 0 && (
               <div className="flex justify-between text-muted-foreground">
                 <dt>{t("order.serviceCharge")}</dt>
                 <dd className="tabular-nums">{fmt(serviceCharge)}</dd>
               </div>
             )}
-            <div className="flex justify-between text-base font-semibold">
+            <div className="flex justify-between text-muted-foreground">
+              <dt>{menu.taxLabel}</dt>
+              <dd className="text-xs">
+                {menu.collectsGst === false
+                  ? t("Not charged ({amount})", { amount: fmt(0) })
+                  : menu.taxMode === "INCLUSIVE"
+                    ? t("kiosk.review.taxIncluded", { tax: menu.taxLabel })
+                    : t("kiosk.review.taxAdded", { tax: menu.taxLabel })}
+              </dd>
+            </div>
+            <div className="flex justify-between border-t border-border/60 pt-1 text-base font-semibold">
               <dt>{t("takeaway.estimate")}</dt>
               <dd className="tabular-nums">{fmt(subtotal + serviceCharge)}</dd>
             </div>
             <p className="text-xs text-muted-foreground">
               {basketCount(basket) === 1 ? t("kiosk.basket.item") : t("kiosk.basket.items", { count: basketCount(basket) })}
-              {" · "}
-              {menu.taxMode === "INCLUSIVE" ? t("kiosk.review.taxIncluded", { tax: menu.taxLabel }) : t("kiosk.review.taxAdded", { tax: menu.taxLabel })}
+              {menu.collectsGst === false
+                ? ` · ${t("No GST charged on this order")}`
+                : ""}
             </p>
             <p className="text-sm font-medium">{t("takeaway.payAtPickup")}</p>
           </dl>

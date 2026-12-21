@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   Patch,
@@ -13,6 +14,7 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   goodsReceiptSchema,
   ingredientSchema,
+  permissionSatisfied,
   purchaseOrderSchema,
   purchaseRequestSchema,
   setRecipeSchema,
@@ -166,7 +168,30 @@ export class InventoryController {
     return this.stockService.listBatches(branchId, id);
   }
 
-  // --- Recipe costing -----------------------------------------------------------
+  // --- Recipe costing & dish recipes --------------------------------------------
+
+  // Read-only dish recipes for Chef, Kitchen staff, Manager and Owner. Purchase
+  // costs are included only for callers holding inventory.manage.
+  @Auth()
+  @Get('dish-recipes')
+  async listDishRecipes(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+  ) {
+    const canRead =
+      permissionSatisfied(user.permissions, 'inventory.manage') ||
+      permissionSatisfied(user.permissions, 'kds.manage') ||
+      permissionSatisfied(user.permissions, 'allergens.manage') ||
+      permissionSatisfied(user.permissions, 'reports.access');
+    if (!canRead) throw new ForbiddenException('Missing permission');
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    // Purchase costs are Owner-level financial data (reports.financial.view), never returned to Chef or Manager.
+    const includeCosts = permissionSatisfied(
+      user.permissions,
+      'reports.financial.view',
+    );
+    return this.inventoryService.listDishRecipes(branchId, includeCosts);
+  }
 
   @Auth('inventory.manage')
   @Get('menu-items/:id/recipe')

@@ -61,6 +61,17 @@ export const allergenReviewSchema = z.object({
   nextReviewAt: instant.nullable().default(null),
 });
 export type AllergenReviewDto = z.infer<typeof allergenReviewSchema>;
+export const allergenReviewOutcomeSchema = z.enum([
+  "REVIEWED",
+  "REVIEWED_VERIFICATION_REQUIRED",
+]);
+export type AllergenReviewOutcome = z.infer<typeof allergenReviewOutcomeSchema>;
+export const allergenReviewStatusSchema = z.enum([
+  "PENDING_REVIEW",
+  "REVIEWED",
+  "REVIEWED_VERIFICATION_REQUIRED",
+]);
+export type AllergenReviewStatus = z.infer<typeof allergenReviewStatusSchema>;
 export const allergenSubjectKindSchema = z.enum([
   "ingredient",
   "menu",

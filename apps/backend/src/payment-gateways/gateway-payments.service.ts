@@ -64,7 +64,7 @@ export class GatewayPaymentsService {
 
   /** Public base URL for redirects and webhooks. A caller-supplied origin is only honoured if it is in CORS_ORIGIN. */
   baseUrl(requestOrigin?: string): string {
-    const allowed = (process.env.CORS_ORIGIN ?? 'http://localhost:1995')
+    const allowed = (process.env.CORS_ORIGIN ?? 'http://127.0.0.1:1995')
       .split(',')
       .map((s) => s.trim().replace(/\/$/, ''))
       .filter(Boolean);

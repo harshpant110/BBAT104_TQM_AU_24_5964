@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
-import { allergenRevisionSchema, type AllergenSourceDto } from "@nodedr-restaurant/types";
+import { allergenRevisionSchema, type AllergenReviewOutcome, type AllergenSourceDto } from "@nodedr-restaurant/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n/context";
@@ -32,9 +32,14 @@ export function AllergenEvidence({ branchId, subjectKey, catalog, suppliers, can
   if (query.isPending) return <p role="status">{t("Loading…")}</p>;
   if (query.isError || !data) return <p role="alert" className="text-destructive">{t("Could not load allergen information. Try again.")}</p>;
   return <section className="flex min-w-0 flex-col gap-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
-    <div><p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{t("Evidence workspace")}</p><h2 className="mt-1 text-2xl font-semibold">{data.name}</h2></div>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div><p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{t("Evidence workspace")}</p><h2 className="mt-1 text-2xl font-semibold">{data.name}</h2></div>
+      <span className={`inline-flex items-center rounded-md border px-2.5 py-1 text-xs font-semibold ${data.reviewStatus === "PENDING_REVIEW" ? "border-warning/30 bg-warning/10 text-warning" : "border-success/30 bg-success/10 text-success"}`}>
+        {t(data.reviewStatus === "PENDING_REVIEW" ? "Pending review" : data.reviewStatus === "REVIEWED" ? "REVIEWED" : "REVIEWED — VERIFICATION REQUIRED")}
+      </span>
+    </div>
     <AllergenSummary information={data.summary} />
-    {!!data.reasons.length && <details open className="text-sm"><summary className="cursor-pointer font-medium">{t("Why information is incomplete")}</summary><ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">{data.reasons.map(reason => {
+    {!!data.reasons.length && <details open className="text-sm"><summary className="cursor-pointer font-medium">{t(data.reviewStatus === "PENDING_REVIEW" ? "Why information is incomplete" : "Unresolved verification warnings")}</summary><ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">{data.reasons.map(reason => {
       const split = reason.lastIndexOf(": ");
       return <li key={reason}>{split < 0 ? t(reason) : <>{reason.slice(0, split)}: {t(reason.slice(split + 2))}</>}</li>;
     })}</ul></details>}
@@ -47,7 +52,7 @@ export function AllergenEvidence({ branchId, subjectKey, catalog, suppliers, can
       <div className="mt-3 space-y-3">{data.history.map((revision, index) => <details key={revision.id} open={index === 0} className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-medium">{t("Revision {number}", { number: data.history.length - index })} · {date(revision.createdAt)} · {revision.createdByName}</summary>
         <p className="mt-3 text-sm">{revision.sourceScope}</p>
         <ul className="mt-3 space-y-3">{revision.sources.map((source, i) => <li key={i} className="rounded-lg bg-secondary/50 p-3 text-sm"><p className="font-medium">{source.reference}</p><p className="mt-1 text-xs text-muted-foreground">{t("Evidence date")}: {fmt.day(source.evidenceDate)} · {source.supplierId ? suppliers.find(s => s.id === source.supplierId)?.name ?? t("Retained supplier record") : t("Whole-product or internal source")}</p>{source.validUntil && <p className="mt-1 text-xs">{t("Source valid until")}: {date(source.validUntil)}</p>}<p className="mt-2 text-xs">{revision.catalog.map(a => `${a.name}: ${t(ALLERGEN_STATE_LABELS[source.results[a.code] ?? "UNKNOWN"])}`).join(" · ")}</p></li>)}</ul>
-        {revision.reviews.map(review => <p key={review.id} className="mt-3 text-xs text-muted-foreground">{t("Reviewed by {name} on {date}", { name: review.reviewedByName, date: date(review.reviewedAt) })}<br />{review.nextReviewAt ? `${t("Next review")}: ${date(review.nextReviewAt)}` : t("No review deadline set")}</p>)}
+        {revision.reviews.map(review => <div key={review.id} className="mt-3 flex flex-col gap-1 text-xs text-muted-foreground"><span className="inline-flex w-fit items-center rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">{t(review.outcome === "REVIEWED" ? "REVIEWED" : "REVIEWED — VERIFICATION REQUIRED")}</span><p>{t("Reviewed by {name} on {date}", { name: review.reviewedByName, date: date(review.reviewedAt) })}<br />{review.nextReviewAt ? `${t("Next review")}: ${date(review.nextReviewAt)}` : t("No review deadline set")}</p></div>)}
       </details>)}</div>
     </div>
   </section>;
@@ -91,20 +96,30 @@ function ReviewForm({ branchId, data }: { branchId: string; data: AllergenDetail
   const [confirmed, setConfirmed] = useState(false);
   const [deadline, setDeadline] = useState(localInput(data.review?.nextReviewAt));
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [savedOutcome, setSavedOutcome] = useState<AllergenReviewOutcome | null>(null);
   const save = useAllergenWrite(branchId);
   return <form className="space-y-3 border-t border-border pt-4" onSubmit={async e => {
-    e.preventDefault(); setError(""); setSaved(false);
-    try { await save.mutateAsync({ kind: "reviews", key: data.key, data: { revisionId: data.heads[0], expectedReviewHeads: data.reviewHeads, fingerprint: data.fingerprint, coverageConfirmed: true, nextReviewAt: deadline ? new Date(deadline).toISOString() : null } }); setSaved(true); setConfirmed(false); }
+    e.preventDefault(); setError(""); setSavedOutcome(null);
+    try {
+      const saved = await save.mutateAsync({ kind: "reviews", key: data.key, data: { revisionId: data.heads[0], expectedReviewHeads: data.reviewHeads, fingerprint: data.fingerprint, coverageConfirmed: true, nextReviewAt: deadline ? new Date(deadline).toISOString() : null } }) as { outcome?: AllergenReviewOutcome } | undefined;
+      setSavedOutcome(saved?.outcome ?? data.expectedReviewOutcome);
+      setConfirmed(false);
+    }
     catch (e) { setError(e instanceof Error ? t(e.message) : t("Could not save")); }
   }}>
     <h3 className="font-medium">{t("Record a review")}</h3>
-    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /><span>{t("I inspected the listed sources and composition and confirm that this declaration covers the whole product and all applicable sources.")}</span></label>
+    <div className="rounded-lg border border-success/30 bg-success/10 p-3 text-xs text-success">
+      <p className="font-semibold">{t(data.expectedReviewOutcome === "REVIEWED" ? "Outcome to be recorded: REVIEWED" : "Outcome to be recorded: REVIEWED — VERIFICATION REQUIRED")}</p>
+      {data.expectedReviewOutcome !== "REVIEWED" && (
+        <p className="mt-1 text-foreground">{t("Incomplete evidence, unknown allergens, or unresolved warnings remain and will stay flagged.")}</p>
+      )}
+    </div>
+    <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /><span>{t("I inspected the recorded declaration, ingredient evidence, and unresolved warnings for this product.")}</span></label>
     <p className="text-xs text-muted-foreground">{t("This confirmation cannot override unknown ingredients or positive declarations. It is not a safety certification.")}</p>
     <label className="flex max-w-sm flex-col gap-1 text-sm">{t("Next review (your local time)")}<Input type="datetime-local" value={deadline} onChange={e => setDeadline(e.target.value)} /></label>
     {!deadline && <p className="text-xs text-muted-foreground">{t("No review deadline set")}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {saved && <p role="status" className="text-sm">{t("Review recorded. Check the current summary for unresolved information.")}</p>}
+    {savedOutcome && <p role="status" className="text-sm font-medium text-success">{t(savedOutcome === "REVIEWED" ? "Review recorded as REVIEWED." : "Review recorded as REVIEWED — VERIFICATION REQUIRED. Unresolved warnings remain open.")}</p>}
     <Button disabled={!confirmed || save.isPending}>{t("Record review of this version")}</Button>
   </form>;
 }

@@ -12,12 +12,12 @@ export async function generateMetadata(): Promise<Metadata> {
       next: { revalidate: 300 },
       signal: AbortSignal.timeout(2000),
     });
-    if (!res.ok) return { robots };
+    if (!res.ok) return { title: "Home", robots };
     const r = (await res.json()) as { name: string; tagline: string | null; about: string | null };
     const description = r.tagline ?? r.about?.slice(0, 160) ?? undefined;
-    return { title: r.name, description, robots, openGraph: { title: r.name, description, type: "website" } };
+    return { title: "Home", description, robots, openGraph: { title: r.name, description, type: "website" } };
   } catch {
-    return { robots };
+    return { title: "Home", robots };
   }
 }
 

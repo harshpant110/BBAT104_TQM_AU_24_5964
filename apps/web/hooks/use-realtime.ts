@@ -6,6 +6,7 @@ import { io } from "socket.io-client";
 import { REALTIME_EVENTS, realtimeInvalidations } from "@/lib/realtime-keys";
 import { setRealtimeState } from "@/lib/realtime-status";
 import { resolveWsUrl } from "@/lib/ws-url";
+import { socketSessionAuth } from "@/lib/session-slot";
 
 // One socket connection per mounted consumer, joined to the branch's room
 // server-side (see backend RealtimeGateway). Invalidates the relevant
@@ -22,7 +23,12 @@ export function useRealtime(branchId: string | null) {
   useEffect(() => {
     if (!branchId) return;
 
-    const socket = io(resolveWsUrl(), { query: { branchId }, withCredentials: true, reconnectionDelayMax: 30_000 });
+    const socket = io(resolveWsUrl(), {
+      query: { branchId },
+      auth: socketSessionAuth(),
+      withCredentials: true,
+      reconnectionDelayMax: 30_000,
+    });
     let wasDown = false;
 
     socket.on("connect", () => {

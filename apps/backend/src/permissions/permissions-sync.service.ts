@@ -211,6 +211,9 @@ export class PermissionsSyncService implements OnModuleInit {
         if (r.rolePresetVersion < 4) {
           await this.presetV4(tx, r.id, owner?.id ?? null, idByKey);
         }
+        if (r.rolePresetVersion < 5) {
+          await this.presetV5(tx, r.id, owner?.id ?? null, idByKey);
+        }
         await tx.restaurant.update({
           where: { id: r.id },
           data: { rolePresetVersion: ROLE_PRESET_VERSION },
@@ -493,6 +496,50 @@ export class PermissionsSyncService implements OnModuleInit {
           retired: RETIRED_STAFF_ROLES,
           chef: chefChange,
           restoredToChef: restored.length,
+        },
+      },
+    });
+  }
+
+  /**
+   * Preset v5: grants `allergens.review` solely to `RESTAURANT_MANAGER` so
+   * managers can record explicit human allergen declaration reviews without
+   * altering Owner, Chef, Cashier, Waiter, or Kitchen Staff grants.
+   */
+  private async presetV5(
+    tx: Prisma.TransactionClient,
+    restaurantId: string,
+    ownerId: string | null,
+    idByKey: Map<string, string>,
+  ) {
+    const permissionId = idByKey.get('allergens.review');
+    const manager = await tx.role.findFirst({
+      where: { restaurantId, name: 'RESTAURANT_MANAGER' },
+      include: { permissions: { include: { permission: true } } },
+    });
+    const added: string[] = [];
+    if (manager && permissionId) {
+      const held = new Set(manager.permissions.map((p) => p.permission.key));
+      if (!held.has('allergens.review')) {
+        await tx.rolePermission.createMany({
+          data: [{ roleId: manager.id, permissionId }],
+          skipDuplicates: true,
+        });
+        added.push('allergens.review');
+      }
+    }
+    await tx.auditLog.create({
+      data: {
+        userId: ownerId,
+        action: 'roles.preset_applied',
+        entity: 'Restaurant',
+        entityId: restaurantId,
+        metadata: {
+          actor: 'system',
+          presetVersion: 5,
+          changes: added.length
+            ? { RESTAURANT_MANAGER: { added, removed: [] } }
+            : {},
         },
       },
     });

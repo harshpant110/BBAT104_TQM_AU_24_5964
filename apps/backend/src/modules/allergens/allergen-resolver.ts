@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type {
+  AllergenReviewOutcome,
+  AllergenReviewStatus,
   AllergenSourceDto,
   AllergenSummary,
   AllergenState,
@@ -17,6 +19,7 @@ export interface EvidenceReview {
   revisionId: string;
   fingerprint: string;
   coverageConfirmed: boolean;
+  outcome?: AllergenReviewOutcome;
   reviewedAt: string;
   nextReviewAt: string | null;
 }
@@ -49,6 +52,7 @@ export interface AllergenResolution {
   reasons: string[];
   review: EvidenceReview | null;
   reviewHeads: string[];
+  reviewStatus: AllergenReviewStatus;
 }
 
 // Object key order and database row order must not invalidate a review.
@@ -90,6 +94,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
     reasons: [`${key}: ${reason}`],
     review: null,
     reviewHeads: [],
+    reviewStatus: 'PENDING_REVIEW',
   });
   function visit(key: string, path: Set<string>): AllergenResolution {
     if (path.has(key)) return fallback(key, 'Composition cycle');
@@ -235,13 +240,19 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
               : 'UNKNOWN';
       return { ...a, state };
     });
+    const complete =
+      reasons.length === 0 &&
+      results.length > 0 &&
+      results.every((r) => r.state !== 'UNKNOWN');
+    const reviewStatus: AllergenReviewStatus = !review
+      ? 'PENDING_REVIEW'
+      : complete && review.outcome !== 'REVIEWED_VERIFICATION_REQUIRED'
+        ? 'REVIEWED'
+        : 'REVIEWED_VERIFICATION_REQUIRED';
     const result: AllergenResolution = {
       summary: {
         enabled: graph.enabled,
-        complete:
-          reasons.length === 0 &&
-          results.length > 0 &&
-          results.every((r) => r.state !== 'UNKNOWN'),
+        complete,
         results,
         legacyWarnings: [
           ...new Set([
@@ -268,6 +279,7 @@ export function createAllergenResolver(graph: AllergenGraph, now = new Date()) {
       reasons: [...new Set(reasons)],
       review,
       reviewHeads: currentReviews.map((r) => r.id),
+      reviewStatus,
     };
     // Cycles are path-dependent. Do not cache an incomplete cycle traversal.
     if (!reasons.some((r) => r.includes('Composition cycle')))
@@ -282,4 +294,37 @@ export function resolveAllergens(
   now = new Date(),
 ) {
   return createAllergenResolver(graph, now)(key);
+}
+
+/** Server-authoritative outcome recorded when a reviewer signs off the current version. */
+export function previewReviewOutcome(
+  graph: AllergenGraph,
+  key: string,
+  now = new Date(),
+  nextReviewAt: string | null = null,
+): AllergenReviewOutcome {
+  const node = graph.nodes[key];
+  if (!node || !graph.enabled) return 'REVIEWED_VERIFICATION_REQUIRED';
+  const current = createAllergenResolver(graph, now)(key);
+  if (current.heads.length !== 1) return 'REVIEWED_VERIFICATION_REQUIRED';
+  const candidate: EvidenceReview = {
+    id: '__candidate__',
+    parentIds: current.reviewHeads,
+    revisionId: current.heads[0],
+    fingerprint: current.fingerprint,
+    coverageConfirmed: true,
+    outcome: 'REVIEWED',
+    reviewedAt: now.toISOString(),
+    nextReviewAt,
+  };
+  const simulated: AllergenGraph = {
+    ...graph,
+    nodes: {
+      ...graph.nodes,
+      [key]: { ...node, reviews: [...node.reviews, candidate] },
+    },
+  };
+  return createAllergenResolver(simulated, now)(key).summary.complete
+    ? 'REVIEWED'
+    : 'REVIEWED_VERIFICATION_REQUIRED';
 }

@@ -49,6 +49,9 @@ export interface BranchSettings {
   taxMode: TaxMode;
   taxLabel: string | null;
   taxId: string | null;
+  gstRegistrationStatus?: "REGISTERED" | "UNREGISTERED" | null;
+  gstRegistrationType?: "REGULAR" | "COMPOSITION" | null;
+  collectsGst?: boolean;
   serviceChargePercent: string;
   serviceChargeFlat: string;
   ticketMode: "KDS" | "BILL_ONLY";
@@ -93,7 +96,7 @@ export type DisplayRestaurant = Pick<
 >;
 export type DisplayBranch = Pick<
   BranchSettings,
-  | "id" | "name" | "address" | "phone" | "gstNumber" | "country" | "taxRegime" | "taxMode" | "taxLabel" | "taxId" | "ticketMode" | "kdsFastFlow" | "customerOrderingPaused"
+  | "id" | "name" | "address" | "phone" | "gstNumber" | "country" | "taxRegime" | "taxMode" | "taxLabel" | "taxId" | "gstRegistrationStatus" | "gstRegistrationType" | "collectsGst" | "ticketMode" | "kdsFastFlow" | "customerOrderingPaused"
 >;
 
 export function useDisplaySettings(branchId: string | null) {

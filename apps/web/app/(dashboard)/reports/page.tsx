@@ -12,6 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useBranch } from "@/hooks/use-branch";
 import { api, ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
+import { toast } from "@/lib/toast";
 import { localDate, monthToDate } from "@/lib/report-dates";
 import { cn } from "@/lib/utils";
 import { SchedulesPanel } from "@/components/reports/schedules-panel";
@@ -206,13 +208,14 @@ export default function ReportsPage() {
             </Button>
             {canExport &&
               (["xlsx", "pdf", "csv"] as const).map((f) => (
-                <a
+                <button
                   key={f}
-                  href={`/api/v1/reports/${key}/export?${qs}&format=${f}`}
+                  type="button"
+                  onClick={() => void downloadWithSession(`/api/v1/reports/${key}/export?${qs}&format=${f}`, `${key}.${f}`).catch(() => toast.error(t("Could not download file")))}
                   className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-sm hover:bg-secondary"
                 >
                   <Download className="mr-2 h-4 w-4" /> {f === "xlsx" ? t("Excel") : f.toUpperCase()}
-                </a>
+                </button>
               ))}
           </div>
 

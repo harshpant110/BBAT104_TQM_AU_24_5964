@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { DocList, DocPage, DocSection } from "@/components/marketing/doc-page";
 
 export const metadata: Metadata = {
-  title: "Accessibility statement — OrderRestro",
+  title: "Accessibility",
   description: "OrderRestro's accessibility conformance target, testing methodology, and known gaps.",
 };
 

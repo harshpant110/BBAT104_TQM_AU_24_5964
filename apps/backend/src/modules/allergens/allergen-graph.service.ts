@@ -242,6 +242,10 @@ export class AllergenGraphService {
         .flatMap((r) =>
           r.reviews.map((v) => ({
             ...v,
+            outcome:
+              v.outcome === 'REVIEWED'
+                ? ('REVIEWED' as const)
+                : ('REVIEWED_VERIFICATION_REQUIRED' as const),
             reviewedAt: v.reviewedAt.toISOString(),
             nextReviewAt: v.nextReviewAt?.toISOString() ?? null,
           })),

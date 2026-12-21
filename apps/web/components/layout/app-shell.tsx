@@ -5,7 +5,9 @@ import { ChangePasswordDialog } from "@/components/layout/change-password-dialog
 import { useI18n } from "@/lib/i18n/context";
 import type { SessionUser } from "@nodedr-restaurant/types";
 import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { formatTabTitle } from "@/lib/tab-title";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { EntityDialogHost } from "@/components/layout/entity-dialog-host";
 import { NotificationBell } from "@/components/notifications/notification-bell";
@@ -82,6 +84,12 @@ export function AppShell({
   const toggle = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem("orderrestro.sidebar.collapsed", n ? "1" : "0"); } catch { /* storage blocked */ } return n; });
   const { branchId: shellBranch } = useBranch();
   const { data: shellDisplay } = useDisplaySettings(shellBranch);
+  const pathname = usePathname();
+
+  // Centralized tab title strictly from this tab's authenticated role and active route.
+  useEffect(() => {
+    document.title = formatTabTitle(pathname ?? "/", user?.roleName);
+  }, [pathname, user?.roleName]);
 
   return (
     <div className="flex h-dvh flex-col bg-background">

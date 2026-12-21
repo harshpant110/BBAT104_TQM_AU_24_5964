@@ -29,6 +29,7 @@ export class InventoryService {
   listIngredients(branchId: string) {
     return this.prisma.ingredient.findMany({
       where: { branchId },
+      include: { _count: { select: { recipeLines: true } } },
       orderBy: { name: 'asc' },
     });
   }
@@ -142,6 +143,86 @@ export class InventoryService {
   // costPerUnit on Ingredient is a weighted-average, kept current by
   // GoodsReceiptsService on every GRN — so recipe cost here is always a
   // live, accurate read, not a stale snapshot recomputed on a timer.
+
+  async listDishRecipes(branchId: string, includeCosts = false) {
+    const items = await this.prisma.menuItem.findMany({
+      where: { branchId, isActive: true },
+      orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        prepTimeMinutes: true,
+        inventoryTracking: true,
+        imageUrl: true,
+        category: { select: { id: true, name: true } },
+        recipeLines: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            quantity: true,
+            ingredientId: true,
+            ingredient: {
+              select: {
+                id: true,
+                name: true,
+                unit: true,
+                currentStock: true,
+                reorderLevel: true,
+                ...(includeCosts ? { costPerUnit: true } : {}),
+              },
+            },
+          },
+        },
+      },
+    });
+    return items.map((item) => {
+      const lines = item.recipeLines.map((ri) => {
+        const qty = Number(ri.quantity);
+        const stock = Number(ri.ingredient.currentStock);
+        const min = Number(ri.ingredient.reorderLevel);
+        const insufficient = stock < qty;
+        const low = !insufficient && min > 0 && stock <= min;
+        const costPerUnit =
+          includeCosts && 'costPerUnit' in ri.ingredient
+            ? Number(ri.ingredient.costPerUnit)
+            : undefined;
+        return {
+          id: ri.id,
+          ingredientId: ri.ingredientId,
+          ingredientName: ri.ingredient.name,
+          unit: ri.ingredient.unit,
+          quantity: qty,
+          currentStock: stock,
+          reorderLevel: min,
+          insufficient,
+          low,
+          ...(includeCosts
+            ? {
+                costPerUnit,
+                lineCost: round2(qty * (costPerUnit ?? 0)),
+              }
+            : {}),
+        };
+      });
+      return {
+        id: item.id,
+        name: item.name,
+        categoryName: item.category?.name ?? null,
+        prepTimeMins: item.prepTimeMinutes ?? null,
+        notes: item.description ?? null,
+        inventoryTracking: item.inventoryTracking,
+        imageUrl: item.imageUrl ?? null,
+        configured: lines.length > 0,
+        hasWarning: lines.some((l) => l.insufficient || l.low),
+        hasInsufficient: lines.some((l) => l.insufficient),
+        ...(includeCosts
+          ? { totalCost: round2(lines.reduce((s, l) => s + (l.lineCost ?? 0), 0)) }
+          : {}),
+        lines,
+      };
+    });
+  }
 
   async getRecipe(branchId: string, menuItemId: string) {
     await this.assertMenuItemInBranch(branchId, menuItemId);
@@ -325,6 +406,7 @@ export class InventoryService {
         expandedComponents?: { menuItemId: string; quantity: number }[] | null;
       }[];
     }[],
+    note = 'Order checkout',
   ): Promise<{ skipped: StockPlan['skipped'] }> {
     if (lines.length === 0) return { skipped: [] };
     const already = await tx.stockMovement.count({
@@ -344,7 +426,7 @@ export class InventoryService {
         quantity,
         {
           type: 'CONSUMPTION',
-          note: 'Order checkout',
+          note,
           userId,
           allowNegative: true,
           orderId,

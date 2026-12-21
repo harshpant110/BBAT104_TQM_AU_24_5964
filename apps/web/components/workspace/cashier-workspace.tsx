@@ -54,8 +54,6 @@ export function CashierWorkspace({ branchId, can, meId }: WorkspaceContext) {
 
       <TillSummaryCard branchId={branchId} />
 
-      {can("payments.collect") && <TillShiftPanel branchId={branchId} />}
-
       <div className="grid gap-5 lg:grid-cols-2">
         <BillRequestsPanel branchId={branchId} meId={meId} />
 
@@ -136,6 +134,8 @@ export function CashierWorkspace({ branchId, can, meId }: WorkspaceContext) {
         <ApprovalLimitsPanel canEdit={false} />
         <MyShiftPanel />
       </div>
+
+      {can("payments.collect") && <TillShiftPanel branchId={branchId} />}
 
       <PayDueDialog branchId={branchId} orderId={settling} open={!!settling} onOpenChange={(o) => !o && setSettling(null)} />
     </div>

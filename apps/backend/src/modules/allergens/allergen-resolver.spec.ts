@@ -1,4 +1,5 @@
 import {
+  previewReviewOutcome,
   resolveAllergens,
   type AllergenGraph,
   type AllergenNode,
@@ -217,5 +218,35 @@ describe('allergen composition', () => {
     expect(serialized).not.toContain('Supplier declaration');
     expect(serialized).not.toContain('review-0');
     expect(serialized).not.toContain('fingerprint');
+    expect(serialized).not.toContain('reviewStatus');
+    expect(serialized).not.toContain('outcome');
+  });
+  it('distinguishes PENDING_REVIEW, REVIEWED, and REVIEWED_VERIFICATION_REQUIRED outcomes', () => {
+    const incomplete = graph(node('dish', 'UNKNOWN'));
+    expect(resolveAllergens(incomplete, 'dish', NOW).reviewStatus).toBe(
+      'PENDING_REVIEW',
+    );
+    expect(previewReviewOutcome(incomplete, 'dish', NOW)).toBe(
+      'REVIEWED_VERIFICATION_REQUIRED',
+    );
+    review(incomplete, 'dish');
+    incomplete.nodes.dish.reviews[0].outcome = 'REVIEWED_VERIFICATION_REQUIRED';
+    expect(resolveAllergens(incomplete, 'dish', NOW).reviewStatus).toBe(
+      'REVIEWED_VERIFICATION_REQUIRED',
+    );
+    expect(resolveAllergens(incomplete, 'dish', NOW).summary.complete).toBe(
+      false,
+    );
+
+    const complete = graph(node('clean', 'DECLARED_ABSENT'));
+    expect(previewReviewOutcome(complete, 'clean', NOW)).toBe('REVIEWED');
+    review(complete, 'clean');
+    complete.nodes.clean.reviews[0].outcome = 'REVIEWED';
+    expect(resolveAllergens(complete, 'clean', NOW).reviewStatus).toBe(
+      'REVIEWED',
+    );
+    expect(resolveAllergens(complete, 'clean', NOW).summary.complete).toBe(
+      true,
+    );
   });
 });

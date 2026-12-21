@@ -101,3 +101,117 @@ describe('receipt HTML with VERI*FACTU', () => {
     ).not.toContain('QR tributario');
   });
 });
+
+describe('EXCLUSIVE GST HTML receipt', () => {
+  const gstBranch = {
+    name: 'Main Branch',
+    address: null,
+    phone: null,
+    gstNumber: '05ABCDE1234F1Z6',
+    taxRegime: 'INDIA_GST' as const,
+    taxMode: 'EXCLUSIVE' as const,
+    taxLabel: null,
+    taxId: '05ABCDE1234F1Z6',
+  };
+  const gstMeta = {
+    invoiceType: 'TAX_INVOICE' as const,
+    registrationStatus: 'REGISTERED' as const,
+    supplierGstin: '05ABCDE1234F1Z6',
+    supplierStateCode: '05',
+    placeOfSupplyStateCode: '05',
+    supplyType: 'INTRA_STATE' as const,
+    customerGstin: null,
+    customerGstName: null,
+    legalName: 'The Saffron Table',
+    tradeName: null,
+  };
+
+  it('shows pre-tax subtotal, separate CGST/SGST and total without "included"', () => {
+    const html = buildReceiptHtml({
+      restaurantName: 'The Saffron Table',
+      currency: 'INR',
+      locale: 'en-IN',
+      branch: gstBranch,
+      order: {
+        orderNumber: 'GST-1',
+        type: 'TAKEAWAY',
+        createdAt: new Date('2026-12-21T10:00:00Z'),
+        table: null,
+        customer: null,
+        subtotal: 724.5,
+        discountAmount: 0,
+        taxAmount: 34.5,
+        tipAmount: 0,
+        loyaltyPointsRedeemed: 0,
+        loyaltyDiscountAmount: 0,
+        totalAmount: 724.5,
+        gst: gstMeta,
+        items: [
+          {
+            nameSnapshot: 'Paneer Butter Masala',
+            quantity: 1,
+            unitPriceSnapshot: 724.5,
+            lineTotal: 724.5,
+            taxRateSnapshot: 5,
+            hsnSacSnapshot: '996331',
+            gstTreatmentSnapshot: 'TAXABLE',
+            modifiers: [],
+          },
+        ],
+        payments: [{ method: 'CASH', amount: 724.5 }],
+      },
+    });
+    expect(html).toContain('690.00');
+    expect(html).toContain('CGST @ 2.5%');
+    expect(html).toContain('SGST @ 2.5%');
+    expect(html).toContain('17.25');
+    expect(html).toContain('724.50');
+    expect(html).not.toContain('incl.');
+    expect(html).not.toContain('included');
+  });
+
+  it('applies discount before GST and prints pre-tax discount that reconciles to grand total', () => {
+    const html = buildReceiptHtml({
+      restaurantName: 'The Saffron Table',
+      currency: 'INR',
+      locale: 'en-IN',
+      branch: gstBranch,
+      order: {
+        orderNumber: 'GST-2',
+        type: 'DINE_IN',
+        createdAt: new Date('2026-12-21T10:00:00Z'),
+        table: { label: 'T1' },
+        customer: null,
+        subtotal: 724.5,
+        discountAmount: 72.45,
+        discountPercent: 10,
+        taxAmount: 31.05,
+        tipAmount: 0,
+        loyaltyPointsRedeemed: 0,
+        loyaltyDiscountAmount: 0,
+        totalAmount: 652.05,
+        gst: gstMeta,
+        items: [
+          {
+            nameSnapshot: 'Paneer Butter Masala',
+            quantity: 1,
+            unitPriceSnapshot: 724.5,
+            lineTotal: 724.5,
+            taxRateSnapshot: 5,
+            hsnSacSnapshot: '996331',
+            gstTreatmentSnapshot: 'TAXABLE',
+            modifiers: [],
+          },
+        ],
+        payments: [{ method: 'UPI', amount: 652.05 }],
+      },
+    });
+    expect(html).toContain('690.00');
+    expect(html).toContain('69.00');
+    expect(html).toContain('621.00');
+    expect(html).toContain('31.05');
+    expect(html).toContain('652.05');
+    expect(html).not.toContain('72.45');
+    expect(html).not.toContain('incl.');
+  });
+});

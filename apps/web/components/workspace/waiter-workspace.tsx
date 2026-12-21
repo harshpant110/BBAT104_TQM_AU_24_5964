@@ -44,6 +44,7 @@ export function WaiterWorkspace({ branchId, can }: WorkspaceContext) {
   const resolve = useResolveTableRequest(branchId);
   const requestBill = useRequestBill(branchId);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmBillOrderId, setConfirmBillOrderId] = useState<string | null>(null);
 
   const mine = (open.data ?? []).filter((o) => o.status === "OPEN");
   const byOrder = new Map<string, KitchenProgressTicket[]>();
@@ -57,12 +58,17 @@ export function WaiterWorkspace({ branchId, can }: WorkspaceContext) {
   const askForBill = (orderId: string, orderNumber: string) => {
     setNotice(null);
     requestBill.mutate(orderId, {
-      onSuccess: () => setNotice({ ok: true, text: t("Bill #{orderNumber} sent to the cashier.", { orderNumber }) }),
-      onError: (e) =>
+      onSuccess: () => {
+        setConfirmBillOrderId(null);
+        setNotice({ ok: true, text: t("Bill #{orderNumber} sent to the cashier.", { orderNumber }) });
+      },
+      onError: (e) => {
+        setConfirmBillOrderId(null);
         setNotice({
           ok: false,
-          text: e instanceof ApiError && e.status === 400 ? e.message : t("Could not send bill #{orderNumber}. Try again.", { orderNumber }),
-        }),
+          text: e instanceof ApiError && e.status < 500 ? e.message : t("Could not send bill #{orderNumber}. Try again.", { orderNumber }),
+        });
+      },
     });
   };
 
@@ -181,15 +187,29 @@ export function WaiterWorkspace({ branchId, can }: WorkspaceContext) {
                       {t("Add items")}
                     </Button>
                   )}
-                  {o.billRequestedAt ? (
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-success" aria-hidden />
-                      {t("With the cashier since {when}", { when: ago(o.billRequestedAt) })}
+                  {o.billTakenAt ? (
+                    <span className="flex items-center gap-1 text-xs font-medium text-success">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                      {t("Being processed")}
+                    </span>
+                  ) : o.billRequestedAt ? (
+                    <span className="flex items-center gap-1 text-xs text-warning">
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                      {t("Sent to Cashier")} · {ago(o.billRequestedAt)}
+                    </span>
+                  ) : confirmBillOrderId === o.id ? (
+                    <span className="flex items-center gap-1.5">
+                      <Button size="sm" disabled={requestBill.isPending} onClick={() => askForBill(o.id, o.orderNumber)}>
+                        {t("Confirm & send")}
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={requestBill.isPending} onClick={() => setConfirmBillOrderId(null)}>
+                        {t("Cancel")}
+                      </Button>
                     </span>
                   ) : (
-                    <Button size="sm" disabled={requestBill.isPending} onClick={() => askForBill(o.id, o.orderNumber)}>
+                    <Button size="sm" disabled={requestBill.isPending} onClick={() => setConfirmBillOrderId(o.id)}>
                       <Send className="h-3.5 w-3.5" aria-hidden />
-                      {t("Ask cashier for the bill")}
+                      {t("Send Bill to Cashier")}
                     </Button>
                   )}
                 </span>

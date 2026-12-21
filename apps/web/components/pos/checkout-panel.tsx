@@ -118,6 +118,7 @@ export function CheckoutPanel({
     try { localStorage.setItem("pos:lastPaymentMethod", m); } catch { /* storage blocked */ }
   };
   // Print-first in simple/counter mode: the bill copy is the primary action.
+  const [moreOpen, setMoreOpen] = useState(false);
   const [adjustmentsOpen, setAdjustmentsOpen] = useState(false);
   const [amountText, setAmountText] = useState("");
   // The cashier enters either a percentage or a fixed cash amount; the server
@@ -418,16 +419,23 @@ export function CheckoutPanel({
 
   if (completed) {
     const { settlement } = completed;
+    const cashPayment = completed.payments?.find((p) => p.method === "CASH" && p.tendered != null);
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
         <StatusNote note={note} onClear={clearNote} className="w-full text-left" />
         <CheckCircle2 className="h-10 w-10 text-success" />
         <p className="text-lg font-semibold text-foreground">{t("Order #{orderNumber} paid", { orderNumber: order.orderNumber })}</p>
+        <p className="text-xs font-medium uppercase tracking-wide text-success">{t("Payment status: PAID")}</p>
         <p className="text-2xl font-semibold tabular-nums text-foreground">
           {fmt.currency(completed.totalAmount)}
         </p>
+        {cashPayment?.tendered && Number(cashPayment.tendered) > 0 && (
+          <p className="text-sm tabular-nums text-muted-foreground">
+            {t("Cash received: {amount}", { amount: fmt.currency(cashPayment.tendered) })}
+          </p>
+        )}
         {settlement.changeDue > 0 && (
-          <p className="rounded-lg bg-success/10 px-4 py-2 text-lg font-semibold tabular-nums text-success">{t("Change due {formatCurrency}", { formatCurrency: fmt.currency(settlement.changeDue) })}</p>
+          <p className="rounded-lg bg-success/10 px-4 py-2 text-lg font-semibold tabular-nums text-success">{t("Change returned {formatCurrency}", { formatCurrency: fmt.currency(settlement.changeDue) })}</p>
         )}
         {Number(completed.loyaltyDiscountAmount) > 0 && (
           <p className="text-xs text-muted-foreground">{t("{loyaltyPointsRedeemed} points redeemed", { loyaltyPointsRedeemed: completed.loyaltyPointsRedeemed })}</p>
@@ -496,8 +504,21 @@ export function CheckoutPanel({
   const paidSoFar = live?.payments ?? [];
   const partialLabel = t("Record partial payment · {currency}", { currency: fmt.currency(plan.applied) });
 
+  const showMore =
+    moreOpen ||
+    needsApproval ||
+    !!discountRequest ||
+    adjustmentsOpen ||
+    Number(discountValue) > 0 ||
+    Number(tipAmount) > 0 ||
+    Number(pointsToRedeem) > 0 ||
+    !!appliedCoupon ||
+    giftCardBalance !== null ||
+    split > 1;
+  const maxDirectDiscount = Number(settings?.restaurant.maxManualDiscountPercent ?? 5);
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5 overflow-x-hidden overflow-y-auto">
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-x-hidden overflow-y-auto">
       <StatusNote note={note} onClear={clearNote} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap justify-end gap-2">
@@ -592,6 +613,138 @@ export function CheckoutPanel({
         </div>
       )}
 
+      {/* Primary payment view: total, paid so far, balance due, method, amount received, change returned. */}
+      {billQuery.isError && !bill ? (
+        <QueryError
+          error={billQuery.error}
+          what={t("the bill")}
+          onRetry={() => void billQuery.refetch()}
+          retrying={billQuery.isFetching}
+        />
+      ) : !canCollect ? (
+        <p className="rounded-lg border border-border bg-secondary px-3 py-2 text-sm text-muted-foreground" role="note">
+          {t("A cashier takes payment for this bill. You can print the bill for the guest.")}
+        </p>
+      ) : (
+        <>
+          {remainingDue > 0 && (
+            <div className="flex flex-col gap-2">
+              <Label>{t("Payment method")}</Label>
+              <PaymentMethodButtons methods={methods} value={method} onChange={setMethod} labelOverrides={{ UPI: qrLabel }} />
+            </div>
+          )}
+
+          {remainingDue > 0 && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="amount">{method === "CASH" ? t("Amount received (cash)") : t("Amount received")}</Label>
+              <Input
+                id="amount"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                className="h-12 text-lg tabular-nums"
+                value={amountText}
+                placeholder={String(remainingDue)}
+                onChange={(e) => setAmountText(e.target.value)}
+              />
+              {!plan.valid && amountText.trim() !== "" && (
+                <p className="text-xs text-destructive" role="alert">
+                  {t("Enter a valid payment amount greater than 0.")}
+                </p>
+              )}
+              {method === "CASH" && plan.valid && plan.change > 0 && (
+                <p className="rounded-lg bg-success/10 px-3 py-2 text-base font-semibold tabular-nums text-success" role="status">
+                  {t("Change returned {formatCurrency}", { formatCurrency: fmt.currency(plan.change) })}
+                </p>
+              )}
+              {plan.valid && plan.partial && (
+                <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning" role="status">
+                  {t("Part payment — {formatCurrency} will stay due and the bill remains unpaid.", { formatCurrency: fmt.currency(plan.balanceAfter) })}
+                </p>
+              )}
+              {method !== "CASH" && plan.clamped && (
+                <p className="text-xs text-muted-foreground" role="status">
+                  {t("{method} can only pay the balance ({formatCurrency}); only that will be charged.", { method: fmt.code(method), formatCurrency: fmt.currency(remainingDue) })}
+                </p>
+              )}
+            </div>
+          )}
+
+          {method === "UPI" && remainingDue > 0 && (
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-white p-4">
+              {upiUri ? (
+                <>
+                  <QRCodeSVG value={upiUri} size={176} level="M" marginSize={1} />
+                  <p className="text-xs font-medium text-[#17251d]">{t("Scan with any {scheme} app · {formatCurrency} pre-filled", { scheme: qrLabel, formatCurrency: fmt.currency(upiAmount) })}</p>
+                  <p className="text-[11px] text-neutral-500">{t("Also shown on the customer display")}</p>
+                </>
+              ) : (
+                <p className="text-center text-xs text-neutral-600">
+                  {t("No {scheme} payee set yet.", { scheme: qrLabel })} <Link href="/settings" className="font-medium underline">{t("Add it in Settings → Restaurant")}</Link> {t("to show a payment QR here.")}
+                </p>
+              )}
+            </div>
+          )}
+
+          {needsApproval && !approvedRequest && (
+            <ApprovalFields permission="discounts.unlimited" value={approval} onChange={setApproval} idPrefix="discount-approval" />
+          )}
+          {!locked && <RequestStatusNote request={discountRequest} />}
+          {needsApproval && !locked && discountRequest?.status !== "PENDING" && !approvedRequest && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              disabled={askManager.isPending}
+              onClick={() => {
+                if (!discountReason.trim()) {
+                  toast.error(t("Give a reason for the discount first."));
+                  return;
+                }
+                askManager.mutate(
+                  {
+                    kind: "DISCOUNT",
+                    orderId: order.id,
+                    reason: discountReason.trim(),
+                    discountPercent: "discountPercent" in settled ? settled.discountPercent : undefined,
+                    discountFlat: "discountFlat" in settled ? settled.discountFlat : undefined,
+                    itemDiscounts: settled.itemDiscounts,
+                  },
+                  {
+                    onSuccess: () => toast.success(t("Sent to a manager. You can take payment once it is approved.")),
+                    onError: (err) => toast.error(requestErrorText(t, err)),
+                  },
+                );
+              }}
+            >
+              {t("Send to a manager instead")}
+            </Button>
+          )}
+        </>
+      )}
+
+      {/* Optional controls stay collapsed by default so ordinary payment collection is fast and clear. */}
+      <button
+        type="button"
+        aria-expanded={showMore}
+        onClick={() => {
+          setMoreOpen((v) => !v);
+          setAdjustmentsOpen((v) => !v);
+        }}
+        className="flex min-h-10 w-full items-center justify-between rounded-lg border border-border px-3 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+      >
+        <span>
+          {t("More options (customer, discount, split)")}
+          {(customer || Number(discountValue) > 0 || Number(tipAmount) > 0 || Number(pointsToRedeem) > 0 || appliedCoupon || giftCardBalance !== null || split > 1) && (
+            <span className="ml-2 text-xs font-normal text-primary">{t("in use")}</span>
+          )}
+        </span>
+        <span aria-hidden>{showMore ? "▾" : "▸"}</span>
+      </button>
+
+      {showMore && (
+      <div className="flex flex-col gap-4 rounded-xl border border-border/80 bg-secondary/20 p-3">
       {(!customerLocked || customer) && (
         <CustomerPicker branchId={branchId} customer={customer} onSelect={setCustomer} locked={customerLocked} />
       )}
@@ -634,65 +787,13 @@ export function CheckoutPanel({
               >
                 {t("Assign")}
               </Button>
-              {live?.deliveryStatus === "ASSIGNED" && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11"
-                  disabled={deliveryActions.setStatus.isPending}
-                  onClick={() =>
-                    deliveryActions.setStatus.mutate(
-                      { orderId: order.id, status: "PICKED_UP" },
-                      { onError: (err) => toast.error(err instanceof Error ? err.message : t("Could not update delivery")) },
-                    )
-                  }
-                >
-                  {t("Picked up")}
-                </Button>
-              )}
-              {live?.deliveryStatus === "PICKED_UP" && (
-                <Button
-                  type="button"
-                  className="h-11"
-                  disabled={deliveryActions.setStatus.isPending}
-                  onClick={() =>
-                    deliveryActions.setStatus.mutate(
-                      { orderId: order.id, status: "DELIVERED" },
-                      { onError: (err) => toast.error(err instanceof Error ? err.message : t("Could not update delivery")) },
-                    )
-                  }
-                >
-                  {t("Delivered")}
-                </Button>
-              )}
             </div>
           )}
         </div>
       )}
 
-      {/* Express checkout: discount/tip/loyalty/coupon/gift-card live behind
-          one expander so the common cash sale is Print → Complete payment.
-          Any already-entered adjustment keeps the section open.
-          Adjustments only apply when payment is taken, so staff without
-          payments.collect (waiters) do not see them. */}
       {canCollect && (
-      <button
-        type="button"
-        aria-expanded={adjustmentsOpen || !simpleMode}
-        onClick={() => setAdjustmentsOpen((v) => !v)}
-        className="flex min-h-11 w-full items-center justify-between rounded-lg border border-border px-3 text-sm font-medium text-foreground hover:bg-secondary"
-      >
-        <span>
-          {t("Adjustments")}
-          {(Number(discountValue) > 0 || Number(tipAmount) > 0 || Number(pointsToRedeem) > 0 || appliedCoupon || giftCardBalance !== null) && (
-            <span className="ml-2 text-xs font-normal text-muted-foreground">{t("in use")}</span>
-          )}
-        </span>
-        <span aria-hidden>{adjustmentsOpen || !simpleMode ? "▾" : "▸"}</span>
-      </button>
-      )}
-      {canCollect && (adjustmentsOpen || !simpleMode) && (
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-4">
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -724,11 +825,16 @@ export function CheckoutPanel({
             min="0"
             max={discountMode === "PERCENT" ? 100 : undefined}
             inputMode="decimal"
-            className="h-11"
+            className="h-10"
             value={discountValue}
             disabled={locked || !canDiscount}
             onChange={(e) => setDiscountValue(e.target.value)}
           />
+          {canDiscount && !locked && (
+            <p className="text-[11px] text-muted-foreground">
+              {t("Direct limit: {limit}%. Above requires Manager approval.", { limit: maxDirectDiscount })}
+            </p>
+          )}
           {canDiscount && !locked && (
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Discount presets")}>
               {(discountMode === "PERCENT" ? [5, 10, 15, 20] : [10, 20, 50, 100]).map((v) => (
@@ -757,6 +863,18 @@ export function CheckoutPanel({
             />
           )}
         </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="tip">{t("Tip")}</Label>
+          <Input
+            id="tip"
+            type="number"
+            min="0"
+            className="h-10"
+            value={tipAmount}
+            disabled={locked}
+            onChange={(e) => setTipAmount(e.target.value)}
+          />
+        </div>
         {canDiscount && !locked && (live?.items.length ?? 0) > 0 && (
           <details className="col-span-2 rounded-lg border border-border px-3 py-2" open={!!adjustments.itemDiscounts}>
             <summary className="cursor-pointer text-sm font-medium text-foreground">{t("Discount on an item")}</summary>
@@ -782,18 +900,6 @@ export function CheckoutPanel({
             </ul>
           </details>
         )}
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="tip">{t("Tip")}</Label>
-          <Input
-            id="tip"
-            type="number"
-            min="0"
-            className="h-11"
-            value={tipAmount}
-            disabled={locked}
-            onChange={(e) => setTipAmount(e.target.value)}
-          />
-        </div>
       </div>
 
       {customer && customer.loyaltyPoints > 0 && !locked && (
@@ -815,7 +921,7 @@ export function CheckoutPanel({
             type="number"
             min="0"
             max={Math.min(customer.loyaltyPoints, maxRedeemablePoints)}
-            className="h-11"
+            className="h-10"
             value={pointsToRedeem}
             onChange={(e) => setPointsToRedeem(e.target.value)}
           />
@@ -828,18 +934,12 @@ export function CheckoutPanel({
           <div className="flex gap-2">
             <Input
               id="coupon"
-              className="h-11"
+              className="h-10"
               value={couponInput}
               onChange={(e) => setCouponInput(e.target.value)}
               placeholder={t("e.g. SAVE10")}
             />
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              disabled={!couponInput.trim() && !appliedCoupon}
-              onClick={applyCoupon}
-            >
+            <Button type="button" variant="outline" className="h-10" disabled={!couponInput.trim() && !appliedCoupon} onClick={applyCoupon}>
               {t("Apply")}
             </Button>
           </div>
@@ -852,7 +952,7 @@ export function CheckoutPanel({
           <div className="flex gap-2">
             <Input
               id="gift-card"
-              className="h-11"
+              className="h-10"
               value={giftCardCode}
               onChange={(e) => {
                 setGiftCardCode(e.target.value);
@@ -860,13 +960,7 @@ export function CheckoutPanel({
               }}
               placeholder={t("e.g. 8A7B629E8EEA")}
             />
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              disabled={!giftCardCode || checkingGiftCard}
-              onClick={checkGiftCard}
-            >
+            <Button type="button" variant="outline" className="h-10" disabled={!giftCardCode || checkingGiftCard} onClick={checkGiftCard}>
               {checkingGiftCard ? t("Checking…") : t("Check")}
             </Button>
           </div>
@@ -875,130 +969,33 @@ export function CheckoutPanel({
           )}
         </div>
       )}
+
+      <GstBuyerDetails order={order as OrderGstFields} branchId={branchId} />
+
+      {remainingDue > 0 && <OnlinePayment orderId={order.id} branchId={branchId} />}
+
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+        <Label htmlFor="split" className="text-xs text-muted-foreground">
+          {t("Split between")}
+        </Label>
+        <div className="flex items-center gap-2">
+          <Input
+            id="split"
+            type="number"
+            min="1"
+            value={splitCount}
+            onChange={(e) => setSplitCount(e.target.value)}
+            className="h-8 w-16 text-center"
+          />
+          <span className="text-xs text-muted-foreground">{t("guests")}</span>
+        </div>
+      </div>
+      {split > 1 && bill && (
+        <p className="-mt-2 text-center text-xs text-muted-foreground">{t("{formatCurrency} each — enter each guest's share as a part payment, or collect separately and complete payment once for the whole table.", { formatCurrency: fmt.currency(round2(balance / split)) })}</p>
+      )}
       </div>
       )}
-
-      {billQuery.isError && !bill ? (
-        <QueryError
-          error={billQuery.error}
-          what={t("the bill")}
-          onRetry={() => void billQuery.refetch()}
-          retrying={billQuery.isFetching}
-        />
-      ) : !canCollect ? (
-        <p className="rounded-lg border border-border bg-secondary px-3 py-2 text-sm text-muted-foreground" role="note">
-          {t("A cashier takes payment for this bill. You can print the bill for the guest.")}
-        </p>
-      ) : (
-        <>
-          {remainingDue > 0 && (
-            <div className="flex flex-col gap-2">
-              <Label>{t("Payment method")}</Label>
-              <PaymentMethodButtons methods={methods} value={method} onChange={setMethod} labelOverrides={{ UPI: qrLabel }} />
-            </div>
-          )}
-
-          {remainingDue > 0 && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="amount">{method === "CASH" ? t("Cash received") : t("Amount to pay now")}</Label>
-              <Input
-                id="amount"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="0.01"
-                className="h-12 text-lg tabular-nums"
-                value={amountText}
-                placeholder={String(remainingDue)}
-                onChange={(e) => setAmountText(e.target.value)}
-              />
-              {plan.valid && plan.change > 0 && (
-                <p className="rounded-lg bg-success/10 px-3 py-2 text-base font-semibold tabular-nums text-success" role="status">{t("Change due {formatCurrency}", { formatCurrency: fmt.currency(plan.change) })}</p>
-              )}
-              {plan.valid && plan.partial && (
-                <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning" role="status">{t("Part payment — {formatCurrency} will stay due and the table stays open.", { formatCurrency: fmt.currency(plan.balanceAfter) })}</p>
-              )}
-              {plan.clamped && (
-                <p className="text-xs text-muted-foreground" role="status">{t("{method} can only pay the balance ({formatCurrency}); only that will be charged.", { method: fmt.code(method), formatCurrency: fmt.currency(remainingDue) })}</p>
-              )}
-            </div>
-          )}
-
-          {method === "UPI" && remainingDue > 0 && (
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-white p-4">
-              {upiUri ? (
-                <>
-                  <QRCodeSVG value={upiUri} size={176} level="M" marginSize={1} />
-                  <p className="text-xs font-medium text-[#17251d]">{t("Scan with any {scheme} app · {formatCurrency} pre-filled", { scheme: qrLabel, formatCurrency: fmt.currency(upiAmount) })}</p>
-                  <p className="text-[11px] text-neutral-500">{t("Also shown on the customer display")}</p>
-                </>
-              ) : (
-                <p className="text-center text-xs text-neutral-600">
-                  {t("No {scheme} payee set yet.", { scheme: qrLabel })} <Link href="/settings" className="font-medium underline">{t("Add it in Settings → Restaurant")}</Link> {t("to show a payment QR here.")}
-                </p>
-              )}
-            </div>
-          )}
-
-          <GstBuyerDetails order={order as OrderGstFields} branchId={branchId} />
-
-          {remainingDue > 0 && <OnlinePayment orderId={order.id} branchId={branchId} />}
-
-          {needsApproval && !approvedRequest && (
-            <ApprovalFields permission="discounts.unlimited" value={approval} onChange={setApproval} idPrefix="discount-approval" />
-          )}
-          {!locked && <RequestStatusNote request={discountRequest} />}
-          {needsApproval && !locked && discountRequest?.status !== "PENDING" && !approvedRequest && (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              disabled={askManager.isPending}
-              onClick={() => {
-                if (!discountReason.trim()) {
-                  toast.error(t("Give a reason for the discount first."));
-                  return;
-                }
-                askManager.mutate(
-                  {
-                    kind: "DISCOUNT",
-                    orderId: order.id,
-                    reason: discountReason.trim(),
-                    discountPercent: "discountPercent" in settled ? settled.discountPercent : undefined,
-                    discountFlat: "discountFlat" in settled ? settled.discountFlat : undefined,
-                    itemDiscounts: settled.itemDiscounts,
-                  },
-                  {
-                    onSuccess: () => toast.success(t("Sent to a manager. You can take payment once it is approved.")),
-                    onError: (err) => toast.error(requestErrorText(t, err)),
-                  },
-                );
-              }}
-            >
-              {t("Send to a manager instead")}
-            </Button>
-          )}
-
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
-            <Label htmlFor="split" className="text-xs text-muted-foreground">
-              {t("Split between")}
-            </Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="split"
-                type="number"
-                min="1"
-                value={splitCount}
-                onChange={(e) => setSplitCount(e.target.value)}
-                className="h-8 w-16 text-center"
-              />
-              <span className="text-xs text-muted-foreground">{t("guests")}</span>
-            </div>
-          </div>
-          {split > 1 && bill && (
-            <p className="-mt-2 text-center text-xs text-muted-foreground">{t("{formatCurrency} each — enter each guest's share as a part payment, or collect separately and complete payment once for the whole table.", { formatCurrency: fmt.currency(round2(balance / split)) })}</p>
-          )}
-        </>
+      </div>
       )}
 
       {/* Pinned footer: bill summary, print actions and the pay button stay
@@ -1008,7 +1005,12 @@ export function CheckoutPanel({
           Complete payment primary. */}
       <div className="sticky bottom-0 z-10 -mx-1 bg-card px-1 pb-1 pt-2 max-lg:border-t max-lg:border-border max-lg:shadow-[0_-8px_12px_-10px_rgba(0,0,0,0.25)]">
         <div className="flex flex-col gap-3 border-t border-border pt-4">
-        <BillSummary bill={bill} giftCardApplied={giftCardApplied} pending={repricing || billQuery.isFetching} />
+        <BillSummary
+          bill={bill}
+          giftCardApplied={giftCardApplied}
+          pending={repricing || billQuery.isFetching}
+          taxMode={bill?.taxMode ?? settings?.branch.taxMode ?? "INCLUSIVE"}
+        />
 
         <div className="grid grid-cols-2 gap-2">
           <Button
@@ -1036,19 +1038,6 @@ export function CheckoutPanel({
         </div>
 
         </div>
-        {simpleMode && (
-          <Button
-            type="button"
-            variant="secondary"
-            className="mb-2 h-12 w-full text-base"
-            disabled={!bill}
-            onClick={printBill}
-            title={t("Prints the bill for the guest. Nothing is charged and the table stays open.")}
-          >
-            <Printer className="h-4 w-4" />
-            {phone ? t("Print bill / Save PDF") : t("Print bill")}
-          </Button>
-        )}
         {canCollect && (
         <Button
           className="h-12 w-full text-base"
@@ -1086,10 +1075,12 @@ function BillSummary({
   bill,
   giftCardApplied,
   pending,
+  taxMode,
 }: {
   bill: BillPreview | undefined;
   giftCardApplied: number;
   pending: boolean;
+  taxMode: "INCLUSIVE" | "EXCLUSIVE";
 }) {
   const fmt = useStaffFormat();
   const { t } = useI18n();
@@ -1103,18 +1094,56 @@ function BillSummary({
       : bill.discountType === "FIXED"
         ? t("flat discount")
         : null;
+  const isExclusive = taxMode === "EXCLUSIVE";
+  const displaySubtotal = isExclusive
+    ? (bill.preTaxSubtotal ?? round2(bill.subtotal - bill.taxAmount))
+    : bill.subtotal;
+  const displayDiscount = isExclusive
+    ? (bill.preTaxDiscountAmount ??
+        (bill.taxAmount > 0 && bill.taxableAmount != null
+          ? Math.max(0, round2(displaySubtotal - bill.taxableAmount))
+          : bill.discountAmount))
+    : bill.discountAmount;
+  const hasSplitGst = (bill.cgstAmount ?? 0) > 0 || (bill.sgstAmount ?? 0) > 0;
+  const hasIgst = bill.supplyType === "INTER_STATE" && (bill.igstAmount ?? 0) > 0;
   return (
     <div className={pending ? "opacity-70" : undefined} aria-busy={pending}>
       <dl className="flex flex-col gap-1 text-sm">
-        <Row label={t("Subtotal")} value={fmt.currency(bill.subtotal)} />
+        <Row label={t("Subtotal")} value={fmt.currency(displaySubtotal)} />
         {bill.discountAmount > 0 && (
           <Row
             label={t("Discount{value}", { value: source ? ` (${source})` : "" })}
-            value={`− ${discountSummary(bill.discountPercent, bill.discountAmount, fmt.currency, (value) => fmt.percent(value, Number.isInteger(value) ? 0 : 2))}`}
+            value={`− ${discountSummary(bill.discountPercent, displayDiscount, fmt.currency, (value) => fmt.percent(value, Number.isInteger(value) ? 0 : 2))}`}
             accent
           />
         )}
-        <Row label={t("Tax (included)")} value={fmt.currency(bill.taxAmount)} muted />
+        {isExclusive ? (
+          bill.taxAmount > 0 ? (
+            <>
+              {bill.discountAmount > 0 && bill.taxableAmount != null && (
+                <Row label={t("Taxable amount")} value={fmt.currency(bill.taxableAmount)} muted />
+              )}
+              {hasIgst ? (
+                <Row label={t("IGST")} value={fmt.currency(bill.igstAmount ?? 0)} muted />
+              ) : hasSplitGst ? (
+                <>
+                  <Row label={t("CGST")} value={fmt.currency(bill.cgstAmount ?? 0)} muted />
+                  <Row label={t("SGST")} value={fmt.currency(bill.sgstAmount ?? 0)} muted />
+                </>
+              ) : (
+                <Row label={t("GST")} value={fmt.currency(bill.taxAmount)} muted />
+              )}
+            </>
+          ) : (
+            <Row label={t("GST (not charged)")} value={fmt.currency(0)} muted />
+          )
+        ) : (
+          <Row
+            label={bill.taxAmount > 0 ? t("GST (included)") : t("GST (not charged)")}
+            value={fmt.currency(bill.taxAmount)}
+            muted
+          />
+        )}
         {bill.loyaltyDiscountAmount > 0 && (
           <Row
             label={t("Loyalty ({loyaltyPointsRedeemed} pts)", { loyaltyPointsRedeemed: bill.loyaltyPointsRedeemed })}
