@@ -32,6 +32,21 @@ export class ReservationsController {
     private readonly branchAccess: BranchAccessService,
   ) {}
 
+  @Auth()
+  @Get('calendar')
+  async calendar(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Query('month') month?: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.reservationsService.calendar(
+      branchId,
+      month,
+      user.permissions,
+    );
+  }
+
   @Auth('reservations.manage')
   @Get()
   async list(

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   CalendarClock,
+  CalendarDays,
   Clock,
   Bike,
   Truck,
@@ -50,6 +51,11 @@ export const NAV_ITEMS: NavItem[] = [
     icon: CalendarClock,
     permission: "reservations.manage",
   },
+  {
+    labelKey: "Reservation calendar",
+    href: "/reservations/calendar",
+    icon: CalendarDays,
+  },
   { labelKey: "Allergen management", href: "/allergens", icon: ShieldCheck, permission: "allergens.view" },
   { labelKey: "nav.menu", href: "/menu", icon: UtensilsCrossed, permission: "menu.view" },
   { labelKey: "nav.kds", href: "/kds", icon: ChefHat, permission: "kds.manage" },
@@ -85,7 +91,7 @@ export interface NavGroup {
 
 /** Sidebar sections. Dashboard stays on top by itself; each group opens and closes from its heading. */
 export const NAV_GROUPS: NavGroup[] = [
-  { id: "sales", labelKey: "nav.group.sales", icon: ShoppingCart, hrefs: ["/pos", "/orders", "/tables", "/reservations"] },
+  { id: "sales", labelKey: "nav.group.sales", icon: ShoppingCart, hrefs: ["/pos", "/orders", "/tables", "/reservations", "/reservations/calendar"] },
   { id: "kitchen", labelKey: "nav.group.kitchen", icon: ChefHat, hrefs: ["/menu", "/recipes", "/kds", "/inventory"] },
   { id: "food-safety", labelKey: "Food safety", icon: ShieldCheck, hrefs: ["/allergens"] },
   { id: "people", labelKey: "nav.group.people", icon: UsersRound, hrefs: ["/customers", "/delivery", "/my-deliveries"] },

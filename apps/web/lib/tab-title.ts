@@ -88,6 +88,7 @@ const ROUTE_TITLES: ReadonlyArray<readonly [string, string]> = [
   ["/t", "Table Menu"],
 
   // Primary staff routes
+  ["/reservations/calendar", "Reservation Calendar"],
   ["/my-deliveries", "My Deliveries"],
   ["/reservations", "Reservations"],
   ["/accounting", "Accounting"],

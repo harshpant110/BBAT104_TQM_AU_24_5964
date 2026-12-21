@@ -127,3 +127,55 @@ export function useUpdateReservationStatus(branchId: string | null) {
     },
   });
 }
+
+export type ReservationCalendarAccess = "full" | "operational" | "summary";
+
+export interface ReservationCalendarDay {
+  date: string;
+  count: number;
+  activeCount: number;
+  guests: number;
+}
+
+export interface ReservationCalendarItem {
+  id: string;
+  customerName: string;
+  guestCount: number;
+  reservedAt: string;
+  localDate: string;
+  durationMinutes: number;
+  status: ReservationStatusDto;
+  channel: "STAFF" | "ONLINE";
+  tableId: string | null;
+  table: { id: string; number: string; name: string | null } | null;
+  specialRequests: string | null;
+  phone?: string | null;
+  email?: string | null;
+  deposit?: string | null;
+  depositStatus?: DepositStatus;
+  depositAppliedOrderId?: string | null;
+  depositPayments?: ReservationDepositPayment[];
+}
+
+export interface ReservationCalendarResponse {
+  month: string;
+  today: string;
+  timezone: string;
+  access: ReservationCalendarAccess;
+  days: ReservationCalendarDay[];
+  reservations: ReservationCalendarItem[];
+}
+
+/** Read-only monthly reservation calendar (role/permission-scoped on the server). */
+export function useReservationCalendar(branchId: string | null, month?: string) {
+  return useQuery({
+    queryKey: ["reservations", branchId, "calendar", month ?? "current"],
+    queryFn: () =>
+      api.get<ReservationCalendarResponse>(
+        `/reservations/calendar?branchId=${encodeURIComponent(branchId!)}${month ? `&month=${encodeURIComponent(month)}` : ""}`,
+      ),
+    enabled: !!branchId,
+    staleTime: 0,
+    refetchInterval: 30_000,
+  });
+}
