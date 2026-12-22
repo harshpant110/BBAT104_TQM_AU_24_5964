@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   dependency-review:
+    # GitHub refuses this check on a private personal repository; ci.yml's pnpm audit covers known vulnerabilities there.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
