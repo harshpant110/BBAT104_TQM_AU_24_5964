@@ -33,7 +33,7 @@ import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { Auth } from '../common/decorators/auth.decorator';
 import { AuthService } from './auth.service';
-import { idleTimeoutMs } from './jwt.strategy';
+import { idleTimeoutMs, staleSessionCookies } from './jwt.strategy';
 import {
   extractSessionToken,
   requireRequestSessionCookie,
@@ -64,6 +64,7 @@ export class AuthController {
     const { cookieName } = requireRequestSessionCookie(req);
     const { token, user } = await this.authService.register(body as never);
     this.setSessionCookie(res, token, cookieName);
+    this.dropStaleSessionCookies(req, res, cookieName);
     return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
@@ -80,6 +81,7 @@ export class AuthController {
     const { cookieName } = requireRequestSessionCookie(req);
     const { token, user } = await this.authService.login(body as never);
     this.setSessionCookie(res, token, cookieName);
+    this.dropStaleSessionCookies(req, res, cookieName);
     return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
@@ -93,6 +95,7 @@ export class AuthController {
     const { cookieName } = requireRequestSessionCookie(req);
     const { token, user } = await this.authService.demoLogin();
     this.setSessionCookie(res, token, cookieName);
+    this.dropStaleSessionCookies(req, res, cookieName);
     return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
@@ -113,6 +116,7 @@ export class AuthController {
     const { cookieName } = requireRequestSessionCookie(req);
     const { token, user } = await this.authService.pinLogin(body as never);
     this.setSessionCookie(res, token, cookieName);
+    this.dropStaleSessionCookies(req, res, cookieName);
     return { user, idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
 
@@ -172,10 +176,7 @@ export class AuthController {
     @Body(new ZodValidationPipe(updateThemePreferenceSchema))
     body: UpdateThemePreferenceDto,
   ) {
-    return this.authService.updateOwnThemePreference(
-      user.id,
-      body.themePreference,
-    );
+    return this.authService.updateOwnThemePreference(user.id, body);
   }
 
   // Delete my own account; asks for the password again.
@@ -198,8 +199,10 @@ export class AuthController {
   }
 
   @Post('logout')
-  logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const { cookieName } = requireRequestSessionCookie(req);
+    const token = extractSessionToken(req);
+    if (token) await this.authService.endSession(token);
     res.clearCookie(cookieName, sessionCookieOptions());
     return { ok: true };
   }
@@ -268,7 +271,11 @@ export class AuthController {
       extractSessionToken(req) ?? '',
     );
     if (touched) {
-      res.cookie(cookieName, touched.token, sessionCookieOptions(touched.maxAgeMs));
+      res.cookie(
+        cookieName,
+        touched.token,
+        sessionCookieOptions(touched.maxAgeMs),
+      );
     }
     return { idleTimeoutMinutes: idleTimeoutMs() / 60_000 };
   }
@@ -281,6 +288,15 @@ export class AuthController {
   @Get('setup-status')
   async setupStatus() {
     return this.authService.signupState();
+  }
+
+  // Every tab that signs in gets its own cookie, so clear the ones no tab can
+  // use any more; left alone they pile up until the browser's requests are
+  // refused for being too large.
+  private dropStaleSessionCookies(req: Request, res: Response, keep: string) {
+    for (const name of staleSessionCookies(req.cookies, keep)) {
+      res.clearCookie(name, sessionCookieOptions());
+    }
   }
 
   private setSessionCookie(res: Response, token: string, cookieName: string) {

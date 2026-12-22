@@ -6,7 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Kot } from '@prisma/client';
 import { ApprovalService } from './approval.service';
 import { websiteBlockedItemsWhere } from './website-orderable';
 import {
@@ -36,7 +36,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { assertMenuItemsAvailable } from '../menu/item-availability';
 import { assertSaleCurrency, moneyFormatter } from '../../common/money';
 import { normalisePhone } from '../../common/phone';
-import { zonedRange } from '../../common/time';
+import { localDate, storedTimeZone, zonedRange } from '../../common/time';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import {
   computeOrderTotals,
@@ -199,6 +199,12 @@ function withGstRate<
   return rate === Number(item.taxRatePercent)
     ? item
     : { ...item, taxRatePercent: new Prisma.Decimal(rate) };
+}
+
+/** Outcome of authorizeRefund; `limit` is set when no approval was needed. */
+export interface RefundAuthorization {
+  approvedById: string | null;
+  limit?: number;
 }
 
 @Injectable()
@@ -457,7 +463,9 @@ export class OrdersService {
     if (!order) throw new NotFoundException('Order not found');
     const paymentUserIds = [
       ...new Set(
-        order.payments.map((p) => p.createdById).filter((x): x is string => !!x),
+        order.payments
+          .map((p) => p.createdById)
+          .filter((x): x is string => !!x),
       ),
     ];
     const cashiers = paymentUserIds.length
@@ -1037,7 +1045,7 @@ export class OrdersService {
   ) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
-      include: { items: true, payments: { select: { id: true } } },
+      include: { payments: { select: { id: true } } },
     });
     if (!order) throw new NotFoundException('Order not found');
     this.assertNoPayments(order);
@@ -1101,7 +1109,7 @@ export class OrdersService {
     );
     await this.attachFrozenComboExpansions(branchId, lineInputs);
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    await this.prisma.$transaction(async (tx) => {
       await this.assertOrderEditableInTx(tx, orderId);
       await this.assertItemsForSale(tx, branchId, menuItemIds);
       const newItems = await Promise.all(
@@ -1153,40 +1161,17 @@ export class OrdersService {
         ),
       );
 
-      const allLines = [...order.items, ...newItems].map((item) =>
-        priceLine({
-          quantity: item.quantity,
-          unitPriceInclusive: Number(item.lineTotal) / item.quantity,
-          taxRatePercent: Number(item.taxRateSnapshot),
-        }),
-      );
-      const totals = computeOrderTotals(
-        allLines,
-        0,
-        0,
-        Number(order.serviceChargePercentSnapshot),
-        Number(order.serviceChargeFlatSnapshot),
-      );
-
-      const result = await tx.order.update({
-        where: { id: orderId },
-        data: {
-          subtotal: totals.subtotal,
-          taxAmount: totals.taxAmount,
-          serviceChargeAmount: totals.serviceChargeAmount,
-          totalAmount: totals.totalAmount,
-        },
-      });
+      // From the lines under the lock: another round may have been added
+      // since `order` was read.
+      await this.recomputeTotals(tx, orderId);
 
       // An order still waiting for its online payment sends nothing to the kitchen, including extra rounds.
       if (!order.heldForPayment)
         await this.generateKots(tx, orderId, branchId, newItems);
-
-      return result;
     });
 
     this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
-    return this.getOrder(branchId, updated.id);
+    return this.getOrder(branchId, orderId);
   }
 
   // Realistic floor rule: once the kitchen has actually started cooking (or
@@ -2183,6 +2168,7 @@ export class OrdersService {
             status: item.status,
             portion: item.portion,
             portionRatio: item.portionRatio,
+            stockOrderId: item.stockOrderId,
             // Mirrors splitOrder's partial-line copy: the course name
             // snapshot travels, the course relation is not re-linked.
             courseNameSnapshot: item.courseNameSnapshot,
@@ -3048,26 +3034,16 @@ export class OrdersService {
           return;
         }
 
-        // Stock moves exactly once, in this same transaction as the
-        // OPEN->PAID update below (a losing concurrent checkout rolls its
-        // deduction back). Shortages never block the sale; unmapped tracked
-        // items are reported after commit instead of being skipped silently.
+        // Stock moves exactly once per line (lines served earlier already
+        // moved), in this same transaction as the OPEN->PAID update below (a
+        // losing concurrent checkout rolls its deduction back). Shortages
+        // never block the sale; unmapped tracked items are reported after
+        // commit instead of being skipped silently.
         const deduction = await this.inventory.deductForOrder(
           tx,
           branchId,
           userId,
-          orderId,
-          order.items.map((item) => ({
-            menuItemId: item.menuItemId,
-            quantity: item.quantity,
-            weightGrams: item.weightGrams ?? undefined,
-            comboSelections: item.comboComponents.map((c) => ({
-              componentItemId: c.componentItemId,
-              quantity: c.quantity,
-              expandedComponents: (c.expandedComponents ?? undefined) as
-                { menuItemId: string; quantity: number }[] | undefined,
-            })),
-          })),
+          { orderId },
         );
         stockSkipped = deduction.skipped;
 
@@ -3547,11 +3523,11 @@ export class OrdersService {
     userId: string,
     dto: RefundDto,
     /** A phone's event id: stored on the refund, so the same refund sent twice is refused by the unique index. */
-    clientRequestId?: string,
+    clientRequestId: string | undefined,
     /** Gateway reservation being finalized: excluded from the hold total and linked atomically below. */
-    excludeReservationId?: string,
-    /** Who approved a refund above the refund limit (see authorizeRefund). */
-    approvedById?: string | null,
+    excludeReservationId: string | undefined,
+    /** From authorizeRefund. Required, so no caller can skip the refund limit by leaving it out. */
+    { approvedById, limit }: RefundAuthorization,
   ) {
     // The REST route validates this with a schema, but other callers (the MCP tools) reach this method directly:
     // a zero or negative "refund" would be stored as a ledger entry and raise what can still be refunded.
@@ -3615,6 +3591,7 @@ export class OrdersService {
           'Only a paid or part-paid bill can be refunded',
         );
       }
+      await this.assertWithinRefundLimit(tx, orderId, dto.amount, limit);
       const openBill = locked.status === 'OPEN';
       if (openBill && dto.method === 'GIFT_CARD') {
         throw new BadRequestException(
@@ -3693,7 +3670,7 @@ export class OrdersService {
           reason: dto.reason.trim(),
           method: dto.method,
           createdById: userId,
-          approvedById: approvedById ?? null,
+          approvedById,
           beforeSettlement: openBill,
           ...(clientRequestId ? { clientRequestId } : {}),
         },
@@ -3756,6 +3733,7 @@ export class OrdersService {
           quantity: number;
           weightGrams?: number | null;
           comboSelections?: { componentItemId: string; quantity: number }[];
+          stockOrderId: string;
         }[] = [];
         for (const ret of dto.returnedItems) {
           const item = byId.get(ret.orderItemId);
@@ -3784,6 +3762,7 @@ export class OrdersService {
           lines.push({
             menuItemId: item.menuItemId,
             quantity: ret.quantity,
+            stockOrderId: item.stockOrderId ?? orderId,
             // Refund restores the same share of the recorded grams that
             // is being returned (weighed lines are quantity 1, so a
             // whole-line return restores the full recorded weight).
@@ -3802,13 +3781,15 @@ export class OrdersService {
             })),
           });
         }
-        await this.inventory.restoreForReturn(
-          tx,
-          branchId,
-          userId,
-          orderId,
-          lines,
-        );
+        for (const stockOrderId of new Set(lines.map((l) => l.stockOrderId))) {
+          await this.inventory.restoreForReturn(
+            tx,
+            branchId,
+            userId,
+            stockOrderId,
+            lines.filter((l) => l.stockOrderId === stockOrderId),
+          );
+        }
       }
 
       if (dto.method === 'STORE_CREDIT' && order.customerId) {
@@ -3850,32 +3831,75 @@ export class OrdersService {
     return refund;
   }
 
+  /** Money already given back on a bill, including gateway refunds in flight. */
+  private async refundedOnBill(tx: Prisma.TransactionClient, orderId: string) {
+    const [refunds, inFlight] = await Promise.all([
+      tx.refund.aggregate({ where: { orderId }, _sum: { amount: true } }),
+      tx.gatewayRefund.findMany({
+        where: {
+          orderId,
+          refundId: null,
+          status: { in: ['PENDING', 'SUCCEEDED', 'NEEDS_REVIEW'] },
+        },
+        select: { amountMinor: true, currency: true },
+      }),
+    ]);
+    return round2(
+      inFlight.reduce(
+        (sum, r) => sum + fromMinor(r.amountMinor, r.currency),
+        Number(refunds._sum.amount ?? 0),
+      ),
+    );
+  }
+
   /**
-   * RestroFlow approval limit for refunds: a refund larger than the
-   * restaurant's refund limit needs refunds.approve: held by the person
-   * refunding (Owner, Manager), or given on the spot by another approver's
-   * PIN or password. Nobody approves their own request.
+   * RestroFlow approval limit for refunds: once the refunds on one bill add up
+   * to more than the restaurant's limit, refunds.approve is needed: held by
+   * the person refunding (Owner, Manager), or given on the spot by another
+   * approver's PIN or password. Nobody approves their own request.
    */
   async authorizeRefund(
     actor: Pick<SessionUser, 'id' | 'restaurantId' | 'permissions'>,
     branchId: string,
+    orderId: string,
     dto: Pick<RefundDto, 'amount' | 'approval'>,
-  ) {
+  ): Promise<RefundAuthorization> {
     const branch = await this.prisma.branch.findUnique({
       where: { id: branchId },
       select: { restaurant: { select: { refundApprovalLimit: true } } },
     });
     if (!branch) throw new NotFoundException('Branch not found');
     const limit = Number(branch.restaurant.refundApprovalLimit);
-    if (dto.amount <= limit) return { approvedById: null };
+    const total = round2(
+      (await this.refundedOnBill(this.prisma, orderId)) + dto.amount,
+    );
+    if (total <= limit) return { approvedById: null, limit };
     // Holders of refunds.approve (Owner, Manager) refund directly (Harsh,
     // 2026-12-17); anyone else needs another person's approval, never their own.
     return this.approvals.authorize(
       actor,
       'refunds.approve',
       dto.approval,
-      `A refund above ${limit}`,
+      `Refunding more than ${limit} on one bill`,
     );
+  }
+
+  /**
+   * Re-check of an unapproved refund once the bill is locked, so two refunds
+   * sent together cannot both fit under the limit.
+   */
+  async assertWithinRefundLimit(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    amount: number,
+    limit: number | undefined,
+  ) {
+    if (limit === undefined) return;
+    if (round2((await this.refundedOnBill(tx, orderId)) + amount) > limit) {
+      throw new ConflictException(
+        'Another refund was just made on this bill. Try again.',
+      );
+    }
   }
 
   /**
@@ -3980,6 +4004,7 @@ export class OrdersService {
     branchId: string,
     targetOrderId: string,
     sourceOrderId: string,
+    userId: string,
   ) {
     if (targetOrderId === sourceOrderId) {
       throw new BadRequestException('Cannot merge an order into itself');
@@ -4081,6 +4106,18 @@ export class OrdersService {
     this.realtime.emitToBranch(branchId, 'order.updated', {
       id: sourceOrderId,
     });
+    await this.audit.record({
+      userId,
+      action: 'order.merged',
+      entity: 'Order',
+      entityId: targetOrderId,
+      metadata: {
+        orderNumber: target.orderNumber,
+        mergedOrderId: sourceOrderId,
+        mergedOrderNumber: source.orderNumber,
+        mergedTotal: source.totalAmount.toString(),
+      },
+    });
     return this.getOrder(branchId, updated.id);
   }
 
@@ -4181,13 +4218,42 @@ export class OrdersService {
         },
       });
 
+      // Each bill keeps its own kitchen tickets: a moved line goes onto a copy
+      // of its ticket at the same stage, so served food stays served on the
+      // new bill and neither bill can change or cancel the other's food.
+      const copies = new Map<string, string>();
+      const ticketFor = async (source: Kot) => {
+        const known = copies.get(source.id);
+        if (known) return known;
+        const copy = await tx.kot.create({
+          data: {
+            ...source,
+            id: undefined,
+            orderId: child.id,
+            ticketNumber: `${child.id.slice(-6)}-${copies.size + 1}`,
+          },
+        });
+        copies.set(source.id, copy.id);
+        return copy.id;
+      };
+
       for (const [id, q] of want) {
         const item = byId.get(id)!;
+        const kotItems = await tx.kotItem.findMany({
+          where: { orderItemId: id },
+          include: { kot: true },
+        });
         if (q === item.quantity) {
           await tx.orderItem.update({
             where: { id },
             data: { orderId: child.id },
           });
+          for (const ki of kotItems) {
+            await tx.kotItem.update({
+              where: { id: ki.id },
+              data: { kotId: await ticketFor(ki.kot) },
+            });
+          }
           continue;
         }
         // Part of the line: the moved share is rounded to cents, the original keeps the exact remainder.
@@ -4197,9 +4263,10 @@ export class OrdersService {
           where: { id },
           data: { quantity: item.quantity - q, lineTotal: total.minus(moved) },
         });
-        await tx.orderItem.create({
+        const part = await tx.orderItem.create({
           data: {
             orderId: child.id,
+            stockOrderId: item.stockOrderId,
             menuItemId: item.menuItemId,
             nameSnapshot: item.nameSnapshot,
             unitPriceSnapshot: item.unitPriceSnapshot,
@@ -4244,7 +4311,21 @@ export class OrdersService {
               : {}),
           },
         });
+        for (const ki of kotItems) {
+          await tx.kotItem.create({
+            data: {
+              kotId: await ticketFor(ki.kot),
+              orderItemId: part.id,
+              status: ki.status,
+            },
+          });
+        }
       }
+      // A ticket left with nothing on it is cancelled, not left dangling.
+      await tx.kot.updateMany({
+        where: { id: { in: [...copies.keys()] }, items: { none: {} } },
+        data: { status: 'CANCELLED' },
+      });
 
       for (const id of [orderId, child.id]) {
         const rows = await tx.orderItem.findMany({
@@ -4278,6 +4359,7 @@ export class OrdersService {
 
     this.realtime.emitToBranch(branchId, 'order.updated', { id: orderId });
     this.realtime.emitToBranch(branchId, 'order.updated', { id: created.id });
+    this.realtime.emitToBranch(branchId, 'kot.updated', { orderId });
     return this.getOrder(branchId, created.id);
   }
 
@@ -4729,7 +4811,15 @@ export class OrdersService {
     branchId: string,
     tx: Prisma.TransactionClient,
   ): Promise<string> {
-    const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    // The restaurant's calendar day, not the server's.
+    const { restaurant } = await tx.branch.findUniqueOrThrow({
+      where: { id: branchId },
+      select: { restaurant: { select: { timezone: true } } },
+    });
+    const datePart = localDate(
+      new Date(),
+      storedTimeZone(restaurant.timezone),
+    ).replace(/-/g, '');
     // Held until the transaction ends, so the next order sees this one's number. (executeRaw: the function returns void.)
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'order-number:' + branchId + ':' + datePart}))`;
     const latest = await tx.order.findFirst({
@@ -5009,52 +5099,16 @@ export class OrdersService {
           data: { status: target },
         });
       }
-      // RestroFlow: deduct linked recipe ingredients once when all active kitchen
-      // tickets for the order are served. deductForOrder is idempotent per orderId
-      // (guarded by CONSUMPTION movements), so checkout will never deduct twice.
+      // RestroFlow: a served ticket uses up its ingredients. Each line is
+      // deducted once, so checkout only takes what was never served.
       if (target === 'SERVED') {
-        const remaining = await tx.kot.count({
-          where: {
-            orderId: kot.order.id,
-            status: { notIn: ['SERVED', 'CANCELLED', 'REJECTED'] },
-          },
-        });
-        if (remaining === 0) {
-          const orderLines = await tx.orderItem.findMany({
-            where: { orderId: kot.order.id },
-            select: {
-              menuItemId: true,
-              quantity: true,
-              weightGrams: true,
-              comboComponents: {
-                select: {
-                  componentItemId: true,
-                  quantity: true,
-                  expandedComponents: true,
-                },
-              },
-            },
-          });
-          await this.inventory.deductForOrder(
-            tx,
-            branchId,
-            userId ?? kot.order.createdById,
-            kot.order.id,
-            orderLines.map((l) => ({
-              menuItemId: l.menuItemId,
-              quantity: l.quantity,
-              weightGrams: l.weightGrams,
-              comboSelections: l.comboComponents.map((c) => ({
-                componentItemId: c.componentItemId,
-                quantity: c.quantity,
-                expandedComponents: (c.expandedComponents ?? undefined) as
-                  | { menuItemId: string; quantity: number }[]
-                  | undefined,
-              })),
-            })),
-            'Order served',
-          );
-        }
+        await this.inventory.deductForOrder(
+          tx,
+          branchId,
+          userId ?? kot.order.createdById,
+          { kotId },
+          'Order served',
+        );
       }
       return tx.kot.findUniqueOrThrow({ where: { id: kotId } });
     });

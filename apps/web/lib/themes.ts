@@ -1,7 +1,7 @@
-// Per-tab theme helper built alongside next-themes.
-// Authoritative preference lives on the user row in PostgreSQL; sessionStorage
-// only caches the active tab's last-applied theme so multi-role tabs in the
-// same browser profile never overwrite each other's appearance on reload.
+// Per-tab theme helper. The colour theme and its light/dark mode live on the
+// user row in PostgreSQL; sessionStorage only caches what this tab shows, so
+// multi-role tabs in one browser never change each other's appearance. Signed
+// out, a tab follows the device's light/dark setting.
 
 export const THEME_PREFERENCES = [
   "default-light",
@@ -214,28 +214,69 @@ export function clearTabTheme(storage?: Storage | null): void {
   }
 }
 
+export type ThemeMode = "light" | "dark";
+/** What is saved on the user row; a null mode means the theme's own base mode. */
+export interface ThemeChoice {
+  themePreference: ThemePreference;
+  themeMode: ThemeMode | null;
+}
+
+/** The mode a saved choice is shown in. */
+export function modeOf(theme: ThemePreference, mode: ThemeMode | null | undefined): ThemeMode {
+  const option = getThemeOption(theme);
+  return option.supportsDarkModeToggle && mode ? mode : option.baseMode;
+}
+
 /**
- * Determine what clicking the header Sun/Moon toggle should do for the active theme.
- * - default-light <-> midnight-dark persists as the user's colour theme choice.
- * - accent themes (ocean-blue, emerald-green, violet) keep their palette and toggle light/dark mode.
+ * Switching light/dark: default-light <-> midnight-dark are two themes, the
+ * accent themes keep their palette and change mode. Both are saved.
  */
-export function resolveModeToggleAction(
-  currentTheme: ThemePreference,
-  resolvedMode: "light" | "dark",
-): { nextTheme: ThemePreference; nextMode: "light" | "dark"; persistTheme: boolean } {
-  const nextMode: "light" | "dark" = resolvedMode === "dark" ? "light" : "dark";
-  if (currentTheme === "default-light" || currentTheme === "midnight-dark") {
-    return {
-      nextTheme: nextMode === "dark" ? "midnight-dark" : "default-light",
-      nextMode,
-      persistTheme: true,
-    };
-  }
-  return {
-    nextTheme: currentTheme,
-    nextMode,
-    persistTheme: false,
+export function choiceForMode(theme: ThemePreference, mode: ThemeMode): ThemeChoice {
+  return getThemeOption(theme).supportsDarkModeToggle
+    ? { themePreference: theme, themeMode: mode }
+    : { themePreference: mode === "dark" ? "midnight-dark" : "default-light", themeMode: null };
+}
+
+const modeListeners = new Set<() => void>();
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+/** The light/dark mode this tab shows now. */
+export function currentThemeMode(): ThemeMode {
+  return readTabThemeMode() ?? (window.matchMedia(DARK_QUERY).matches ? "dark" : "light");
+}
+
+function showMode() {
+  const mode = currentThemeMode();
+  const root = document.documentElement;
+  root.classList.toggle("dark", mode === "dark");
+  root.style.colorScheme = mode;
+  modeListeners.forEach((notify) => notify());
+}
+
+export function subscribeThemeMode(onChange: () => void): () => void {
+  modeListeners.add(onChange);
+  const device = window.matchMedia(DARK_QUERY);
+  device.addEventListener("change", showMode);
+  return () => {
+    modeListeners.delete(onChange);
+    device.removeEventListener("change", showMode);
   };
+}
+
+/** Show a signed-in user's saved theme in this tab. */
+export function showUserTheme(user: { themePreference?: unknown; themeMode?: ThemeMode | null }): void {
+  const theme = sanitizeThemePreference(user.themePreference);
+  applyDocumentTheme(theme);
+  writeTabTheme(theme);
+  writeTabThemeMode(modeOf(theme, user.themeMode));
+  showMode();
+}
+
+/** Back to the device's own light/dark setting (signing out). */
+export function forgetUserTheme(): void {
+  clearTabTheme();
+  resetDocumentTheme();
+  showMode();
 }
 
 /** Apply `data-theme` attribute to the document root. */
@@ -257,5 +298,5 @@ export function resetDocumentTheme(doc?: Document | null): void {
   delete target.documentElement.dataset.theme;
 }
 
-/** Tiny inline script (CSP-nonced) restoring this tab's cached colour theme before hydration. */
-export const TAB_THEME_BOOTSTRAP_SCRIPT = `try{var t=sessionStorage.getItem("${TAB_THEME_STORAGE_KEY}");var ok={"default-light":1,"midnight-dark":1,"ocean-blue":1,"emerald-green":1,"violet":1};if(t&&ok[t]){document.documentElement.dataset.theme=t;var m=sessionStorage.getItem("${TAB_THEME_MODE_STORAGE_KEY}");if(t==="midnight-dark"||m==="dark"){document.documentElement.classList.add("dark");}else if(t==="default-light"||m==="light"){document.documentElement.classList.remove("dark");}}}catch(e){}`;
+/** Tiny inline script (CSP-nonced) that shows this tab's theme before the page is drawn. */
+export const TAB_THEME_BOOTSTRAP_SCRIPT = `try{var r=document.documentElement,t=null,m=null;try{t=sessionStorage.getItem("${TAB_THEME_STORAGE_KEY}");m=sessionStorage.getItem("${TAB_THEME_MODE_STORAGE_KEY}")}catch(e){}var ok={"default-light":1,"midnight-dark":1,"ocean-blue":1,"emerald-green":1,"violet":1};if(t&&ok[t])r.dataset.theme=t;var d=t==="midnight-dark"||m==="dark"||(m!=="light"&&t!=="default-light"&&matchMedia("${DARK_QUERY}").matches);r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"}catch(e){}`;

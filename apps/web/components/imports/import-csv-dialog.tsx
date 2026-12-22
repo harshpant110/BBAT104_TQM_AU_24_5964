@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogT
 import { StatusNote, useNoteToast } from "@/components/ui/status-note";
 import { saveFileInApp } from "@/lib/native";
 import { ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
 import {
   templateUrl,
   useCsvImport,
@@ -65,6 +66,11 @@ export function ImportCsvDialog({ kind, branchId }: { kind: ImportKind; branchId
   const input = useRef<HTMLInputElement>(null);
   const { preview: previewM, commit } = useCsvImport(kind, branchId);
   const { note, clear, toast } = useNoteToast();
+
+  const downloadTemplate = (example: boolean) =>
+    void downloadWithSession(templateUrl(kind, example), `${kind}-template.csv`).catch(() =>
+      toast.error(t("Could not download file")),
+    );
 
   const reset = () => {
     setFile(null);
@@ -146,10 +152,10 @@ export function ImportCsvDialog({ kind, branchId }: { kind: ImportKind; branchId
             <p className="text-xs text-muted-foreground">{t(copy.key)}</p>
 
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" nativeButton={false} render={<a href={templateUrl(kind, true)} download />}>
+              <Button variant="outline" size="sm" onClick={() => downloadTemplate(true)}>
                 <FileSpreadsheet className="h-3.5 w-3.5" /> {t("Download example file")}
               </Button>
-              <Button variant="ghost" size="sm" nativeButton={false} render={<a href={templateUrl(kind, false)} download />}>
+              <Button variant="ghost" size="sm" onClick={() => downloadTemplate(false)}>
                 {t("Blank template")}
               </Button>
             </div>

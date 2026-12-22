@@ -7,6 +7,8 @@
 
 export const SESSION_SLOT_HEADER = "X-RestroFlow-Session-Slot";
 export const SESSION_SLOT_STORAGE_KEY = "restroflow.sessionSlot";
+/** localStorage: the slot that signed in last, so a tab opened from a typed address or a link starts signed in. */
+export const LAST_SESSION_SLOT_KEY = "restroflow.lastSessionSlot";
 export const SESSION_SLOT_PATTERN = /^[0-9a-f]{16,32}$/;
 
 /** Generate a fresh 96-bit lowercase hex slot ID. */
@@ -20,8 +22,18 @@ export function mintSessionSlot(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Return this tab's opaque session slot, creating one if absent or invalid. */
-export function getSessionSlot(storage?: Storage | null): string | null {
+/** The browser-wide store, used only together with the real sessionStorage (tests pass their own). */
+function sharedStorage(storage?: Storage | null): Storage | null {
+  if (storage !== undefined || typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Return this tab's opaque session slot: its own, else the last one signed in, else a new one. */
+export function getSessionSlot(storage?: Storage | null, shared = sharedStorage(storage)): string | null {
   const target =
     storage !== undefined
       ? storage
@@ -32,9 +44,10 @@ export function getSessionSlot(storage?: Storage | null): string | null {
   try {
     const existing = target.getItem(SESSION_SLOT_STORAGE_KEY);
     if (existing && SESSION_SLOT_PATTERN.test(existing)) return existing;
-    const created = mintSessionSlot();
-    target.setItem(SESSION_SLOT_STORAGE_KEY, created);
-    return created;
+    const last = shared?.getItem(LAST_SESSION_SLOT_KEY);
+    const slot = last && SESSION_SLOT_PATTERN.test(last) ? last : mintSessionSlot();
+    target.setItem(SESSION_SLOT_STORAGE_KEY, slot);
+    return slot;
   } catch {
     return null;
   }
@@ -62,8 +75,18 @@ export function rotateSessionSlot(storage?: Storage | null): string | null {
   }
 }
 
+/** Point new tabs at this tab's slot. Only after the sign-in succeeded: a refused one has no session. */
+export function rememberSessionSlot(storage?: Storage | null, shared = sharedStorage(storage)): void {
+  const slot = getSessionSlot(storage, shared);
+  try {
+    if (slot) shared?.setItem(LAST_SESSION_SLOT_KEY, slot);
+  } catch {
+    // storage blocked
+  }
+}
+
 /** Remove this tab's slot ID (called on logout). */
-export function clearSessionSlot(storage?: Storage | null): void {
+export function clearSessionSlot(storage?: Storage | null, shared = sharedStorage(storage)): void {
   const target =
     storage !== undefined
       ? storage
@@ -72,6 +95,8 @@ export function clearSessionSlot(storage?: Storage | null): void {
         : null;
   if (!target) return;
   try {
+    const own = target.getItem(SESSION_SLOT_STORAGE_KEY);
+    if (own && shared?.getItem(LAST_SESSION_SLOT_KEY) === own) shared.removeItem(LAST_SESSION_SLOT_KEY);
     target.removeItem(SESSION_SLOT_STORAGE_KEY);
   } catch {
     // storage blocked

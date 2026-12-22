@@ -40,11 +40,7 @@ export class ReservationsController {
     @Query('month') month?: string,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.reservationsService.calendar(
-      branchId,
-      month,
-      user.permissions,
-    );
+    return this.reservationsService.calendar(branchId, month, user.permissions);
   }
 
   @Auth('reservations.manage')

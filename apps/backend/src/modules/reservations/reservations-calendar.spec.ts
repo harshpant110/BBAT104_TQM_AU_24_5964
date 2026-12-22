@@ -43,11 +43,11 @@ const sampleRows = [
 function makeService(rows: unknown[] = sampleRows, branchFound = true) {
   const prisma = {
     branch: {
-      findUnique: jest.fn().mockResolvedValue(
-        branchFound
-          ? { restaurant: { timezone: 'Asia/Calcutta' } }
-          : null,
-      ),
+      findUnique: jest
+        .fn()
+        .mockResolvedValue(
+          branchFound ? { restaurant: { timezone: 'Asia/Calcutta' } } : null,
+        ),
     },
     reservation: {
       findMany: jest.fn().mockResolvedValue(rows),
@@ -66,7 +66,9 @@ function makeService(rows: unknown[] = sampleRows, branchFound = true) {
 describe('ReservationsService.calendar (read-only)', () => {
   it('returns full details for reservations.manage using restaurant timezone month boundaries', async () => {
     const { service, prisma } = makeService();
-    const res = await service.calendar('b1', '2026-12', ['reservations.manage']);
+    const res = await service.calendar('b1', '2026-12', [
+      'reservations.manage',
+    ]);
     expect(res.access).toBe('full');
     expect(res.timezone).toBe('Asia/Calcutta');
     expect(res.reservations).toHaveLength(2);
@@ -114,8 +116,16 @@ describe('ReservationsService.calendar (read-only)', () => {
 
   it('returns aggregate counts only with minimal DB select for kitchen/other staff (Chef, Kitchen Staff)', async () => {
     const { service, prisma } = makeService([
-      { reservedAt: new Date('2026-12-21T14:30:00Z'), status: 'CONFIRMED', guestCount: 4 },
-      { reservedAt: new Date('2026-12-21T16:00:00Z'), status: 'CANCELLED', guestCount: 2 },
+      {
+        reservedAt: new Date('2026-12-21T14:30:00Z'),
+        status: 'CONFIRMED',
+        guestCount: 4,
+      },
+      {
+        reservedAt: new Date('2026-12-21T16:00:00Z'),
+        status: 'CANCELLED',
+        guestCount: 2,
+      },
     ]);
     const res = await service.calendar('b1', '2026-12', ['kds.manage']);
     expect(res.access).toBe('summary');
@@ -152,7 +162,9 @@ describe('ReservationsService.calendar (read-only)', () => {
       makeService().service.calendar('b1', 'invalid', ['tables.view']),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      makeService([], false).service.calendar('missing', '2026-12', ['tables.view']),
+      makeService([], false).service.calendar('missing', '2026-12', [
+        'tables.view',
+      ]),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

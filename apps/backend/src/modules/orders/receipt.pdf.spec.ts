@@ -3,7 +3,9 @@ import { buildReceiptPdf, safeBillFilename } from './receipt.pdf';
 describe('buildReceiptPdf', () => {
   it('sanitizes PDF download filenames safely', () => {
     expect(safeBillFilename('20261221-0005')).toBe('Bill-20261221-0005.pdf');
-    expect(safeBillFilename('../../etc/passwd')).toBe('Bill-..-..-etc-passwd.pdf');
+    expect(safeBillFilename('../../etc/passwd')).toBe(
+      'Bill-..-..-etc-passwd.pdf',
+    );
     expect(safeBillFilename('')).toBe('Bill-receipt.pdf');
   });
 
@@ -140,7 +142,9 @@ describe('buildReceiptPdf', () => {
             modifiers: [],
           },
         ],
-        payments: [{ method: 'UPI', amount: 500, tendered: 500, changeGiven: null }],
+        payments: [
+          { method: 'UPI', amount: 500, tendered: 500, changeGiven: null },
+        ],
       },
     });
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');

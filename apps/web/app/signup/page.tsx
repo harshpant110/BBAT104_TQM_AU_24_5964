@@ -124,7 +124,8 @@ function SignupForm({ setupTokenRequired }: { setupTokenRequired: boolean }) {
           <p className="text-sm text-muted-foreground">{t("signup.title")}</p>
         </div>
 
-        <form noValidate onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
+        {/* method="post": submitted before the page is ready, the password must not end up in the address bar. */}
+        <form noValidate method="post" onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
           <div className="flex flex-col gap-2">
             <Label htmlFor="restaurantName">{t("signup.restaurant")}</Label>
             <Input

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { SessionUser } from "@nodedr-restaurant/types";
 import { hasPermission } from "@/hooks/use-auth";
+import { activeHref } from "@/lib/active-nav";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/context";
 import { useNavBadges } from "@/hooks/use-nav-badges";
@@ -23,16 +24,19 @@ export function SidebarNav({
   const { t } = useI18n();
   const badges = useNavBadges();
 
+  const items = NAV_ITEMS.filter(
+    (item) =>
+      !item.hidden &&
+      (!item.permission || hasPermission(user, item.permission)) &&
+      (!item.permissionsAny || item.permissionsAny.some((p) => hasPermission(user, p))),
+  );
+  const current = activeHref(pathname, items.map((item) => item.href));
+
   return (
     <nav className={cn("flex flex-col gap-1", collapsed ? "px-2" : "px-3")}>
-      {NAV_ITEMS.filter(
-        (item) =>
-          !item.hidden &&
-          (!item.permission || hasPermission(user, item.permission)) &&
-          (!item.permissionsAny || item.permissionsAny.some((p) => hasPermission(user, p))),
-      ).map(
+      {items.map(
         (item) => {
-          const isActive = pathname?.startsWith(item.href);
+          const isActive = item.href === current;
           const Icon = item.icon;
           return (
             <Link

@@ -4,6 +4,7 @@
 // restaurant with fresh accounts that have NO extra per-user grants.
 //   RESTROFLOW_E2E=1 DATABASE_URL=... JWT_SECRET=x npx jest --config ./test/jest-e2e.json --runInBand restroflow-roles
 import { INestApplication } from '@nestjs/common';
+import { ROLE_PRESET_VERSION } from '@nodedr-restaurant/types';
 import { Test } from '@nestjs/testing';
 import { ThrottlerStorage } from '@nestjs/throttler';
 import * as bcrypt from 'bcrypt';
@@ -437,7 +438,7 @@ run('RestroFlow roles, permissions and sign-in (e2e)', () => {
             where: { id: restaurantId },
           })
         ).rolePresetVersion,
-      ).toBe(4);
+      ).toBe(ROLE_PRESET_VERSION);
       await prisma.user.updateMany({
         where: { id: { in: Object.values(made) } },
         data: { isActive: false },

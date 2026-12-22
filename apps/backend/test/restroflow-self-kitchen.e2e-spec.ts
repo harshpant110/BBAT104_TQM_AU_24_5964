@@ -185,6 +185,7 @@ run('RestroFlow phase 9 kitchen availability and own profile (e2e)', () => {
       name: `RF waiter ${tag}`,
       email: `rf-self-waiter-${tag}@restroflow.test`,
       phone: null,
+      themePreference: 'default-light',
     });
     await call('waiter', 'patch', '/auth/profile', {
       name: 'x',

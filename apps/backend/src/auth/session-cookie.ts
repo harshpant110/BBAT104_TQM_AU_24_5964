@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, type NestMiddleware } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  type NestMiddleware,
+} from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
 export const DEFAULT_SESSION_COOKIE = 'nodedr_session';
@@ -42,9 +46,7 @@ export function parseSessionSlot(raw: unknown): ParsedSessionSlot {
 }
 
 export function sessionCookieNameForSlot(slot: string | null): string {
-  return slot
-    ? `${SESSION_SLOT_COOKIE_PREFIX}${slot}`
-    : DEFAULT_SESSION_COOKIE;
+  return slot ? `${SESSION_SLOT_COOKIE_PREFIX}${slot}` : DEFAULT_SESSION_COOKIE;
 }
 
 export function resolveRequestSessionCookie(req: {
@@ -98,7 +100,10 @@ export function extractSessionToken(req: {
 }): string | null {
   const parsed = resolveRequestSessionCookie(req);
   if (parsed.invalid) return null;
-  if (req.cookies && Object.prototype.hasOwnProperty.call(req.cookies, parsed.cookieName)) {
+  if (
+    req.cookies &&
+    Object.prototype.hasOwnProperty.call(req.cookies, parsed.cookieName)
+  ) {
     const val = req.cookies[parsed.cookieName];
     return typeof val === 'string' && val.length > 0 ? val : null;
   }

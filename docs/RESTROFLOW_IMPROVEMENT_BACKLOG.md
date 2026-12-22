@@ -18,7 +18,7 @@ up to date as items are delivered; evidence is in
 | B10 | Repeatable, idempotent demo provisioning: five staff accounts, restaurant profile, menu with images, inventory, suppliers, customers, tables, reservations, GST demo configuration | X1, X2, O8, P2, P3 | Critical | Done |
 | B11 | 15 days of history created through the application's own services (orders → KOT → bill → payment → refunds → reports), clearly marked DEMO | X1 | Critical | Done |
 | B12 | Website restyled: burgundy, gold and warm amber, serif display type, real photography from the repository, gallery, hours, contact, reservations and takeaway | P1 | High | Done |
-| B13 | Order number date prefix in the restaurant's time zone instead of UTC | X8 | Low | Open (numbers are unique and correct; only the prefix date differs between 00:00 and 05:29 IST) |
+| B13 | Order number date prefix in the restaurant's time zone instead of UTC | X8 | Low | Done (2026-12-22) |
 | B14 | Forced password change also for accounts created or reset by a Manager/Owner in the Staff screen | O9 | Medium | Open (would change the existing staff-creation workflow; needs Harsh's decision) |
 | B15 | GSTR-1 JSON export / e-invoice (IRN) integration | X6 | Low | Not planned: no government integration is built or claimed |
 | B16 | Docker build, health and restart persistence on the target machine | X10 | Medium | Open: operator step (cannot build images in the cloud environment) |

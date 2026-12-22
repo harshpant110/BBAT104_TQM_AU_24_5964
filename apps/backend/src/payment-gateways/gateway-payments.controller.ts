@@ -140,9 +140,10 @@ export class GatewayPaymentsController {
     @Body() body: z.infer<typeof refundSchema>,
   ) {
     // Same refund limit as cash refunds, checked before the provider is called.
-    const { approvedById } = await this.orders.authorizeRefund(
+    const authorization = await this.orders.authorizeRefund(
       u,
       branchId,
+      await this.svc.orderIdOf(u.restaurantId, branchId, id),
       body,
     );
     return this.svc.refund(
@@ -151,7 +152,7 @@ export class GatewayPaymentsController {
       id,
       u.id,
       body,
-      approvedById,
+      authorization,
     );
   }
 

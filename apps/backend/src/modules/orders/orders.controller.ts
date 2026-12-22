@@ -1176,9 +1176,10 @@ export class OrdersController {
     const dto = body as RefundDto;
     // Above the restaurant's refund limit, refunds.approve is needed: held by
     // the person refunding or given on the spot by an approver.
-    const { approvedById } = await this.ordersService.authorizeRefund(
+    const authorization = await this.ordersService.authorizeRefund(
       user,
       branchId,
+      id,
       dto,
     );
     return this.ordersService.refund(
@@ -1188,7 +1189,7 @@ export class OrdersController {
       dto,
       undefined,
       undefined,
-      approvedById,
+      authorization,
     );
   }
 
@@ -1251,6 +1252,6 @@ export class OrdersController {
     await this.ordersService.assertOrderVisible(branchId, id, user);
     const { sourceOrderId } = body as { sourceOrderId: string };
     await this.ordersService.assertOrderVisible(branchId, sourceOrderId, user);
-    return this.ordersService.mergeOrders(branchId, id, sourceOrderId);
+    return this.ordersService.mergeOrders(branchId, id, sourceOrderId, user.id);
   }
 }

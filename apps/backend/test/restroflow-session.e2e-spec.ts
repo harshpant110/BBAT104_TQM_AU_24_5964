@@ -270,12 +270,18 @@ run('RestroFlow phase 7 staff sessions (e2e)', () => {
     ]);
   });
 
-  it('logout clears the session cookie', async () => {
+  it('logout clears the cookie and ends that session only', async () => {
+    const other = await login('manager');
     const mgr = await login('manager');
     const res = await as(mgr).post('/auth/logout').expect(201);
     const raw = (res.headers['set-cookie'] as unknown as string[]).join(';');
     expect(raw).toMatch(/nodedr_session=;/);
     expect(raw).toMatch(/Expires=Thu, 01 Jan 1970/);
+    // A copied cookie is refused from now on.
+    await as(mgr).get('/auth/me').expect(401);
+    await as(mgr).post('/auth/activity').expect(401);
+    await as(other).get('/auth/me').expect(200);
+    await as(mgr).post('/auth/logout').expect(201);
   });
 
   it('keeps independent per-tab slot sessions isolated for Owner, Cashier, Manager and Waiter', async () => {
@@ -299,7 +305,12 @@ run('RestroFlow phase 7 staff sessions (e2e)', () => {
 
     const ownerTok = await loginSlot('owner', ownerSlot);
     const managerTok = await loginSlot('manager', managerSlot);
-    const waiterTok = await loginSlot('waiter', waiterSlot);
+    // This account's password was changed by an earlier test.
+    const waiterTok = await loginSlot(
+      'waiter',
+      waiterSlot,
+      'Rf-session-new-pw-2',
+    );
     const jar = [
       `nodedr_session_s_${ownerSlot}=${ownerTok}`,
       `nodedr_session_s_${managerSlot}=${managerTok}`,
@@ -354,9 +365,9 @@ run('RestroFlow phase 7 staff sessions (e2e)', () => {
       .set('Cookie', jar)
       .set('X-RestroFlow-Session-Slot', managerSlot)
       .expect(201);
-    expect((out.headers['set-cookie'] as unknown as string[]).join(';')).toContain(
-      `nodedr_session_s_${managerSlot}=;`,
-    );
+    expect(
+      (out.headers['set-cookie'] as unknown as string[]).join(';'),
+    ).toContain(`nodedr_session_s_${managerSlot}=;`);
     await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Cookie', jar)

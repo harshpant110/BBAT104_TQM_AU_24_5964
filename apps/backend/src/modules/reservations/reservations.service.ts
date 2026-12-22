@@ -8,11 +8,7 @@ import {
 import { randomUUID } from 'crypto';
 import { Cron } from '@nestjs/schedule';
 import { Prisma, type Reservation } from '@prisma/client';
-import {
-  localDate,
-  storedTimeZone,
-  zonedRange,
-} from '../../common/time';
+import { localDate, storedTimeZone, zonedRange } from '../../common/time';
 import type {
   ApplyDepositDto,
   CreateReservationDto,
@@ -123,7 +119,9 @@ export class ReservationsService {
     const range = zonedRange(firstDay, lastDay, timezone);
 
     const has = (perm: string) => permissions.includes(perm);
-    const access: 'full' | 'operational' | 'summary' = has('reservations.manage')
+    const access: 'full' | 'operational' | 'summary' = has(
+      'reservations.manage',
+    )
       ? 'full'
       : has('tables.view') || has('tables.manage')
         ? 'operational'
@@ -200,7 +198,11 @@ export class ReservationsService {
               status: r.status as ReservationStatusDto,
               channel: r.channel as string,
               tableId: r.tableId as string | null,
-              table: r.table as { id: string; number: string; name: string | null } | null,
+              table: r.table as {
+                id: string;
+                number: string;
+                name: string | null;
+              } | null,
               specialRequests: r.specialRequests as string | null,
             };
             if (access === 'operational') return base;
@@ -208,7 +210,10 @@ export class ReservationsService {
               ...base,
               phone: r.phone as string | null,
               email: r.email as string | null,
-              deposit: r.deposit != null ? String(r.deposit) : null,
+              deposit:
+                r.deposit != null
+                  ? (r.deposit as Prisma.Decimal).toString()
+                  : null,
               depositStatus: r.depositStatus as string,
               depositAppliedOrderId: r.depositAppliedOrderId as string | null,
               depositPayments: (r.depositPayments as unknown[]) ?? [],

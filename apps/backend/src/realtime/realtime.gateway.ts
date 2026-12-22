@@ -1,4 +1,4 @@
-import { isIdleExpired, isRevoked } from '../auth/jwt.strategy';
+import { isIdleExpired, isRevoked, isSignedOut } from '../auth/jwt.strategy';
 import {
   extractCookieValue,
   parseSessionSlot,
@@ -75,6 +75,8 @@ export class RealtimeGateway
       if (!user || !user.isActive) throw new Error('Session no longer valid');
       if (isRevoked(payload.ms, user.sessionsValidFrom))
         throw new Error('Session was revoked');
+      if (await isSignedOut(this.prisma, payload))
+        throw new Error('Session was signed out');
       if (isIdleExpired(payload.act)) throw new Error('Session idle');
 
       const branchId = client.handshake.query.branchId;
@@ -144,6 +146,9 @@ export class RealtimeGateway
     if (parsed.invalid) {
       throw new Error('Invalid session slot');
     }
-    return extractCookieValue(client.handshake.headers.cookie, parsed.cookieName);
+    return extractCookieValue(
+      client.handshake.headers.cookie,
+      parsed.cookieName,
+    );
   }
 }

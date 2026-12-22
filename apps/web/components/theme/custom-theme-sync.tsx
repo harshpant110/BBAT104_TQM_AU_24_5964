@@ -1,53 +1,17 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useTheme } from "next-themes";
+import { useEffect } from "react";
 import type { SessionUser } from "@nodedr-restaurant/types";
-import {
-  applyDocumentTheme,
-  baseModeForTheme,
-  readTabTheme,
-  readTabThemeMode,
-  sanitizeThemePreference,
-  writeTabTheme,
-  writeTabThemeMode,
-} from "@/lib/themes";
+import { showUserTheme } from "@/lib/themes";
 
-/**
- * Synchronizes this tab's DOM theme attributes with the authenticated user's
- * persisted database preference without bleeding across multi-role browser tabs.
- */
+/** Shows the signed-in user's saved theme in this tab, and follows every change to it. */
 export function CustomThemeSync({ user }: { user?: SessionUser }) {
-  const { setTheme } = useTheme();
-  const lastUserIdRef = useRef<string | null>(null);
-  const lastPrefRef = useRef<string | null>(null);
-
+  const id = user?.id;
+  const themePreference = user?.themePreference;
+  const themeMode = user?.themeMode;
   useEffect(() => {
-    if (!user?.id) return;
-    const pref = sanitizeThemePreference(user.themePreference);
-    const sameUserAndPref =
-      lastUserIdRef.current === user.id && lastPrefRef.current === pref;
-    if (sameUserAndPref) return;
-
-    const cachedTheme = readTabTheme();
-    const cachedMode = readTabThemeMode();
-    applyDocumentTheme(pref);
-    writeTabTheme(pref);
-
-    // If this tab already had a dark-mode override for the same accent theme,
-    // keep it on refresh; otherwise apply the theme's canonical base mode.
-    const preserveAccentMode =
-      cachedTheme === pref &&
-      pref !== "default-light" &&
-      pref !== "midnight-dark" &&
-      (cachedMode === "light" || cachedMode === "dark");
-    const targetMode = preserveAccentMode ? cachedMode : baseModeForTheme(pref);
-
-    writeTabThemeMode(targetMode);
-    setTheme(targetMode);
-    lastUserIdRef.current = user.id;
-    lastPrefRef.current = pref;
-  }, [user?.id, user?.themePreference, setTheme]);
+    if (id) showUserTheme({ themePreference, themeMode });
+  }, [id, themePreference, themeMode]);
 
   return null;
 }

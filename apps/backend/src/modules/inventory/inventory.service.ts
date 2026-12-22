@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type {
   IngredientDto,
   SupplierDto,
@@ -217,7 +217,11 @@ export class InventoryService {
         hasWarning: lines.some((l) => l.insufficient || l.low),
         hasInsufficient: lines.some((l) => l.insufficient),
         ...(includeCosts
-          ? { totalCost: round2(lines.reduce((s, l) => s + (l.lineCost ?? 0), 0)) }
+          ? {
+              totalCost: round2(
+                lines.reduce((s, l) => s + (l.lineCost ?? 0), 0),
+              ),
+            }
           : {}),
         lines,
       };
@@ -388,52 +392,69 @@ export class InventoryService {
   // mapped to stock are returned in `skipped` and reported by the caller -
   // never silently ignored.
   //
-  // Idempotent per order: checkout's guarded status update already makes
-  // double-payment impossible; the CONSUMPTION lookup is a second line of
-  // defence against any retry path re-running this for the same order.
+  // Deducts each order line once. A line is claimed by setting stockOrderId in
+  // the same UPDATE that selects it, so serving, checkout and retries can all
+  // call this and later rounds, split bills and merged bills stay correct.
   async deductForOrder(
     tx: Tx,
     branchId: string,
     userId: string,
-    orderId: string,
-    lines: {
-      menuItemId: string;
-      quantity: number;
-      weightGrams?: number | null;
-      comboSelections?: {
-        componentItemId: string;
-        quantity: number;
-        expandedComponents?: { menuItemId: string; quantity: number }[] | null;
-      }[];
-    }[],
+    from: { orderId: string } | { kotId: string },
     note = 'Order checkout',
   ): Promise<{ skipped: StockPlan['skipped'] }> {
-    if (lines.length === 0) return { skipped: [] };
-    const already = await tx.stockMovement.count({
-      where: { orderId, type: 'CONSUMPTION' },
+    const lines =
+      'orderId' in from
+        ? Prisma.sql`"orderId" = ${from.orderId}`
+        : Prisma.sql`id IN (SELECT "orderItemId" FROM kot_items WHERE "kotId" = ${from.kotId})`;
+    const claimed = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE order_items SET "stockOrderId" = "orderId"
+      WHERE "stockOrderId" IS NULL AND ${lines}
+      RETURNING id`;
+    if (claimed.length === 0) return { skipped: [] };
+    const items = await tx.orderItem.findMany({
+      where: { id: { in: claimed.map((c) => c.id) } },
+      include: { comboComponents: true },
     });
-    if (already > 0) return { skipped: [] };
 
-    const plan = await this.planFor(tx, lines);
-    for (const [ingredientId, quantity] of [...plan.needs].sort(([a], [b]) =>
-      a.localeCompare(b),
-    )) {
-      if (quantity <= 0) continue;
-      await this.stockService.consumeStock(
+    const skipped: StockPlan['skipped'] = [];
+    for (const orderId of new Set(items.map((i) => i.orderId))) {
+      const plan = await this.planFor(
         tx,
-        branchId,
-        ingredientId,
-        quantity,
-        {
-          type: 'CONSUMPTION',
-          note,
-          userId,
-          allowNegative: true,
-          orderId,
-        },
+        items
+          .filter((i) => i.orderId === orderId)
+          .map((i) => ({
+            menuItemId: i.menuItemId,
+            quantity: i.quantity,
+            weightGrams: i.weightGrams,
+            comboSelections: i.comboComponents.map((c) => ({
+              componentItemId: c.componentItemId,
+              quantity: c.quantity,
+              expandedComponents: (c.expandedComponents ?? undefined) as
+                { menuItemId: string; quantity: number }[] | undefined,
+            })),
+          })),
       );
+      skipped.push(...plan.skipped);
+      for (const [ingredientId, quantity] of [...plan.needs].sort(([a], [b]) =>
+        a.localeCompare(b),
+      )) {
+        if (quantity <= 0) continue;
+        await this.stockService.consumeStock(
+          tx,
+          branchId,
+          ingredientId,
+          quantity,
+          {
+            type: 'CONSUMPTION',
+            note,
+            userId,
+            allowNegative: true,
+            orderId,
+          },
+        );
+      }
     }
-    return { skipped: plan.skipped };
+    return { skipped };
   }
 
   // Puts physically returned units back in stock (compensating REVERSAL

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
 import type { SessionUser } from "@nodedr-restaurant/types";
 import { hasPermission } from "@/hooks/use-auth";
+import { activeHref } from "@/lib/active-nav";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n/context";
 import { useNavBadges } from "@/hooks/use-nav-badges";
@@ -38,6 +39,7 @@ export function MobileBottomNav({
   const primary = PRIMARY_HREFS.map((href) => allowed.find((i) => i.href === href))
     .filter((i): i is (typeof allowed)[number] => !!i)
     .slice(0, PRIMARY_COUNT);
+  const current = activeHref(pathname, primary.map((item) => item.href));
 
   const itemClass =
     "relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors";
@@ -48,7 +50,7 @@ export function MobileBottomNav({
       className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
     >
       {primary.map((item) => {
-        const isActive = pathname?.startsWith(item.href);
+        const isActive = item.href === current;
         const Icon = item.icon;
         return (
           <Link

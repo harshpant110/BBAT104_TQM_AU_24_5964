@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { countryCodeSchema, currencyCodeSchema, timezoneSchema } from "./region";
 import { TAX_REGIMES } from "./tax";
-import { themePreferenceSchema } from "./theme";
+import { themeModeSchema, themePreferenceSchema } from "./theme";
 
 export const loginSchema = z.object({
   // Login ID: an email address or a phone number (delivery riders sign in with their phone).
@@ -60,6 +60,7 @@ export const sessionUserSchema = z.object({
   mustChangePassword: z.boolean().optional(),
   /** Personal colour theme preference persisted per user (Q03 Custom Themes). */
   themePreference: themePreferenceSchema.optional(),
+  themeMode: themeModeSchema.optional(),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 
