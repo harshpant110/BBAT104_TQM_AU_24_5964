@@ -34,10 +34,32 @@ export function filterSections<T>(sections: readonly MenuSection<T>[], matches: 
     .filter((s) => s.items.length > 0);
 }
 
+/** Swaps an entry with its neighbour; the ends stay put. */
+export function moveBy(order: readonly string[], id: string, by: -1 | 1): string[] {
+  const next = [...order];
+  const from = next.indexOf(id);
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= next.length) return next;
+  [next[from], next[to]] = [next[to], next[from]];
+  return next;
+}
+
 /** Guest search: the dish name or its description. An empty query matches everything. */
 export function dishMatches(dish: { name: string; description?: string | null }, query: string): boolean {
   const needle = query.toLowerCase();
   return dish.name.toLowerCase().includes(needle) || !!dish.description?.toLowerCase().includes(needle);
+}
+
+/** What a guest can browse: matching dishes, without categories where every dish is paused right now. */
+export function guestSections<T extends { id: string; name: string; description?: string | null }>(
+  categories: readonly MenuSection<T>[],
+  query: string,
+  paused: { has(id: string): boolean },
+): MenuSection<T>[] {
+  return filterSections(
+    categories.filter((c) => c.items.some((i) => !paused.has(i.id))),
+    (i) => dishMatches(i, query),
+  );
 }
 
 /**

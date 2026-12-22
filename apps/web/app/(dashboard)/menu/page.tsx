@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { AddCategoryDialog } from "@/components/menu/add-category-dialog";
+import { CategoryOrderDialog } from "@/components/menu/category-order-dialog";
 import { CoursesManagerDialog } from "@/components/menu/courses-manager";
 import { ImportCsvDialog } from "@/components/imports/import-csv-dialog";
 import { BulkPriceDialog } from "@/components/menu/bulk-price-dialog";
@@ -293,6 +294,13 @@ function BranchMenu({ branchId }: { branchId: string | null }) {
           )}
 
           {canManage && <AddCategoryDialog branchId={branchId} />}
+          {canManage && categories && categories.length > 1 && (
+            <CategoryOrderDialog
+              branchId={branchId}
+              categories={categories}
+              onSaved={() => show("success", t("Category order saved. Every ordering screen now uses it."))}
+            />
+          )}
         </Card>
 
         {/* Items Container */}

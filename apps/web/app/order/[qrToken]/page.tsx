@@ -7,7 +7,7 @@ import { use, useDeferredValue, useEffect, useMemo, useRef, useState } from "rea
 import { CategoryMenu, MenuEmpty, MenuSearch } from "@/components/menu/category-menu";
 import { MenuItemCard } from "@/components/menu/menu-item-card";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
-import { dishMatches, filterSections } from "@/lib/category-menu";
+import { guestSections } from "@/lib/category-menu";
 import { withReportedMenuPauses } from "@/lib/menu-pauses";
 import { RatingCard } from "@/components/order/rating-card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -291,8 +291,8 @@ export default function PublicMenuPage({
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query.trim());
   const sections = useMemo(
-    () => filterSections(data?.categories ?? [], (item) => dishMatches(item, deferredQuery)),
-    [data?.categories, deferredQuery],
+    () => guestSections(data?.categories ?? [], deferredQuery, pauseLabels),
+    [data?.categories, deferredQuery, pauseLabels],
   );
   const hasPaused = cart.some((line) => pauseLabels.has(line.menuItemId));
   const formatPrice = (amount: number | string) => formatCurrency(amount, data?.currency, LOCALE_TAGS[locale]);

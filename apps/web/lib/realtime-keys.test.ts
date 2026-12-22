@@ -22,9 +22,9 @@ test("kitchen pushes refresh the kitchen screen", () => {
   assert.ok(keys("kot.reprinted").includes("kds"));
 });
 
-test("a staff menu pause or early return refreshes the affected branch's item queries", () => {
+test("a staff menu pause, early return or new category order refreshes the affected branch's menu queries", () => {
   assert.ok(REALTIME_EVENTS.includes("menu.updated"));
-  assert.deepEqual(keys("menu.updated"), ["menu/items/b1", "menu/kitchen", "inventory/dish-recipes/b1"]);
+  assert.deepEqual(keys("menu.updated"), ["menu/items/b1", "menu/categories/b1", "menu/kitchen", "inventory/dish-recipes/b1"]);
 });
 
 test("approval and inventory events refresh the relevant role caches", () => {

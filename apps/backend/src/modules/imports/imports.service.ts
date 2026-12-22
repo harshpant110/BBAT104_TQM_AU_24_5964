@@ -6,6 +6,7 @@ import {
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
 import { PrismaService } from '../../prisma/prisma.service';
+import { nextCategoryPosition } from '../menu/category-order';
 import { CsvError, parseCsv, type ParsedCsv } from './csv';
 import {
   ingredientKey,
@@ -387,22 +388,16 @@ export class ImportsService {
     }
 
     if (apply) {
-      const base =
-        (
-          await db.menuCategory.aggregate({
-            where: { branchId },
-            _max: { sortOrder: true },
-          })
-        )._max.sortOrder ?? 0;
       // Batch new categories/stations in two statements instead of one awaited
       // INSERT per row (the old N+1). createManyAndReturn keeps cuid() ids and
       // row order, so the lookups below behave exactly as before.
       if (newCategories.length) {
+        const first = await nextCategoryPosition(db, branchId);
         const created = await db.menuCategory.createManyAndReturn({
           data: newCategories.map((name, i) => ({
             branchId,
             name,
-            sortOrder: base + i + 1,
+            sortOrder: first + i,
           })),
           select: { id: true, name: true },
         });

@@ -28,7 +28,7 @@ export function AddCategoryDialog({ branchId }: { branchId: string | null }) {
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     createCategory.mutate(
-      { name, sortOrder: 0, isActive: true, showOnWebsite },
+      { name, isActive: true, showOnWebsite },
       {
         onSuccess: () => {
           toast.success(t("\"{name}\" category added", { name }));
