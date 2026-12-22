@@ -11,6 +11,8 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { BranchTimeService } from './../src/common/services/branch-time.service';
+import { localDate } from './../src/common/time';
 import { PrismaService } from './../src/prisma/prisma.service';
 
 const run = process.env.RESTROFLOW_E2E ? describe : describe.skip;
@@ -440,7 +442,11 @@ run('RestroFlow phase 9 approval queue and waiter reassignment (e2e)', () => {
 
   describe('reports: discounts by cashier and reason, cancelled bills (OWN-019, OWN-020)', () => {
     it('the Manager and Owner see who gave each discount and why, and every cancelled bill with value and who', async () => {
-      const day = new Date().toISOString().slice(0, 10);
+      // The restaurant's day: from midnight to 05:30 in India it is ahead of the UTC date.
+      const day = localDate(
+        new Date(),
+        await app.get(BranchTimeService).tzForBranch(BRANCH),
+      );
       const range = `${q}&from=${day}&to=${day}`;
       for (const who of ['manager', 'owner']) {
         const d = (
