@@ -91,10 +91,18 @@ describe('store-credit tender', () => {
       $transaction: jest.fn(),
     };
     await expect(
-      service.refund('b1', 'o1', 'u1', {
-        amount: 10,
-        method: 'STORE_CREDIT',
-      }),
+      service.refund(
+        'b1',
+        'o1',
+        'u1',
+        {
+          amount: 10,
+          method: 'STORE_CREDIT',
+        },
+        undefined,
+        undefined,
+        { approvedById: null },
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(service.prisma.$transaction).not.toHaveBeenCalled();
   });

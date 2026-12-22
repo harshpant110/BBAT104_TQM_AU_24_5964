@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  LAST_SESSION_SLOT_KEY,
   SESSION_SLOT_HEADER,
   SESSION_SLOT_PATTERN,
   SESSION_SLOT_STORAGE_KEY,
   clearSessionSlot,
   getSessionSlot,
+  rememberSessionSlot,
   mintSessionSlot,
   rotateSessionSlot,
   sessionSlotHeaders,
@@ -82,4 +84,28 @@ test("rotateSessionSlot mints a new slot without affecting another tab", () => {
   assert.ok(rotatedB && SESSION_SLOT_PATTERN.test(rotatedB));
   assert.notEqual(rotatedB, slotA);
   assert.equal(getSessionSlot(tabA), slotA);
+});
+
+test("a fresh tab starts on the last signed-in slot, and logging out forgets it", () => {
+  const shared = fakeStorage();
+  const tabA = fakeStorage();
+  const tabB = fakeStorage();
+  const manager = rotateSessionSlot(tabA);
+  rememberSessionSlot(tabA, shared);
+  assert.equal(getSessionSlot(tabB, shared), manager);
+
+  // Signing in as someone else in tab B leaves tab A alone.
+  const cashier = rotateSessionSlot(tabB);
+  // A refused sign-in stops here: new tabs still open in the manager's session.
+  assert.equal(getSessionSlot(fakeStorage(), shared), manager);
+  rememberSessionSlot(tabB, shared);
+  assert.equal(getSessionSlot(fakeStorage(), shared), cashier);
+  assert.notEqual(cashier, manager);
+  assert.equal(getSessionSlot(tabA, shared), manager);
+
+  // Tab A logging out must not sign new tabs out of tab B's session.
+  clearSessionSlot(tabA, shared);
+  assert.equal(shared.getItem(LAST_SESSION_SLOT_KEY), cashier);
+  clearSessionSlot(tabB, shared);
+  assert.equal(shared.getItem(LAST_SESSION_SLOT_KEY), null);
 });

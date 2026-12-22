@@ -435,6 +435,18 @@ model RolePermission {
   @@map("role_permissions")
 }
 
+// One signed-out session, named by its account and issue time (the token's
+// `ms`), refused until the token would have expired anyway.
+model RevokedSession {
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  issuedAtMs BigInt
+  expiresAt  DateTime
+
+  @@id([userId, issuedAtMs])
+  @@map("revoked_sessions")
+}
+
 model User {
   id           String     @id @default(cuid())
   restaurantId String
@@ -460,6 +472,8 @@ model User {
   dashboardPrefs          Json?
   // Personal colour theme preference (default-light, midnight-dark, ocean-blue, emerald-green, violet).
   themePreference         String    @default("default-light")
+  // light | dark on top of an accent theme; null = the theme's own base mode.
+  themeMode               String?
   twoFactorSecret         String? // AES-GCM sealed TOTP secret (see auth/totp.ts)
   twoFactorEnabled        Boolean   @default(false)
   twoFactorRecoveryHashes String[]  @default([]) // bcrypt hashes of unused one-time recovery codes
@@ -515,6 +529,7 @@ model User {
 
   backupsTriggered      Backup[]               @relation("BackupTriggeredBy")
   emergencyAccessGrants EmergencyAccessGrant[]
+  revokedSessions       RevokedSession[]
   reservationPayments   ReservationPayment[]   @relation("ReservationPaymentCreatedBy")
 
   staffApiKeys              StaffApiKey[]

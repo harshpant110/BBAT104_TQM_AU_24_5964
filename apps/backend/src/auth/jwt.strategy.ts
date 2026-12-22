@@ -4,6 +4,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import {
   normalizeThemePreference,
   type SessionUser,
+  type ThemeMode,
 } from '@nodedr-restaurant/types';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import {
@@ -11,7 +12,10 @@ import {
   emergencyAccessView,
   sessionPermissionInclude,
 } from './effective-permissions';
-import { extractSessionToken } from './session-cookie';
+import {
+  extractSessionToken,
+  SESSION_SLOT_COOKIE_PREFIX,
+} from './session-cookie';
 import { PrismaService } from '../prisma/prisma.service';
 
 interface JwtPayload {
@@ -62,6 +66,57 @@ export function isRevoked(
   return issuedAtMs < validFrom.getTime();
 }
 
+/** Signed-in tabs one browser may keep; at about 300 bytes each this stays far below Node's 16 KB header limit. */
+export const MAX_SESSION_COOKIES = 10;
+
+/**
+ * Per-tab session cookies to clear at sign-in: idle or unreadable ones, and
+ * the least recently used beyond MAX_SESSION_COOKIES. The claims are read
+ * without checking the signature, because this only decides what to delete
+ * from the caller's own browser.
+ */
+export function staleSessionCookies(
+  cookies: Record<string, unknown> | undefined,
+  keep: string,
+): string[] {
+  const others = Object.entries(cookies ?? {})
+    .filter(([n]) => n.startsWith(SESSION_SLOT_COOKIE_PREFIX) && n !== keep)
+    .map(([name, token]) => ({ name, lastUsed: lastUsedMs(token) }))
+    .sort((a, b) => b.lastUsed - a.lastUsed);
+  return others
+    .filter(
+      (c, i) =>
+        !c.lastUsed ||
+        i >= MAX_SESSION_COOKIES - 1 ||
+        isIdleExpired(c.lastUsed),
+    )
+    .map((c) => c.name);
+}
+
+function lastUsedMs(token: unknown): number {
+  try {
+    const claims = JSON.parse(
+      Buffer.from(String(token).split('.')[1], 'base64url').toString(),
+    ) as { act?: unknown; ms?: unknown };
+    return Number(claims.act ?? claims.ms) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Was this very session ended with Sign out? (see AuthService.endSession) */
+export async function isSignedOut(
+  prisma: PrismaService,
+  { sub, ms }: { sub: string; ms?: number },
+): Promise<boolean> {
+  if (typeof ms !== 'number') return false;
+  const ended = await prisma.revokedSession.findUnique({
+    where: { userId_issuedAtMs: { userId: sub, issuedAtMs: ms } },
+    select: { userId: true },
+  });
+  return ended !== null;
+}
+
 const cookieExtractor = (req: {
   headers?: Record<string, unknown>;
   cookies?: Record<string, string>;
@@ -96,6 +151,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Session no longer valid');
     }
 
+    if (await isSignedOut(this.prisma, payload)) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+
     if (isIdleExpired(payload.act)) {
       throw new UnauthorizedException({
         message: 'Signed out after a period of inactivity',
@@ -122,6 +181,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     const themePreference = normalizeThemePreference(user.themePreference);
+    const themeMode = user.themeMode as ThemeMode;
     if (user.mustChangePassword)
       return {
         id: user.id,
@@ -133,6 +193,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         emergencyAccess: null,
         mustChangePassword: true,
         themePreference,
+        themeMode,
       };
 
     return {
@@ -144,6 +205,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       permissions: effectivePermissions(user),
       emergencyAccess: emergencyAccessView(user),
       themePreference,
+      themeMode,
     };
   }
 }

@@ -13,10 +13,14 @@ export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 export const DEFAULT_THEME_PREFERENCE: ThemePreference = "default-light";
 
 export const themePreferenceSchema = z.enum(THEME_PREFERENCES);
+/** Light/dark on top of the colour theme; null = the theme's own base mode. */
+export const themeModeSchema = z.enum(["light", "dark"]).nullable();
+export type ThemeMode = z.infer<typeof themeModeSchema>;
 
-/** Strictly accepts only the themePreference field so client-supplied user IDs are rejected. */
+/** Strictly accepts only the theme fields so client-supplied user IDs are rejected. */
 export const updateThemePreferenceSchema = z.strictObject({
   themePreference: themePreferenceSchema,
+  themeMode: themeModeSchema.default(null),
 });
 export type UpdateThemePreferenceDto = z.infer<typeof updateThemePreferenceSchema>;
 

@@ -3,7 +3,7 @@
 import { useI18n } from "@/lib/i18n/context";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CloudOff, RefreshCw, TriangleAlert, WifiOff, X } from "lucide-react";
-import { useTheme } from "next-themes";
+import { useThemeMode } from "@/hooks/use-theme-mode";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/api";
@@ -50,7 +50,7 @@ export function NativeBridge({ userId }: { userId?: string }) {
   const { t: translate } = useI18n();
   const router = useRouter();
   const qc = useQueryClient();
-  const { resolvedTheme } = useTheme();
+  const themeMode = useThemeMode();
   const [network, setNetwork] = useState(true); // the phone has WiFi or mobile data
   const waiting = useSyncExternalStore(outbox.subscribe, outbox.count, () => 0);
   const others = useSyncExternalStore(outbox.subscribe, outbox.othersCount, () => 0);
@@ -96,8 +96,8 @@ export function NativeBridge({ userId }: { userId?: string }) {
     if (!isNativeApp()) return;
     const bar = plugin<{ setStyle: (o: { style: string }) => Promise<void> }>("StatusBar");
     // Capacitor naming: style DARK = light icons (for a dark app), LIGHT = dark icons.
-    void bar?.setStyle({ style: resolvedTheme === "dark" ? "DARK" : "LIGHT" }).catch(() => undefined);
-  }, [resolvedTheme]);
+    void bar?.setStyle({ style: themeMode === "dark" ? "DARK" : "LIGHT" }).catch(() => undefined);
+  }, [themeMode]);
 
   useEffect(() => {
     if (!isNativeApp()) return;

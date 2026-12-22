@@ -9,11 +9,12 @@ import {
   THEME_PREFERENCES,
   applyDocumentTheme,
   baseModeForTheme,
+  choiceForMode,
   clearTabTheme,
   readTabTheme,
+  modeOf,
   readTabThemeMode,
   resetDocumentTheme,
-  resolveModeToggleAction,
   sanitizeThemePreference,
   writeTabTheme,
   writeTabThemeMode,
@@ -102,29 +103,17 @@ test("per-tab storage keeps independent preferences without cross-tab pollution"
   assert.equal(readTabThemeMode(tabA), null);
 });
 
-test("Dark Mode toggle switches default-light <-> midnight-dark and preserves accent palettes", () => {
-  assert.deepEqual(resolveModeToggleAction("default-light", "light"), {
-    nextTheme: "midnight-dark",
-    nextMode: "dark",
-    persistTheme: true,
-  });
-  assert.deepEqual(resolveModeToggleAction("midnight-dark", "dark"), {
-    nextTheme: "default-light",
-    nextMode: "light",
-    persistTheme: true,
-  });
+test("switching light/dark swaps the two default themes and keeps accent palettes", () => {
+  assert.deepEqual(choiceForMode("default-light", "dark"), { themePreference: "midnight-dark", themeMode: null });
+  assert.deepEqual(choiceForMode("midnight-dark", "light"), { themePreference: "default-light", themeMode: null });
   for (const accent of ["ocean-blue", "emerald-green", "violet"] as const) {
-    assert.deepEqual(resolveModeToggleAction(accent, "light"), {
-      nextTheme: accent,
-      nextMode: "dark",
-      persistTheme: false,
-    });
-    assert.deepEqual(resolveModeToggleAction(accent, "dark"), {
-      nextTheme: accent,
-      nextMode: "light",
-      persistTheme: false,
-    });
+    assert.deepEqual(choiceForMode(accent, "dark"), { themePreference: accent, themeMode: "dark" });
+    assert.equal(modeOf(accent, "dark"), "dark");
+    assert.equal(modeOf(accent, null), "light");
   }
+  // A leftover mode never turns a default theme into the other one.
+  assert.equal(modeOf("midnight-dark", "light"), "dark");
+  assert.equal(modeOf("default-light", "dark"), "light");
 });
 
 test("applies and resets document root data-theme safely", () => {
@@ -143,4 +132,19 @@ test("bootstrap script references only the five allowed themes and per-tab sessi
   for (const theme of THEME_PREFERENCES) {
     assert.ok(TAB_THEME_BOOTSTRAP_SCRIPT.includes(theme), theme);
   }
+});
+
+test("bootstrap script draws Midnight Dark dark even without a stored mode", () => {
+  const drawnDark = (theme: string) => {
+    let dark = false;
+    const root = { dataset: {}, style: {}, classList: { toggle: (_: string, on: boolean) => (dark = on) } };
+    new Function("document", "sessionStorage", "matchMedia", TAB_THEME_BOOTSTRAP_SCRIPT)(
+      { documentElement: root },
+      { getItem: (key: string) => (key === TAB_THEME_STORAGE_KEY ? theme : null) },
+      () => ({ matches: false }),
+    );
+    return dark;
+  };
+  assert.equal(drawnDark("midnight-dark"), true);
+  assert.equal(drawnDark("ocean-blue"), false);
 });

@@ -23,7 +23,8 @@ import {
   type PinLoginDto,
   type RegisterDto,
   type SessionUser,
-  type ThemePreference,
+  type ThemeMode,
+  type UpdateThemePreferenceDto,
 } from '@nodedr-restaurant/types';
 import * as bcrypt from 'bcrypt';
 import { AuditService } from '../audit/audit.service';
@@ -78,8 +79,10 @@ export class AuthService {
     emergencyAccessGrants?: PermissionSource['emergencyAccessGrants'];
     mustChangePassword?: boolean;
     themePreference?: string | null;
+    themeMode?: string | null;
   }): SessionUser {
     const themePreference = normalizeThemePreference(user.themePreference);
+    const themeMode = (user.themeMode ?? null) as ThemeMode;
     if (user.mustChangePassword)
       return {
         id: user.id,
@@ -91,6 +94,7 @@ export class AuthService {
         emergencyAccess: null,
         mustChangePassword: true,
         themePreference,
+        themeMode,
       };
     return {
       id: user.id,
@@ -101,6 +105,7 @@ export class AuthService {
       permissions: effectivePermissions(user),
       emergencyAccess: emergencyAccessView(user),
       themePreference,
+      themeMode,
     };
   }
 
@@ -227,52 +232,42 @@ export class AuthService {
     };
   }
 
-  /** Return the authenticated user's persisted colour theme preference. */
+  /** Return the authenticated user's persisted colour theme and light/dark mode. */
   async getOwnThemePreference(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { themePreference: true, isActive: true },
+      select: { themePreference: true, themeMode: true, isActive: true },
     });
     if (!user?.isActive) {
       throw new UnauthorizedException('Session no longer valid');
     }
     return {
       themePreference: normalizeThemePreference(user.themePreference),
+      themeMode: (user.themeMode ?? null) as ThemeMode,
     };
   }
 
   /** Persist the authenticated user's colour theme without touching other accounts or fields. */
   async updateOwnThemePreference(
     userId: string,
-    themePreference: ThemePreference,
+    choice: UpdateThemePreferenceDto,
   ) {
-    const before = await this.prisma.user.findUnique({
+    const before = await this.getOwnThemePreference(userId);
+    await this.prisma.user.update({
       where: { id: userId },
-      select: { themePreference: true, isActive: true },
+      data: choice,
+      select: { id: true },
     });
-    if (!before?.isActive) {
-      throw new UnauthorizedException('Session no longer valid');
-    }
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { themePreference },
-      select: { themePreference: true },
-    });
-    if (before.themePreference !== updated.themePreference) {
+    if (before.themePreference !== choice.themePreference) {
       await this.audit.record({
         userId,
         action: 'user.theme_updated',
         entity: 'User',
         entityId: userId,
-        metadata: {
-          self: true,
-          themePreference: updated.themePreference,
-        },
+        metadata: { self: true, themePreference: choice.themePreference },
       });
     }
-    return {
-      themePreference: normalizeThemePreference(updated.themePreference),
-    };
+    return choice;
   }
 
   /** Change my own name and phone (RestroFlow ALL-006). Email, role and limits stay with managers. */
@@ -612,6 +607,25 @@ export class AuthService {
         : { sub: user.id, ms: now, act: now },
     );
     return { token, user: sessionUser };
+  }
+
+  /** Signing out: this one session's token stops working, the account's other sessions go on. */
+  async endSession(token: string) {
+    const claims = await this.jwt
+      .verifyAsync<{ sub: string; ms?: number; exp: number }>(token)
+      .catch(() => null);
+    if (typeof claims?.ms !== 'number') return; // already dead, or from before sessions had an issue time
+    await this.prisma.revokedSession.deleteMany({
+      where: { expiresAt: { lt: new Date() } },
+    });
+    await this.prisma.revokedSession.createMany({
+      data: {
+        userId: claims.sub,
+        issuedAtMs: claims.ms,
+        expiresAt: new Date(claims.exp * 1000),
+      },
+      skipDuplicates: true,
+    });
   }
 
   /**

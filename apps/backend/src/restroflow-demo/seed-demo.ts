@@ -1070,6 +1070,9 @@ class Seeder {
               ]),
               method: payments[0].method,
             } as Parameters<OrdersService['refund']>[3],
+            undefined,
+            undefined,
+            { approvedById: null },
           );
           this.bump('refunds');
         }

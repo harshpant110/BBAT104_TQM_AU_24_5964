@@ -5,6 +5,6 @@
   - The two bills always add up to the original, to the cent: the moved share of a line is rounded once and the other bill keeps the exact remainder.
   - Only an open bill with nothing paid on it can be split, at least one item stays on the original, and delivery and online orders cannot be split.
   - Pressing the button twice (or a retry) makes one new bill, not two.
-  - Kitchen tickets already sent stay with the original order; the new bill is for payment.
+  - Moved items get their own kitchen ticket under the new bill, at the same stage (new, preparing, served) as before. Food the kitchen has started cannot be reduced or cancelled on either bill.
 - The "Split between" box in the checkout panel is only a calculator for an equal share.
 API: `POST /api/v1/orders/:id/split` with `{ lines: [{ orderItemId, quantity }], requestId }`.

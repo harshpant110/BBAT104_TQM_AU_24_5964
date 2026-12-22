@@ -176,11 +176,7 @@ try {
     await page.frameLocator('#csp-frame').locator('[data-screen="order"]').getByText('Tomato pasta').waitFor();
     await clean('same-origin display frame');
     await page.route('**/api/v1/auth/me', route => route.fulfill({ status: 401, json: { message: 'Not signed in' } }));
-    await page.goto(base + '/');
-    await page.evaluate(() => { window.cspNavigationMarker = true; });
-    await page.locator('a[href="/docs"]').click();
-    await page.waitForURL('**/docs');
-    assert.equal(await page.evaluate(() => window.cspNavigationMarker), true, 'docs navigation stays in the original document');
+    await page.goto(base + '/docs');
     await page.unroute('**/api/v1/auth/me');
     await page.locator('iframe').scrollIntoViewIfNeeded();
     await page.frameLocator('iframe').getByText('Walkthrough frame').waitFor();

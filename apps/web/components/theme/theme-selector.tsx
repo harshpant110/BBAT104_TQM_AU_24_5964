@@ -23,7 +23,7 @@ export function ThemeSelector({ user }: { user?: SessionUser }) {
     activeTheme,
     currentMode,
     selectTheme,
-    setAccentMode,
+    setMode,
     isSaving,
     error,
     resetError,
@@ -168,21 +168,17 @@ export function ThemeSelector({ user }: { user?: SessionUser }) {
                 </div>
               </div>
 
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">
-                    {labels.name}
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {labels.description}
-                  </p>
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <p className="text-sm font-medium text-foreground">{labels.name}</p>
+                  {selected && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground">
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                      {t("Active")}
+                    </span>
+                  )}
                 </div>
-                {selected && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground">
-                    <Check className="h-3 w-3" aria-hidden="true" />
-                    {t("Active")}
-                  </span>
-                )}
+                <p className="mt-0.5 text-xs text-muted-foreground">{labels.description}</p>
               </div>
             </button>
           );
@@ -202,7 +198,7 @@ export function ThemeSelector({ user }: { user?: SessionUser }) {
           <Switch
             checked={currentMode === "dark"}
             aria-label={t("Dark mode")}
-            onCheckedChange={(checked) => setAccentMode(checked ? "dark" : "light")}
+            onCheckedChange={(checked) => setMode(checked ? "dark" : "light")}
           />
         </div>
       )}

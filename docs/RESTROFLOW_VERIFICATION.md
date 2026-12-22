@@ -96,7 +96,6 @@ No console errors on the new pages. The existing dashboard logs a Base UI
 
 ## Open items
 
-See RESTROFLOW_IMPROVEMENT_BACKLOG.md: B13 (order number date prefix in UTC),
-B14 (forced password change for staff created or reset in the Staff screen,
+See RESTROFLOW_IMPROVEMENT_BACKLOG.md: B14 (forced password change for staff created or reset in the Staff screen,
 needs a decision), B15 (no GST portal integration, not planned), B16 (Docker on
 the target machine).

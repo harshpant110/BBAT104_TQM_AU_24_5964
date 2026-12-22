@@ -13,9 +13,9 @@ acceptance criteria in #196. The backend's helmet policy remains separate.
 `apps/web/proxy.ts` creates a cryptographically random 128-bit nonce for each request.
 It replaces incoming CSP/nonce headers, forwards the policy to Next.js, and sends the
 same policy on the response. Next reads the request CSP for its framework scripts.
-The root layout reads `x-csp-nonce` and passes it to `ThemeProvider` for its own inline
-initializer. The HTML hydration-warning suppression is limited to the root element
-that next-themes updates.
+The root layout reads `x-csp-nonce` for its one inline script, which shows the tab's
+theme before the first paint (`TAB_THEME_BOOTSTRAP_SCRIPT` in `apps/web/lib/themes.ts`).
+The HTML hydration-warning suppression is limited to the root element that script updates.
 
 Reading request headers makes pages under the root layout dynamically rendered.
 Their HTML cannot use static prerendering, ISR or a shared/CDN HTML cache. This costs

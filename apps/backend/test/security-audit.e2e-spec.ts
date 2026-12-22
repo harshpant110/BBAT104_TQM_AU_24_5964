@@ -661,16 +661,32 @@ run('Security audit regressions (e2e)', () => {
       const orders = app.get(OrdersService);
       for (const amount of [-10, 0, Number.NaN, Number.POSITIVE_INFINITY]) {
         await expect(
-          orders.refund('demo-branch', 'no-such-order', ownerId, {
-            amount,
-            method: 'CASH',
-          } as never),
+          orders.refund(
+            'demo-branch',
+            'no-such-order',
+            ownerId,
+            {
+              amount,
+              method: 'CASH',
+            } as never,
+            undefined,
+            undefined,
+            { approvedById: null },
+          ),
         ).rejects.toThrow(BadRequestException);
         await expect(
-          orders.refund('demo-branch', 'no-such-order', ownerId, {
-            amount,
-            method: 'CASH',
-          } as never),
+          orders.refund(
+            'demo-branch',
+            'no-such-order',
+            ownerId,
+            {
+              amount,
+              method: 'CASH',
+            } as never,
+            undefined,
+            undefined,
+            { approvedById: null },
+          ),
         ).rejects.toThrow(/more than zero/);
       }
     });

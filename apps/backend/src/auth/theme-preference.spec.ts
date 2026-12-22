@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/unbound-method, @typescript-eslint/no-unsafe-assignment -- hand-built Prisma fake, guard metadata read from the prototype */
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import {
   DEFAULT_THEME_PREFERENCE,
@@ -90,7 +91,9 @@ describe('Per-user theme preferences', () => {
     for (const theme of THEME_PREFERENCES) {
       expect(normalizeThemePreference(theme)).toBe(theme);
     }
-    expect(normalizeThemePreference('neon-pink')).toBe(DEFAULT_THEME_PREFERENCE);
+    expect(normalizeThemePreference('neon-pink')).toBe(
+      DEFAULT_THEME_PREFERENCE,
+    );
     expect(normalizeThemePreference(null)).toBe(DEFAULT_THEME_PREFERENCE);
   });
 
@@ -116,10 +119,14 @@ describe('Per-user theme preferences', () => {
       },
     ]);
 
-    const resA = await controller.updateThemePreference(makeSessionUser('user-a'), {
-      themePreference: 'ocean-blue',
-    });
-    expect(resA).toEqual({ themePreference: 'ocean-blue' });
+    const resA = await controller.updateThemePreference(
+      makeSessionUser('user-a'),
+      {
+        themePreference: 'ocean-blue',
+        themeMode: 'dark',
+      },
+    );
+    expect(resA).toEqual({ themePreference: 'ocean-blue', themeMode: 'dark' });
 
     // User A updated; User B and User A's profile/dashboardPrefs stay untouched.
     expect(users.get('user-a')?.themePreference).toBe('ocean-blue');
@@ -138,15 +145,22 @@ describe('Per-user theme preferences', () => {
     // Updating to the same theme does not emit duplicate audit rows.
     await controller.updateThemePreference(makeSessionUser('user-a'), {
       themePreference: 'ocean-blue',
+      themeMode: 'dark',
     });
     expect(auditCalls).toHaveLength(1);
 
     // Reading returns each user's own preference independently.
-    expect(await controller.getThemePreference(makeSessionUser('user-a'))).toEqual({
+    expect(
+      await controller.getThemePreference(makeSessionUser('user-a')),
+    ).toEqual({
       themePreference: 'ocean-blue',
+      themeMode: 'dark',
     });
-    expect(await controller.getThemePreference(makeSessionUser('user-b'))).toEqual({
+    expect(
+      await controller.getThemePreference(makeSessionUser('user-b')),
+    ).toEqual({
       themePreference: 'emerald-green',
+      themeMode: null,
     });
   });
 
@@ -159,10 +173,9 @@ describe('Per-user theme preferences', () => {
     expect(() =>
       pipe.transform({ themePreference: 'violet', userId: 'user-b' }, meta),
     ).toThrow(BadRequestException);
-    expect(
-      pipe.transform({ themePreference: 'midnight-dark' }, meta),
-    ).toEqual({
+    expect(pipe.transform({ themePreference: 'midnight-dark' }, meta)).toEqual({
       themePreference: 'midnight-dark',
+      themeMode: null,
     });
   });
 
@@ -190,12 +203,16 @@ describe('Per-user theme preferences', () => {
 
     expect(await service.getOwnThemePreference('user-corrupt')).toEqual({
       themePreference: 'default-light',
+      themeMode: null,
     });
     expect(await service.ownProfile('user-corrupt')).toMatchObject({
       themePreference: 'default-light',
     });
     await expect(
-      service.updateOwnThemePreference('user-inactive', 'violet'),
+      service.updateOwnThemePreference('user-inactive', {
+        themePreference: 'violet',
+        themeMode: null,
+      }),
     ).rejects.toThrow(UnauthorizedException);
     await expect(
       service.getOwnThemePreference('user-inactive'),
