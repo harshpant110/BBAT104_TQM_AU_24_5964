@@ -49,6 +49,16 @@ describe('staleSessionCookies', () => {
     ).toEqual([named(2), named(3)]);
   });
 
+  it('drops only the unreadable ones when the idle timeout is off', () => {
+    process.env.STAFF_IDLE_TIMEOUT_MINUTES = '0';
+    try {
+      const jar = { [named(1)]: token({ act: 1 }), [named(2)]: 'garbage' };
+      expect(staleSessionCookies(jar, COOKIE_A)).toEqual([named(2)]);
+    } finally {
+      delete process.env.STAFF_IDLE_TIMEOUT_MINUTES;
+    }
+  });
+
   it('keeps only the most recently used sign-ins', () => {
     const now = Date.now();
     const jar = Object.fromEntries(

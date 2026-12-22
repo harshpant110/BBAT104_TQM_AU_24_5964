@@ -84,7 +84,12 @@ export function staleSessionCookies(
     .map(([name, token]) => ({ name, lastUsed: lastUsedMs(token) }))
     .sort((a, b) => b.lastUsed - a.lastUsed);
   return others
-    .filter((c, i) => i >= MAX_SESSION_COOKIES - 1 || isIdleExpired(c.lastUsed))
+    .filter(
+      (c, i) =>
+        !c.lastUsed ||
+        i >= MAX_SESSION_COOKIES - 1 ||
+        isIdleExpired(c.lastUsed),
+    )
     .map((c) => c.name);
 }
 
