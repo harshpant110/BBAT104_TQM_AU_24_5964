@@ -30,6 +30,7 @@ import {
   thumbnailUrlFor,
 } from '../../common/upload/image-processing';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CATEGORY_ORDER } from '../menu/category-order';
 import { toEffectiveInclusiveUnitPrice } from '../orders/pricing';
 import { isOpenAt } from './opening-hours';
 
@@ -310,7 +311,7 @@ export class RestaurantProfileService {
     const now = new Date();
     const categories = await this.prisma.menuCategory.findMany({
       where: { branchId: branch.id, isActive: true, showOnWebsite: true },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: CATEGORY_ORDER,
       select: {
         id: true,
         name: true,

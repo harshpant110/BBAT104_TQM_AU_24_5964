@@ -28,14 +28,13 @@ export function useCustomTheme(user?: SessionUser) {
     );
 
   const mutation = useMutation({
-    // One save at a time, so quick changes reach the server in the order they were made.
-    scope: { id: "theme" },
     mutationFn: (choice: ThemeChoice) => api.patch<ThemeChoice>("/auth/preferences/theme", choice),
     onMutate: (choice): ThemeChoice => {
       cache(choice);
       return { themePreference: activeTheme, themeMode };
     },
     onError: (_err, _choice, previous) => previous && cache(previous),
+    onSuccess: ({ themePreference, themeMode }) => cache({ themePreference, themeMode }),
   });
 
   return {

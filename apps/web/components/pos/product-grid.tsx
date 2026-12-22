@@ -2,15 +2,14 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { useState, useEffect } from "react";
-import { PauseBadge } from "@/components/menu/pause-badge";
-import { MenuItemImage } from "@/components/menu/menu-item-image";
-import { Input } from "@/components/ui/input";
+import { useState, useEffect, useMemo } from "react";
+import { CategoryMenu, MenuEmpty, MenuSearch } from "@/components/menu/category-menu";
+import { MenuItemCard } from "@/components/menu/menu-item-card";
 import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useMenuCosts, useMfgSettings } from "@/hooks/use-manufacturing";
 import { useCategories, type useMenuItems, type MenuItem } from "@/hooks/use-menu";
+import { filterSections, groupByCategory } from "@/lib/category-menu";
 import { round2, toInclusivePrice } from "@/lib/pricing-preview";
 import { findItemByCode, itemCodeMatches } from "@/lib/pos-scan";
 
@@ -29,8 +28,7 @@ export function ProductGrid({
 }) {
   const fmt = useStaffFormat();
   const { t } = useI18n();
-  const { data: categories } = useCategories(branchId);
-  const [activeCategoryId, setActiveCategoryId] = useState<string | undefined>(undefined);
+  const { data: categories, isLoading: categoriesLoading } = useCategories(branchId);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
@@ -55,122 +53,96 @@ export function ProductGrid({
   const costOf = new Map((costs?.items ?? []).map((c) => [c.menuItemId, c]));
 
   // Archived items (deleted but kept for old orders) are not for sale. A typed/scanned barcode or SKU also finds its item.
-  const sellable = items?.filter((i) => i.isActive && (!activeCategoryId || i.categoryId === activeCategoryId));
-  const needle = debouncedSearch.toLowerCase();
-  const filtered = sellable?.filter(
-    (i) => i.name.toLowerCase().includes(needle) || (!!needle && itemCodeMatches(i, debouncedSearch)),
+  const sections = useMemo(
+    () => groupByCategory(categories ?? [], items?.filter((i) => i.isActive) ?? []),
+    [categories, items],
   );
+  const shown = useMemo(() => {
+    const needle = debouncedSearch.trim().toLowerCase();
+    if (!needle) return sections;
+    return filterSections(sections, (i) => i.name.toLowerCase().includes(needle) || itemCodeMatches(i, needle));
+  }, [sections, debouncedSearch]);
 
+  if (isError && !items)
+    return <QueryError error={error} what={t("the menu")} onRetry={() => void refetch()} retrying={isFetching} />;
+
+  const grid = "grid-cols-[repeat(auto-fill,minmax(min(10rem,calc(50%-0.375rem)),1fr))]";
   return (
-    <div className="flex h-full flex-col gap-4">
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Input
-          placeholder={t("Search menu…")}
-          aria-label={t("Search menu")}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => {
-            // A scanner focused in this box ends with Enter: add the exact barcode/SKU match and clear the box.
-            if (e.key !== "Enter") return;
-            const hit = findItemByCode(items, search);
-            if (!hit) return;
-            e.preventDefault();
-            onSelect(hit);
-            setSearch("");
-          }}
-          className="h-11 sm:flex-1"
-        />
-        {categories && categories.length > 0 && (
-          <Select
-            value={activeCategoryId ?? "all"}
-            onValueChange={(v) => setActiveCategoryId(!v || v === "all" ? undefined : v)}
-          >
-            <SelectTrigger aria-label={t("Category")} className="h-11 w-full sm:w-56">
-              <SelectValue>
-                {(value: string | null) => {
-                  const c = categories.find((x) => x.id === value);
-                  return c ? `${c.name} (${c._count.items})` : t("All categories");
-                }}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("All categories")}</SelectItem>
-              {categories.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {c.name} ({c._count.items})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        {canSeeCost && (
-          <button
-            type="button"
-            role="switch"
-            aria-checked={showCost}
-            onClick={toggleCost}
-            className="flex h-11 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <span aria-hidden className={`relative inline-block h-5 w-9 rounded-full transition-colors ${showCost ? "bg-primary" : "bg-muted-foreground/40"}`}>
-              <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${showCost ? "left-[1.125rem]" : "left-0.5"}`} />
-            </span>
-            {t("Show production cost")}
-          </button>
-        )}
-      </div>
-
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {isError && !items ? (
-        <QueryError error={error} what={t("the menu")} onRetry={() => void refetch()} retrying={isFetching} />
-      ) : (
-      <div
-        className="grid flex-1 content-start gap-3 overflow-y-auto pb-4 [grid-template-columns:repeat(auto-fill,minmax(10rem,1fr))]"
-        style={{ gridAutoRows: showCost ? "15.25rem" : "13rem" }}
-      >
-        {isLoading &&
-          Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-full rounded-2xl" />)}
-        {filtered?.map((item) => {
+    <div className="flex h-full flex-col">
+      <CategoryMenu
+        barClassName="bg-card"
+        sections={isLoading || categoriesLoading ? [] : shown}
+        resetKey={debouncedSearch}
+        gridClassName={grid}
+        toolbar={
+          <div className="flex flex-col gap-2 p-1 pb-0 sm:flex-row">
+            <MenuSearch
+              className="sm:flex-1"
+              label={t("Search menu")}
+              placeholder={t("Search menu…")}
+              value={search}
+              onChange={setSearch}
+              onKeyDown={(e) => {
+                // A scanner focused in this box ends with Enter: add the exact barcode/SKU match and clear the box.
+                if (e.key !== "Enter") return;
+                const hit = findItemByCode(items, search);
+                if (!hit) return;
+                e.preventDefault();
+                onSelect(hit);
+                setSearch("");
+              }}
+            />
+            {canSeeCost && (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showCost}
+                onClick={toggleCost}
+                className="flex h-11 shrink-0 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <span aria-hidden className={`relative inline-block h-5 w-9 rounded-full transition-colors ${showCost ? "bg-primary" : "bg-muted-foreground/40"}`}>
+                  <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${showCost ? "left-[1.125rem]" : "left-0.5"}`} />
+                </span>
+                {t("Show production cost")}
+              </button>
+            )}
+          </div>
+        }
+        placeholder={
+          isLoading || categoriesLoading ? (
+            <div className={`grid gap-3 pt-4 ${grid}`} aria-busy="true">
+              {Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-60 rounded-2xl" />)}
+            </div>
+          ) : debouncedSearch ? (
+            <MenuEmpty message={t("No items match \"{search}\"", { search: debouncedSearch })} onClear={() => setSearch("")} />
+          ) : (
+            <MenuEmpty message={t("No items yet")} />
+          )
+        }
+        renderItem={(item) => {
           const c = showCost ? costOf.get(item.id) : undefined;
           const displayPrice = (raw: number) =>
             taxMode === "EXCLUSIVE"
               ? round2(raw)
               : toInclusivePrice(raw, Number(item.taxRatePercent ?? 0), taxMode);
-          const price = item.soldByWeight
-            ? `${fmt.currency(displayPrice(Number(item.weightPricePerKg ?? 0)))}/kg`
-            : fmt.currency(displayPrice(Number(item.price)));
           return (
-            <button
-              key={item.id}
-              type="button"
-              title={item.name}
-              aria-label={`${item.name}, ${price}`}
-              disabled={pauseLabels.has(item.id)}
-              onClick={() => onSelect(item)}
-              className="flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card text-left shadow-sm transition-all enabled:hover:-translate-y-0.5 enabled:hover:border-primary/50 enabled:hover:shadow-md enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-muted/30"
+            <MenuItemCard
+              name={item.name}
+              imageUrl={item.imageUrl}
+              isVeg={item.isVeg}
+              price={
+                item.soldByWeight
+                  ? `${fmt.currency(displayPrice(Number(item.weightPricePerKg ?? 0)))}/kg`
+                  : fmt.currency(displayPrice(Number(item.price)))
+              }
+              priceNote={
+                item.halfPrice != null
+                  ? t("Half {formatCurrency}", { formatCurrency: fmt.currency(displayPrice(Number(item.halfPrice))) })
+                  : undefined
+              }
+              pauseLabel={pauseLabels.get(item.id)}
+              onSelect={() => onSelect(item)}
             >
-              <div className="relative h-24 w-full shrink-0 overflow-hidden bg-muted/60">
-                <MenuItemImage src={item.imageUrl} alt={item.name} className="h-full w-full" />
-                <span
-                  className={`absolute left-2 top-2 h-2.5 w-2.5 rounded-full ring-2 ring-card ${item.isVeg ? "bg-success" : "bg-destructive"}`}
-                />
-                {pauseLabels.has(item.id) && (
-                  <span className="absolute right-1.5 top-1.5">
-                    <PauseBadge label={pauseLabels.get(item.id)} />
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-1 min-w-0 flex-col gap-1 p-2.5">
-              <span className="line-clamp-2 w-full min-w-0 text-sm font-medium leading-snug text-foreground [overflow-wrap:break-word] [hyphens:auto]">
-                {item.name}
-              </span>
-              <span className="mt-auto flex w-full items-baseline justify-between gap-2">
-                <span className="text-base font-semibold tabular-nums text-foreground">{price}</span>
-                {item.halfPrice != null && (
-                  <span className="truncate text-[11px] tabular-nums text-muted-foreground">
-                    {t("Half {formatCurrency}", { formatCurrency: fmt.currency(displayPrice(Number(item.halfPrice))) })}
-                  </span>
-                )}
-              </span>
               {showCost && (
                 <span
                   className="block h-8 w-full overflow-hidden border-t border-border/70 pt-1 text-[11px] leading-snug text-muted-foreground"
@@ -187,18 +159,10 @@ export function ProductGrid({
                   )}
                 </span>
               )}
-              </div>
-            </button>
+            </MenuItemCard>
           );
-        })}
-        {filtered?.length === 0 && !isLoading && (
-          <p className="col-span-full py-10 text-center text-sm text-muted-foreground">
-            {search ? <>{t("No items match \"{search}\"", { search })}</> : t("No items in this category yet")}
-          </p>
-        )}
-      </div>
-      )}
-      </div>
+        }}
+      />
     </div>
   );
 }

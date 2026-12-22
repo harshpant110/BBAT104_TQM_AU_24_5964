@@ -2,11 +2,12 @@
 
 import { combineAllergenSummaries, type AllergenSummary as AllergenInfo } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
-import { BellRing, CheckCircle2, Leaf, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
-import { use, useEffect, useMemo, useRef, useState } from "react";
-import { PauseBadge } from "@/components/menu/pause-badge";
-import { MenuItemImage } from "@/components/menu/menu-item-image";
+import { BellRing, CheckCircle2, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
+import { use, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { CategoryMenu, MenuEmpty, MenuSearch } from "@/components/menu/category-menu";
+import { MenuItemCard } from "@/components/menu/menu-item-card";
 import { useMenuPauseLabels } from "@/hooks/use-menu-pauses";
+import { guestSections } from "@/lib/category-menu";
 import { withReportedMenuPauses } from "@/lib/menu-pauses";
 import { RatingCard } from "@/components/order/rating-card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -287,6 +288,12 @@ export default function PublicMenuPage({
   });
   const menuItems = useMemo(() => data?.categories.flatMap((category) => category.items), [data]);
   const pauseLabels = useMenuPauseLabels(menuItems, data?.timezone);
+  const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query.trim());
+  const sections = useMemo(
+    () => guestSections(data?.categories ?? [], deferredQuery, pauseLabels),
+    [data?.categories, deferredQuery, pauseLabels],
+  );
   const hasPaused = cart.some((line) => pauseLabels.has(line.menuItemId));
   const formatPrice = (amount: number | string) => formatCurrency(amount, data?.currency, LOCALE_TAGS[locale]);
   const displayPrice = (item: PublicMenuItem, extra = 0) =>
@@ -569,93 +576,84 @@ export default function PublicMenuPage({
         )}
       </header>
 
-      <main className="mx-auto max-w-lg px-5 py-6">
+      <main className="mx-auto max-w-6xl px-4 pb-6">
         {isLoading ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4 pt-6">
             {Array.from({ length: 4 }).map((_, i) => (
               <Skeleton key={i} className="h-20 rounded-2xl" />
             ))}
           </div>
         ) : (
-          <div className="flex flex-col gap-8">
-            {data?.categories.map((category) => (
-              <section key={category.id} className="flex flex-col gap-3">
-                <h2 className="text-[13px] font-medium uppercase tracking-wide text-muted-foreground">
-                  {category.name}
-                </h2>
-                <div className="flex flex-col divide-y divide-border">
-                  {category.items.map((item) => {
-                    const quantity = quantityOfItem(item.id);
-                    return (
-                      <div key={item.id} className="flex items-start justify-between gap-4 py-3">
-                        <div className="flex min-w-0 items-start gap-3">
-                          <MenuItemImage
-                            src={item.imageUrl}
-                            alt={item.name}
-                            className="h-16 w-16 rounded-xl border border-border/60"
-                            iconClassName="h-5 w-5"
-                          />
-                          <Leaf
-                            className={`mt-1 h-3.5 w-3.5 shrink-0 ${item.isVeg ? "text-success" : "text-destructive"}`}
-                          />
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-foreground">{item.name}</p>
-                            <PauseBadge label={pauseLabels.get(item.id)} />
-                            <AllergenSummary information={item.allergenInformation} compact />
-                            {item.description && (
-                              <p className="mt-0.5 text-xs text-muted-foreground">
-                                {item.description}
-                              </p>
-                            )}
-                            <span className="mt-1 block text-sm font-medium tabular-nums text-foreground">
-                              {item.soldByWeight
-                                ? `${formatPrice(toInclusivePrice(Number(item.weightPricePerKg ?? 0), Number(item.taxRatePercent ?? 0), data?.taxMode ?? "INCLUSIVE"))} / kg`
-                                : formatPrice(displayPrice(item))}
-                            </span>
-                          </div>
-                        </div>
-                        {quantity > 0 ? (
-                          <div className="flex shrink-0 items-center gap-1">
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={t("order.decrease", { name: item.name })}
-                              onClick={() => removeOne(item.id)}
-                            >
-                              <Minus className="h-3 w-3" />
-                            </Button>
-                            <span className="w-5 text-center text-sm tabular-nums">{quantity}</span>
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={t("order.increase", { name: item.name })}
-                              onClick={() => handleAdd(item)}
-                              disabled={pauseLabels.has(item.id)}
-                            >
-                              <Plus className="h-3 w-3" />
-                            </Button>
-                          </div>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="shrink-0"
-                            aria-label={`${t("order.add")} ${item.name}`}
-                            onClick={() => handleAdd(item)}
-                            disabled={pauseLabels.has(item.id)}
-                          >
-                            {t("order.add")}
-                          </Button>
-                        )}
+          <CategoryMenu
+            scroll="page"
+            barClassName="-mx-4 px-4 pt-3"
+            sections={sections}
+            resetKey={deferredQuery}
+            gridClassName="sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]"
+            toolbar={<MenuSearch value={query} onChange={setQuery} label={t("kiosk.menu.search")} />}
+            placeholder={
+              deferredQuery ? (
+                <MenuEmpty message={t("kiosk.menu.searchNone", { query: deferredQuery })} onClear={() => setQuery("")} />
+              ) : (
+                <MenuEmpty message={t("kiosk.menu.empty.title")} />
+              )
+            }
+            renderItem={(item) => {
+              const quantity = quantityOfItem(item.id);
+              return (
+                <MenuItemCard
+                  name={item.name}
+                  imageUrl={item.imageUrl}
+                  isVeg={item.isVeg}
+                  description={item.description}
+                  pauseLabel={pauseLabels.get(item.id)}
+                  price={
+                    item.soldByWeight
+                      ? `${formatPrice(toInclusivePrice(Number(item.weightPricePerKg ?? 0), Number(item.taxRatePercent ?? 0), data?.taxMode ?? "INCLUSIVE"))} / kg`
+                      : formatPrice(displayPrice(item))
+                  }
+                  action={
+                    quantity > 0 ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          className="h-11 w-11"
+                          aria-label={t("order.decrease", { name: item.name })}
+                          onClick={() => removeOne(item.id)}
+                        >
+                          <Minus className="h-4 w-4" />
+                        </Button>
+                        <span className="w-6 text-center text-sm font-semibold tabular-nums">{quantity}</span>
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          className="h-11 w-11"
+                          aria-label={t("order.increase", { name: item.name })}
+                          onClick={() => handleAdd(item)}
+                          disabled={pauseLabels.has(item.id)}
+                        >
+                          <Plus className="h-4 w-4" />
+                        </Button>
                       </div>
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          </div>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        className="h-11 shrink-0 px-5"
+                        aria-label={`${t("order.add")} ${item.name}`}
+                        onClick={() => handleAdd(item)}
+                        disabled={pauseLabels.has(item.id)}
+                      >
+                        {t("order.add")}
+                      </Button>
+                    )
+                  }
+                >
+                  <AllergenSummary information={item.allergenInformation} compact />
+                </MenuItemCard>
+              );
+            }}
+          />
         )}
       </main>
 

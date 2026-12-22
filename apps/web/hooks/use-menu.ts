@@ -1,6 +1,6 @@
 "use client";
 
-import type { MenuCategoryDto, MenuItemDto, MenuItemPauseDto } from "@nodedr-restaurant/types";
+import type { MenuCategoryDto, MenuItemDto, MenuItemPauseDto, ReorderMenuCategoriesDto, UpdateMenuCategoryDto } from "@nodedr-restaurant/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -105,9 +105,21 @@ export function useCreateCategory(branchId: string | null) {
 export function useUpdateCategory(branchId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, dto }: { id: string; dto: Partial<MenuCategoryDto> }) =>
+    mutationFn: ({ id, dto }: { id: string; dto: UpdateMenuCategoryDto }) =>
       api.patch(`/menu/categories/${id}?branchId=${branchId}`, dto),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["menu", "categories", branchId] }),
+  });
+}
+
+export function useReorderCategories(branchId: string | null) {
+  const queryClient = useQueryClient();
+  const queryKey = ["menu", "categories", branchId];
+  return useMutation({
+    mutationFn: (dto: ReorderMenuCategoriesDto) =>
+      api.put<MenuCategory[]>(`/menu/categories/order?branchId=${branchId}`, dto),
+    onSuccess: (categories) => queryClient.setQueryData(queryKey, categories),
+    // After a conflict too: the list on screen is then out of date.
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 }
 

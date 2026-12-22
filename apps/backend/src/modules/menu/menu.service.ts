@@ -9,12 +9,19 @@ import type {
   MenuItemDto,
   MenuItemPauseDto,
   ModifierGroupDto,
+  ReorderMenuCategoriesDto,
+  UpdateMenuCategoryDto,
 } from '@nodedr-restaurant/types';
 import { AuditService } from '../../audit/audit.service';
 import { BranchTimeService } from '../../common/services/branch-time.service';
 import { nextLocalTime } from '../../common/time';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  CATEGORY_ORDER,
+  lockCategoryOrder,
+  nextCategoryPosition,
+} from './category-order';
 
 // Options that are still on the menu. A removed option that past orders used is kept (hidden), not deleted.
 const ACTIVE_MODIFIERS = {
@@ -40,19 +47,79 @@ export class MenuService {
   listCategories(branchId: string) {
     return this.prisma.menuCategory.findMany({
       where: { branchId },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: CATEGORY_ORDER,
       include: { _count: { select: { items: true } } },
     });
   }
 
+  /** A new category goes last; it is moved with reorderCategories. */
   createCategory(branchId: string, dto: MenuCategoryDto) {
-    return this.prisma.menuCategory.create({ data: { ...dto, branchId } });
+    return this.prisma.$transaction(async (tx) =>
+      tx.menuCategory.create({
+        data: {
+          ...dto,
+          branchId,
+          sortOrder: await nextCategoryPosition(tx, branchId),
+        },
+      }),
+    );
+  }
+
+  /**
+   * Saves the order categories appear in on every ordering screen. Nothing is written when the menu no longer has the
+   * order the caller started from (someone else moved, added or deleted a category), or when the new list is not made
+   * of exactly the branch's categories.
+   */
+  async reorderCategories(
+    branchId: string,
+    userId: string,
+    { categoryIds, expectedCategoryIds }: ReorderMenuCategoriesDto,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await lockCategoryOrder(tx, branchId);
+      const current = await tx.menuCategory.findMany({
+        where: { branchId },
+        orderBy: CATEGORY_ORDER,
+        select: { id: true, name: true },
+      });
+      const names = new Map(current.map((c) => [c.id, c.name]));
+      if (
+        expectedCategoryIds.length !== current.length ||
+        current.some((c, i) => c.id !== expectedCategoryIds[i]) ||
+        categoryIds.length !== names.size ||
+        new Set(categoryIds).size !== names.size ||
+        !categoryIds.every((id) => names.has(id))
+      ) {
+        throw new ConflictException(
+          'The menu categories were changed by someone else. Reload the list, then make your change again.',
+        );
+      }
+      await tx.$executeRaw`
+        UPDATE "menu_categories" AS c SET "sortOrder" = (o.position - 1)::int
+        FROM unnest(${categoryIds}::text[]) WITH ORDINALITY AS o(id, position)
+        WHERE c."id" = o.id AND c."branchId" = ${branchId}`;
+      await this.audit.record(
+        {
+          userId,
+          action: 'menu_category.reordered',
+          entity: 'MenuCategory',
+          metadata: {
+            branchId,
+            from: current.map((c) => c.name),
+            to: categoryIds.map((id) => names.get(id)!),
+          },
+        },
+        tx,
+      );
+    });
+    this.realtime.emitToBranch(branchId, 'menu.updated', {});
+    return this.listCategories(branchId);
   }
 
   async updateCategory(
     branchId: string,
     id: string,
-    dto: Partial<MenuCategoryDto>,
+    dto: UpdateMenuCategoryDto,
   ) {
     await this.assertCategoryInBranch(branchId, id);
     return this.prisma.menuCategory.update({ where: { id }, data: dto });

@@ -14,6 +14,7 @@ import {
   round2,
   toEffectiveInclusiveUnitPrice,
 } from '../modules/orders/pricing';
+import { CATEGORY_ORDER } from '../modules/menu/category-order';
 import { OrdersService } from '../modules/orders/orders.service';
 import { StandaloneReservationsService } from './standalone-reservations.service';
 import { resolveSoldAt } from './sold-at';
@@ -81,7 +82,7 @@ export class StandaloneService {
     const [categories, items, floors, staffRows] = await Promise.all([
       this.prisma.menuCategory.findMany({
         where: { branchId },
-        orderBy: { sortOrder: 'asc' },
+        orderBy: CATEGORY_ORDER,
         select: { id: true, name: true, sortOrder: true },
       }),
       this.prisma.menuItem.findMany({

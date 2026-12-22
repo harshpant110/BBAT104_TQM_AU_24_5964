@@ -2,13 +2,37 @@ import { z } from "zod";
 
 export const spiceLevelSchema = z.enum(["NONE", "MILD", "MEDIUM", "HOT", "EXTRA_HOT"]);
 
+// No position here: the server puts a new category last, and only the reorder request moves categories.
 export const menuCategorySchema = z.object({
   name: z.string().min(1),
-  sortOrder: z.number().int().default(0),
   isActive: z.boolean().default(true),
   showOnWebsite: z.boolean().default(true),
 });
 export type MenuCategoryDto = z.infer<typeof menuCategorySchema>;
+
+// Written out instead of menuCategorySchema.partial(), which would fill in the defaults for fields the caller left out.
+export const updateMenuCategorySchema = z.object({
+  name: z.string().min(1).optional(),
+  isActive: z.boolean().optional(),
+  showOnWebsite: z.boolean().optional(),
+});
+export type UpdateMenuCategoryDto = z.infer<typeof updateMenuCategorySchema>;
+
+const categoryIdListSchema = z
+  .array(z.string().min(1))
+  .min(1)
+  .max(1000)
+  .refine((ids) => new Set(ids).size === ids.length, "A category is listed twice");
+
+export const reorderMenuCategoriesSchema = z.object({
+  /** Every category of the branch, first to last. */
+  categoryIds: categoryIdListSchema,
+  /** The order the caller started from. The save is refused when the menu has a different one by now. */
+  expectedCategoryIds: categoryIdListSchema,
+});
+export type ReorderMenuCategoriesDto = z.infer<
+  typeof reorderMenuCategoriesSchema
+>;
 
 export const modifierSchema = z.object({
   // Present when editing an existing option, so it is updated in place (past orders keep pointing at it).
