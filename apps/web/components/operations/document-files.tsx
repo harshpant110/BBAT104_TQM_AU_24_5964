@@ -8,6 +8,7 @@ import { useRef } from "react";
 import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
+import { downloadWithSession } from "@/lib/session-slot";
 
 export interface DocFile {
   id: string;
@@ -66,13 +67,17 @@ export function DocumentFiles({ branchId, docId, files }: { branchId: string | n
         <ul className="flex flex-col gap-1">
           {files.map((f) => (
             <li key={f.id} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5 text-sm">
-              <a
-                className="truncate text-primary hover:underline"
-                href={`/api/v1${base}/${f.id}?branchId=${branchId}`}
-                download={f.fileName}
+              <button
+                type="button"
+                className="truncate text-left text-primary hover:underline"
+                onClick={() =>
+                  void downloadWithSession(`/api/v1${base}/${f.id}?branchId=${branchId}`, f.fileName).catch(() =>
+                    toast.error(t("Could not download file")),
+                  )
+                }
               >
                 {f.fileName}
-              </a>
+              </button>
               <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                 {kb(fmt, f.size)}
                 <button type="button" aria-label={t("Remove {fileName}", { fileName: f.fileName })} onClick={() => remove.mutate(f.id)} className="hover:text-destructive">

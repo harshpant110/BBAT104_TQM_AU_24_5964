@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/unbound-method -- asserting on mock response methods */
 import { BadRequestException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
@@ -14,12 +15,54 @@ import {
 import { AuthController } from './auth.controller';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { DemoGuardMiddleware } from '../demo/demo.module';
-import { isRevoked } from './jwt.strategy';
+import {
+  isRevoked,
+  MAX_SESSION_COOKIES,
+  staleSessionCookies,
+} from './jwt.strategy';
 
 const SLOT_A = 'a1b2c3d4e5f60718293a4b5c';
 const SLOT_B = 'f0e1d2c3b4a5968778695a4b';
 const COOKIE_A = `${SESSION_SLOT_COOKIE_PREFIX}${SLOT_A}`;
 const COOKIE_B = `${SESSION_SLOT_COOKIE_PREFIX}${SLOT_B}`;
+
+describe('staleSessionCookies', () => {
+  const token = (claims: object) =>
+    `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
+  const named = (n: number) =>
+    `${SESSION_SLOT_COOKIE_PREFIX}${String(n).padStart(24, '0')}`;
+
+  it('drops idle and unreadable sign-ins, never the current or default cookie', () => {
+    const now = Date.now();
+    expect(
+      staleSessionCookies(
+        {
+          [COOKIE_A]: token({ act: 0 }),
+          [named(1)]: token({ act: now }),
+          [named(2)]: token({ act: now - 31 * 60_000 }),
+          [named(3)]: 'garbage',
+          [DEFAULT_SESSION_COOKIE]: 'x',
+          theme: 'x',
+        },
+        COOKIE_A,
+      ).sort(),
+    ).toEqual([named(2), named(3)]);
+  });
+
+  it('keeps only the most recently used sign-ins', () => {
+    const now = Date.now();
+    const jar = Object.fromEntries(
+      Array.from({ length: 14 }, (_, i) => [
+        named(i),
+        token({ act: now - i * 1000 }),
+      ]),
+    );
+    const dropped = staleSessionCookies(jar, COOKIE_A);
+    expect(dropped).toHaveLength(14 - (MAX_SESSION_COOKIES - 1));
+    expect(dropped).not.toContain(named(0));
+    expect(dropped).toContain(named(13));
+  });
+});
 
 describe('session-cookie helpers', () => {
   it('defaults to nodedr_session when no slot header is present', () => {
@@ -79,11 +122,16 @@ describe('session-cookie helpers', () => {
     expect(
       extractSessionToken({
         headers: { [SESSION_SLOT_HEADER]: badSlot },
-        cookies: { [DEFAULT_SESSION_COOKIE]: 'legacy-jwt', [COOKIE_A]: 'owner-jwt' },
+        cookies: {
+          [DEFAULT_SESSION_COOKIE]: 'legacy-jwt',
+          [COOKIE_A]: 'owner-jwt',
+        },
       }),
     ).toBeNull();
     expect(() =>
-      requireRequestSessionCookie({ headers: { [SESSION_SLOT_HEADER]: badSlot } }),
+      requireRequestSessionCookie({
+        headers: { [SESSION_SLOT_HEADER]: badSlot },
+      }),
     ).toThrow(BadRequestException);
   });
 
@@ -152,14 +200,22 @@ describe('AuthController per-tab cookie isolation', () => {
     const authService = {
       login: jest
         .fn()
-        .mockResolvedValueOnce({ token: 'owner-tok', user: { id: 'u1', roleName: 'OWNER' } })
-        .mockResolvedValueOnce({ token: 'cashier-tok', user: { id: 'u2', roleName: 'CASHIER' } }),
-      touchSession: jest
-        .fn()
-        .mockResolvedValueOnce({ token: 'cashier-refreshed', maxAgeMs: 60_000 }),
-      changeOwnPassword: jest
-        .fn()
-        .mockResolvedValueOnce({ token: 'owner-new-tok', user: { id: 'u1', roleName: 'OWNER' } }),
+        .mockResolvedValueOnce({
+          token: 'owner-tok',
+          user: { id: 'u1', roleName: 'OWNER' },
+        })
+        .mockResolvedValueOnce({
+          token: 'cashier-tok',
+          user: { id: 'u2', roleName: 'CASHIER' },
+        }),
+      touchSession: jest.fn().mockResolvedValueOnce({
+        token: 'cashier-refreshed',
+        maxAgeMs: 60_000,
+      }),
+      changeOwnPassword: jest.fn().mockResolvedValueOnce({
+        token: 'owner-new-tok',
+        user: { id: 'u1', roleName: 'OWNER' },
+      }),
     };
     const controller = new AuthController(authService as never, {} as never);
 
@@ -235,7 +291,17 @@ describe('AuthController per-tab cookie isolation', () => {
 });
 
 describe('RealtimeGateway per-tab session isolation', () => {
-  const makeGateway = (users: Record<string, { id: string; restaurantId: string; isActive: boolean; sessionsValidFrom: Date | null }>) => {
+  const makeGateway = (
+    users: Record<
+      string,
+      {
+        id: string;
+        restaurantId: string;
+        isActive: boolean;
+        sessionsValidFrom: Date | null;
+      }
+    >,
+  ) => {
     const jwt = {
       verify: jest.fn((token: string) => {
         if (token === 'owner-tok') return { sub: 'owner', ms: 1000 };
@@ -244,17 +310,28 @@ describe('RealtimeGateway per-tab session isolation', () => {
       }),
     };
     const prisma = {
+      revokedSession: { findUnique: jest.fn(() => Promise.resolve(null)) },
       user: {
         findUnique: jest.fn(({ where: { id } }: { where: { id: string } }) =>
           Promise.resolve(users[id] ?? null),
         ),
       },
     };
-    const branchAccess = { assertAccess: jest.fn().mockResolvedValue(undefined) };
-    return new RealtimeGateway(jwt as never, prisma as never, branchAccess as never);
+    const branchAccess = {
+      assertAccess: jest.fn().mockResolvedValue(undefined),
+    };
+    return new RealtimeGateway(
+      jwt as never,
+      prisma as never,
+      branchAccess as never,
+    );
   };
 
-  const makeSocket = (cookie: string, auth: Record<string, unknown>, headers: Record<string, unknown> = {}) => ({
+  const makeSocket = (
+    cookie: string,
+    auth: Record<string, unknown>,
+    headers: Record<string, unknown> = {},
+  ) => ({
     handshake: {
       auth,
       query: { branchId: 'b1' },
@@ -266,8 +343,18 @@ describe('RealtimeGateway per-tab session isolation', () => {
 
   it('joins each tab socket strictly to its own authenticated user room', async () => {
     const gw = makeGateway({
-      owner: { id: 'owner', restaurantId: 'r1', isActive: true, sessionsValidFrom: null },
-      cashier: { id: 'cashier', restaurantId: 'r1', isActive: true, sessionsValidFrom: null },
+      owner: {
+        id: 'owner',
+        restaurantId: 'r1',
+        isActive: true,
+        sessionsValidFrom: null,
+      },
+      cashier: {
+        id: 'cashier',
+        restaurantId: 'r1',
+        isActive: true,
+        sessionsValidFrom: null,
+      },
     });
     const cookie = `${COOKIE_A}=owner-tok; ${COOKIE_B}=cashier-tok`;
 
@@ -302,7 +389,11 @@ describe('RealtimeGateway per-tab session isolation', () => {
     await gw.handleConnection(badSlot as never);
     expect(badSlot.disconnect).toHaveBeenCalledWith(true);
 
-    const conflict = makeSocket(cookie, { sessionSlot: SLOT_A }, { [SESSION_SLOT_HEADER]: SLOT_B });
+    const conflict = makeSocket(
+      cookie,
+      { sessionSlot: SLOT_A },
+      { [SESSION_SLOT_HEADER]: SLOT_B },
+    );
     await gw.handleConnection(conflict as never);
     expect(conflict.disconnect).toHaveBeenCalledWith(true);
 
@@ -327,7 +418,10 @@ describe('DemoGuardMiddleware slot cookie support', () => {
     process.env.DEMO_MODE = 'true';
     const jwt = { verify: jest.fn().mockReturnValue({ demo: true }) };
     const mw = new DemoGuardMiddleware(jwt as never);
-    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response;
+    const res = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+    } as unknown as Response;
     const next = jest.fn();
 
     mw.use(

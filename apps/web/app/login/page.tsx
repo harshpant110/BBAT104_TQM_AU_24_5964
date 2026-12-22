@@ -102,7 +102,8 @@ export default function LoginPage() {
           <p className="text-sm text-muted-foreground">{t("login.title")}</p>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
+        {/* method="post": submitted before the page is ready, the password must not end up in the address bar. */}
+        <form method="post" onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5">
           {idleNotice && !error && (
             <p role="status" data-testid="idle-notice" className="rounded-lg border border-border bg-muted px-3 py-2.5 text-sm text-foreground">
               {t("login.signedOutIdle")}

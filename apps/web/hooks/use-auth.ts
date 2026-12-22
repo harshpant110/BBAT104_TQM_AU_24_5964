@@ -2,7 +2,7 @@
 
 import { clearOfflineCache } from "@/lib/offline-cache";
 import { clearSessionSlot, rotateSessionSlot } from "@/lib/session-slot";
-import { clearTabTheme, resetDocumentTheme, sanitizeThemePreference, writeTabTheme, writeTabThemeMode, baseModeForTheme } from "@/lib/themes";
+import { forgetUserTheme, showUserTheme } from "@/lib/themes";
 import { permissionSatisfied, type LoginDto, type RegisterDto, type SessionUser } from "@nodedr-restaurant/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { savedPushToken, savePushToken } from "@/lib/native";
@@ -29,10 +29,7 @@ export function useLogin() {
       // user): drop it so branches and the rest load fresh for this account.
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       clearOfflineCache();
-      clearTabTheme();
-      const nextTheme = sanitizeThemePreference(data.user.themePreference);
-      writeTabTheme(nextTheme);
-      writeTabThemeMode(baseModeForTheme(nextTheme));
+      showUserTheme(data.user);
       queryClient.setQueryData(["auth", "me"], data);
     },
   });
@@ -50,10 +47,7 @@ export function useRegister() {
       // otherwise show the new owner that person's cached orders and KDS data.
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       clearOfflineCache();
-      clearTabTheme();
-      const nextTheme = sanitizeThemePreference(data.user.themePreference);
-      writeTabTheme(nextTheme);
-      writeTabThemeMode(baseModeForTheme(nextTheme));
+      showUserTheme(data.user);
       queryClient.setQueryData(["auth", "me"], data);
     },
   });
@@ -74,8 +68,7 @@ export function useLogout() {
     onSuccess: () => {
       queryClient.clear();
       clearOfflineCache();
-      clearTabTheme();
-      resetDocumentTheme();
+      forgetUserTheme();
       clearSessionSlot();
     },
   });
