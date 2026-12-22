@@ -171,7 +171,10 @@ async function bootstrap() {
   }
 
   const port = process.env.PORT ?? 4000;
-  await app.listen(port);
+  const server = await app.listen(port);
+  // The web app keeps its proxy connections open. With Node's 5 second default we close them just as it reuses
+  // one, and a staff or guest request fails with a 500 that never reached us.
+  server.keepAliveTimeout = 65_000;
   console.log(`RestroFlow API listening on :${port} (docs at /api/docs)`);
 }
 void bootstrap();
