@@ -80,6 +80,7 @@ export function CartPanel({
   onDinerChange,
   onChangeTableFromFloor,
   onChangeOrderTypeStep,
+  hideOrderType = false,
 }: {
   lines: CartLine[];
   pauseLabels: ReadonlyMap<string, string>;
@@ -151,6 +152,8 @@ export function CartPanel({
   onChangeTableFromFloor?: () => void;
   /** Return to Step 1 (Select order type) without creating an order. */
   onChangeOrderTypeStep?: () => void;
+  /** Dine-in Ordering has its own order type switch above the menu. */
+  hideOrderType?: boolean;
 }) {
   const fmt = useStaffFormat();
   const { t: translate, t } = useI18n();
@@ -236,6 +239,7 @@ export function CartPanel({
             {translate("Change order type")}
           </button>
         )}
+        {!hideOrderType && (
         <Tabs value={orderType} onValueChange={(v) => onOrderTypeChange(v as PosOrderType)}>
           <TabsList className="w-full">
             <TabsTrigger value="TAKEAWAY" className="min-w-0 flex-1 shrink truncate">
@@ -255,6 +259,7 @@ export function CartPanel({
             )}
           </TabsList>
         </Tabs>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
@@ -288,7 +293,7 @@ export function CartPanel({
           </SelectTrigger>
           <SelectContent>
             {tables.map((t) => (
-              <SelectItem key={t.id} value={t.id}>
+              <SelectItem key={t.id} value={t.id} disabled={t.status === "OUT_OF_SERVICE" || t.status === "CLEANING"}>
                 {t.name ?? translate("Table {number}", { number: t.number })} {t.status === "OCCUPIED" ? translate("(occupied)") : ""}
               </SelectItem>
             ))}

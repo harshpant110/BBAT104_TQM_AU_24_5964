@@ -109,6 +109,7 @@ const ROUTE_TITLES: ReadonlyArray<readonly [string, string]> = [
   ["/team", "Team"],
   ["/kds", "Kitchen Display"],
   ["/pos", "Billing"],
+  ["/dine-in", "Dine-in Ordering"],
   ["/ask", "Assistant"],
 ];
 

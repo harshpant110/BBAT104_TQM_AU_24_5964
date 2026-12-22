@@ -4609,5 +4609,15 @@
   "Saving theme…": "Enregistrement du thème…",
   "Dark mode": "Mode sombre",
   "Use dark surfaces with the active {theme} colour accent.": "Utiliser des surfaces sombres avec l'accent de couleur actif {theme}.",
-  "Could not save your theme preference. Your previous theme has been restored.": "Impossible d'enregistrer votre préférence de thème. Votre thème précédent a été restauré."
+  "Could not save your theme preference. Your previous theme has been restored.": "Impossible d'enregistrer votre préférence de thème. Votre thème précédent a été restauré.",
+  "Amount due": "Montant dû",
+  "UPI and card payments are not set up yet": "Les paiements UPI et par carte ne sont pas encore configurés",
+  "The Owner can connect a payment gateway in Settings → Payments. Until then this bill stays open and is settled at the till.": "Le propriétaire peut connecter une passerelle de paiement dans Réglages → Paiements. D’ici là, l’addition reste ouverte et se règle en caisse.",
+  "Open this bill in the POS": "Ouvrir cette addition dans la caisse",
+  "A cashier takes payment for this bill.": "Un caissier encaisse cette addition.",
+  "Send bill to cashier": "Envoyer l’addition en caisse",
+  "That payment page was closed without a payment. Choose UPI or card to try again.": "Cette page de paiement a été fermée sans paiement. Choisissez UPI ou carte pour réessayer.",
+  "Dine-in Ordering": "Commandes en salle",
+  "Order type": "Type de commande",
+  "Select a table": "Choisissez une table"
 }

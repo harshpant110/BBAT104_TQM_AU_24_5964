@@ -3,6 +3,7 @@ import {
   CalendarClock,
   CalendarDays,
   Clock,
+  ConciergeBell,
   Bike,
   Truck,
   Users,
@@ -43,6 +44,7 @@ export const NAV_ITEMS: NavItem[] = [
   { labelKey: "Home", href: "/workspace", icon: House },
   { labelKey: "nav.dashboard", href: "/dashboard", icon: LayoutDashboard, permission: "dashboard.sales.view" },
   { labelKey: "nav.pos", href: "/pos", icon: ShoppingCart, permission: "orders.create" },
+  { labelKey: "Dine-in Ordering", href: "/dine-in", icon: ConciergeBell, permission: "orders.create" },
   { labelKey: "nav.orders", href: "/orders", icon: ClipboardList, permission: "orders.create" },
   { labelKey: "nav.tables", href: "/tables", icon: LayoutGrid, permission: "tables.view" },
   {
@@ -91,7 +93,7 @@ export interface NavGroup {
 
 /** Sidebar sections. Dashboard stays on top by itself; each group opens and closes from its heading. */
 export const NAV_GROUPS: NavGroup[] = [
-  { id: "sales", labelKey: "nav.group.sales", icon: ShoppingCart, hrefs: ["/pos", "/orders", "/tables", "/reservations", "/reservations/calendar"] },
+  { id: "sales", labelKey: "nav.group.sales", icon: ShoppingCart, hrefs: ["/pos", "/dine-in", "/orders", "/tables", "/reservations", "/reservations/calendar"] },
   { id: "kitchen", labelKey: "nav.group.kitchen", icon: ChefHat, hrefs: ["/menu", "/recipes", "/kds", "/inventory"] },
   { id: "food-safety", labelKey: "Food safety", icon: ShieldCheck, hrefs: ["/allergens"] },
   { id: "people", labelKey: "nav.group.people", icon: UsersRound, hrefs: ["/customers", "/delivery", "/my-deliveries"] },

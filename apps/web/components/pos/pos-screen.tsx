@@ -11,12 +11,14 @@ import { CartPanel, type DeliveryDetails, type PosOrderType, type TakeawayDetail
 import { cartLineKey, cartLineName, type CartLine, type ComboSelection, type DinerAssignment, type Portion, type Weighing } from "@/components/pos/cart-line";
 import { clearDraft, switchTableDraft, type Drafts } from "@/lib/pos-drafts";
 import { CheckoutPanel } from "@/components/pos/checkout-panel";
+import { DineInPayment } from "@/components/pos/dine-in-payment";
 import { KitchenProgressWidget } from "@/components/pos/kitchen-progress-widget";
 import { ModifierPickerDialog } from "@/components/pos/modifier-picker-dialog";
 import { EditBillDialog } from "@/components/orders/edit-bill-dialog";
 import { PosTablePicker } from "@/components/pos/pos-table-picker";
 import { ProductGrid } from "@/components/pos/product-grid";
 import { Card } from "@/components/ui/card";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBranch } from "@/hooks/use-branch";
 import { useDisplaySettings } from "@/hooks/use-settings";
 import type { Customer } from "@/hooks/use-customers";
@@ -42,20 +44,28 @@ import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { uuid } from "@/lib/uuid";
 
-export default function PosPage() {
+/**
+ * The staff ordering screen. "pos" is the till (every order type step, every payment method). "dine-in" is the
+ * simpler Dine-in Ordering screen: it opens on the tables, switches to takeaway with one tap, and only takes UPI
+ * or card through the payment gateway. Menu, cart, tables and order rules are the same code for both.
+ */
+export type PosVariant = "pos" | "dine-in";
+
+export function PosScreen({ variant = "pos" }: { variant?: PosVariant }) {
   const { branchId } = useBranch();
   return (
     <Suspense fallback={null}>
       {/* Branch-scoped till state (cart, table, customer, active checkout)
           must never survive a branch switch: menu/items/tables/customers
           are all branch-owned, and the server rejects cross-branch ids. */}
-      <PosPageInner key={branchId ?? ""} />
+      <PosScreenInner key={branchId ?? ""} dineIn={variant === "dine-in"} />
     </Suspense>
   );
 }
 
-function PosPageInner() {
+function PosScreenInner({ dineIn }: { dineIn: boolean }) {
   const fmt = useStaffFormat();
   const { branchId, isLoading: branchLoading } = useBranch();
   const menu = useMenuItems(branchId);
@@ -82,11 +92,11 @@ function PosPageInner() {
   // One persistent polite live region so desktop cashiers hear cart changes
   // (the mobile-only total previously was the only aria-live on this page).
   const [cartAnnouncement, setCartAnnouncement] = useState("");
-  const [orderType, setOrderType] = useState<PosOrderType>(preselectedTableId ? "DINE_IN" : "TAKEAWAY");
+  const [orderType, setOrderType] = useState<PosOrderType>(preselectedTableId || dineIn ? "DINE_IN" : "TAKEAWAY");
   // Step 1 (Select order type) is always shown for a fresh order unless a
   // deep link (?tableId= or ?addToOrder=) already specified the target.
   const [orderTypeChosen, setOrderTypeChosen] = useState<boolean>(
-    !!preselectedTableId || !!preselectedAddToOrderId,
+    !!preselectedTableId || !!preselectedAddToOrderId || dineIn,
   );
   const handleOrderTypeChange = (next: PosOrderType) => {
     // A customer identified by one tab's phone must never carry over to a
@@ -197,6 +207,8 @@ function PosPageInner() {
   }, [lines, activeOrder, taxMode, collectsGst]);
 
   const createOrder = useCreateOrder(branchId);
+  // One key per exact order: sending the same thing again after a lost answer returns the first order.
+  const sendKey = useRef({ body: "", id: "" });
   const addOrderItems = useAddOrderItems(branchId);
   const openBillsQuery = useOpenOrdersForTable(
     branchId,
@@ -549,8 +561,7 @@ function PosPageInner() {
       return;
     }
 
-    createOrder.mutate(
-      {
+    const dto = {
         type: orderType,
         tableId: orderType === "DINE_IN" ? tableId : undefined,
         ...(orderType === "DINE_IN" && Number(guestCount) > 0 ? { guestCount: Number(guestCount) } : {}),
@@ -587,9 +598,15 @@ function PosPageInner() {
           ? { scheduledFor: new Date(scheduledFor).toISOString() }
           : {}),
         items,
-      },
+      };
+    const body = JSON.stringify(dto);
+    if (sendKey.current.body !== body) sendKey.current = { body, id: uuid() };
+
+    createOrder.mutate(
+      { ...dto, requestId: sendKey.current.id },
       {
         onSuccess: (order) => {
+          sendKey.current = { body: "", id: "" };
           setDrafts((d) => clearDraft(d, sentTableId));
           const createdCustomerId = order.customerId ?? null;
           setCreatedWithCustomer(!!createdCustomerId);
@@ -676,7 +693,7 @@ function PosPageInner() {
     setDelivery({ customerName: "", address: "", pincode: "", phone: "" });
     setTakeaway({ customerName: "", phone: "" });
     setScheduledFor("");
-    setOrderTypeChosen(false);
+    setOrderTypeChosen(dineIn);
   };
 
   const handleTablePick = (table: RestaurantTable) => {
@@ -701,10 +718,10 @@ function PosPageInner() {
   // Step 2: Dine-in only -> pick a table on the visual floor scene.
   //         Takeaway skips Step 2 completely and goes straight to Step 3.
   // Step 3: Menu and cart -> send to kitchen / pay.
-  const tableLabel = (() => {
-    const t = tables.find((x) => x.id === tableId);
-    return t ? (t.name ?? translate("Table {number}", { number: t.number })) : "";
-  })();
+  const selectedTable = tables.find((x) => x.id === tableId);
+  const tableLabel = selectedTable
+    ? (selectedTable.name ?? translate("Table {number}", { number: selectedTable.number }))
+    : "";
   const showOrderTypePicker =
     !orderTypeChosen && !preselectedTableId && !addTargetId && !activeOrder && !tableId;
   const showTablePicker =
@@ -720,6 +737,29 @@ function PosPageInner() {
         {cartAnnouncement}
       </div>
       <StatusNote note={note} onClear={clearNote} />
+      {dineIn ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">{translate("Dine-in Ordering")}</h1>
+          <Tabs
+            value={orderType}
+            onValueChange={(v) => {
+              if (v !== orderType) handleOrderTypeChange(v as PosOrderType);
+            }}
+          >
+            <TabsList aria-label={translate("Order type")}>
+              {/* A sent bill keeps its type: finish or leave it first. */}
+              <TabsTrigger value="DINE_IN" disabled={!!activeOrder || !!addTargetId} data-testid="dinein-type-dinein">
+                <UtensilsCrossed className="mr-1.5 h-4 w-4" aria-hidden />
+                {translate("Dine-in")}
+              </TabsTrigger>
+              <TabsTrigger value="TAKEAWAY" disabled={!!activeOrder || !!addTargetId} data-testid="dinein-type-takeaway">
+                <ShoppingBag className="mr-1.5 h-4 w-4" aria-hidden />
+                {translate("Takeaway")}
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <KitchenProgressWidget branchId={branchId} />
@@ -735,6 +775,7 @@ function PosPageInner() {
           {translate("Customer display")}
         </a>
       </div>
+      )}
 
       <BranchNotice />
 
@@ -794,6 +835,9 @@ function PosPageInner() {
         </Card>
       ) : showTablePicker ? (
         <Card className="flex flex-1 flex-col gap-4 overflow-hidden p-5">
+          {dineIn ? (
+            <h2 className="text-base font-medium text-foreground">{translate("Select a table")}</h2>
+          ) : (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex items-center gap-3">
               <Button
@@ -819,6 +863,7 @@ function PosPageInner() {
               {translate("Takeaway")}
             </Button>
           </div>
+          )}
           <div className="min-h-0 flex-1 overflow-hidden">
             <PosTablePicker
               floors={floors ?? []}
@@ -833,6 +878,27 @@ function PosPageInner() {
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-[1fr_360px]">
           <div className="flex min-h-0 min-w-0 flex-col gap-3">
+            {dineIn && selectedTable && (
+              <div
+                data-testid="dinein-selected-table"
+                className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-primary/40 bg-primary/5 px-4 py-2.5"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <UtensilsCrossed className="h-6 w-6 shrink-0 text-primary" aria-hidden />
+                  <div className="min-w-0">
+                    <p className="truncate text-lg font-semibold leading-tight text-foreground">{tableLabel}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {fmt.code(selectedTable.status)} · {translate("{capacity} seats", { capacity: selectedTable.capacity })}
+                    </p>
+                  </div>
+                </div>
+                {!activeOrder && !addTargetId && (
+                  <Button type="button" variant="outline" className="h-11" onClick={handleChangeTableFromFloor}>
+                    {translate("Change table")}
+                  </Button>
+                )}
+              </div>
+            )}
             <Card className="min-h-0 flex-1 overflow-hidden p-3 sm:p-5">
               <ProductGrid
                 branchId={branchId}
@@ -882,13 +948,15 @@ function PosPageInner() {
                     className={cn("h-11", !(orderType === "DINE_IN" && tableId) && "sm:col-span-2")}
                     onClick={resetForNewOrder}
                   >
-                    {translate("Back to POS menu")}
+                    {dineIn ? translate("New order") : translate("Back to POS menu")}
                   </Button>
                 </div>
               </div>
             )}
             <div className="flex min-h-0 flex-1 flex-col">
-            {activeOrder ? (
+            {activeOrder && dineIn ? (
+              <DineInPayment order={activeOrder} branchId={branchId} onDone={resetForNewOrder} />
+            ) : activeOrder ? (
               <CheckoutPanel
                 order={activeOrder}
                 branchId={branchId}
@@ -964,8 +1032,9 @@ function PosPageInner() {
                 courses={activeCourses}
                 onCourseChange={updateLineCourse}
                 onDinerChange={updateLineDiner}
-                onChangeTableFromFloor={orderType === "DINE_IN" && !addTargetId ? handleChangeTableFromFloor : undefined}
-                onChangeOrderTypeStep={!addTargetId && !preselectedTableId ? handleChangeOrderTypeStep : undefined}
+                hideOrderType={dineIn}
+                onChangeTableFromFloor={!dineIn && orderType === "DINE_IN" && !addTargetId ? handleChangeTableFromFloor : undefined}
+                onChangeOrderTypeStep={!dineIn && !addTargetId && !preselectedTableId ? handleChangeOrderTypeStep : undefined}
               />
             )}
             </div>
