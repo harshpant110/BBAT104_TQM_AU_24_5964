@@ -585,5 +585,8 @@
   "guest.cancelling": "Annulation…",
   "reservation.keep": "Garder ma réservation",
   "reservation.cancel": "Annuler cette réservation",
-  "reservation.locked": "Cette réservation ne peut plus être modifiée en ligne. Veuillez contacter le restaurant."
+  "reservation.locked": "Cette réservation ne peut plus être modifiée en ligne. Veuillez contacter le restaurant.",
+  "Allergen declarations reviewed. Allergens not listed are not confirmed absent — ask staff if you have an allergy.": "Déclarations d'allergènes vérifiées. L'absence des allergènes non listés n'est pas confirmée : demandez au personnel si vous avez une allergie.",
+  "Allergen declarations reviewed (demo data). Allergens not listed were not declared.": "Déclarations d'allergènes vérifiées (données de démonstration). Les allergènes non listés n'ont pas été déclarés.",
+  "Not declared (demo)": "Non déclaré (démo)"
 }

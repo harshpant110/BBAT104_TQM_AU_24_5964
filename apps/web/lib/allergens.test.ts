@@ -49,3 +49,15 @@ test('allergen review outcomes and dashboard statuses distinguish verification w
   assert.equal(allergenReviewStatusSchema.safeParse('REVIEWED').success, true);
   assert.equal(allergenReviewStatusSchema.safeParse('REVIEWED_VERIFICATION_REQUIRED').success, true);
 });
+test('a basket line counts as reviewed only when the dish and every selected option are reviewed', () => {
+  const reviewed = { ...summary('PRESENT', false), reviewed: true };
+  assert.equal(combineAllergenSummaries([reviewed, reviewed])?.reviewed, true);
+  assert.equal(combineAllergenSummaries([reviewed, summary('PRESENT', false)])?.reviewed, false);
+  assert.equal(combineAllergenSummaries([reviewed, undefined])?.reviewed, false);
+});
+test('DEMO coverage survives a basket line only when the dish and every option carry it', () => {
+  const demo = { ...summary('PRESENT'), reviewed: true, demoCoverage: true };
+  assert.equal(combineAllergenSummaries([demo, demo])?.demoCoverage, true);
+  assert.equal(combineAllergenSummaries([demo, { ...demo, demoCoverage: false }])?.demoCoverage, false);
+  assert.equal(currentAllergenSummary({ ...demo, capturedAt: '2026-12-01T12:00:00Z' }, Date.parse('2026-12-02T12:00:00Z'))?.complete, false);
+});

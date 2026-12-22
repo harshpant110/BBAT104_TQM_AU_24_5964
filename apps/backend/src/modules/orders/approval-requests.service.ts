@@ -148,7 +148,9 @@ export class ApprovalRequestsService {
       'USED',
     ]);
     if (!allowedStatuses.has(status)) {
-      throw new BadRequestException(`Unknown approval request status "${status}"`);
+      throw new BadRequestException(
+        `Unknown approval request status "${status}"`,
+      );
     }
     const rows = await this.prisma.approvalRequest.findMany({
       where: {

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment -- jest matchers are typed any */
 import {
   BadRequestException,
   ConflictException,
@@ -171,7 +172,11 @@ describe('allergen evidence service', () => {
       reviewedByName: 'Ananya Rao',
       coverageConfirmed: true,
     });
-    const manager = { id: 'mgr-1', name: 'Ananya Rao', restaurantId: 'restaurant' };
+    const manager = {
+      id: 'mgr-1',
+      name: 'Ananya Rao',
+      restaurantId: 'restaurant',
+    };
     const result = await service.review(
       'branch',
       'ingredient',
@@ -216,7 +221,8 @@ describe('allergen evidence service', () => {
       {
         id: 'rev-complete',
         parentIds: [],
-        sourceScope: 'Full supplier specification covering all listed allergens',
+        sourceScope:
+          'Full supplier specification covering all listed allergens',
         sources: [
           {
             supplierId: null,

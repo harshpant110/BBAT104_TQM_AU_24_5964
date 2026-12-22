@@ -18,10 +18,12 @@ import {
   ROLE_PRESET_VERSION,
   STAFF_ROLES,
   TAX_REGIME_PRESETS,
+  normalizeThemePreference,
   type LoginDto,
   type PinLoginDto,
   type RegisterDto,
   type SessionUser,
+  type ThemePreference,
 } from '@nodedr-restaurant/types';
 import * as bcrypt from 'bcrypt';
 import { AuditService } from '../audit/audit.service';
@@ -75,7 +77,9 @@ export class AuthService {
     permissionOverrides?: PermissionSource['permissionOverrides'];
     emergencyAccessGrants?: PermissionSource['emergencyAccessGrants'];
     mustChangePassword?: boolean;
+    themePreference?: string | null;
   }): SessionUser {
+    const themePreference = normalizeThemePreference(user.themePreference);
     if (user.mustChangePassword)
       return {
         id: user.id,
@@ -86,6 +90,7 @@ export class AuthService {
         permissions: [],
         emergencyAccess: null,
         mustChangePassword: true,
+        themePreference,
       };
     return {
       id: user.id,
@@ -95,6 +100,7 @@ export class AuthService {
       roleName: user.role.name,
       permissions: effectivePermissions(user),
       emergencyAccess: emergencyAccessView(user),
+      themePreference,
     };
   }
 
@@ -204,11 +210,69 @@ export class AuthService {
     return this.issueSession(updated);
   }
 
-  ownProfile(userId: string) {
-    return this.prisma.user.findUniqueOrThrow({
+  async ownProfile(userId: string) {
+    const profile = await this.prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { id: true, name: true, email: true, phone: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        themePreference: true,
+      },
     });
+    return {
+      ...profile,
+      themePreference: normalizeThemePreference(profile.themePreference),
+    };
+  }
+
+  /** Return the authenticated user's persisted colour theme preference. */
+  async getOwnThemePreference(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { themePreference: true, isActive: true },
+    });
+    if (!user?.isActive) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+    return {
+      themePreference: normalizeThemePreference(user.themePreference),
+    };
+  }
+
+  /** Persist the authenticated user's colour theme without touching other accounts or fields. */
+  async updateOwnThemePreference(
+    userId: string,
+    themePreference: ThemePreference,
+  ) {
+    const before = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { themePreference: true, isActive: true },
+    });
+    if (!before?.isActive) {
+      throw new UnauthorizedException('Session no longer valid');
+    }
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { themePreference },
+      select: { themePreference: true },
+    });
+    if (before.themePreference !== updated.themePreference) {
+      await this.audit.record({
+        userId,
+        action: 'user.theme_updated',
+        entity: 'User',
+        entityId: userId,
+        metadata: {
+          self: true,
+          themePreference: updated.themePreference,
+        },
+      });
+    }
+    return {
+      themePreference: normalizeThemePreference(updated.themePreference),
+    };
   }
 
   /** Change my own name and phone (RestroFlow ALL-006). Email, role and limits stay with managers. */
@@ -227,7 +291,13 @@ export class AuthService {
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: { name: dto.name, phone },
-      select: { id: true, name: true, email: true, phone: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        themePreference: true,
+      },
     });
     const changed = (['name', 'phone'] as const).filter(
       (k) => before[k] !== updated[k],
@@ -241,7 +311,10 @@ export class AuthService {
         metadata: { self: true, changed },
       });
     }
-    return updated;
+    return {
+      ...updated,
+      themePreference: normalizeThemePreference(updated.themePreference),
+    };
   }
 
   async login(dto: LoginDto) {

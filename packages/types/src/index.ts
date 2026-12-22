@@ -30,3 +30,4 @@ export * from "./qr-schemes";
 export * from "./restaurant-profile";
 export * from "./internal-files";
 export * from "./gst";
+export * from "./theme";

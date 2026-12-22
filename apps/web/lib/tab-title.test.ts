@@ -19,6 +19,8 @@ test("formats authenticated staff titles as Role | Page", () => {
   assert.equal(formatTabTitle("/kds", "KITCHEN_STAFF"), "Kitchen Staff | Kitchen Display");
   assert.equal(formatTabTitle("/attendance", "OWNER"), "Owner | Attendance");
   assert.equal(formatTabTitle("/allergens", "OWNER"), "Owner | Allergen Management");
+  assert.equal(formatTabTitle("/reservations/calendar", "OWNER"), "Owner | Reservation Calendar");
+  assert.equal(formatTabTitle("/reservations/calendar", "CHEF"), "Chef | Reservation Calendar");
 });
 
 test("maps nested routes without leaking UUIDs, tokens, or query strings", () => {

@@ -8,6 +8,7 @@ import {
 import { randomUUID } from 'crypto';
 import { Cron } from '@nestjs/schedule';
 import { Prisma, type Reservation } from '@prisma/client';
+import { localDate, storedTimeZone, zonedRange } from '../../common/time';
 import type {
   ApplyDepositDto,
   CreateReservationDto,
@@ -84,6 +85,149 @@ export class ReservationsService {
       },
       orderBy: { reservedAt: 'asc' },
     });
+  }
+
+  /**
+   * Read-only monthly reservation calendar scoped by the caller's existing
+   * permissions without granting any new permissions or modifying records:
+   * - `full` (reservations.manage): full booking details for management.
+   * - `operational` (tables.view): booking timing, table, guest count, status,
+   *   customer name, and notes (no phone, email, or deposit details).
+   * - `summary` (other authenticated staff, e.g. Chef/Kitchen): aggregate daily
+   *   counts and expected covers only (zero guest PII or table details).
+   */
+  async calendar(
+    branchId: string,
+    month: string | undefined,
+    permissions: readonly string[],
+  ) {
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { restaurant: { select: { timezone: true } } },
+    });
+    if (!branch) throw new NotFoundException('Branch not found');
+    const timezone = storedTimeZone(branch.restaurant.timezone);
+    const today = localDate(new Date(), timezone);
+    const targetMonth = month ?? today.slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(targetMonth)) {
+      throw new BadRequestException('month must be in YYYY-MM format');
+    }
+    const [year, mon] = targetMonth.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+    const firstDay = `${targetMonth}-01`;
+    const lastDay = `${targetMonth}-${String(daysInMonth).padStart(2, '0')}`;
+    const range = zonedRange(firstDay, lastDay, timezone);
+
+    const has = (perm: string) => permissions.includes(perm);
+    const access: 'full' | 'operational' | 'summary' = has(
+      'reservations.manage',
+    )
+      ? 'full'
+      : has('tables.view') || has('tables.manage')
+        ? 'operational'
+        : 'summary';
+
+    const rows =
+      access === 'summary'
+        ? await this.prisma.reservation.findMany({
+            where: { branchId, reservedAt: range },
+            select: {
+              reservedAt: true,
+              status: true,
+              guestCount: true,
+            },
+            orderBy: { reservedAt: 'asc' },
+          })
+        : await this.prisma.reservation.findMany({
+            where: { branchId, reservedAt: range },
+            include: {
+              table: { select: { id: true, number: true, name: true } },
+              ...(access === 'full'
+                ? {
+                    depositPayments: {
+                      select: {
+                        id: true,
+                        kind: true,
+                        amount: true,
+                        method: true,
+                        reference: true,
+                        reason: true,
+                        createdAt: true,
+                      },
+                      orderBy: { createdAt: 'asc' as const },
+                    },
+                  }
+                : {}),
+            },
+            orderBy: { reservedAt: 'asc' },
+          });
+
+    const dayMap = new Map<
+      string,
+      { date: string; count: number; activeCount: number; guests: number }
+    >();
+    const activeStatuses = new Set<string>(ACTIVE);
+    for (const r of rows) {
+      const dateKey = localDate(r.reservedAt, timezone);
+      const entry = dayMap.get(dateKey) ?? {
+        date: dateKey,
+        count: 0,
+        activeCount: 0,
+        guests: 0,
+      };
+      entry.count += 1;
+      if (activeStatuses.has(r.status)) {
+        entry.activeCount += 1;
+        entry.guests += r.guestCount;
+      }
+      dayMap.set(dateKey, entry);
+    }
+
+    const reservations =
+      access === 'summary'
+        ? []
+        : (rows as Array<Record<string, unknown>>).map((r) => {
+            const reservedAt = r.reservedAt as Date;
+            const base = {
+              id: r.id as string,
+              customerName: r.customerName as string,
+              guestCount: r.guestCount as number,
+              reservedAt: reservedAt.toISOString(),
+              localDate: localDate(reservedAt, timezone),
+              durationMinutes: r.durationMinutes as number,
+              status: r.status as ReservationStatusDto,
+              channel: r.channel as string,
+              tableId: r.tableId as string | null,
+              table: r.table as {
+                id: string;
+                number: string;
+                name: string | null;
+              } | null,
+              specialRequests: r.specialRequests as string | null,
+            };
+            if (access === 'operational') return base;
+            return {
+              ...base,
+              phone: r.phone as string | null,
+              email: r.email as string | null,
+              deposit:
+                r.deposit != null
+                  ? (r.deposit as Prisma.Decimal).toString()
+                  : null,
+              depositStatus: r.depositStatus as string,
+              depositAppliedOrderId: r.depositAppliedOrderId as string | null,
+              depositPayments: (r.depositPayments as unknown[]) ?? [],
+            };
+          });
+
+    return {
+      month: targetMonth,
+      today,
+      timezone,
+      access,
+      days: [...dayMap.values()].sort((a, b) => a.date.localeCompare(b.date)),
+      reservations,
+    };
   }
 
   /**

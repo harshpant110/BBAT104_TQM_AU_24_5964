@@ -8,7 +8,12 @@ export default async function globalSetup() {
   const prisma = new PrismaClient();
   try {
     await prisma.restaurant.updateMany({
-      data: { requireTillShiftForCash: false },
+      data: {
+        requireTillShiftForCash: false,
+        // Same for the discount limit and reason, tested in discount-guard.
+        maxManualDiscountPercent: 100,
+        requireDiscountReason: false,
+      },
     });
   } catch {
     // An empty or unmigrated database (first-run suite): nothing to relax.

@@ -52,6 +52,74 @@ function review(g: AllergenGraph, key: string) {
 }
 
 describe('allergen composition', () => {
+  it('DEMO coverage completes a reviewed item without turning unknowns into declared absent', () => {
+    const g = graph(node('ing', 'UNKNOWN'), node('dish', 'UNKNOWN'));
+    g.catalog.push({ code: 'eggs', name: 'Eggs' });
+    g.nodes.dish.revisions[0].sources[0].results = {
+      milk: 'PRESENT',
+      eggs: 'UNKNOWN',
+    };
+    g.nodes.dish.legacy = ['Egg'];
+    g.nodes.dish.dependencies = [{ key: 'ing', kind: 'ingredient' }];
+    const demoReview = (key: string) => {
+      review(g, key);
+      g.nodes[key].reviews.at(-1)!.demoCoverage = true;
+    };
+    review(g, 'ing');
+    review(g, 'dish');
+    expect(resolveAllergens(g, 'dish', NOW).reviewStatus).toBe(
+      'REVIEWED_VERIFICATION_REQUIRED',
+    );
+    // A demo-covered dish stays incomplete while a component lacks demo coverage.
+    demoReview('dish');
+    expect(resolveAllergens(g, 'dish', NOW).summary.complete).toBe(false);
+    demoReview('ing');
+    expect(previewReviewOutcome(g, 'dish', NOW, null, true)).toBe('REVIEWED');
+    expect(previewReviewOutcome(g, 'dish', NOW)).toBe(
+      'REVIEWED_VERIFICATION_REQUIRED',
+    );
+    demoReview('dish');
+    g.nodes.dish.reviews.at(-1)!.outcome = 'REVIEWED';
+    const dish = resolveAllergens(g, 'dish', NOW);
+    expect(dish.reasons).toEqual([]);
+    expect(dish.summary).toMatchObject({
+      complete: true,
+      demoCoverage: true,
+      reviewed: true,
+    });
+    expect(dish.reviewStatus).toBe('REVIEWED');
+    // Declared positives stay, "Egg" maps to Eggs, and unknown is never reported as absent.
+    expect(dish.summary.results).toEqual([
+      { code: 'milk', name: 'Milk', state: 'PRESENT' },
+      { code: 'eggs', name: 'Eggs', state: 'PRESENT' },
+    ]);
+    expect(
+      resolveAllergens(g, 'ing', NOW).summary.results.map((r) => r.state),
+    ).toEqual(['UNKNOWN', 'UNKNOWN']);
+    expect(Object.values(g.nodes.ing.revisions[0].sources[0].results)).toEqual([
+      'UNKNOWN',
+    ]);
+  });
+  it('marks a dish reviewed only while it and every component hold a current review', () => {
+    const g = graph(node('ing', 'UNKNOWN'), node('dish', 'PRESENT'));
+    g.nodes.dish.dependencies = [{ key: 'ing', kind: 'ingredient' }];
+    review(g, 'dish');
+    expect(resolveAllergens(g, 'dish', NOW).summary.reviewed).toBe(false);
+    review(g, 'ing');
+    // The component's new review invalidates the dish review taken before it.
+    expect(resolveAllergens(g, 'dish', NOW).reviewStatus).toBe(
+      'PENDING_REVIEW',
+    );
+    review(g, 'dish');
+    const dish = resolveAllergens(g, 'dish', NOW);
+    expect(dish.summary.reviewed).toBe(true);
+    // Reviewed is not complete: the unknown component result stays unknown.
+    expect(dish.summary.complete).toBe(false);
+    expect(dish.reviewStatus).toBe('REVIEWED_VERIFICATION_REQUIRED');
+    expect(dish.summary.results[0].state).toBe('PRESENT');
+    g.nodes.dish.reviews.at(-1)!.nextReviewAt = '2026-11-30T12:00:00Z';
+    expect(resolveAllergens(g, 'dish', NOW).summary.reviewed).toBe(false);
+  });
   it('does not choose between concurrent reviews by wall-clock time', () => {
     const g = graph(node('a'));
     review(g, 'a');

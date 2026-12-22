@@ -20,8 +20,10 @@ import {
   twoFactorCodeSchema,
   twoFactorDisableSchema,
   updateOwnProfileSchema,
+  updateThemePreferenceSchema,
   type ChangePasswordDto,
   type UpdateOwnProfileDto,
+  type UpdateThemePreferenceDto,
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import { Throttle } from '@nestjs/throttler';
@@ -154,6 +156,26 @@ export class AuthController {
     body: UpdateOwnProfileDto,
   ) {
     return this.authService.updateOwnProfile(user.id, body);
+  }
+
+  // Personal colour theme preference (Q03 Custom Themes); strictly bound to the signed-in user.
+  @UseGuards(JwtAuthGuard)
+  @Get('preferences/theme')
+  getThemePreference(@CurrentUser() user: SessionUser) {
+    return this.authService.getOwnThemePreference(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch('preferences/theme')
+  updateThemePreference(
+    @CurrentUser() user: SessionUser,
+    @Body(new ZodValidationPipe(updateThemePreferenceSchema))
+    body: UpdateThemePreferenceDto,
+  ) {
+    return this.authService.updateOwnThemePreference(
+      user.id,
+      body.themePreference,
+    );
   }
 
   // Delete my own account; asks for the password again.

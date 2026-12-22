@@ -14,7 +14,10 @@ import {
 } from '@prisma/client';
 import { round2 } from '../modules/orders/pricing';
 import { PrismaService } from '../prisma/prisma.service';
-import { OrdersService } from '../modules/orders/orders.service';
+import {
+  OrdersService,
+  type RefundAuthorization,
+} from '../modules/orders/orders.service';
 import {
   GatewayError,
   type GatewayModeKey,
@@ -566,6 +569,15 @@ export class GatewayPaymentsService {
 
   // ----- refunds -------------------------------------------------------------
 
+  async orderIdOf(restaurantId: string, branchId: string, id: string) {
+    const p = await this.prisma.gatewayPayment.findFirst({
+      where: { id, restaurantId, branchId },
+      select: { orderId: true },
+    });
+    if (!p) throw new NotFoundException('Payment not found');
+    return p.orderId;
+  }
+
   /**
    * Sends money back through the gateway that took it, then records the local
    * Refund. Order of operations is chosen so a failure can never lose track of
@@ -583,7 +595,7 @@ export class GatewayPaymentsService {
       reason?: string;
       returnedItems?: RefundDto['returnedItems'];
     },
-    approvedById: string | null = null,
+    { approvedById, limit }: RefundAuthorization = { approvedById: null },
   ) {
     const p = await this.prisma.gatewayPayment.findFirst({
       where: { id: gatewayPaymentId, restaurantId, branchId },
@@ -636,6 +648,12 @@ export class GatewayPaymentsService {
         where: { id: p.id },
         data: { updatedAt: new Date() },
       }); // row lock
+      await this.orders.assertWithinRefundLimit(
+        tx,
+        p.orderId,
+        input.amount,
+        limit,
+      );
       const order = await tx.order.findFirst({
         where: { id: p.orderId, branchId },
         select: { totalAmount: true, status: true },
@@ -757,7 +775,7 @@ export class GatewayPaymentsService {
         },
         undefined,
         row.id, // OrdersService links the reservation in its own transaction.
-        approvedById,
+        { approvedById },
       );
       await this.prisma.gatewayRefund.update({
         where: { id: row.id },

@@ -133,10 +133,9 @@ model Restaurant {
 
   // Discount guardrails. A manual discount above maxManualDiscountPercent
   // (as a share of the bill subtotal) needs the discounts.unlimited
-  // permission or an owner/administrator role. 100 = no cap, which keeps
-  // behaviour unchanged until a restaurant opts in.
-  maxManualDiscountPercent Decimal @default(100) @db.Decimal(5, 2)
-  requireDiscountReason    Boolean @default(false)
+  // permission or an owner/administrator role. 100 = no cap.
+  maxManualDiscountPercent Decimal @default(20) @db.Decimal(5, 2)
+  requireDiscountReason    Boolean @default(true)
 
   // RestroFlow approval limits (phase 4). A refund larger than
   // refundApprovalLimit, or a cancellation of a bill worth more than
@@ -459,6 +458,8 @@ model User {
   discountLimitAmount     Decimal?  @db.Decimal(12, 2)
   // Personal dashboard layout (widget order/visibility, reporting window).
   dashboardPrefs          Json?
+  // Personal colour theme preference (default-light, midnight-dark, ocean-blue, emerald-green, violet).
+  themePreference         String    @default("default-light")
   twoFactorSecret         String? // AES-GCM sealed TOTP secret (see auth/totp.ts)
   twoFactorEnabled        Boolean   @default(false)
   twoFactorRecoveryHashes String[]  @default([]) // bcrypt hashes of unused one-time recovery codes
@@ -2086,6 +2087,11 @@ model OrderItem {
   // RestroFlow GST snapshots (null on lines from before GST management).
   hsnSacSnapshot       String?
   gstTreatmentSnapshot GstTreatment?
+
+  // The bill whose CONSUMPTION movements hold this line's ingredients; null
+  // until they are deducted. Splitting or merging keeps it, so a line is
+  // deducted once and a later return finds what was used for it.
+  stockOrderId String?
 
   quantity       Int           @default(1)
   lineTotal      Decimal       @db.Decimal(12, 2)
@@ -4421,6 +4427,8 @@ model AllergenReview {
   fingerprint       String
   coverageConfirmed Boolean
   outcome           String           @default("REVIEWED_VERIFICATION_REQUIRED")
+  /// DEMO ONLY: synthetic-data coverage confirmation, set by review-demo-allergens.
+  demoCoverage      Boolean          @default(false)
   reviewedById      String
   reviewedByName    String
   reviewedAt        DateTime         @default(now())

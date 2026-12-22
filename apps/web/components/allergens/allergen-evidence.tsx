@@ -52,7 +52,7 @@ export function AllergenEvidence({ branchId, subjectKey, catalog, suppliers, can
       <div className="mt-3 space-y-3">{data.history.map((revision, index) => <details key={revision.id} open={index === 0} className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-medium">{t("Revision {number}", { number: data.history.length - index })} · {date(revision.createdAt)} · {revision.createdByName}</summary>
         <p className="mt-3 text-sm">{revision.sourceScope}</p>
         <ul className="mt-3 space-y-3">{revision.sources.map((source, i) => <li key={i} className="rounded-lg bg-secondary/50 p-3 text-sm"><p className="font-medium">{source.reference}</p><p className="mt-1 text-xs text-muted-foreground">{t("Evidence date")}: {fmt.day(source.evidenceDate)} · {source.supplierId ? suppliers.find(s => s.id === source.supplierId)?.name ?? t("Retained supplier record") : t("Whole-product or internal source")}</p>{source.validUntil && <p className="mt-1 text-xs">{t("Source valid until")}: {date(source.validUntil)}</p>}<p className="mt-2 text-xs">{revision.catalog.map(a => `${a.name}: ${t(ALLERGEN_STATE_LABELS[source.results[a.code] ?? "UNKNOWN"])}`).join(" · ")}</p></li>)}</ul>
-        {revision.reviews.map(review => <div key={review.id} className="mt-3 flex flex-col gap-1 text-xs text-muted-foreground"><span className="inline-flex w-fit items-center rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">{t(review.outcome === "REVIEWED" ? "REVIEWED" : "REVIEWED — VERIFICATION REQUIRED")}</span><p>{t("Reviewed by {name} on {date}", { name: review.reviewedByName, date: date(review.reviewedAt) })}<br />{review.nextReviewAt ? `${t("Next review")}: ${date(review.nextReviewAt)}` : t("No review deadline set")}</p></div>)}
+        {revision.reviews.map(review => <div key={review.id} className="mt-3 flex flex-col gap-1 text-xs text-muted-foreground"><span className="inline-flex w-fit items-center rounded-md border border-success/30 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">{t(review.outcome === "REVIEWED" ? "REVIEWED" : "REVIEWED — VERIFICATION REQUIRED")}</span>{review.demoCoverage && <span className="inline-flex w-fit items-center rounded-md border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning">{t("DEMO coverage confirmation — synthetic data, not a real inspection")}</span>}<p>{t("Reviewed by {name} on {date}", { name: review.reviewedByName, date: date(review.reviewedAt) })}<br />{review.nextReviewAt ? `${t("Next review")}: ${date(review.nextReviewAt)}` : t("No review deadline set")}</p></div>)}
       </details>)}</div>
     </div>
   </section>;
@@ -86,7 +86,7 @@ function SourceEditor({ branchId, data, catalog, suppliers }: { branchId: string
       <Button type="button" variant="outline" onClick={() => setSources([...sources, emptySource()])}><Plus className="mr-2 h-4 w-4" />{t("Add another source")}</Button>
       <p className="text-xs text-muted-foreground">{t("Saving creates a new revision. It does not approve the declaration or remove earlier history.")}</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button className="block" disabled={save.isPending}>{t("Save declaration revision")}</Button>
+      <Button type="submit" className="block" disabled={save.isPending}>{t("Save declaration revision")}</Button>
     </form>
   </details>;
 }
@@ -120,6 +120,6 @@ function ReviewForm({ branchId, data }: { branchId: string; data: AllergenDetail
     {!deadline && <p className="text-xs text-muted-foreground">{t("No review deadline set")}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {savedOutcome && <p role="status" className="text-sm font-medium text-success">{t(savedOutcome === "REVIEWED" ? "Review recorded as REVIEWED." : "Review recorded as REVIEWED — VERIFICATION REQUIRED. Unresolved warnings remain open.")}</p>}
-    <Button disabled={!confirmed || save.isPending}>{t("Record review of this version")}</Button>
+    <Button type="submit" disabled={!confirmed || save.isPending}>{t("Record review of this version")}</Button>
   </form>;
 }

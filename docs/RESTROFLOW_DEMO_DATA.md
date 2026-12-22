@@ -79,6 +79,66 @@ are written with that day's times using the till's own cash calculation
 (`CashierShiftsService.figures`), because counts are immutable once written.
 **Audit log entries are append-only and keep the time the seed ran.**
 
+## Demo allergen reviews (2026-12-21, DEMO ONLY)
+
+After the allergen declarations exist (`scripts/restroflow/record-allergen-review.mjs --apply`),
+one command records the demo Manager's review, with demo coverage confirmation, of every active declaration:
+
+```sh
+docker compose up -d --build      # needs the web and backend images from this branch
+docker compose exec backend node dist/src/restroflow-demo/review-demo-allergens.js            # dry run
+docker compose exec backend node dist/src/restroflow-demo/review-demo-allergens.js --confirm  # record
+```
+
+- **Demo designation.** The reviewer is the demo Manager (`manager@gmail.com`), shown as
+  “<name> (DEMO review)”. Every `allergens.review` audit entry carries `demo: true`,
+  `demoBackfill: "review-demo-allergens"` and a note that this is synthetic data, not a
+  real-world inspection; one `demo.allergen_review_backfill` entry summarises each run.
+- **Restricted.** Refuses unless the database has exactly one restaurant, was filled by the
+  demo seed (`demo.seed_day` entries), has one branch with allergen declarations enabled and the
+  demo Manager is active and holds `allergens.review`.
+- **Non-destructive.** It only adds reviews through the normal review service. Declarations,
+  sources and allergen results are never changed (all tables are append-only anyway).
+- **Idempotent.** Only subjects still “Pending review” are reviewed, so a second run records
+  nothing. Ingredients and modifiers are reviewed before the dishes that use them, because a
+  component's new review invalidates an earlier review of the dish.
+- **Demo coverage confirmation (added later on 2026-12-21).** Each review the script records
+  sets `allergen_reviews.demoCoverage = true` (migration `20261221190000`). For this synthetic
+  data it confirms that allergens a declaration leaves *Unknown* were not declared. Results
+  stay `UNKNOWN` in the database (nothing becomes `DECLARED_ABSENT`). The resolver drops the
+  “Source declaration has unknown results” warning for that item and counts it complete only
+  when it **and every component** carry a current demo-coverage review. The server then records
+  **REVIEWED**. Only the script can set the flag, because the review API does not accept it.
+  Audit entries carry `demo: true`, `demoCoverage: true` and the demo note, and the review history
+  shows “DEMO coverage confirmation”.
+- **Result on the rebuilt demo database:** 95 active, 95 reviews completed (all REVIEWED),
+  0 pending, 0 verification pending, 0 unresolved warnings, 55 contain declared allergens,
+  40 have none declared. 95 revisions and 95 sources are unchanged, with 0 `DECLARED_ABSENT`
+  values. A second run records nothing. Takeaway cards read “Allergen declarations reviewed
+  (demo data). Allergens not listed were not declared.” and list the declared allergens.
+  In the staff view, unknown rows read “Not declared (demo)”.
+- A normal Manager review recorded later (without demo coverage) supersedes the demo one, and the
+  item goes back to REVIEWED — VERIFICATION REQUIRED. Run the script again to restore it.
+- Legacy tags now match the catalog ignoring a plural “s” (“Egg” = “Eggs”).
+- **Completion check (fix, 2026-12-21).** An item counts as done only when its current review is
+  demo-covered **and** recorded as REVIEWED. A demo-covered review stuck at
+  REVIEWED — VERIFICATION REQUIRED gets a new corrective review (old reviews stay in the history),
+  components before dishes. An item that a new review still could not move to REVIEWED is skipped
+  and the reasons are printed, so re-runs record nothing. Verified locally: 95 stuck reviews were
+  corrected to REVIEWED in one run, and the next run recorded 0.
+- **Earlier allergen list (fix, 2026-12-21).** Every save of Settings → Allergens gives the
+  branch list a new random version (`allergens.settings` audit entry, before → after), even when
+  nothing changed. Declarations keep the version they were recorded against
+  (`demo-template-v1` from `extend-demo-dec23.sql`), so after a save the resolver flags them
+  with “Declaration uses an earlier allergen list” and blocks REVIEWED. That's by design for a
+  real list change. For the demo, the script first gives each such declaration a **new revision**
+  through `saveRevision`: same sources (reference, date, supplier, results) and the same scope,
+  recorded against the current list. The parent is the old revision, which stays in the history.
+  The author is “<Manager> (DEMO revalidation)”, and the audit entry carries `demo: true` and the reason.
+  It is refused when the list's allergen codes changed, or when a source lacks a result for an
+  allergen. Nothing is added or changed in any result. A dry run prints the list saves found in
+  the audit log and what would be revalidated.
+
 ## Verified on a test database (2026-12-19)
 
 Fresh first-run install → seed → seed again:

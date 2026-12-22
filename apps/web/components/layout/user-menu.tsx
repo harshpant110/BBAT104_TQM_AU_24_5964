@@ -3,9 +3,8 @@
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import type { SessionUser } from "@nodedr-restaurant/types";
-import { KeyRound, LogOut, Moon, Server, ShieldAlert, Sun, Trash2, UserRound } from "lucide-react";
+import { KeyRound, LogOut, Moon, Palette, Server, ShieldAlert, Sun, Trash2, UserRound } from "lucide-react";
 import { useState } from "react";
-import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -17,10 +16,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ChangePasswordDialog } from "@/components/layout/change-password-dialog";
+import { AppearanceDialog } from "@/components/theme/appearance-dialog";
 import { ProfileDialog } from "@/components/layout/profile-dialog";
 import { DeleteAccountDialog } from "@/components/layout/delete-account-dialog";
 import { EmergencyAccessDialog } from "@/components/layout/emergency-access-dialog";
 import { hasPermission, useLogout } from "@/hooks/use-auth";
+import { useCustomTheme } from "@/hooks/use-custom-theme";
 import { changeServer, isNativeApp } from "@/lib/native";
 
 function initials(name?: string) {
@@ -36,12 +37,13 @@ function initials(name?: string) {
 export function UserMenu({ user }: { user?: SessionUser }) {
   const fmt = useStaffFormat();
   const { t } = useI18n();
-  const { resolvedTheme, setTheme } = useTheme();
+  const { toggleLightDark } = useCustomTheme(user);
   const logout = useLogout();
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [emergency, setEmergency] = useState(false);
   const mayUseEmergency = hasPermission(user, "emergency.activate");
 
@@ -49,7 +51,7 @@ export function UserMenu({ user }: { user?: SessionUser }) {
     <div className="flex items-center gap-2">
       <button
         type="button"
-        onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+        onClick={toggleLightDark}
         className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
         aria-label={t("Toggle theme")}
       >
@@ -75,6 +77,10 @@ export function UserMenu({ user }: { user?: SessionUser }) {
           <DropdownMenuItem onClick={() => setProfileOpen(true)}>
             <UserRound className="h-4 w-4" />
             {t("My profile")}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setAppearanceOpen(true)}>
+            <Palette className="h-4 w-4" />
+            {t("Appearance")}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setChangingPassword(true)}>
             <KeyRound className="h-4 w-4" />
@@ -108,6 +114,7 @@ export function UserMenu({ user }: { user?: SessionUser }) {
       </DropdownMenu>
       <DeleteAccountDialog open={deleting} onOpenChange={setDeleting} />
       <ChangePasswordDialog open={changingPassword} onOpenChange={setChangingPassword} />
+      <AppearanceDialog open={appearanceOpen} onOpenChange={setAppearanceOpen} user={user} />
       <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
       {mayUseEmergency && <EmergencyAccessDialog open={emergency} onOpenChange={setEmergency} />}
     </div>
