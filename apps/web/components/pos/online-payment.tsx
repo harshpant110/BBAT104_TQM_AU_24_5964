@@ -6,7 +6,7 @@ import type { OnlinePaymentMethod } from "@nodedr-restaurant/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 import { CheckCircle2, Copy, CreditCard, ExternalLink, FlaskConical, Globe, QrCode } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -60,6 +60,7 @@ export function OnlinePayment({
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const starting = useRef(false);
 
   const waiting = pay?.status === "CREATED";
   useEffect(() => {
@@ -79,10 +80,12 @@ export function OnlinePayment({
   if (!active || !branchId) return null;
 
   const start = (method?: OnlinePaymentMethod) => {
+    if (starting.current) return; // the second tap of a double tap, before the buttons have been switched off
+    starting.current = true;
     setError(null);
     create.mutate(
       { orderId, customerPhone: phone, method },
-      { onSuccess: setPay, onError: (e) => setError(e instanceof ApiError ? e.message : translate("Could not create the payment link")) },
+      { onSuccess: setPay, onError: (e) => setError(e instanceof ApiError ? e.message : translate("Could not create the payment link")), onSettled: () => { starting.current = false; } },
     );
   };
   const amount = pay ? fmt.currency(fromMinorUnits(pay.amountMinor, pay.currency), pay.currency) : "";

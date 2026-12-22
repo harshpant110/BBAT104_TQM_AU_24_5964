@@ -209,7 +209,12 @@ function PosScreenInner({ dineIn }: { dineIn: boolean }) {
   const createOrder = useCreateOrder(branchId);
   // One key per exact order: sending the same thing again after a lost answer returns the first order.
   const sendKey = useRef({ body: "", id: "" });
+  // isPending only changes on the next render, too late for the second tap of a double tap.
+  const sending = useRef(false);
   const addOrderItems = useAddOrderItems(branchId);
+  // Once a Dine-in Ordering bill is paid or cancelled its own panel says so and offers the next step.
+  const dineInStatus = useOrder(branchId, dineIn && activeOrder ? activeOrder.id : null).data?.status;
+  const dineInClosed = dineInStatus === "PAID" || dineInStatus === "CANCELLED";
   const openBillsQuery = useOpenOrdersForTable(
     branchId,
     orderType === "DINE_IN" ? tableId || null : null,
@@ -519,7 +524,7 @@ function PosScreenInner({ dineIn }: { dineIn: boolean }) {
   };
 
   const handleSubmit = () => {
-    if (createOrder.isPending || addOrderItems.isPending) return;
+    if (sending.current || createOrder.isPending || addOrderItems.isPending) return;
     if (checkingTable || lines.some((line) => pauseLabels.has(line.menuItemId))) return;
     const sentTableId = tableId;
     const items = lines.map((l) => ({
@@ -543,6 +548,10 @@ function PosScreenInner({ dineIn }: { dineIn: boolean }) {
         : {}),
     }));
 
+    sending.current = true;
+    const onSettled = () => {
+      sending.current = false;
+    };
     if (existingOrder) {
       addOrderItems.mutate(
         { orderId: existingOrder.id, dto: { items } },
@@ -556,6 +565,7 @@ function PosScreenInner({ dineIn }: { dineIn: boolean }) {
             toast.success(translate("Added to order #{orderNumber} — sent to kitchen", { orderNumber: order.orderNumber }));
           },
           onError: (err) => handleOrderError(err, translate("Could not add items")),
+          onSettled,
         },
       );
       return;
@@ -634,6 +644,7 @@ function PosScreenInner({ dineIn }: { dineIn: boolean }) {
           toast.success(translate("Order #{orderNumber} sent to kitchen", { orderNumber: order.orderNumber }));
         },
         onError: (err) => handleOrderError(err, translate("Could not create order")),
+        onSettled,
       },
     );
   };
@@ -926,7 +937,7 @@ function PosScreenInner({ dineIn }: { dineIn: boolean }) {
               <ChevronLeft className="h-4 w-4" />
               {translate("Back to menu")}
             </button>
-            {activeOrder && (
+            {activeOrder && !dineInClosed && (
               <div
                 role="status"
                 className="mb-3 flex flex-col gap-2 rounded-xl border border-success/30 bg-success/10 p-3"

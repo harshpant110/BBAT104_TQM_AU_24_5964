@@ -71,14 +71,12 @@ export function DineInPayment({
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto overflow-x-hidden">
       <ul className="flex flex-col gap-1.5 text-sm">
-        {(live?.items ?? [])
-         
-          .map((i) => (
-            <li key={i.id} className="flex justify-between gap-3">
-              <span className="min-w-0 text-foreground">{i.quantity}× {i.nameSnapshot}</span>
-              <span className="shrink-0 tabular-nums text-muted-foreground">{fmt.currency(i.lineTotal)}</span>
-            </li>
-          ))}
+        {(live?.items ?? []).map((i) => (
+          <li key={i.id} className="flex justify-between gap-3">
+            <span className="min-w-0 text-foreground">{i.quantity}× {i.nameSnapshot}</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">{fmt.currency(i.lineTotal)}</span>
+          </li>
+        ))}
       </ul>
 
       {billQuery.isError && !bill ? (
