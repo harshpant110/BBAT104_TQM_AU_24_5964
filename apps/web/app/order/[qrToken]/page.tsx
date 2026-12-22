@@ -3,6 +3,8 @@
 import { combineAllergenSummaries, type AllergenSummary as AllergenInfo } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
 import { BellRing, CheckCircle2, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
+import type { OnlinePaymentMethod } from "@nodedr-restaurant/types";
+import Link from "next/link";
 import { use, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { CategoryMenu, MenuEmpty, MenuSearch } from "@/components/menu/category-menu";
 import { MenuItemCard } from "@/components/menu/menu-item-card";
@@ -20,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
+import { useCustomer } from "@/hooks/use-customer";
 import { api, ApiError } from "@/lib/api";
 import { playSuccessChime, vibrateSuccess } from "@/lib/celebrate";
 import { formatCurrency } from "@/lib/format";
@@ -102,6 +105,9 @@ interface PublicMenuCategory {
   items: PublicMenuItem[];
 }
 
+type PayChoice = "CASH" | "ONLINE" | OnlinePaymentMethod;
+const PAY_LABEL: Record<PayChoice, string> = { CASH: "order.payCounter", ONLINE: "order.payPhone", UPI: "Pay by UPI", CARD: "Pay by card" };
+
 interface PublicMenuResponse {
   branchName: string;
   timezone: string;
@@ -111,7 +117,7 @@ interface PublicMenuResponse {
   serviceChargeFlat?: string;
   tableName: string;
   categories: PublicMenuCategory[];
-  payments?: { cash: boolean; online: boolean };
+  payments?: { cash: boolean; online: boolean; methods?: OnlinePaymentMethod[] };
   session?: { required: boolean };
 }
 
@@ -127,8 +133,11 @@ export default function PublicMenuPage({
   const [pickerItem, setPickerItem] = useState<PublicMenuItem | null>(null);
   const queryClient = useQueryClient();
   const [placed, setPlaced] = useState<{ orderNumber: string } | null>(null);
-  const [guestName, setGuestName] = useState("");
-  const [payChoice, setPayChoice] = useState<"CASH" | "ONLINE">("CASH");
+  const [typedName, setGuestName] = useState("");
+  // Signed in on the website: the order also shows in their account, and is paid by UPI or card.
+  const { data: customer, isPending: customerPending } = useCustomer();
+  const guestName = typedName || customer?.name || "";
+  const [payPicked, setPayPicked] = useState<PayChoice>("CASH");
   const [payError, setPayError] = useState<string | null>(null);
   // One key per basket + payment choice, kept across retries so a double tap or a dropped connection cannot make a second order.
   const attempt = useRef<{ sig: string; key: string } | null>(null);
@@ -295,6 +304,16 @@ export default function PublicMenuPage({
     [data?.categories, deferredQuery, pauseLabels],
   );
   const hasPaused = cart.some((line) => pauseLabels.has(line.menuItemId));
+  const methods = data?.payments?.methods ?? [];
+  const payOptions: PayChoice[] = !data?.payments?.online
+    ? ["CASH"]
+    : methods.length === 0
+      ? ["CASH", "ONLINE"]
+      : customer
+        ? methods
+        : ["CASH", ...methods];
+  const payChoice = payOptions.includes(payPicked) ? payPicked : payOptions[0];
+  const payMethod = payChoice === "UPI" || payChoice === "CARD" ? payChoice : undefined;
   const formatPrice = (amount: number | string) => formatCurrency(amount, data?.currency, LOCALE_TAGS[locale]);
   const displayPrice = (item: PublicMenuItem, extra = 0) =>
     toInclusivePrice(
@@ -318,12 +337,12 @@ export default function PublicMenuPage({
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] }),
   });
 
-  const startOnlinePayment = async (orderId: string) => {
+  const startOnlinePayment = async (orderId: string, method?: OnlinePaymentMethod) => {
     setPayError(null);
     try {
-      const pay = await api.post<{ checkoutUrl: string | null }>(`/public/menu/${qrToken}/orders/${orderId}/pay-online`, { origin: window.location.origin }, hdr());
+      const pay = await api.post<{ checkoutUrl: string | null }>(`/public/menu/${qrToken}/orders/${orderId}/pay-online`, { origin: window.location.origin, method }, hdr());
       if (!pay.checkoutUrl) throw new Error("no link");
-      window.location.href = pay.checkoutUrl;
+      window.location.assign(pay.checkoutUrl);
     } catch (e) {
       setPayError(e instanceof ApiError ? e.message : "order.paymentPageFailed");
       void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
@@ -350,7 +369,7 @@ export default function PublicMenuPage({
       : {}),
     ...(l.comboSelections?.length ? { comboSelections: l.comboSelections } : {}),
   }));
-  const orderRequest = { items, payment: payChoice, guestName };
+  const orderRequest = { items, payment: payChoice === "CASH" ? ("CASH" as const) : ("ONLINE" as const), guestName };
   const placeOrder = useMutation({
     mutationFn: (body: typeof orderRequest) => {
       const sig = JSON.stringify(body);
@@ -377,7 +396,7 @@ export default function PublicMenuPage({
       setPlaced(order);
       setCart([]);
       queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
-      if (request.payment === "ONLINE") await startOnlinePayment(order.id);
+      if (request.payment === "ONLINE") await startOnlinePayment(order.id, payMethod);
     },
   });
   // The previous attempt may already be on the table's tab. Retrying the same
@@ -511,6 +530,7 @@ export default function PublicMenuPage({
         <Button variant="outline" className="mt-2" onClick={() => setPlaced(null)}>
           {t("order.orderMore")}
         </Button>
+        {customer && <Link href="/account" className="text-sm underline">{t("Your orders")}</Link>}
       </div>
     );
   }
@@ -532,7 +552,7 @@ export default function PublicMenuPage({
             <p className="mt-1 text-sm text-muted-foreground">{data?.tableName}</p>
           </div>
         )}
-        <form
+        {customerPending ? <Skeleton className="h-28 w-full max-w-xs" /> : <form
           className="flex w-full max-w-xs flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
@@ -553,7 +573,10 @@ export default function PublicMenuPage({
           <Button type="submit" className="h-11" disabled={!nameDraft.trim()}>
             {t("order.continueToMenu")}
           </Button>
-        </form>
+          <Link href={`/account/login?next=${encodeURIComponent(`/order/${qrToken}`)}`} className="text-sm text-muted-foreground underline">
+            {t("Have an account? Sign in")}
+          </Link>
+        </form>}
       </div>
     );
   }
@@ -718,8 +741,10 @@ export default function PublicMenuPage({
                     <p role="alert" className="text-sm text-destructive">{t("order.chargeUnmatched")}</p>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" onClick={() => void startOnlinePayment(status.order!.id)}>{status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED" ? t("order.retryPayment") : t("order.payNow")}</Button>
-                    <Button size="sm" variant="outline" disabled={payAtRegister.isPending} onClick={() => payAtRegister.mutate(status.order!.id)}>{t("order.payCounterInstead")}</Button>
+                    {methods.length > 0
+                      ? methods.map((m) => <Button key={m} className="h-11" onClick={() => void startOnlinePayment(status.order!.id, m)}>{t(PAY_LABEL[m])}</Button>)
+                      : <Button size="sm" onClick={() => void startOnlinePayment(status.order!.id)}>{status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED" ? t("order.retryPayment") : t("order.payNow")}</Button>}
+                    {payOptions.includes("CASH") && <Button size="sm" variant="outline" disabled={payAtRegister.isPending} onClick={() => payAtRegister.mutate(status.order!.id)}>{t("order.payCounterInstead")}</Button>}
                   </div>
                   {payError && <p role="alert" className="text-sm text-destructive">{t(payError)}</p>}
                 </div>
@@ -824,10 +849,10 @@ export default function PublicMenuPage({
         <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background px-5 py-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           {data?.payments?.online && (
             <fieldset className="mx-auto mb-3 flex max-w-lg gap-2" aria-label={t("order.howPay")}>
-              {([["CASH", "order.payCounter"], ["ONLINE", "order.payPhone"]] as const).map(([v, label]) => (
+              {payOptions.map((v) => (
                 <label key={v} className={`flex-1 cursor-pointer rounded-xl border px-3 py-2 text-center text-sm ${payChoice === v ? "border-primary bg-primary/10 font-medium" : "border-border"}`}>
-                  <input type="radio" name="pay" className="sr-only" checked={payChoice === v} onChange={() => setPayChoice(v)} />
-                  {t(label)}
+                  <input type="radio" name="pay" className="sr-only" checked={payChoice === v} onChange={() => setPayPicked(v)} />
+                  {t(PAY_LABEL[v])}
                 </label>
               ))}
             </fieldset>

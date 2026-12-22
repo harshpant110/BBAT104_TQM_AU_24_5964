@@ -727,14 +727,19 @@ run('Customer orders and online payment (e2e)', () => {
         expect(await see(a, id)).toMatchObject({
           type: 'DINE_IN',
           stage: 'AWAITING_PAYMENT',
-          payment: { options: [] },
+          payment: { options: ['UPI', 'CARD'] },
         });
-        // Paying needs the table's pass, not only the account.
-        const remote = await a
+        // The order's own customer may pay it from the account page; nobody else can.
+        await (
+          await customer()
+        )
           .post(c(`orders/${id}/pay`))
           .send({ method: 'CARD' })
-          .expect(409);
-        expect(remote.body.code).toBe('PAY_AT_TABLE');
+          .expect(404);
+        const fromAccount = await a
+          .post(c(`orders/${id}/pay`))
+          .send({ method: 'CARD' })
+          .expect(200);
         const payUrl = `/api/v1/public/menu/${qr}/orders/${id}/pay-online`;
         await a
           .post(payUrl)
@@ -750,6 +755,7 @@ run('Customer orders and online payment (e2e)', () => {
           .set('x-table-session', token)
           .send({ method: 'CARD' })
           .expect(201);
+        expect(paid.body.checkoutUrl).toBe(fromAccount.body.checkoutUrl); // one page, one charge
         rzp.pay(String(paid.body.checkoutUrl).split('/').pop()!);
         expect(await see(a, id)).toMatchObject({
           paid: true,

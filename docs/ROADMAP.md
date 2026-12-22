@@ -16,7 +16,8 @@ actually do today."
 - [x] Phases 1-9 and the final verification pass. Details: [`restroflow/README.md`](./restroflow/README.md), [`restroflow/final-report.md`](./restroflow/final-report.md).
 - [x] 2026-12-19 demo environment: GST management, seven-tab Reports, forced first-login password change, Saffron Table demo seed and website theme. Details: [`RESTROFLOW_SYSTEM_AUDIT.md`](./RESTROFLOW_SYSTEM_AUDIT.md), [`RESTROFLOW_IMPROVEMENT_BACKLOG.md`](./RESTROFLOW_IMPROVEMENT_BACKLOG.md), [`RESTROFLOW_GST.md`](./RESTROFLOW_GST.md), [`RESTROFLOW_DEMO_DATA.md`](./RESTROFLOW_DEMO_DATA.md), [`RESTROFLOW_VERIFICATION.md`](./RESTROFLOW_VERIFICATION.md).
 - [x] 2026-12-22 flaw fixes: stock per order line, split and refund controls, sign-out, themes and automatic checks. Details: [`restroflow/flaw-fixes-2026-12-22.md`](./restroflow/flaw-fixes-2026-12-22.md).
-- [ ] Deferred: customer accounts, online payment gateway, delivery, HTTPS setup on the restaurant's server.
+- [x] 2026-12-22 Dine-in Ordering screen for staff, multi-page customer website, customer accounts, online UPI and card orders. Details: [`restroflow/customer-website.md`](./restroflow/customer-website.md).
+- [ ] Deferred: delivery, HTTPS setup on the restaurant's server, live payment gateway account, verified mobile numbers for customers.
 
 ## Current phase: 5–8 core features shipped (see each phase for what is and is not built)
 

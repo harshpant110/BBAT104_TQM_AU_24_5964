@@ -193,6 +193,13 @@ run('Customer accounts (e2e)', () => {
       .set('Cookie', `restroflow_customer=${'a'.repeat(64)}`)
       .expect(401);
     await two.get(c('me')).expect(200);
+    // The website asks who is signed in on every page: signed out is an answer, not an error.
+    expect((await one.get(c('session')).expect(200)).body).toEqual({
+      customer: null,
+    });
+    expect(
+      (await two.get(c('session')).expect(200)).body.customer.name,
+    ).toBeTruthy();
     await prisma.customerSession.updateMany({
       where: { account: { phoneKey: phone } },
       data: { expiresAt: new Date(Date.now() - 1000) },

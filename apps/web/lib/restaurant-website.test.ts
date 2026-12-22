@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { currentClosure, directionsUrl, gridSrc, hasHours, telHref, todayIn, upcomingClosures, weeklyRows } from "./restaurant-website.ts";
+import { currentClosure, directionsUrl, gridSrc, hasHours, hoursToday, pickDishes, safeNext, telHref, todayIn, upcomingClosures, weeklyRows } from "./restaurant-website.ts";
 
 const address = { line1: null, line2: null, city: null, region: null, postalCode: null, country: null };
 
@@ -55,4 +55,28 @@ test("phone links keep only dialable characters", () => {
   assert.equal(telHref("+91 20 5555-0101"), "tel:+912055550101");
   assert.equal(telHref(null), null);
   assert.equal(telHref("call us"), null);
+});
+
+test("after signing in, only pages of this website are opened", () => {
+  assert.equal(safeNext("/takeaway"), "/takeaway");
+  assert.equal(safeNext("/order-online?type=dine-in"), "/order-online?type=dine-in");
+  for (const bad of [null, undefined, "", "takeaway", "//evil.test", "/\\evil.test", "https://evil.test", "javascript:alert(1)", "/\t/evil.test", "/a\\b"]) assert.equal(safeNext(bad), "/account", String(bad));
+});
+
+test("the front page shows one dish with a photo per category first, in the menu's own order", () => {
+  const dish = (id: string, photo = true) => ({ id, imageUrl: photo ? `/api/uploads/${id}.webp` : null });
+  const menu = [{ items: [dish("a1"), dish("a2")] }, { items: [dish("b1", false)] }, { items: [dish("c1", false), dish("c2")] }];
+  assert.deepEqual(pickDishes(menu, 5).map((d) => d.id), ["a1", "c2", "a2"]);
+  assert.deepEqual(pickDishes(menu, 1).map((d) => d.id), ["a1"]);
+  assert.deepEqual(pickDishes([], 5), []);
+});
+
+test("today's hours: a special date wins over the week, a closure over both", () => {
+  const openingHours = [{ dayOfWeek: 3, opensAt: "12:00", closesAt: "15:00" }]; // Wednesday
+  const special = { date: "2026-12-23", closed: false, opensAt: "18:00", closesAt: "22:00", note: null };
+  assert.equal(hoursToday({ openingHours, specialHours: [], closures: [] }, "2026-12-23"), "12:00–15:00");
+  assert.equal(hoursToday({ openingHours, specialHours: [], closures: [] }, "2026-12-24"), null);
+  assert.equal(hoursToday({ openingHours, specialHours: [special], closures: [] }, "2026-12-23"), "18:00–22:00");
+  assert.equal(hoursToday({ openingHours, specialHours: [{ ...special, closed: true }], closures: [] }, "2026-12-23"), null);
+  assert.equal(hoursToday({ openingHours, specialHours: [special], closures: [{ startsOn: "2026-12-20", endsOn: "2026-12-30", note: null }] }, "2026-12-23"), null);
 });

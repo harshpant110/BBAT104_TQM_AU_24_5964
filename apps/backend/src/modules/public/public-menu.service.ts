@@ -569,7 +569,15 @@ export class PublicMenuService {
       order.branchId,
       order.id,
       order.createdById,
-      { origin, method, customerPhone: order.guestPhone ?? undefined },
+      {
+        origin,
+        method,
+        customerPhone: order.guestPhone ?? undefined,
+        // Signed-in customers come back to their own order page, where they can follow it or try again.
+        returnPath: order.customerAccountId
+          ? `/account/orders/${order.id}`
+          : undefined,
+      },
     );
     return pay;
   }

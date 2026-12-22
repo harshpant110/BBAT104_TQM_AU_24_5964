@@ -84,6 +84,15 @@ Cashfree's dashboard and recorded here as an *Other* refund. Test payments canno
 A Test payment proves the wiring (link created, provider reached, webhook verified, status read
 back). It moved **no real money**, so it does **not** mark the bill as paid. The UI says so.
 
+## UPI and card only
+
+Dine-in Ordering, website orders and signed-in table orders ask for one method, `UPI` or `CARD`, and the provider's page
+is limited to it. Adapters list what they can limit in `methods`; the buttons follow the connected gateway, so a gateway
+that cannot limit its page shows none. Supported today: Razorpay and Cashfree (UPI, card) and Stripe (card). Choosing the
+other method closes the first page at the provider (`cancelPayment`) before a new one is made; when the provider cannot
+confirm that it is closed, no second page is opened. Checked against the providers' documentation and a stand-in server,
+not against a live or sandbox merchant account.
+
 ## How a payment is confirmed
 
 1. The cashier taps *Create payment link*. The **server** computes the balance from the bill

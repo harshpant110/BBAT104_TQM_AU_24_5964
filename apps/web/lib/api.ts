@@ -5,7 +5,7 @@ const API_BASE = "/api/v1";
 
 // Calls made by signed-out pages. A 401 there is expected (login form, public
 // menu/kiosk), so it must never bounce the user to /login.
-const PUBLIC_PREFIXES = ["/auth/", "/public/", "/display/", "/setup"];
+const PUBLIC_PREFIXES = ["/auth/", "/public/", "/customer/", "/display/", "/setup"];
 const isPublicCall = (path: string) => PUBLIC_PREFIXES.some((p) => path.startsWith(p));
 
 let onUnauthorized: ((code?: string) => void) | null = null;

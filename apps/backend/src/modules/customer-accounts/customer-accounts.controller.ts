@@ -97,6 +97,14 @@ export class CustomerAccountsController {
     return this.accounts.resetPassword(dto);
   }
 
+  /** Who is signed in, or null: every website page asks this, so being signed out is not an error here. */
+  @Get('session')
+  async session(@Req() req: Request) {
+    const cookies = req.cookies as Record<string, string> | undefined;
+    const customer = await this.accounts.fromToken(cookies?.[CUSTOMER_COOKIE]);
+    return { customer: customer ? this.accounts.me(customer) : null };
+  }
+
   @UseGuards(CustomerAuthGuard)
   @Get('me')
   me(@CurrentCustomer() c: CustomerPrincipal) {

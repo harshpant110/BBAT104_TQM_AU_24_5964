@@ -158,8 +158,8 @@ export class CustomerOrdersService {
         lastAttempt: attempt?.status ?? null,
         // A sandbox payment moved no money, so the order stays unpaid.
         test: attempt?.mode === 'TEST',
+        // A table order was placed with the table's live pass, so its own customer may pay it from here too.
         options:
-          o.type === 'TAKEAWAY' &&
           o.status === 'OPEN' &&
           o.payIntent === 'ONLINE' &&
           o.acceptance !== 'PENDING' &&
@@ -183,12 +183,6 @@ export class CustomerOrdersService {
       throw new ConflictException({
         code: 'PAYMENT_RECEIVED',
         message: 'This order is already paid.',
-      });
-    // Being signed in does not prove anyone is at the table: the table page asks for its own live pass first.
-    if (o.type !== 'TAKEAWAY')
-      throw new ConflictException({
-        code: 'PAY_AT_TABLE',
-        message: 'Scan the QR code on your table to pay for this order.',
       });
     if (o.status !== 'OPEN' || o.payIntent !== 'ONLINE')
       throw new ConflictException('This order cannot be paid online.');
