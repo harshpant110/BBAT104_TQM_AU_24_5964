@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activationPoints, activeSectionIndex, filterSections, groupByCategory } from "./category-menu.ts";
+import { activationPoints, activeSectionIndex, filterSections, groupByCategory, mergeOrder, moveBy } from "./category-menu.ts";
 
 const dish = (id: string, categoryId: string, name = id) => ({ id, name, categoryId, category: { id: categoryId, name: `Cat ${categoryId}` } });
 const cats = [{ id: "soups", name: "Soups" }, { id: "empty", name: "Empty" }, { id: "mains", name: "Mains" }];
@@ -50,4 +50,18 @@ test("a menu that does not scroll, or a page still above the menu, highlights th
   assert.equal(activeSectionIndex([0, 100, 200], 0, 0), 0);
   assert.equal(activeSectionIndex([300, 900], 0, 2000), 0);
   assert.equal(activeSectionIndex([], 0, 100), 0);
+});
+
+test("an unsaved category order survives categories being added or deleted elsewhere", () => {
+  assert.deepEqual(mergeOrder(["c", "a", "b"], ["a", "b", "c"]), ["c", "a", "b"]);
+  assert.deepEqual(mergeOrder(["c", "a", "b"], ["a", "c", "new"]), ["c", "a", "new"]);
+});
+
+test("moving a category swaps it with its neighbour and stops at the ends", () => {
+  const order = ["a", "b", "c"];
+  assert.deepEqual(moveBy(order, "b", -1), ["b", "a", "c"]);
+  assert.deepEqual(moveBy(order, "b", 1), ["a", "c", "b"]);
+  assert.deepEqual(moveBy(order, "a", -1), order);
+  assert.deepEqual(moveBy(order, "c", 1), order);
+  assert.deepEqual(order, ["a", "b", "c"]);
 });

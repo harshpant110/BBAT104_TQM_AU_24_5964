@@ -18,6 +18,7 @@ import { adjustOnlinePrice, onlinePriceAdjustOf } from '../common/online-price';
 import { normalisePhone, phoneKey } from '../common/phone';
 import { PrismaService } from '../prisma/prisma.service';
 import { DeliveryService } from '../modules/delivery/delivery.service';
+import { CATEGORY_ORDER } from '../modules/menu/category-order';
 import { OrdersService } from '../modules/orders/orders.service';
 import { ReferralsService } from '../modules/referrals/referrals.service';
 import { ReservationsService } from '../modules/reservations/reservations.service';
@@ -98,7 +99,7 @@ export class IntegrationsService {
     const branch = await this.assertBranch(ctx, branchId);
     const categories = await this.prisma.menuCategory.findMany({
       where: { branchId: branch.id, isActive: true, showOnWebsite: true },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: CATEGORY_ORDER,
       include: {
         items: {
           where: { isActive: true },

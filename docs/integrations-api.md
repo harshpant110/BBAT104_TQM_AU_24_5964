@@ -64,7 +64,7 @@ this list.
 | `list_equipment` | `operations.manage` | Equipment with next service date and overdue flags |
 | `list_attendance` | `attendance.manage` | List staff clock-in/out records for a location, optionally one date or one staff member |
 | `clock_in` / `clock_out` | — (any staff) | Clock the calling staff member in at a location / out of their open shift |
-| `create_menu_category` / `update_menu_category` / `delete_menu_category` | `menu.manage` | Manage menu categories |
+| `create_menu_category` / `update_menu_category` / `reorder_menu_categories` / `delete_menu_category` | `menu.manage` | Manage menu categories |
 | `create_menu_item` / `update_menu_item` / `delete_menu_item` | `menu.manage` | Manage menu items (price, image, availability, etc.) |
 | `create_floor` / `update_floor` | `tables.manage` | Manage floors/sections |
 | `create_tables_bulk` / `update_table` / `update_table_status` / `delete_table` | `tables.manage` | Manage individual tables |

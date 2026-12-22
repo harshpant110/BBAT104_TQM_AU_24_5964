@@ -23,6 +23,7 @@ import { BranchAccessService } from '../common/services/branch-access.service';
 import { OrdersService } from '../modules/orders/orders.service';
 import { ReservationsService } from '../modules/reservations/reservations.service';
 import { DashboardService } from '../modules/dashboard/dashboard.service';
+import { nextCategoryPosition } from '../modules/menu/category-order';
 import { MenuService } from '../modules/menu/menu.service';
 import { DeliveryService } from '../modules/delivery/delivery.service';
 import { AccountingService } from '../modules/accounting/accounting.service';
@@ -1061,13 +1062,12 @@ export class McpToolsBuilder {
         name: 'create_menu_category',
         title: 'Create menu category',
         description:
-          'Create a new menu category (e.g. "Chicken", "Cocktail") at one location.',
+          'Create a new menu category (e.g. "Chicken", "Cocktail") at one location. It is added after the existing ones.',
         inputSchema: {
           type: 'object',
           properties: {
             branchId: { type: 'string' },
             name: { type: 'string' },
-            sortOrder: { type: 'number' },
           },
           required: ['branchId', 'name'],
         },
@@ -1079,7 +1079,6 @@ export class McpToolsBuilder {
           return json(
             await this.menu.createCategory(branchId, {
               name: args.string('name'),
-              sortOrder: args.optionalNumber('sortOrder') ?? 0,
               isActive: true,
               showOnWebsite: true,
             }),
@@ -1310,14 +1309,13 @@ export class McpToolsBuilder {
         name: 'update_menu_category',
         title: 'Update menu category',
         description:
-          'Rename, reorder, or activate/deactivate an existing menu category.',
+          'Rename or activate/deactivate an existing menu category. Use reorder_menu_categories to move it.',
         inputSchema: {
           type: 'object',
           properties: {
             branchId: { type: 'string' },
             categoryId: { type: 'string' },
             name: { type: 'string' },
-            sortOrder: { type: 'number' },
             isActive: { type: 'boolean' },
           },
           required: ['branchId', 'categoryId'],
@@ -1329,16 +1327,41 @@ export class McpToolsBuilder {
           await this.assertBranch(actor, branchId);
           const dto: Record<string, unknown> = {};
           const name = args.optionalString('name');
-          const sortOrder = args.optionalNumber('sortOrder');
           const isActive = args.optionalBoolean('isActive');
           if (name !== undefined) dto.name = name;
-          if (sortOrder !== undefined) dto.sortOrder = sortOrder;
           if (isActive !== undefined) dto.isActive = isActive;
           return json(
             await this.menu.updateCategory(
               branchId,
               args.string('categoryId'),
               dto,
+            ),
+          );
+        },
+      },
+      {
+        name: 'reorder_menu_categories',
+        title: 'Reorder menu categories',
+        description:
+          'Set the order menu categories appear in on every ordering screen. Pass every category id of the location, first to last.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            branchId: { type: 'string' },
+            categoryIds: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['branchId', 'categoryIds'],
+        },
+        readOnly: false,
+        requiredPermission: 'menu.manage',
+        handler: async (args) => {
+          const branchId = args.string('branchId');
+          await this.assertBranch(actor, branchId);
+          return json(
+            await this.menu.reorderCategories(
+              branchId,
+              actor.id,
+              (args.optionalArray('categoryIds') ?? []).map(String),
             ),
           );
         },
@@ -2005,7 +2028,7 @@ export class McpToolsBuilder {
                   data: {
                     branchId,
                     name: categoryName,
-                    sortOrder: 0,
+                    sortOrder: await nextCategoryPosition(tx, branchId),
                     isActive: true,
                     showOnWebsite: true,
                   },

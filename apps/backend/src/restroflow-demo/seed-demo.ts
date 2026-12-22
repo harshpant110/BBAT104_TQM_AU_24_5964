@@ -34,6 +34,7 @@ import { uploadsDir } from '../common/upload/image-upload.config';
 import { CashierShiftsService } from '../modules/accounting/cashier-shifts.service';
 import { InventoryService } from '../modules/inventory/inventory.service';
 import { WasteService } from '../modules/inventory/waste.service';
+import { nextCategoryPosition } from '../modules/menu/category-order';
 import { OrdersService } from '../modules/orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -454,15 +455,21 @@ class Seeder {
       stationIds[name] = s.id;
     }
     const catIds: Record<string, string> = {};
-    for (const [i, name] of CATEGORIES.entries()) {
+    for (const name of CATEGORIES) {
       const c =
         (await this.prisma.menuCategory.findFirst({
           where: { branchId: this.branchId, name },
         })) ??
         (this.bump('menu categories'),
-        await this.prisma.menuCategory.create({
-          data: { branchId: this.branchId, name, sortOrder: i },
-        }));
+        await this.prisma.$transaction(async (tx) =>
+          tx.menuCategory.create({
+            data: {
+              branchId: this.branchId,
+              name,
+              sortOrder: await nextCategoryPosition(tx, this.branchId),
+            },
+          }),
+        ));
       catIds[name] = c.id;
     }
     const groupIds: Record<string, { id: string; modifierIds: string[] }> = {};

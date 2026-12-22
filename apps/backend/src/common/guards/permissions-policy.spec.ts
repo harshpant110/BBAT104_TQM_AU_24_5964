@@ -106,6 +106,7 @@ describe('waiter menu and tables access', () => {
       'createCategory',
       'updateCategory',
       'deleteCategory',
+      'reorderCategories',
       'createItem',
       'updateItem',
       'setItemPause',

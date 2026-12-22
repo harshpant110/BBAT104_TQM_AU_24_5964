@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -21,8 +22,12 @@ import {
   menuItemPauseSchema,
   type MenuItemPauseDto,
   modifierGroupSchema,
+  reorderMenuCategoriesSchema,
+  type ReorderMenuCategoriesDto,
   setComboComponentsSchema,
   updateCourseSchema,
+  updateMenuCategorySchema,
+  type UpdateMenuCategoryDto,
   type SessionUser,
 } from '@nodedr-restaurant/types';
 import { Auth } from '../../common/decorators/auth.decorator';
@@ -77,15 +82,32 @@ export class MenuController {
   }
 
   @Auth('menu.manage')
+  @Put('categories/order')
+  async reorderCategories(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Body(new ZodValidationPipe(reorderMenuCategoriesSchema))
+    body: ReorderMenuCategoriesDto,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    return this.menuService.reorderCategories(
+      branchId,
+      user.id,
+      body.categoryIds,
+    );
+  }
+
+  @Auth('menu.manage')
   @Patch('categories/:id')
   async updateCategory(
     @CurrentUser() user: SessionUser,
     @Query('branchId') branchId: string,
     @Param('id') id: string,
-    @Body() body: unknown,
+    @Body(new ZodValidationPipe(updateMenuCategorySchema))
+    body: UpdateMenuCategoryDto,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.menuService.updateCategory(branchId, id, body as never);
+    return this.menuService.updateCategory(branchId, id, body);
   }
 
   @Auth('menu.manage')

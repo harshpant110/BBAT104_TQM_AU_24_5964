@@ -12,6 +12,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { GatewayPaymentsService } from '../../payment-gateways/gateway-payments.service';
 import { PaymentGatewaysService } from '../../payment-gateways/payment-gateways.service';
+import { CATEGORY_ORDER } from '../menu/category-order';
 import { OrdersService } from '../orders/orders.service';
 import { RatingsService } from '../ratings/ratings.service';
 import { AllergensService } from '../allergens/allergens.service';
@@ -73,7 +74,7 @@ export class PublicMenuService {
   async menuCategoriesForBranch(branchId: string) {
     const categories = await this.prisma.menuCategory.findMany({
       where: { branchId, isActive: true, showOnWebsite: true },
-      orderBy: { sortOrder: 'asc' },
+      orderBy: CATEGORY_ORDER,
       include: {
         items: {
           // Weighed items are included: the customer picker collects grams

@@ -5,7 +5,7 @@
 export function realtimeInvalidations(event: string, branchId: string): string[][] {
   switch (event) {
     case "menu.updated":
-      return [["menu", "items", branchId], ["menu", "kitchen"], ["inventory", "dish-recipes", branchId]];
+      return [["menu", "items", branchId], ["menu", "categories", branchId], ["menu", "kitchen"], ["inventory", "dish-recipes", branchId]];
     case "kot.created":
     case "kot.updated":
       return [["kds"], ["dashboard"], ["orders"], ["inventory"]];

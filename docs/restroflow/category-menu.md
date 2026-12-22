@@ -22,6 +22,24 @@ One shared menu browser serves every ordering screen:
 - Pictures are fitted whole (`object-fit: contain`) in a square box on a neutral background.
 - Searching keeps headings only for categories with a match and returns to the start of the results.
 
+## Category order
+
+A Manager (`menu.manage`) sets it under Menu > Change category order. `PUT /v1/menu/categories/order` takes every
+category id of the branch, first to last, and all screens read the result from `sortOrder`.
+
+- `modules/menu/category-order.ts` is the only place that defines how categories are sorted and which position a new
+  one gets (last). Every reader and every writer (app, CSV import, MCP tools, demo seed) uses it.
+- A save must name exactly the branch's categories, otherwise it is refused (409) and nothing changes. That covers
+  another branch's ids and a list that went stale because a category was added or deleted.
+- Writers in one branch take turns through a transaction-level advisory lock, so positions stay unique without a
+  unique constraint, which would reject the rows older versions saved as 0. Of two saves, the last one wins.
+- Creating or editing a category ignores `sortOrder`, so an edit cannot move it.
+- Migration `20261222180000_menu_category_order_backfill` numbers existing categories 0, 1, 2, ... per branch in their
+  current order. It changes `sortOrder` only.
+- Open staff screens refresh through the `menu.updated` event. Open guest pages reload the menu
+  themselves (table QR and kiosk every 15 seconds, takeaway every 60).
+
 ## Checking it
 
 `pnpm --filter ./apps/web test`, and `apps/web/e2e/category-menu.mjs` in a browser against a built app (synthetic menu).
+Order API: `CATEGORY_ORDER_E2E=1` with `apps/backend/test/category-order.e2e-spec.ts`.
