@@ -4,10 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { resolveTaxLabel, type KioskOrderDto } from '@nodedr-restaurant/types';
+import type { KioskOrderDto } from '@nodedr-restaurant/types';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { guestTaxInfo } from '../gst/gst.calc';
+import { guestBillOfOrder, type GuestBillOrder } from '../gst/guest-bill';
 import { assertMenuItemsAvailable } from '../menu/item-availability';
 import { OrdersService } from '../orders/orders.service';
 import { PublicMenuService } from './public-menu.service';
@@ -48,7 +50,7 @@ export class PublicKioskService {
 
   async getMenu(kioskToken: string) {
     const branch = await this.resolveBranch(kioskToken);
-    const categories = await this.publicMenu.menuCategoriesForBranch(branch.id);
+    const categories = await this.publicMenu.menuCategoriesForBranch(branch);
     return {
       restaurantName: branch.restaurant.name,
       branchName: branch.name,
@@ -56,10 +58,9 @@ export class PublicKioskService {
       currency: branch.restaurant.currency,
       timezone: storedTimeZone(branch.restaurant.timezone),
       country: branch.country,
-      taxMode: branch.taxMode,
+      ...guestTaxInfo(branch),
       serviceChargePercent: branch.serviceChargePercent,
       serviceChargeFlat: branch.serviceChargeFlat,
-      taxLabel: resolveTaxLabel(branch.taxRegime, branch.taxLabel),
       services: {
         dineIn: branch.kioskDineInEnabled,
         takeaway: branch.kioskTakeawayEnabled,
@@ -87,7 +88,7 @@ export class PublicKioskService {
 
     // Retry of a submit we already completed: hand back the same order.
     const existing = await this.findByRequestId(branch.id, dto.requestId);
-    if (existing) return this.present(existing, branch.restaurant.currency);
+    if (existing) return this.present(existing, branch);
 
     await this.assertAvailable(branch.id, dto.items);
 
@@ -128,7 +129,7 @@ export class PublicKioskService {
           },
         );
         await this.alertOnBurst(branch.id, order.orderNumber);
-        return this.present(order, branch.restaurant.currency);
+        return this.present(order, branch);
       } catch (err) {
         if (
           err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -136,7 +137,7 @@ export class PublicKioskService {
         ) {
           // Either a concurrent duplicate submit (same requestId) ...
           const dup = await this.findByRequestId(branch.id, dto.requestId);
-          if (dup) return this.present(dup, branch.restaurant.currency);
+          if (dup) return this.present(dup, branch);
           // ... or two orders racing for the same daily order number.
           if (attempt < MAX_ORDER_ATTEMPTS) continue;
         }
@@ -233,7 +234,7 @@ export class PublicKioskService {
 
   // Only what the confirmation/ticket needs: no ids, no staff, no payments.
   private present(
-    order: {
+    order: Omit<GuestBillOrder, 'items' | 'branch'> & {
       orderNumber: string;
       subtotal: Prisma.Decimal;
       taxAmount: Prisma.Decimal;
@@ -241,19 +242,18 @@ export class PublicKioskService {
       createdAt: Date;
       notes: string | null;
       acceptance?: string | null;
-      items: {
-        nameSnapshot: string;
-        quantity: number;
+      items: (GuestBillOrder['items'][number] & {
         lineTotal: Prisma.Decimal;
         comboComponents?: { nameSnapshot: string; quantity: number }[];
-      }[];
+      })[];
     },
-    currency: string,
+    branch: GuestBillOrder['branch'] & { restaurant: { currency: string } },
   ) {
     return {
       orderNumber: order.orderNumber,
       createdAt: order.createdAt,
-      currency,
+      currency: branch.restaurant.currency,
+      bill: guestBillOfOrder({ ...order, branch }),
       items: order.items.map((i) => ({
         name: i.nameSnapshot,
         quantity: i.quantity,

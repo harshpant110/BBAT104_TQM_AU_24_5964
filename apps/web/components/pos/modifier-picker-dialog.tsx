@@ -2,6 +2,7 @@
 
 import { combineAllergenSummaries, type AllergenSummary as AllergenInfo } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
+import { CustomerAllergens } from "@/components/allergens/customer-allergens";
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import { useState } from "react";
@@ -73,16 +74,19 @@ function ModifierPickerBody({
   pauseLabel,
   formatPrice,
   allowCustom,
+  guest,
   onConfirm,
 }: {
   item: PickerItem;
   pauseLabel?: string;
   formatPrice: (amount: number | string) => string;
   allowCustom: boolean;
+  guest: boolean;
   onConfirm: (modifierIds: string[], modifierLabel: string, portion?: Portion, weightGrams?: number, diner?: DinerAssignment, weighing?: Weighing, comboSelections?: { componentItemId: string; quantity: number }[]) => void;
 }) {
   const fmt = useStaffFormat();
   const { t } = useI18n();
+  const Allergens = guest ? CustomerAllergens : AllergenSummary;
   const hasPortions = item.halfPrice != null && !item.soldByWeight;
   const [weightInput, setWeightInput] = useState("");
   const [grossInput, setGrossInput] = useState("");
@@ -218,7 +222,7 @@ function ModifierPickerBody({
       </DialogHeader>
 
       <div className="flex flex-col gap-5 py-2">
-        <AllergenSummary information={combineAllergenSummaries([item.allergenInformation, ...Object.values(selected).flatMap(ids => [...ids]).map(id => groups.flatMap(g => g.modifiers).find(m => m.id === id)?.allergenInformation)])} />
+        <Allergens information={combineAllergenSummaries([item.allergenInformation, ...Object.values(selected).flatMap(ids => [...ids]).map(id => groups.flatMap(g => g.modifiers).find(m => m.id === id)?.allergenInformation)])} />
         {hasPortions && (
           <div className="flex flex-col gap-2">
             <h3 className="text-sm font-medium text-foreground">{t("Portion")}</h3>
@@ -385,7 +389,7 @@ function ModifierPickerBody({
             </div>
           </div>
         )}
-        <div className="flex flex-col gap-2">
+        {!guest && <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium text-foreground">{t("Diner")}</h3>
           <div className="grid grid-cols-[7rem_1fr] gap-2">
             <Input
@@ -406,7 +410,7 @@ function ModifierPickerBody({
               aria-label={t("Allergy note (optional)")}
             />
           </div>
-        </div>
+        </div>}
         {groups.map((group) => (
           <div
             key={group.id}
@@ -466,6 +470,7 @@ export function ModifierPickerDialog({
   onOpenChange,
   onConfirm,
   allowCustom = false,
+  guest = false,
 }: {
   item: PickerItem | null;
   pauseLabel?: string;
@@ -474,6 +479,8 @@ export function ModifierPickerDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: (modifierIds: string[], modifierLabel: string, portion?: Portion, weightGrams?: number, diner?: DinerAssignment, weighing?: Weighing, comboSelections?: { componentItemId: string; quantity: number }[]) => void;
   allowCustom?: boolean;
+  /** A guest's own phone: guest allergen wording, and no seat or allergy-note fields (an order from a phone carries neither). */
+  guest?: boolean;
 }) {
   const fmt = useStaffFormat();
   return (
@@ -486,6 +493,7 @@ export function ModifierPickerDialog({
             pauseLabel={pauseLabel}
             formatPrice={formatPrice ?? fmt.currency}
             allowCustom={allowCustom}
+            guest={guest}
             onConfirm={(modifierIds, label, portion, weightGrams, diner, weighing, comboSelections) => {
               onConfirm(modifierIds, label, portion, weightGrams, diner, weighing, comboSelections);
               onOpenChange(false);

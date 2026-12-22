@@ -2098,6 +2098,10 @@ model Order {
   couponCode    String?
   promotionName String?
 
+  // How menu prices were read when this order was priced (null = before this was recorded: the branch's mode).
+  // Together with each line's rate and total it keeps the bill exact after the branch settings change.
+  taxModeSnapshot TaxMode?
+
   // RestroFlow GST, fixed when the order is created (null = plain bill, as before).
   gstInvoiceType         GstInvoiceType?
   supplierGstin          String?

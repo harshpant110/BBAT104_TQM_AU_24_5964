@@ -96,6 +96,44 @@ export interface AllergenSummary {
   offline?: boolean;
 }
 
+/** Legacy tags match a catalog code or name, ignoring case and a plural "s" ("Egg" = "Eggs"). */
+export function sameAllergen(value: string, a: { code: string | null; name: string }): boolean {
+  const norm = (v: string) => v.trim().toLowerCase().replace(/s$/, "");
+  return norm(value) === norm(a.code ?? "") || norm(value) === norm(a.name);
+}
+
+/** What a guest page may say about a dish. Only DECLARED is ever shown; the other two stay apart so that missing
+ * information is never mistaken for "free of allergens". */
+export interface GuestAllergens {
+  status: "DECLARED" | "NONE_DECLARED" | "UNKNOWN";
+  contains: { code: string | null; name: string }[];
+  mayContain: { code: string | null; name: string }[];
+}
+
+export function guestAllergens(
+  information: AllergenSummary | undefined | null,
+): GuestAllergens {
+  const pick = (state: AllergenState) =>
+    (information?.enabled ? information.results : [])
+      .filter((r) => r.state === state)
+      .map(({ code, name }) => ({ code: code as string | null, name }));
+  const contains = pick("PRESENT");
+  const mayContain = pick("MAY_CONTAIN");
+  // Tags the restaurant recorded on the dish itself before the declarations existed.
+  for (const name of information?.enabled ? information.legacyWarnings : [])
+    if (!contains.some((a) => sameAllergen(name, a))) contains.push({ code: null, name });
+  return {
+    status:
+      contains.length + mayContain.length > 0
+        ? "DECLARED"
+        : information?.enabled && information.complete && !information.offline && !information.demoCoverage
+          ? "NONE_DECLARED"
+          : "UNKNOWN",
+    contains,
+    mayContain,
+  };
+}
+
 /** Add selected options; removals never subtract warnings from the base dish. */
 export function combineAllergenSummaries(
   summaries: (AllergenSummary | undefined | null)[],

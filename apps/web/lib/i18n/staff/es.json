@@ -4752,5 +4752,15 @@
   "An account with this mobile number already exists. Please sign in.": "Ya existe una cuenta con este número de móvil. Inicia sesión.",
   "The mobile number, email or password is not correct": "El número de móvil, el correo o la contraseña no son correctos",
   "Test payment of {amount} recorded on the bill. No real money moved.": "Pago de prueba de {amount} registrado en la cuenta. No se movió dinero real.",
-  "This server is set up as a demo, so a test payment also completes the order.": "Este servidor está configurado como demostración, así que un pago de prueba también completa el pedido."
+  "This server is set up as a demo, so a test payment also completes the order.": "Este servidor está configurado como demostración, así que un pago de prueba también completa el pedido.",
+  "Bill details": "Detalles de la cuenta",
+  "Dark theme": "Tema oscuro",
+  "Loyalty discount": "Descuento de fidelidad",
+  "Subtotal before tax": "Subtotal antes de impuestos",
+  "May affect customers with {conditions}.": "Puede afectar a clientes con {conditions}.",
+  "allergies to {allergens}": "alergias a: {allergens}",
+  "coeliac disease": "enfermedad celíaca",
+  "gluten intolerance": "intolerancia al gluten",
+  "lactose intolerance": "intolerancia a la lactosa",
+  "milk allergies": "alergia a la leche"
 }

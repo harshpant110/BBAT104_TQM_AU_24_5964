@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CheckCircle2, ChefHat, Clock, CreditCard, Phone, Printer, QrCode, ShoppingBag, XCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { GuestBillSummary } from "@/components/order/guest-bill";
 import { FINAL_STAGES, openCustomerPayment, useCancelCustomerOrder, useCustomerOrder, type CustomerOrder, type OrderStage } from "@/hooks/use-customer";
 import { ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/format";
@@ -87,23 +88,7 @@ function Order({ id }: { id: string }) {
 
       <section aria-labelledby="order-items" className="rounded-md border border-border bg-card p-5">
         <h2 id="order-items" className="font-display text-2xl text-primary">{t("takeaway.yourOrder")}</h2>
-        <ul className="mt-3 flex flex-col gap-2">
-          {o.items.map((i, n) => (
-            <li key={n} className="flex justify-between gap-3"><span className="min-w-0">{i.quantity} × {i.name}</span><span className="shrink-0 tabular-nums">{money(i.lineTotal)}</span></li>
-          ))}
-        </ul>
-        <dl className="mt-4 flex flex-col gap-1 border-t border-border pt-3">
-          {(
-            [
-              ["order.bill.discount", -o.discount],
-              ["order.serviceCharge", o.serviceCharge],
-              [o.taxIncluded ? "order.bill.taxIncluded" : "order.bill.tax", o.tax],
-            ] as const
-          )
-            .filter(([, v]) => v !== 0)
-            .map(([k, v]) => <div key={k} className="flex justify-between text-muted-foreground"><dt>{t(k)}</dt><dd className="tabular-nums">{money(v)}</dd></div>)}
-          <div className="flex justify-between text-lg font-semibold"><dt>{t("order.bill.total")}</dt><dd className="tabular-nums" data-testid="order-total">{money(o.total)}</dd></div>
-        </dl>
+        <GuestBillSummary bill={o.bill} money={money} items className="mt-3" />
         {(o.name || o.phone || o.notes) && (
           <div className="mt-4 border-t border-border pt-3 text-muted-foreground">
             {[o.name, o.phone, o.notes].filter(Boolean).map((v) => <p key={v} className="[overflow-wrap:anywhere]">{v}</p>)}

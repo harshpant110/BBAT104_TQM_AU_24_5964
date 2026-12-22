@@ -13,6 +13,11 @@ import type {
 import { PrismaService } from '../../prisma/prisma.service';
 import { GatewayPaymentsService } from '../../payment-gateways/gateway-payments.service';
 import type { CustomerPrincipal } from '../customer-accounts/customer-accounts.service';
+import {
+  GUEST_BILL_BRANCH_SELECT,
+  GUEST_BILL_ORDER_SELECT,
+  guestBillOfOrder,
+} from '../gst/guest-bill';
 import { OrdersService } from '../orders/orders.service';
 import {
   guestMayCancel,
@@ -38,7 +43,7 @@ const listSelect = {
   kots: { select: { status: true } },
   items: {
     where: { status: { not: 'CANCELLED' } },
-    select: { nameSnapshot: true, quantity: true, lineTotal: true },
+    select: { quantity: true },
   },
   _count: { select: { payments: true } },
 } satisfies Prisma.OrderSelect;
@@ -99,13 +104,10 @@ export class CustomerOrdersService {
       where: { id, customerAccountId: c.id },
       select: {
         ...listSelect,
+        ...GUEST_BILL_ORDER_SELECT,
         guestName: true,
         guestPhone: true,
         notes: true,
-        subtotal: true,
-        discountAmount: true,
-        taxAmount: true,
-        serviceChargeAmount: true,
         table: { select: { number: true, name: true } },
         payments: { select: { method: true, amount: true } },
         refunds: { select: { amount: true } },
@@ -113,7 +115,7 @@ export class CustomerOrdersService {
           select: {
             name: true,
             phone: true,
-            taxMode: true,
+            ...GUEST_BILL_BRANCH_SELECT,
             restaurant: { select: { currency: true } },
           },
         },
@@ -135,16 +137,7 @@ export class CustomerOrdersService {
       currency: o.branch.restaurant.currency,
       branch: o.branch.name,
       restaurantPhone: o.branch.phone,
-      items: o.items.map((i) => ({
-        name: i.nameSnapshot,
-        quantity: i.quantity,
-        lineTotal: Number(i.lineTotal),
-      })),
-      subtotal: Number(o.subtotal),
-      discount: Number(o.discountAmount),
-      tax: Number(o.taxAmount),
-      taxIncluded: o.branch.taxMode === 'INCLUSIVE',
-      serviceCharge: Number(o.serviceChargeAmount),
+      bill: guestBillOfOrder(o),
       payment: {
         // Paid only once the order itself is settled on the server; an attempt alone never counts.
         state:
@@ -252,7 +245,9 @@ export class CustomerOrdersService {
     return o;
   }
 
-  private summary(o: OrderRow) {
+  private summary(
+    o: Omit<OrderRow, 'items'> & { items: { quantity: number }[] },
+  ) {
     const stage = takeawayStage(o);
     return {
       id: o.id,

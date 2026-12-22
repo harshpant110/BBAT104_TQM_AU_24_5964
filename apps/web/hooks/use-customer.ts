@@ -8,6 +8,7 @@ import type {
   CustomerRegisterDto,
   CustomerTakeawayOrderDto,
   OnlinePaymentMethod,
+  GuestBill,
 } from "@nodedr-restaurant/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
@@ -45,12 +46,7 @@ export interface CustomerOrder extends CustomerOrderSummary {
   currency: string;
   branch: string;
   restaurantPhone: string | null;
-  items: { name: string; quantity: number; lineTotal: number }[];
-  subtotal: number;
-  discount: number;
-  tax: number;
-  taxIncluded: boolean;
-  serviceCharge: number;
+  bill: GuestBill;
   payment: {
     state: "PAID" | "REVIEW" | "UNPAID";
     methods: string[];

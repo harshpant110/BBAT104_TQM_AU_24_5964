@@ -26,7 +26,7 @@ async function check(browser) {
     assert.equal(path, menuPath);
     return route.fulfill({ json: {
       branchName: 'Osteria', tableName: 'Terrazza', timezone: 'Europe/Zurich', currency: 'CHF',
-      taxMode: 'INCLUSIVE', categories: [], session: { required: true },
+      taxMode: 'INCLUSIVE', taxLabel: 'VAT', splitGst: false, pricesBeforeTax: false, collectsGst: true, categories: [], session: { required: true },
     } });
   });
 

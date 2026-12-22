@@ -504,7 +504,7 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
     }
   });
 
-  it('the website menu: only website categories, available items, prices with tax, no costs', async () => {
+  it('the website menu: only website categories, available items, prices before GST, no costs', async () => {
     const branch = await prisma.branch.findFirstOrThrow({
       where: { restaurantId },
       orderBy: { createdAt: 'asc' },
@@ -571,7 +571,7 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
       expect(body.categories.map((c) => c.id)).not.toContain(hidden.id);
       const c = body.categories.find((x) => x.id === cat.id)!;
       expect(c.items.map((i) => i.id)).toEqual([shown.id]);
-      const expected = branch.taxMode === 'EXCLUSIVE' ? '105.00' : '100.00';
+      const expected = branch.taxMode === 'EXCLUSIVE' ? '100.00' : '95.24';
       expect(c.items[0].price).toBe(expected);
       // What the guest can choose, with the extra charge; retired options are not offered.
       expect(c.items[0].options).toEqual([
@@ -582,7 +582,7 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
             { name: 'Regular', price: '0.00' },
             {
               name: 'Family',
-              price: branch.taxMode === 'EXCLUSIVE' ? '63.00' : '60.00',
+              price: branch.taxMode === 'EXCLUSIVE' ? '60.00' : '57.14',
             },
           ],
         },

@@ -33,7 +33,7 @@ test('expired, disconnected and stale evidence cannot keep an absence assurance'
   assert.equal(currentAllergenSummary(summary('PRESENT'), captured + 30000)?.results[0].state, 'PRESENT');
 });
 test('kiosk basket evidence follows refreshed menu data and preserves price and retry fields', () => {
-  const line: BasketLine = { key: 'dish:cream', menuItemId: 'dish', name: 'Pasta', modifierIds: ['cream'], modifierLabel: 'Cream', unitPrice: 14, quantity: 2, allergenInformation: summary('DECLARED_ABSENT') };
+  const line: BasketLine = { key: 'dish:cream', menuItemId: 'dish', name: 'Pasta', modifierIds: ['cream'], modifierLabel: 'Cream', rawUnitPrice: 14, taxRatePercent: 5, quantity: 2, allergenInformation: summary('DECLARED_ABSENT') };
   const item = { id: 'dish', allergenInformation: summary('DECLARED_ABSENT'), modifierGroups: [{ modifierGroup: { modifiers: [{ id: 'cream', allergenInformation: summary('PRESENT') }] } }] };
   const projected = withCurrentBasketAllergens([line], [item])[0];
   assert.equal(projected.allergenInformation?.results[0].state, 'PRESENT');

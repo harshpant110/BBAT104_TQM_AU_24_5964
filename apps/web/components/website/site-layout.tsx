@@ -14,11 +14,11 @@ import { useSetupStatus } from "@/hooks/use-setup-status";
 import { ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
-import { addressLines, currentClosure, telHref, todayIn } from "@/lib/restaurant-website";
+import { addressLines, currentClosure, hoursToday, telHref, todayIn } from "@/lib/restaurant-website";
 import { formatTabTitle } from "@/lib/tab-title";
 import { cn } from "@/lib/utils";
-import { CTA_SAFFRON, CTA_WINE } from "./parts";
-import { SiteTheme } from "./site-theme";
+import { CTA_WINE } from "./parts";
+import { SiteTheme, SiteThemeToggle } from "./site-theme";
 import { usePublicRestaurant } from "./use-public-restaurant";
 
 const SiteContext = createContext<PublicRestaurant | null>(null);
@@ -129,12 +129,14 @@ function SiteHeader({ r, path }: { r: PublicRestaurant; path: string }) {
           ))}
         </nav>
         <div className="hidden items-center gap-3 lg:flex">
+          <SiteThemeToggle className="-me-2" />
           <LanguageSwitcher compact />
           <Link href={customer ? "/account" : "/account/login"} className={`${link} gap-2 px-1 text-[0.95rem] font-medium`} data-testid="site-account">
             <UserRound className="h-4 w-4" aria-hidden /> <span className="max-w-32 truncate">{accountLabel}</span>
           </Link>
         </div>
-        <Link href="/order-online" className={`${CTA_SAFFRON} min-h-11 shrink-0 whitespace-nowrap px-5 text-[0.95rem] max-sm:hidden`}>{t("Order online")}</Link>
+        <Link href="/order-online" className={`${CTA_WINE} min-h-11 shrink-0 whitespace-nowrap px-5 text-[0.95rem] max-sm:hidden`}>{t("Order online")}</Link>
+        <SiteThemeToggle className="-mx-2 lg:hidden" />
         <button
           type="button"
           aria-expanded={open}
@@ -158,7 +160,7 @@ function SiteHeader({ r, path }: { r: PublicRestaurant; path: string }) {
           </nav>
           <div className="flex items-center justify-between gap-4 pt-4">
             <LanguageSwitcher />
-            <Link href="/order-online" className={`${CTA_SAFFRON} sm:hidden`}>{t("Order online")}</Link>
+            <Link href="/order-online" className={`${CTA_WINE} sm:hidden`}>{t("Order online")}</Link>
           </div>
         </div>
       )}
@@ -172,7 +174,7 @@ function ClosureBanner({ r }: { r: PublicRestaurant }) {
   if (!closure) return null;
   const fmt = new Intl.DateTimeFormat(LOCALE_TAGS[locale], { day: "numeric", month: "long", timeZone: "UTC" });
   return (
-    <div role="status" className="bg-saffron px-6 py-3 text-center text-sm font-medium text-wine">
+    <div role="status" className="bg-saffron px-6 py-3 text-center text-sm font-medium text-[#2A1206]">
       {t("site.closedBanner", { date: fmt.format(new Date(`${closure.endsOn}T00:00:00Z`)) })}
       {closure.note ? ` · ${closure.note}` : ""}
     </div>
@@ -184,13 +186,16 @@ function SiteFooter({ r }: { r: PublicRestaurant }) {
   const socials = Object.entries(r.socialLinks).filter(([, url]) => !!url);
   const lines = addressLines(r);
   const link = "inline-flex min-h-9 items-center underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-saffron rounded-sm";
+  const today = hoursToday(r, todayIn(r.timezone));
   return (
-    <footer className="bg-wine text-[#F7ECD6]">
+    <footer className="bg-wine text-wine-foreground">
       <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:grid-cols-2 sm:px-8 lg:grid-cols-[1.6fr_1fr_1fr]">
         <div>
           <p className="font-display text-3xl text-saffron">{r.name}</p>
           {lines.length > 0 && <address className="mt-4 max-w-xs not-italic leading-relaxed opacity-85">{lines.join(", ")}</address>}
-          {r.phone && <a href={telHref(r.phone) ?? undefined} className={`${link} mt-2`}>{r.phone}</a>}
+          {r.phone && <p className="mt-2"><a href={telHref(r.phone) ?? undefined} className={link}>{r.phone}</a></p>}
+          {r.email && <p><a href={`mailto:${r.email}`} className={`${link} [overflow-wrap:anywhere]`}>{r.email}</a></p>}
+          {today && <p className="mt-4 tabular-nums opacity-85">{t("Today {hours}", { hours: today })}</p>}
         </div>
         <nav aria-label={t("More pages")} className="flex flex-col">
           {NAV.slice(1).map((n) => <Link key={n.href} href={n.href} className={link}>{t(n.label)}</Link>)}

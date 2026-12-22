@@ -1,6 +1,6 @@
 "use client";
 
-import type { PublicMenuCategory, PublicRestaurant } from "@nodedr-restaurant/types";
+import type { PublicMenu, PublicRestaurant } from "@nodedr-restaurant/types";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -18,7 +18,7 @@ export function usePublicRestaurant(initial?: PublicRestaurant | null) {
 export function usePublicMenu() {
   return useQuery({
     queryKey: ["public", "restaurant", "menu"],
-    queryFn: () => api.get<{ currency: string; categories: PublicMenuCategory[] }>("/public/restaurant/menu"),
+    queryFn: () => api.get<PublicMenu>("/public/restaurant/menu"),
     staleTime: 60_000,
   });
 }

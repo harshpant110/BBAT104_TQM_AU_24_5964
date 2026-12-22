@@ -4,10 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  resolveTaxLabel,
-  type PublicTakeawayOrderDto,
-} from '@nodedr-restaurant/types';
+import type { PublicTakeawayOrderDto } from '@nodedr-restaurant/types';
 import { Prisma } from '@prisma/client';
 import { storedTimeZone } from '../../common/time';
 import { websiteBranch } from '../../common/website-branch';
@@ -15,7 +12,12 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { GatewayPaymentsService } from '../../payment-gateways/gateway-payments.service';
 import { BillShareService } from '../bill-share/bill-share.service';
 import type { CustomerPrincipal } from '../customer-accounts/customer-accounts.service';
-import { gstChargeable } from '../gst/gst.calc';
+import { guestTaxInfo } from '../gst/gst.calc';
+import {
+  GUEST_BILL_BRANCH_SELECT,
+  GUEST_BILL_ORDER_SELECT,
+  guestBillOfOrder,
+} from '../gst/guest-bill';
 import { assertMenuItemsAvailable } from '../menu/item-availability';
 import { OrdersService } from '../orders/orders.service';
 import { PublicMenuService } from './public-menu.service';
@@ -45,7 +47,7 @@ export class PublicTakeawayService {
     const open =
       branch.websiteTakeawayEnabled && !branch.customerOrderingPaused;
     const categories = open
-      ? await this.publicMenu.menuCategoriesForBranch(branch.id)
+      ? await this.publicMenu.menuCategoriesForBranch(branch)
       : [];
     const gateway = await this.payments.activeSummary(branch.restaurantId);
     return {
@@ -63,9 +65,7 @@ export class PublicTakeawayService {
       services: { dineIn: false, takeaway: true },
       currency: branch.restaurant.currency,
       timezone: storedTimeZone(branch.restaurant.timezone),
-      taxMode: branch.taxMode,
-      taxLabel: resolveTaxLabel(branch.taxRegime, branch.taxLabel),
-      collectsGst: gstChargeable(branch, new Date()),
+      ...guestTaxInfo(branch),
       gstRegistrationStatus: branch.gstRegistrationStatus,
       serviceChargePercent: branch.serviceChargePercent,
       serviceChargeFlat: branch.serviceChargeFlat,
@@ -206,20 +206,12 @@ export class PublicTakeawayService {
         clientRequestId: { startsWith: KEY_PREFIX },
       },
       select: {
+        ...GUEST_BILL_ORDER_SELECT,
         orderNumber: true,
         status: true,
         acceptance: true,
         guestName: true,
         createdAt: true,
-        subtotal: true,
-        taxAmount: true,
-        serviceChargeAmount: true,
-        discountAmount: true,
-        totalAmount: true,
-        items: {
-          where: { status: { not: 'CANCELLED' } },
-          select: { nameSnapshot: true, quantity: true, lineTotal: true },
-        },
         billedAt: true,
         kots: { select: { status: true } },
         _count: { select: { payments: true } },
@@ -227,7 +219,7 @@ export class PublicTakeawayService {
           select: {
             name: true,
             phone: true,
-            taxMode: true,
+            ...GUEST_BILL_BRANCH_SELECT,
             restaurant: { select: { currency: true, name: true } },
           },
         },
@@ -245,16 +237,7 @@ export class PublicTakeawayService {
       currency: o.branch.restaurant.currency,
       restaurant: o.branch.restaurant.name,
       restaurantPhone: o.branch.phone,
-      items: o.items.map((i) => ({
-        name: i.nameSnapshot,
-        quantity: i.quantity,
-        lineTotal: Number(i.lineTotal),
-      })),
-      subtotal: Number(o.subtotal),
-      discount: Number(o.discountAmount),
-      tax: Number(o.taxAmount),
-      taxIncluded: o.branch.taxMode === 'INCLUSIVE',
-      serviceCharge: Number(o.serviceChargeAmount),
+      bill: guestBillOfOrder(o),
       total: Number(o.totalAmount),
     };
   }

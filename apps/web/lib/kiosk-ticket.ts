@@ -4,6 +4,7 @@
 // itself (iframe + window.print) lives in kiosk-print.tsx. This is a plain
 // browser/print-dialog path: nothing here talks to a printer directly.
 
+import type { GuestBill } from "@nodedr-restaurant/types";
 import { formatCurrency } from "./format.ts";
 
 export interface TicketData {
@@ -11,12 +12,7 @@ export interface TicketData {
   orderNumber: string;
   createdAt: string;
   serviceLabel: string;
-  items: { name: string; quantity: number; lineTotal: string }[];
-  subtotal: string;
-  taxAmount: string;
-  totalAmount: string;
-  taxLabel: string;
-  taxMode: "INCLUSIVE" | "EXCLUSIVE";
+  bill: GuestBill;
   locale: string;
   timeZone?: string;
   currency: string;
@@ -24,6 +20,9 @@ export interface TicketData {
   qrSvg?: string;
   labels: {
     order: string;
+    subtotal: string;
+    discount: string;
+    serviceCharge: string;
     total: string;
     taxIncluded: string;
     notPaid: string;
@@ -41,22 +40,27 @@ export function escapeHtml(value: string): string {
 }
 
 export function buildTicketHtml(t: TicketData): string {
-  const money = (value: string) => formatCurrency(value, t.currency, t.locale);
+  const money = (value: number) => formatCurrency(value, t.currency, t.locale);
   const date = new Intl.DateTimeFormat(t.locale, { dateStyle: "short", timeStyle: "short", timeZone: t.timeZone }).format(
     new Date(t.createdAt),
   );
-  const rows = t.items
+  const rows = t.bill.lines
     .map(
       (i) =>
-        `<tr><td class="q">${i.quantity}×</td><td>${escapeHtml(i.name)}</td><td class="r">${escapeHtml(money(i.lineTotal))}</td></tr>`,
+        `<tr><td class="q">${i.quantity}×</td><td>${escapeHtml(i.name)}</td><td class="r">${escapeHtml(money(i.amount))}</td></tr>`,
     )
     .join("");
-  const taxRow =
-    Number(t.taxAmount) > 0
-      ? `<div class="row small"><span>${escapeHtml(
-          t.taxMode === "INCLUSIVE" ? `${t.labels.taxIncluded} ${t.taxLabel}` : t.taxLabel,
-        )}</span><span>${escapeHtml(money(t.taxAmount))}</span></div>`
-      : "";
+  const small = (label: string, value: number) =>
+    `<div class="row small"><span>${escapeHtml(label)}</span><span>${escapeHtml(money(value))}</span></div>`;
+  const taxes = t.bill.taxes
+    .map((x) => small(`${t.bill.pricesBeforeTax ? "" : `${t.labels.taxIncluded} `}${x.label} ${Number(x.ratePercent.toFixed(3))}%`, x.amount))
+    .join("");
+  const totals = [
+    t.bill.pricesBeforeTax && t.bill.taxes.length > 0 ? small(t.labels.subtotal, t.bill.subtotal) : "",
+    t.bill.discount > 0 ? small(t.labels.discount, -t.bill.discount) : "",
+    taxes,
+    t.bill.serviceCharge > 0 ? small(t.labels.serviceCharge, t.bill.serviceCharge) : "",
+  ].join("");
   return `<!doctype html><html lang="${escapeHtml(t.locale.slice(0, 2))}"><head><meta charset="utf-8">
 <title>${escapeHtml(t.labels.order)} ${escapeHtml(t.orderNumber)}</title>
 <style>
@@ -85,8 +89,8 @@ export function buildTicketHtml(t: TicketData): string {
 <hr>
 <table>${rows}</table>
 <hr>
-${taxRow}
-<div class="row total"><span>${escapeHtml(t.labels.total)}</span><span>${escapeHtml(money(t.totalAmount))}</span></div>
+${totals}
+<div class="row total"><span>${escapeHtml(t.labels.total)}</span><span>${escapeHtml(money(t.bill.total))}</span></div>
 <hr>
 <div class="warn">${escapeHtml(t.labels.notPaid)}</div>
 <div class="c small">${escapeHtml(t.labels.payAtCounter)}</div>

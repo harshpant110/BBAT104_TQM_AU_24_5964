@@ -41,8 +41,9 @@ const full = {
   foodPhotos: [{ id: 'f1', url: '/api/uploads/33333333-3333-3333-3333-333333333333.webp', thumbnailUrl: '/api/uploads/33333333-3333-3333-3333-333333333333-thumb.webp', caption: 'Paneer tikka', altText: 'Paneer tikka on a plate' }, { id: 'f2', url: '/api/uploads/66666666-6666-6666-6666-666666666666.webp', thumbnailUrl: null, caption: null, altText: 'Naan' }],
   gallery: [{ id: 'g1', url: '/api/uploads/44444444-4444-4444-4444-444444444444.webp', thumbnailUrl: null, caption: null, altText: 'Dining room' }],
 };
+const tax = { currency: 'INR', taxLabel: 'GST', pricesBeforeTax: true, collectsGst: true };
 const menu = {
-  currency: 'INR',
+  ...tax,
   categories: [{ id: 'c1', name: 'Mains', items: [
     { id: 'i1', name: 'Dal makhani', description: 'Black lentils, slow cooked.', price: '320.00', imageUrl: '/api/uploads/55555555-5555-5555-5555-555555555555.webp', thumbnailUrl: '/api/uploads/55555555-5555-5555-5555-555555555555-thumb.webp', isVeg: true, availableFrom: null, availableTo: null, options: [{ name: 'Size', required: true, choices: [{ name: 'Half', price: 0 }, { name: 'Full', price: 120 }] }] },
     { id: 'i2', name: 'Lunch thali', description: null, price: '250.00', imageUrl: null, thumbnailUrl: null, isVeg: false, availableFrom: '12:00', availableTo: '15:00', options: [] },
@@ -72,10 +73,11 @@ function assertNoMarketing(raw) {
 
 const PAGES = {
   '/': {
-    empty: ['Our story will be shared here soon.', 'Our menu will appear here soon.', 'Opening hours will be published soon.', 'Our address will be published soon.', 'Contact details will be published soon.'],
+// The homepage leaves out a section it has nothing for; the other pages say so.
+    empty: ['Test Kitchen'],
     full: ['Test Kitchen', 'Wood-fired breads and slow curries', 'We opened in 1998.', 'Dal makhani', 'Paneer tikka', '12 Market Road', 'Closed now'],
   },
-  '/our-menu': { empty: ['Our menu will appear here soon.'], full: ['Prices include tax.', 'Mains', 'Dal makhani', 'Black lentils, slow cooked.', 'Lunch thali', 'Served 12:00–15:00', 'Options available'] },
+  '/our-menu': { empty: ['Our menu will appear here soon.'], full: ['Prices exclude GST; it is added to the total', 'Mains', 'Dal makhani', 'Black lentils, slow cooked.', 'Lunch thali', 'Served 12:00–15:00', 'Options available'] },
   '/about': { empty: ['Our story will be shared here soon.', 'Photos will be added soon.'], full: ['We opened in 1998.', 'Everything is cooked to order.', 'Paneer tikka'] },
   '/contact': {
     empty: ['Opening hours will be published soon.', 'Our address will be published soon.', 'Contact details will be published soon.'],
@@ -88,7 +90,7 @@ const images = (page) => page.locator('main img').evaluateAll((els) => els.map((
 try {
   // 1. Nothing configured yet: every page shows its empty state, nothing is invented.
   await Promise.all(Object.entries(PAGES).map(async ([path, want]) => {
-    const page = await open(empty, { currency: 'INR', categories: [] }, 1280, path);
+    const page = await open(empty, { ...tax, categories: [] }, 1280, path);
     for (const s of want.empty) await page.locator('main').getByText(s).first().waitFor();
     assert.equal(await page.getByText('Open now').count(), 0, `${path}: no open/closed badge without hours`);
     assert.equal(await page.getByText('temporarily closed').count(), 0, `${path}: no closure banner`);

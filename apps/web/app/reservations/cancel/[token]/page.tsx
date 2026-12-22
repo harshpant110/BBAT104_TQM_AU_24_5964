@@ -6,6 +6,7 @@ import { use } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
+import { SiteThemeToggle } from "@/components/website/site-theme";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
@@ -81,7 +82,7 @@ export default function CancelReservationPage({
           <p className="text-sm text-muted-foreground">{data.branchName}</p>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">{t("reservation.title")}</h1>
         </div>
-        <LanguageSwitcher />
+        <div className="flex items-center gap-1"><SiteThemeToggle /><LanguageSwitcher /></div>
       </header>
 
       <section className="flex flex-col gap-2 rounded-2xl bg-card p-4 ring-1 ring-foreground/10">

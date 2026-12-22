@@ -13,6 +13,8 @@ import { formatCurrency } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
 import { cn } from "@/lib/utils";
+import { CustomerAllergens } from "@/components/allergens/customer-allergens";
+import { guestPriceNote } from "@/components/order/guest-bill";
 import { CTA_WINE, PageTitle } from "./parts";
 import { usePublicMenu } from "./use-public-restaurant";
 
@@ -28,12 +30,14 @@ export function MenuPage() {
     () => filterSections(data?.categories ?? [], (i) => (!vegOnly || !!i.isVeg) && dishMatches(i, needle)),
     [data, needle, vegOnly],
   );
+  const note = guestPriceNote(t, data);
   const price = (n: string) => formatCurrency(n, data?.currency, LOCALE_TAGS[locale]);
 
   return (
     <>
       <PageTitle title={t("site.menu")}>
-        <p>{t("site.pricesInclude")} {t("Tap a dish for its details and options.")}</p>
+        <p>{t("Tap a dish for its details and options.")}</p>
+        {note && <p>{note}</p>}
       </PageTitle>
       <div className="mx-auto max-w-6xl px-5 pb-20 sm:px-8">
         <CategoryMenu
@@ -87,6 +91,7 @@ export function MenuPage() {
                   <span className="shrink-0 text-lg tabular-nums text-primary">{price(i.price)}</span>
                 </span>
                 {i.description && <span className="line-clamp-2 text-muted-foreground">{i.description}</span>}
+                <CustomerAllergens information={i.allergenInformation} />
                 <DishNotes dish={i} />
               </span>
             </button>
@@ -99,7 +104,7 @@ export function MenuPage() {
 
       <Dialog open={!!shown} onOpenChange={(open) => !open && setShown(null)}>
         {shown && (
-          <DialogContent className="gap-0 overflow-x-hidden p-0 text-base sm:max-w-md">
+          <DialogContent className="block overflow-x-hidden p-0 text-base sm:max-w-md [&_[data-slot=dialog-close]]:bg-popover/85">
             <MenuItemImage src={shown.imageUrl} alt={shown.name} className="aspect-square w-full" iconClassName="h-12 w-12" />
             <div className="flex flex-col gap-3 p-5">
               <div className="flex items-start gap-2.5">
@@ -108,6 +113,7 @@ export function MenuPage() {
                 <span className="mt-1 text-lg font-medium tabular-nums">{price(shown.price)}</span>
               </div>
               <DialogDescription className="text-base">{shown.description ?? t(shown.isVeg ? "site.veg" : "site.nonVeg")}</DialogDescription>
+              <CustomerAllergens information={shown.allergenInformation} />
               {shown.availableFrom && shown.availableTo && <p className="text-sm font-medium">{t("site.servedBetween", { from: shown.availableFrom, to: shown.availableTo })}</p>}
               {shown.options.map((g) => (
                 <section key={g.name} className="border-t border-border pt-3">
@@ -115,8 +121,8 @@ export function MenuPage() {
                   <ul className="mt-1.5 flex flex-col gap-1">
                     {g.choices.map((c) => (
                       <li key={c.name} className="flex justify-between gap-4 text-muted-foreground">
-                        <span>{c.name}</span>
-                        <span className="tabular-nums">{Number(c.price) > 0 ? `+${price(c.price)}` : Number(c.price) < 0 ? price(c.price) : ""}</span>
+                        <span>{c.name}<CustomerAllergens information={c.allergenInformation} className="text-xs" /></span>
+                        <span className="shrink-0 tabular-nums">{Number(c.price) > 0 ? `+${price(c.price)}` : Number(c.price) < 0 ? price(c.price) : ""}</span>
                       </li>
                     ))}
                   </ul>

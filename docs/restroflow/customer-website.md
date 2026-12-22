@@ -18,9 +18,28 @@ floor plan, keeps the chosen table on screen and ends in `dine-in-payment.tsx` i
 
 `app/(website)/`: Home, `/our-menu`, `/about`, `/contact`, `/order-online`, `/account/*`. All of them render inside
 `components/website/site-layout.tsx`. Content comes only from the Restaurant Profile and the menu; a missing address,
-phone, story or photo shows "will be published soon", never an invented value. The look (colours, type) is scoped to
+phone, story or photo shows "will be published soon" (the homepage leaves the section out), never an invented value. The look (colours, type) is scoped to
 `.site` in `globals.css`, so staff screens keep their theme. Public pages are indexable, account and ordering pages are
 not. Texts are in English, Spanish, French, Italian and Portuguese; the other guest languages show English for now.
+
+### Light and dark theme
+
+- One choice for every customer page (website, takeaway, table QR, booking, bill, tracking, payment), kept in this
+  browser's `localStorage` under `restaurant-site-theme`. A first visit is light, whatever the device setting is.
+- `SITE_PATHS` in `lib/themes.ts` lists the customer pages. A new customer page needs its path there and `SiteTheme`
+  in its layout. The inline script in `app/layout.tsx` sets the theme before the first paint, so nothing flashes.
+- The colours are the `.site` tokens in `globals.css`. The staff app and the kiosk keep their own theme in the same tab.
+
+### Allergens on customer pages
+
+`CustomerAllergens` is the only thing guests see: `Contains: ...` with the declared allergens and a small line on whom
+they may affect. A dish with nothing declared shows nothing at all. "None declared" and "not known" stay different in
+the data (`guestAllergens` returns an empty list or `null`) and on staff screens, which keep `AllergenSummary`.
+
+### Prices
+
+Guests see prices before GST; the basket shows the subtotal before tax, and the checkout, order page, table bill and
+bill link list CGST and SGST (or IGST) per rate. See [RESTROFLOW_GST.md](../RESTROFLOW_GST.md#prices-guests-see).
 
 ## Customer accounts
 
@@ -57,4 +76,5 @@ not. Texts are in English, Spanish, French, Italian and Portuguese; the other gu
 
 `test/customer-accounts.e2e-spec.ts` (`CUSTOMER_ACCOUNTS_E2E=1`), `test/customer-orders.e2e-spec.ts`
 (`CUSTOMER_ORDERS_E2E=1`, uses a stand-in payment provider inside the test), `test/order-flow.e2e-spec.ts`,
-and `apps/web/e2e/restaurant-website.mjs` for the pages in a browser.
+and `apps/web/e2e/restaurant-website.mjs` for the pages in a browser. Theme rules: `apps/web/lib/themes.test.ts`;
+allergen lines: `apps/web/lib/guest-allergens.test.ts` and `apps/web/e2e/allergens.mjs`.

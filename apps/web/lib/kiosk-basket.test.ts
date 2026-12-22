@@ -3,22 +3,24 @@ import { test } from "node:test";
 import {
   MAX_LINE_QUANTITY,
   addToBasket,
+  basketBill,
   basketCount,
-  basketTotal,
   changeQuantity,
   lineKey,
   removeItems,
   removeLine,
-  toInclusiveUnitPrice,
   toOrderItems,
 } from "./kiosk-basket.ts";
 
+const spain = { taxMode: "INCLUSIVE", taxLabel: "IVA", splitGst: false, pricesBeforeTax: false } as const;
+const india = { taxMode: "EXCLUSIVE", taxLabel: "GST", splitGst: true, pricesBeforeTax: true } as const;
 const pizza = {
   menuItemId: "pizza",
   name: "Margherita",
   modifierIds: ["cheese"],
   modifierLabel: "Extra cheese",
-  unitPrice: 9.5,
+  rawUnitPrice: 9.5,
+  taxRatePercent: 10,
 };
 
 test("same item + same options merges into one line; different options do not", () => {
@@ -45,16 +47,28 @@ test("quantity changes are bounded and reaching zero removes the line", () => {
 });
 
 test("totals round to cents without floating-point drift", () => {
-  let b = addToBasket([], { ...pizza, unitPrice: 0.1, modifierIds: [] });
+  let b = addToBasket([], { ...pizza, rawUnitPrice: 0.1, modifierIds: [] });
   b = changeQuantity(b, b[0].key, 2); // 3 x 0.10
-  assert.equal(basketTotal(b), 0.3);
+  assert.equal(basketBill(b, spain).total, 0.3);
   assert.equal(basketCount(b), 3);
 });
 
-test("EXCLUSIVE menus gross up by tax, INCLUSIVE (Spain IVA default) does not", () => {
-  assert.equal(toInclusiveUnitPrice(10, 10, "INCLUSIVE"), 10);
-  assert.equal(toInclusiveUnitPrice(10, 10, "EXCLUSIVE"), 11);
-  assert.equal(toInclusiveUnitPrice(10, 0, "EXCLUSIVE"), 10);
+test("a VAT menu keeps its tax inside the price", () => {
+  const bill = basketBill(addToBasket([], { ...pizza, rawUnitPrice: 11 }), spain);
+  assert.deepEqual([bill.subtotal, bill.tax, bill.total], [11, 1, 11]);
+});
+
+test("a GST basket shows prices before tax, CGST and SGST per rate, and then the total", () => {
+  let b = addToBasket([], { ...pizza, rawUnitPrice: 345.5, taxRatePercent: 5 });
+  b = changeQuantity(b, b[0].key, 2);
+  b = addToBasket(b, { ...pizza, menuItemId: "cola", name: "Cola", rawUnitPrice: 99.99, taxRatePercent: 18 });
+  const bill = basketBill(b, { ...india, serviceChargePercent: "5", serviceChargeFlat: "0" });
+  assert.deepEqual(bill.lines.map((l) => [l.unitPrice, l.amount]), [[345.5, 1036.5], [99.99, 99.99]]);
+  assert.equal(bill.subtotal, 1136.49);
+  assert.deepEqual(bill.taxes.map((x) => [x.label, x.ratePercent]), [["CGST", 2.5], ["SGST", 2.5], ["CGST", 9], ["SGST", 9]]);
+  const taxes = bill.taxes.reduce((s, x) => s + x.amount, 0);
+  assert.equal(Math.round(taxes * 100), Math.round(bill.tax * 100));
+  assert.equal(Math.round((bill.subtotal + bill.tax + bill.serviceCharge) * 100), Math.round(bill.total * 100));
 });
 
 test("removing unavailable items drops every line of that item", () => {

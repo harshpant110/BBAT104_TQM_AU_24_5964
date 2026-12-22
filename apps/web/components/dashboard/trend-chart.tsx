@@ -36,10 +36,10 @@ export function TrendChart({
   const formatDayLabel = (date: string) => fmt.day(date, { day: "numeric", month: "short" });
   // Short axis ticks leave room for the chart. The tooltip shows the full amount.
   const compactNumber = new Intl.NumberFormat(fmt.localeTag, { notation: "compact", maximumFractionDigits: 1 });
-  const hasData = data.some((d) => Number(d[valueKey]) > 0);
+  const hasData = data.some((d) => Number(d[valueKey]) !== 0);
 
   return (
-    <Card className="flex flex-col gap-3 p-6">
+    <Card className="flex min-w-0 flex-col gap-3 p-6">
       <h2 className="flex items-center gap-2 text-[18px] font-medium text-foreground">
         <Icon className="h-[18px] w-[18px] text-muted-foreground" />
         {title}
@@ -67,7 +67,7 @@ export function TrendChart({
                 tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                 axisLine={false}
                 tickLine={false}
-                width={44}
+                width={52}
                 tickFormatter={(v: number) => compactNumber.format(v)}
               />
               <Tooltip

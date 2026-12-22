@@ -2,6 +2,7 @@ import { qrForBill } from '../orders/upi';
 import { storedTimeZone } from '../../common/time';
 import { Injectable } from '@nestjs/common';
 import { BillShareService } from '../bill-share/bill-share.service';
+import { guestBillOfOrder } from '../gst/guest-bill';
 import { OrdersService } from '../orders/orders.service';
 
 @Injectable()
@@ -41,15 +42,9 @@ export class PublicBillService {
           ? { label: order.table.name ?? `#${order.table.number}` }
           : null,
         customer: order.customer ? { name: order.customer.name } : null,
-        subtotal: Number(order.subtotal),
-        discountAmount: Number(overrides.discountAmount),
-        taxAmount: Number(overrides.taxAmount),
-        tipAmount: Number(overrides.tipAmount),
+        bill: guestBillOfOrder({ ...order, ...overrides }),
         deliveryAddress: order.deliveryAddress ?? null,
         deliveryPincode: order.deliveryPincode ?? null,
-        serviceChargeAmount: Number(overrides.serviceChargeAmount ?? 0),
-        deliveryFee: Number(overrides.deliveryFee),
-        loyaltyDiscountAmount: Number(overrides.loyaltyDiscountAmount),
         totalAmount: Number(overrides.totalAmount),
         isProvisional: overrides.isProvisional,
         amountPaid: Number(overrides.amountPaid),
@@ -57,11 +52,8 @@ export class PublicBillService {
         items: order.items.map((item) => ({
           nameSnapshot: item.nameSnapshot,
           quantity: item.quantity,
-          unitPriceSnapshot: Number(item.unitPriceSnapshot),
-          lineTotal: Number(item.lineTotal),
           modifiers: item.modifiers.map((m) => ({
             nameSnapshot: m.nameSnapshot,
-            priceAdjSnapshot: Number(m.priceAdjSnapshot),
           })),
           comboComponents: item.comboComponents.map((c) => ({
             nameSnapshot: c.nameSnapshot,

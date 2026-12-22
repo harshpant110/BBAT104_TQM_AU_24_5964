@@ -9,7 +9,6 @@ export type TakeawayMenu = KioskMenu & {
   open: boolean;
   reason: "DISABLED" | "PAUSED" | null;
   minOrderAmount: number;
-  collectsGst?: boolean;
   gstRegistrationStatus?: "REGISTERED" | "UNREGISTERED" | null;
   /** How a signed-in customer can pay. Empty = online payment is not set up. */
   payment: { methods: OnlinePaymentMethod[]; test: boolean };

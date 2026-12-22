@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
  * every curated menu asset is normalized to exact 1:1 WebP (800px / 400px thumb)
  * so it fills the frame edge-to-edge without cropping or distortion, while any
  * future arbitrary-aspect upload stays safely uncropped.
+ * Some photos carry a hairline white edge; on a dark page that hair is trimmed.
  */
 export function MenuItemImage({
   src,
@@ -40,7 +41,7 @@ export function MenuItemImage({
           loading="lazy"
           decoding="async"
           onError={() => setFailedSrc(src)}
-          className="h-full w-full object-contain"
+          className="h-full w-full object-contain dark:scale-[1.015]"
         />
       ) : (
         <UtensilsCrossed className={cn("h-6 w-6", iconClassName)} aria-hidden />

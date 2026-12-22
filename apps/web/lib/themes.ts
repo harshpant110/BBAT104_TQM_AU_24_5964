@@ -240,8 +240,12 @@ export function choiceForMode(theme: ThemePreference, mode: ThemeMode): ThemeCho
 const modeListeners = new Set<() => void>();
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
+/** Set while a page of the restaurant's own website is on screen; staff themes then wait underneath. */
+let siteMode: ThemeMode | null = null;
+
 /** The light/dark mode this tab shows now. */
 export function currentThemeMode(): ThemeMode {
+  if (siteMode) return siteMode;
   return readTabThemeMode() ?? (window.matchMedia(DARK_QUERY).matches ? "dark" : "light");
 }
 
@@ -261,6 +265,49 @@ export function subscribeThemeMode(onChange: () => void): () => void {
     modeListeners.delete(onChange);
     device.removeEventListener("change", showMode);
   };
+}
+
+// The restaurant's website has a light/dark choice of its own: kept for this browser, light until the guest picks,
+// and separate from the staff app's per-tab theme in both directions.
+export const SITE_THEME_STORAGE_KEY = "restaurant-site-theme";
+
+/** Every page guests use. Staff pages and the kiosk are not in it. */
+export const SITE_PATHS = /^\/(?:$|(?:our-menu|about|contact|order-online|account|takeaway|order|book|reservations\/cancel|bill|track|pay|t)(?:\/|$))/;
+
+function savedSiteMode(): ThemeMode {
+  try {
+    return localStorage.getItem(SITE_THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return siteMode ?? "light";
+  }
+}
+
+/** A website page is on screen: show the guest's choice until the returned function runs. */
+export function showSiteTheme(): () => void {
+  const show = () => {
+    siteMode = savedSiteMode();
+    showMode();
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === SITE_THEME_STORAGE_KEY || e.key === null) show();
+  };
+  show();
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    siteMode = null;
+    showMode();
+  };
+}
+
+export function chooseSiteMode(mode: ThemeMode): void {
+  try {
+    localStorage.setItem(SITE_THEME_STORAGE_KEY, mode);
+  } catch {
+    // storage blocked: the choice lasts until the page is left
+  }
+  siteMode = mode;
+  showMode();
 }
 
 /** Show a signed-in user's saved theme in this tab. */
@@ -300,3 +347,6 @@ export function resetDocumentTheme(doc?: Document | null): void {
 
 /** Tiny inline script (CSP-nonced) that shows this tab's theme before the page is drawn. */
 export const TAB_THEME_BOOTSTRAP_SCRIPT = `try{var r=document.documentElement,t=null,m=null;try{t=sessionStorage.getItem("${TAB_THEME_STORAGE_KEY}");m=sessionStorage.getItem("${TAB_THEME_MODE_STORAGE_KEY}")}catch(e){}var ok={"default-light":1,"midnight-dark":1,"ocean-blue":1,"emerald-green":1,"violet":1};if(t&&ok[t])r.dataset.theme=t;var d=t==="midnight-dark"||m==="dark"||(m!=="light"&&t!=="default-light"&&matchMedia("${DARK_QUERY}").matches);r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"}catch(e){}`;
+
+/** The same for the website: runs after the script above and has the last word on guest pages. */
+export const SITE_THEME_BOOTSTRAP_SCRIPT = `if(${SITE_PATHS}.test(location.pathname))try{var r=document.documentElement,d=false;try{d=localStorage.getItem("${SITE_THEME_STORAGE_KEY}")==="dark"}catch(e){}r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"}catch(e){}`;

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_THEME_PREFERENCE,
+  SITE_PATHS,
+  SITE_THEME_BOOTSTRAP_SCRIPT,
+  SITE_THEME_STORAGE_KEY,
   TAB_THEME_BOOTSTRAP_SCRIPT,
   TAB_THEME_MODE_STORAGE_KEY,
   TAB_THEME_STORAGE_KEY,
@@ -148,4 +151,45 @@ test("bootstrap script keeps the two fixed-mode themes right without a stored mo
   assert.equal(drawnDark("midnight-dark", false), true);
   assert.equal(drawnDark("default-light", true), false);
   assert.equal(drawnDark("ocean-blue", true), true);
+});
+
+/** Run the inline scripts the way the page head does, and say which mode the page is first drawn in. */
+function firstPaint(pathname: string, opts: { site?: string; staff?: string; deviceDark?: boolean; blocked?: boolean } = {}) {
+  const classes = new Set<string>();
+  const root = {
+    dataset: {} as Record<string, string>,
+    style: { colorScheme: "" },
+    classList: { toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) },
+  };
+  const local = makeMemoryStorage();
+  const session = makeMemoryStorage();
+  if (opts.site) local.setItem(SITE_THEME_STORAGE_KEY, opts.site);
+  if (opts.staff) session.setItem(TAB_THEME_MODE_STORAGE_KEY, opts.staff);
+  const blocked = { getItem: () => { throw new Error("storage blocked"); } };
+  new Function("document", "location", "localStorage", "sessionStorage", "matchMedia", `${TAB_THEME_BOOTSTRAP_SCRIPT}\n${SITE_THEME_BOOTSTRAP_SCRIPT}`)(
+    { documentElement: root }, { pathname }, opts.blocked ? blocked : local, opts.blocked ? blocked : session, () => ({ matches: !!opts.deviceDark }),
+  );
+  assert.equal(root.style.colorScheme, classes.has("dark") ? "dark" : "light");
+  return classes.has("dark") ? "dark" : "light";
+}
+
+test("customer pages start light, even on a dark device or with a dark staff theme in the tab", () => {
+  assert.equal(firstPaint("/"), "light");
+  assert.equal(firstPaint("/our-menu", { deviceDark: true }), "light");
+  assert.equal(firstPaint("/takeaway", { staff: "dark" }), "light");
+  assert.equal(firstPaint("/order/abc", { deviceDark: true, blocked: true }), "light");
+  assert.equal(firstPaint("/", { site: "purple" }), "light");
+});
+
+test("a guest's saved dark choice is drawn first on every customer page", () => {
+  for (const path of ["/", "/our-menu", "/about", "/contact", "/order-online", "/account", "/account/orders/1", "/takeaway", "/takeaway/x", "/order/qr", "/book", "/reservations/cancel/t", "/bill/t", "/track/t", "/pay/t", "/t/nfc"])
+    assert.equal(firstPaint(path, { site: "dark" }), "dark", path);
+});
+
+test("the website theme never reaches the staff app or the kiosk", () => {
+  for (const path of ["/dashboard", "/workspace", "/orders", "/tables", "/team", "/pos", "/kds", "/login", "/reservations", "/reservations/calendar", "/kiosk/abc", "/accounting", "/payroll"]) {
+    assert.equal(SITE_PATHS.test(path), false, path);
+    assert.equal(firstPaint(path, { site: "dark" }), "light", path);
+    assert.equal(firstPaint(path, { site: "light", staff: "dark" }), "dark", path);
+  }
 });

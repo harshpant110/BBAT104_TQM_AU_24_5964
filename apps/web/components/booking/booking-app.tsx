@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CalendarCheck, CalendarDays, Users } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { SiteThemeToggle } from "@/components/website/site-theme";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,7 +94,7 @@ export function BookingApp() {
       <Link href="/" className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" aria-hidden /> {t("takeaway.backToSite")}
       </Link>
-      <LanguageSwitcher />
+      <div className="flex items-center gap-1"><SiteThemeToggle /><LanguageSwitcher /></div>
     </header>
   );
 

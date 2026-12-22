@@ -1,7 +1,7 @@
 "use client";
 
-import { combineAllergenSummaries } from "@nodedr-restaurant/types";
-import { AllergenSummary } from "@/components/allergens/allergen-summary";
+import { combineAllergenSummaries, guestUnitPrice } from "@nodedr-restaurant/types";
+import { CustomerAllergens } from "@/components/allergens/customer-allergens";
 import { CategoryMenu, MenuEmpty, MenuSearch } from "@/components/menu/category-menu";
 import { MenuItemCard } from "@/components/menu/menu-item-card";
 import { Plus, ShoppingBag } from "lucide-react";
@@ -9,7 +9,8 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { guestSections } from "@/lib/category-menu";
 import { useI18n } from "@/lib/i18n/context";
 import type { KioskMenu, KioskMenuItem } from "@/lib/kiosk-api";
-import { basketCount, basketTotal, toInclusiveUnitPrice, type BasketLine } from "@/lib/kiosk-basket";
+import { basketBill, basketCount, type BasketLine } from "@/lib/kiosk-basket";
+import { guestPriceNote } from "@/components/order/guest-bill";
 import { BasketLines } from "./basket-lines";
 import { Banner, KButton } from "./kiosk-ui";
 import { ModifierSheet, type ModifierChoice } from "./modifier-sheet";
@@ -40,14 +41,15 @@ export function MenuScreen({
   const deferredQuery = useDeferredValue(query.trim());
   const [picking, setPicking] = useState<KioskMenuItem | null>(null);
 
-  const unit = (item: KioskMenuItem, extra = 0, weightGrams?: number) =>
-    toInclusiveUnitPrice(
+  /** What the line will be billed on: the menu's own price, options included. */
+  const pricing = (item: KioskMenuItem, extra = 0, weightGrams?: number) => ({
+    rawUnitPrice:
       (weightGrams
         ? Math.round((Number(item.weightPricePerKg ?? 0) * weightGrams) / 1000 * 100) / 100
         : Number(item.price)) + extra,
-      Number(item.taxRatePercent),
-      menu.taxMode,
-    );
+    taxRatePercent: Number(item.taxRatePercent),
+  });
+  const shown = (item: KioskMenuItem, amount: number) => fmt(guestUnitPrice(amount, Number(item.taxRatePercent), menu));
 
   const sections = useMemo(
     () => guestSections(menu.categories, deferredQuery, pauseLabels),
@@ -59,7 +61,7 @@ export function MenuScreen({
 
   const add = (item: KioskMenuItem) => {
     if (item.soldByWeight || item.modifierGroups.length > 0 || (item.comboMaxSelect ?? 0) > 0) setPicking(item);
-    else onAdd({ allergenInformation: item.allergenInformation, menuItemId: item.id, name: item.name, modifierIds: [], modifierLabel: "", unitPrice: unit(item) });
+    else onAdd({ allergenInformation: item.allergenInformation, menuItemId: item.id, name: item.name, modifierIds: [], modifierLabel: "", ...pricing(item) });
   };
   const addWithChoice = (item: KioskMenuItem, c: ModifierChoice) => {
     onAdd({
@@ -70,7 +72,7 @@ export function MenuScreen({
       modifierLabel: c.weightGrams
         ? [c.label, `${c.weightGrams} g`].filter(Boolean).join(" · ")
         : c.label,
-      unitPrice: unit(item, c.extra, c.weightGrams),
+      ...pricing(item, c.extra, c.weightGrams),
       weightGrams: c.weightGrams,
       grossWeightGrams: c.grossWeightGrams,
       tareWeightGrams: c.tareWeightGrams,
@@ -81,7 +83,9 @@ export function MenuScreen({
 
   const currentPicking = menu.categories.flatMap(c => c.items).find(i => i.id === picking?.id);
   const count = basketCount(basket);
-  const total = basketTotal(basket);
+  const bill = basketBill(basket, menu);
+  const itemsTotal = fmt(bill.subtotal);
+  const taxToCome = bill.pricesBeforeTax && bill.tax > 0;
 
   return (
     <div className="flex h-full flex-col">
@@ -121,8 +125,8 @@ export function MenuScreen({
                   pauseLabel={pauseLabels.get(item.id)}
                   price={
                     item.soldByWeight
-                      ? `${fmt(toInclusiveUnitPrice(Number(item.weightPricePerKg ?? 0), Number(item.taxRatePercent), menu.taxMode))} / kg`
-                      : fmt(unit(item))
+                      ? `${shown(item, Number(item.weightPricePerKg ?? 0))} / kg`
+                      : shown(item, Number(item.price))
                   }
                   action={
                     <KButton disabled={pauseLabels.has(item.id)} onClick={() => add(item)} aria-label={`${t("kiosk.menu.add")} ${item.name}`}>
@@ -134,7 +138,7 @@ export function MenuScreen({
                     </KButton>
                   }
                 >
-                  <AllergenSummary information={item.allergenInformation} compact />
+                  <CustomerAllergens information={item.allergenInformation} />
                 </MenuItemCard>
               );
             }}
@@ -151,13 +155,16 @@ export function MenuScreen({
             {basket.length === 0 ? (
               <p className="py-12 text-center text-[1.15rem] text-muted-foreground">{t("kiosk.basket.empty")}</p>
             ) : (
-              <BasketLines lines={basket} pauseLabels={pauseLabels} fmt={fmt} locked={false} onChange={onChange} />
+              <BasketLines lines={basket} bill={bill} pauseLabels={pauseLabels} fmt={fmt} locked={false} onChange={onChange} />
             )}
           </div>
           <div className="space-y-3 border-t border-border p-4">
-            <div className="flex items-baseline justify-between text-[1.5rem] font-bold">
-              <span>{t("kiosk.basket.total")}</span>
-              <span className="tabular-nums">{fmt(total)}</span>
+            <div>
+              <div className="flex items-baseline justify-between gap-3 text-[1.5rem] font-bold">
+                <span className={taxToCome ? "text-[1.15rem]" : undefined}>{t(taxToCome ? "Subtotal before tax" : "order.bill.subtotal")}</span>
+                <span className="tabular-nums" data-testid="basket-subtotal">{itemsTotal}</span>
+              </div>
+              {taxToCome && <p className="text-[0.95rem] text-muted-foreground">{guestPriceNote(t, menu)}</p>}
             </div>
             <KButton large className="w-full" disabled={count === 0} onClick={onReview}>
               {t("kiosk.basket.review")}
@@ -172,7 +179,10 @@ export function MenuScreen({
           <p className="text-[1rem] text-muted-foreground">
             {count === 1 ? t("kiosk.basket.item") : t("kiosk.basket.items", { count })}
           </p>
-          <p className="text-[1.5rem] font-bold tabular-nums">{fmt(total)}</p>
+          <p className="text-[1.5rem] font-bold tabular-nums">
+            {itemsTotal}
+            {taxToCome && <span className="text-[0.9rem] font-normal text-muted-foreground"> + {menu.taxLabel}</span>}
+          </p>
         </div>
         <KButton large disabled={count === 0} onClick={onReview}>
           {t("kiosk.basket.review")}
@@ -184,7 +194,7 @@ export function MenuScreen({
           key={currentPicking.id}
           item={currentPicking}
           pauseLabel={pauseLabels.get(currentPicking.id)}
-          priceText={fmt}
+          priceText={(amount) => shown(currentPicking, amount)}
           onCancel={() => setPicking(null)}
           onConfirm={(c) => addWithChoice(currentPicking, c)}
         />

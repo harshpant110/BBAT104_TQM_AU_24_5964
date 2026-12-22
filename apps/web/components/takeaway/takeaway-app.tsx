@@ -5,10 +5,12 @@ import { ArrowLeft, CreditCard, Leaf, Phone, QrCode, ShoppingBag } from "lucide-
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GuestBillSummary } from "@/components/order/guest-bill";
 import { BasketLines } from "@/components/kiosk/basket-lines";
 import { Banner, KButton } from "@/components/kiosk/kiosk-ui";
 import { MenuScreen } from "@/components/kiosk/menu-screen";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
+import { SiteThemeToggle } from "@/components/website/site-theme";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,14 +21,15 @@ import { api, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
-import { addToBasket, basketCount, basketTotal, changeQuantity, round2, toOrderItems, type BasketLine } from "@/lib/kiosk-basket";
+import { addToBasket, basketBill, changeQuantity, toOrderItems, type BasketLine } from "@/lib/kiosk-basket";
 import { uuid } from "@/lib/uuid";
 
 // RestroFlow phase 6: guest takeaway on the restaurant website. Reuses the
 // kiosk's menu, option picker and basket; the server prices everything.
 // Once the restaurant can take UPI or cards online, an order belongs to a
 // signed-in customer and is paid here; until then it is paid at pickup.
-const BASKET_KEY = "takeaway-basket";
+// "-2": lines carry the menu price and tax rate instead of a finished amount.
+const BASKET_KEY = "takeaway-basket-2";
 interface Placed {
   orderNumber: string;
   statusToken: string;
@@ -100,12 +103,8 @@ export function TakeawayApp() {
   const pauseLabels = useMenuPauseLabels(menuItems, menu?.timezone);
   const fmt = useCallback((n: number | string) => formatCurrency(n, menu?.currency, LOCALE_TAGS[locale]), [menu?.currency, locale]);
 
-  const subtotal = basketTotal(basket);
-  const serviceCharge =
-    subtotal > 0 && menu
-      ? round2((subtotal * Number(menu.serviceChargePercent ?? 0)) / 100) + round2(Number(menu.serviceChargeFlat ?? 0))
-      : 0;
-  const belowMinimum = !!menu && menu.minOrderAmount > 0 && subtotal < menu.minOrderAmount;
+  const bill = menu && basketBill(basket, menu);
+  const belowMinimum = !!menu && menu.minOrderAmount > 0 && !!bill && bill.total - bill.serviceCharge < menu.minOrderAmount;
   const blockedByPause = basket.some((l) => pauseLabels.has(l.menuItemId));
   const phoneOk = /^\+?[0-9][0-9 -]{5,19}$/.test(phone.trim());
   const canSend = basket.length > 0 && name.trim().length > 0 && phoneOk && !belowMinimum && !blockedByPause && !sending;
@@ -115,7 +114,7 @@ export function TakeawayApp() {
     setBasket((b) => changeQuantity(b, key, delta));
   };
 
-  const estimate = round2(subtotal + serviceCharge);
+  const estimate = bill?.total ?? 0;
   const submit = async (method?: OnlinePaymentMethod) => {
     if (!canSend) return;
     setSending(true);
@@ -169,11 +168,12 @@ export function TakeawayApp() {
           type="button"
           aria-pressed={vegOnly}
           onClick={() => setVegOnly((v) => !v)}
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium ${vegOnly ? "border-success bg-success/15 text-foreground" : "border-border text-muted-foreground"}`}
+          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium ${vegOnly ? "border-success bg-success/15 text-foreground" : "border-border text-muted-foreground"}`}
         >
           <Leaf className="h-4 w-4 text-success" aria-hidden />
           {t("takeaway.vegOnly")}
         </button>
+        <SiteThemeToggle />
         <LanguageSwitcher />
       </div>
     </header>
@@ -238,7 +238,7 @@ export function TakeawayApp() {
           {basket.length === 0 ? (
             <p className="py-8 text-center text-muted-foreground">{t("kiosk.basket.empty")}</p>
           ) : (
-            <BasketLines lines={basket} pauseLabels={pauseLabels} fmt={fmt} locked={sending} onChange={change} />
+            <BasketLines lines={basket} bill={bill!} pauseLabels={pauseLabels} fmt={fmt} locked={sending} onChange={change} />
           )}
           <button type="button" onClick={() => setStep("menu")} className="mt-2 inline-flex items-center gap-1 text-sm font-medium underline-offset-4 hover:underline">
             <ArrowLeft className="h-4 w-4" aria-hidden /> {t("takeaway.addMore")}
@@ -283,39 +283,10 @@ export function TakeawayApp() {
             <Input id="tw-notes" maxLength={200} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
 
-          <dl className="flex flex-col gap-1 border-t border-border pt-3 text-sm">
-            <div className="flex justify-between text-muted-foreground">
-              <dt>{t("order.bill.subtotal")}</dt>
-              <dd className="tabular-nums">{fmt(subtotal)}</dd>
-            </div>
-            {serviceCharge > 0 && (
-              <div className="flex justify-between text-muted-foreground">
-                <dt>{t("order.serviceCharge")}</dt>
-                <dd className="tabular-nums">{fmt(serviceCharge)}</dd>
-              </div>
-            )}
-            <div className="flex justify-between text-muted-foreground">
-              <dt>{menu.taxLabel}</dt>
-              <dd className="text-xs">
-                {menu.collectsGst === false
-                  ? t("Not charged ({amount})", { amount: fmt(0) })
-                  : menu.taxMode === "INCLUSIVE"
-                    ? t("kiosk.review.taxIncluded", { tax: menu.taxLabel })
-                    : t("kiosk.review.taxAdded", { tax: menu.taxLabel })}
-              </dd>
-            </div>
-            <div className="flex justify-between border-t border-border/60 pt-1 text-base font-semibold">
-              <dt>{t("takeaway.estimate")}</dt>
-              <dd className="tabular-nums">{fmt(estimate)}</dd>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {basketCount(basket) === 1 ? t("kiosk.basket.item") : t("kiosk.basket.items", { count: basketCount(basket) })}
-              {menu.collectsGst === false
-                ? ` · ${t("No GST charged on this order")}`
-                : ""}
-            </p>
-            {!paysOnline && <p className="text-sm font-medium">{t("takeaway.payAtPickup")}</p>}
-          </dl>
+          <div className="border-t border-border pt-3 text-sm">
+            {bill && <GuestBillSummary bill={bill} money={fmt} items totalLabel={t("takeaway.estimate")} noTaxNote={menu.pricesBeforeTax && !menu.collectsGst} />}
+            {!paysOnline && <p className="mt-2 text-sm font-medium">{t("takeaway.payAtPickup")}</p>}
+          </div>
 
           {belowMinimum && <Banner tone="warning" title={t("takeaway.minOrder", { amount: fmt(menu.minOrderAmount) })} />}
           {blockedByPause && <Banner tone="warning" title={t("menu.removePaused")} />}

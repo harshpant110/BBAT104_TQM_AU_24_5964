@@ -20,6 +20,17 @@ import { CATEGORY_ORDER } from '../menu/category-order';
 import { OrdersService } from '../orders/orders.service';
 import { RatingsService } from '../ratings/ratings.service';
 import { AllergensService } from '../allergens/allergens.service';
+import {
+  effectiveItemTaxRate,
+  gstChargeable,
+  guestTaxInfo,
+  type GstBranchConfig,
+} from '../gst/gst.calc';
+import {
+  GUEST_BILL_ORDER_SELECT,
+  guestBillOfOrder,
+  mergeGuestBills,
+} from '../gst/guest-bill';
 import { projectMenuAllergens } from '../allergens/allergen-projection';
 import {
   SessionError,
@@ -61,7 +72,7 @@ export class PublicMenuService {
   async getMenuByQrToken(qrToken: string) {
     const table = await this.resolveTable(qrToken);
     const branch = table.floor.branch;
-    const categories = await this.menuCategoriesForBranch(branch.id);
+    const categories = await this.menuCategoriesForBranch(branch);
     // Cash at the register is always possible; paying on the phone only when a gateway is switched on.
     const online = !!(await this.gateways.active(branch.restaurantId));
     const gateway = await this.gatewayPayments.activeSummary(
@@ -70,9 +81,8 @@ export class PublicMenuService {
     return {
       branchName: branch.name,
       currency: branch.restaurant.currency,
-      // The guest page previews prices. EXCLUSIVE branches store pre-tax
-      // prices, so the page must know to gross them up before displaying them.
-      taxMode: branch.taxMode,
+      // How the page shows prices and previews the bill (guestBill, shared with the server).
+      ...guestTaxInfo(branch),
       serviceChargePercent: branch.serviceChargePercent,
       serviceChargeFlat: branch.serviceChargeFlat,
       timezone: branch.restaurant.timezone,
@@ -85,7 +95,9 @@ export class PublicMenuService {
   }
 
   /** Customer-visible menu tree, shared by the table-QR page and the kiosk. */
-  async menuCategoriesForBranch(branchId: string) {
+  async menuCategoriesForBranch(branch: GstBranchConfig & { id: string }) {
+    const branchId = branch.id;
+    const gstCharged = gstChargeable(branch, new Date());
     const categories = await this.prisma.menuCategory.findMany({
       where: { branchId, isActive: true, showOnWebsite: true },
       orderBy: CATEGORY_ORDER,
@@ -125,6 +137,7 @@ export class PublicMenuService {
             },
             pausedUntil: true,
             taxRatePercent: true,
+            gstTreatment: true,
             isVeg: true,
             isVegan: true,
             spiceLevel: true,
@@ -160,7 +173,17 @@ export class PublicMenuService {
     const summaries = await this.allergens.publicSummaries(branchId);
     return categories.map((category) => ({
       ...category,
-      items: projectMenuAllergens(category.items, summaries),
+      items: projectMenuAllergens(category.items, summaries).map(
+        ({ gstTreatment, ...item }) => ({
+          ...item,
+          // The rate a bill raised now would use: 0 when no GST is charged on this item.
+          taxRatePercent: effectiveItemTaxRate(
+            Number(item.taxRatePercent),
+            gstTreatment,
+            gstCharged,
+          ).toString(),
+        }),
+      ),
     }));
   }
 
@@ -729,19 +752,14 @@ export class PublicMenuService {
 
   /**
    * RestroFlow: the table's running bill, summed over every unsettled order on
-   * it (guest rounds and staff rounds). Totals only: no payment records, no
-   * cashier, no discount reasons.
+   * it (guest rounds and staff rounds). No payment records, no cashier, no
+   * discount reasons.
    */
   private async runningBill(tableId: string) {
     const orders = await this.prisma.order.findMany({
       where: { tableId, status: { in: ['OPEN', 'BILLED'] } },
       select: {
-        subtotal: true,
-        discountAmount: true,
-        loyaltyDiscountAmount: true,
-        taxAmount: true,
-        serviceChargeAmount: true,
-        totalAmount: true,
+        ...GUEST_BILL_ORDER_SELECT,
         payments: { select: { amount: true } },
         refunds: {
           where: { beforeSettlement: true },
@@ -758,12 +776,7 @@ export class PublicMenuService {
         o.refunds.reduce((t, r) => t + Number(r.amount), 0),
     );
     return {
-      subtotal: sum((o) => Number(o.subtotal)),
-      discount: sum(
-        (o) => Number(o.discountAmount) + Number(o.loyaltyDiscountAmount),
-      ),
-      tax: sum((o) => Number(o.taxAmount)),
-      serviceCharge: sum((o) => Number(o.serviceChargeAmount)),
+      ...mergeGuestBills(orders.map(guestBillOfOrder)),
       total,
       paid,
       due: Math.max(0, Math.round((total - paid) * 100) / 100),

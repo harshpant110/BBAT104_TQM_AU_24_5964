@@ -10,7 +10,7 @@ import {
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useCustomer, useCustomerChangePassword, useCustomerLogout, useCustomerOrders, useUpdateCustomer } from "@/hooks/use-customer";
 import { formatCurrency } from "@/lib/format";
@@ -27,7 +27,10 @@ export function AccountGate({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const router = useRouter();
   const path = usePathname();
-  const { data: customer, isPending, isError, refetch } = useCustomer();
+  const { data, isPending, isError, refetch } = useCustomer();
+  // The header may already know the customer; the first render still has to match the server's.
+  const hydrated = useSyncExternalStore(() => () => undefined, () => true, () => false);
+  const customer = hydrated ? data : undefined;
   useEffect(() => {
     if (customer === null) router.replace(`/account/login?next=${encodeURIComponent(path)}`);
   }, [customer, path, router]);

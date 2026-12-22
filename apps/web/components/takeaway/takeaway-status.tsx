@@ -4,7 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { CheckCircle2, ChefHat, Clock, Phone, Printer, ShoppingBag, XCircle } from "lucide-react";
 import Link from "next/link";
+import type { GuestBill } from "@nodedr-restaurant/types";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
+import { GuestBillSummary } from "@/components/order/guest-bill";
+import { SiteThemeToggle } from "@/components/website/site-theme";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/format";
@@ -24,13 +27,7 @@ interface TakeawayStatusView {
   currency: string;
   restaurant: string;
   restaurantPhone: string | null;
-  items: { name: string; quantity: number; lineTotal: number }[];
-  subtotal: number;
-  discount: number;
-  tax: number;
-  taxIncluded: boolean;
-  serviceCharge: number;
-  total: number;
+  bill: GuestBill;
 }
 
 const STEPS: Stage[] = ["AWAITING_CONFIRMATION", "RECEIVED", "PREPARING", "READY", "COLLECTED"];
@@ -82,7 +79,7 @@ export function TakeawayStatus({ token }: { token: string }) {
     <div className="min-h-dvh bg-background">
       <header className="flex items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
         <Link href="/" className="truncate text-sm font-medium">{o.restaurant}</Link>
-        <LanguageSwitcher />
+        <div className="flex items-center gap-1"><SiteThemeToggle /><LanguageSwitcher /></div>
       </header>
       <main className="mx-auto flex max-w-lg flex-col gap-5 p-4 md:p-6">
         <section className="rounded-2xl border border-border bg-card p-5" aria-labelledby="tw-status">
@@ -109,28 +106,7 @@ export function TakeawayStatus({ token }: { token: string }) {
 
         <section className="rounded-2xl border border-border bg-card p-5" aria-labelledby="tw-items">
           <h2 id="tw-items" className="font-semibold">{t("takeaway.yourOrder")}</h2>
-          <ul className="mt-2 flex flex-col gap-1 text-sm">
-            {o.items.map((i, n) => (
-              <li key={n} className="flex justify-between gap-3">
-                <span>{i.quantity} × {i.name}</span>
-                <span className="tabular-nums">{fmt(i.lineTotal)}</span>
-              </li>
-            ))}
-          </ul>
-          <dl className="mt-3 flex flex-col gap-1 border-t border-border pt-3 text-sm">
-            {(
-              [
-                ["order.bill.discount", -o.discount],
-                ["order.serviceCharge", o.serviceCharge],
-                [o.taxIncluded ? "order.bill.taxIncluded" : "order.bill.tax", o.tax],
-              ] as const
-            )
-              .filter(([, v]) => v !== 0)
-              .map(([k, v]) => (
-                <div key={k} className="flex justify-between text-muted-foreground"><dt>{t(k)}</dt><dd className="tabular-nums">{fmt(v)}</dd></div>
-              ))}
-            <div className="flex justify-between font-semibold"><dt>{t("order.bill.total")}</dt><dd className="tabular-nums">{fmt(o.total)}</dd></div>
-          </dl>
+          <GuestBillSummary bill={o.bill} money={fmt} items className="mt-3 text-sm" />
         </section>
 
         {o.paid && (
@@ -160,7 +136,7 @@ export function TakeawayStatus({ token }: { token: string }) {
               <>
                 <p className="text-sm">{t("takeaway.cancelConfirm")}</p>
                 <div className="flex gap-2">
-                  <button type="button" disabled={cancel.isPending} onClick={() => cancel.mutate()} className="rounded-full bg-destructive px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
+                  <button type="button" disabled={cancel.isPending} onClick={() => cancel.mutate()} className="rounded-full bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground disabled:opacity-60">
                     {cancel.isPending ? t("guest.cancelling") : t("guest.yesCancel")}
                   </button>
                   <button type="button" disabled={cancel.isPending} onClick={() => setConfirming(false)} className="rounded-full border border-border px-4 py-2 text-sm font-medium">

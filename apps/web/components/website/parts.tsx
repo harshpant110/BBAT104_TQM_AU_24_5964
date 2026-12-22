@@ -10,8 +10,7 @@ import { addressLines, currentClosure, directionsUrl, hasHours, telHref, todayIn
 import { cn } from "@/lib/utils";
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2";
-export const CTA = `inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-6 text-base font-medium transition-colors ${FOCUS}`;
-export const CTA_SAFFRON = `${CTA} bg-saffron text-wine hover:bg-[#F0B645]`;
+const CTA = `inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-6 text-base font-medium transition-colors ${FOCUS}`;
 export const CTA_WINE = `${CTA} bg-primary text-primary-foreground hover:bg-primary-hover`;
 export const CTA_LINE = `${CTA} border border-current bg-transparent hover:bg-foreground/5`;
 export const TEXT_LINK = `group inline-flex min-h-11 items-center gap-2 font-medium text-primary underline decoration-saffron decoration-2 underline-offset-[6px] hover:decoration-primary ${FOCUS}`;
@@ -60,7 +59,7 @@ export function OpenBadge({ open }: { open: boolean | null }) {
   if (open === null) return null;
   return (
     <span className="inline-flex items-center gap-2 text-sm font-medium">
-      <span className={cn("h-2.5 w-2.5 rounded-full", open ? "bg-[#4CC38A]" : "bg-[#D9A3A8]")} aria-hidden />
+      <span className={cn("h-2.5 w-2.5 rounded-full", open ? "bg-success" : "bg-muted-foreground/60")} aria-hidden />
       {open ? t("site.openNow") : t("site.closedNow")}
     </span>
   );

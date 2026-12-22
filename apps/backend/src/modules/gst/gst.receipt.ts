@@ -18,6 +18,8 @@ export interface ReceiptGst {
   supplierStateCode: string | null;
   placeOfSupplyStateCode: string | null;
   supplyType: GstSupplyType | null;
+  /** Itemise the tax as each line was rounded (orders with a tax-mode snapshot). */
+  lineRounded?: boolean;
   customerGstin: string | null;
   customerGstName: string | null;
   legalName: string | null;
@@ -75,6 +77,8 @@ export function receiptGstView(
       })),
       orderDiscountAmount,
       supplyType,
+      1,
+      gst.lineRounded,
     );
     const taxRows: [string, number][] = [];
     for (const r of b.rows) {

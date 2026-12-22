@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { AppProviders } from "@/components/providers/app-providers";
-import { TAB_THEME_BOOTSTRAP_SCRIPT } from "@/lib/themes";
+import { SITE_THEME_BOOTSTRAP_SCRIPT, TAB_THEME_BOOTSTRAP_SCRIPT } from "@/lib/themes";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -45,7 +45,7 @@ export default async function RootLayout({
         <script
           nonce={nonce}
           suppressHydrationWarning
-          dangerouslySetInnerHTML={{ __html: TAB_THEME_BOOTSTRAP_SCRIPT }}
+          dangerouslySetInnerHTML={{ __html: `${TAB_THEME_BOOTSTRAP_SCRIPT}${SITE_THEME_BOOTSTRAP_SCRIPT}` }}
         />
       </head>
       <body className="min-h-full flex flex-col">

@@ -11,6 +11,7 @@ import { RefundDialog } from "@/components/orders/refund-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { FitValue } from "@/components/ui/fit-value";
 import { Skeleton } from "@/components/ui/skeleton";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useBranch } from "@/hooks/use-branch";
@@ -69,13 +70,13 @@ function StatCard({
       {hero && (
         <div className="absolute top-0 left-0 h-1 w-full bg-primary" />
       )}
-      <div className="flex items-center justify-between">
-        <span className={cn("font-medium text-muted-foreground", compact ? "text-xs" : "text-xs sm:text-[13px]")}>
+      <div className="flex items-center justify-between gap-2">
+        <span className={cn("min-w-0 font-medium text-muted-foreground", compact ? "text-xs" : "text-xs sm:text-[13px]")}>
           {label}
         </span>
         <div
           className={cn(
-            "flex items-center justify-center rounded-xl",
+            "flex shrink-0 items-center justify-center rounded-xl",
             compact ? "h-7 w-7" : "h-9 w-9",
             accent === "success" && "bg-success/15 text-success",
             accent === "warning" && "bg-warning/15 text-warning",
@@ -85,25 +86,20 @@ function StatCard({
           <Icon className={compact ? "h-3.5 w-3.5" : "h-4 w-4 sm:h-[18px] sm:w-[18px]"} />
         </div>
       </div>
-      <div className="flex flex-col">
-        <span
-          className={cn(
-            "font-bold tabular-nums tracking-tight text-foreground",
-            hero ? "text-2xl sm:text-3xl lg:text-4xl" : compact ? "text-base sm:text-lg" : "text-xl sm:text-2xl",
-          )}
-        >
-          {value}
-        </span>
-      </div>
+      <FitValue
+        value={value}
+        max={hero ? 1.75 : compact ? 1.125 : 1.375}
+        className="font-bold tracking-tight text-foreground"
+      />
     </Card>
   );
-  if (!href) return <div className={className}>{card}</div>;
+  if (!href) return <div className={cn("min-w-0", className)}>{card}</div>;
   return (
     <Link
       href={href}
       aria-label={`${label}: ${value}. Open details`}
       className={cn(
-        "group block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-98 transition-transform",
+        "group block min-w-0 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-98 transition-transform",
         className,
       )}
     >
@@ -266,13 +262,13 @@ export default function DashboardPage() {
 
       <div {...slot("top", "kpis")}>
       {isLoading || !data ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-[110px] rounded-2xl" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           <StatCard
             label={t("Today's Revenue")}
             value={fmt.currency(data.todayRevenue ?? 0, data.currency)}
@@ -280,7 +276,7 @@ export default function DashboardPage() {
             accent="success"
             href={reportsHref}
             size="hero"
-            className="sm:col-span-2 lg:col-span-1"
+            className="sm:col-span-3 lg:col-span-1"
           />
           <StatCard
             label={t("Today's Orders")}
@@ -308,7 +304,7 @@ export default function DashboardPage() {
       </div>
 
       {data && (
-        <div {...slot("top", "attention", "grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5")}>
+        <div {...slot("top", "attention", "grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2.5")}>
           <StatCard
             size="compact"
             label={t("Pending payments")}

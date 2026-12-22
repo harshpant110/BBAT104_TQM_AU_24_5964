@@ -746,5 +746,17 @@
   "No GST charged on this order": "No se cobra GST en este pedido",
   "An account with this email already exists. Please sign in.": "Ya existe una cuenta con este correo. Inicia sesión.",
   "An account with this mobile number already exists. Please sign in.": "Ya existe una cuenta con este número de móvil. Inicia sesión.",
-  "The mobile number, email or password is not correct": "El número de móvil, el correo o la contraseña no son correctos"
+  "The mobile number, email or password is not correct": "El número de móvil, el correo o la contraseña no son correctos",
+  "Delivery fee": "Gastos de envío",
+  "Tip": "Propina",
+  "Bill details": "Detalles de la cuenta",
+  "Dark theme": "Tema oscuro",
+  "Loyalty discount": "Descuento de fidelidad",
+  "Subtotal before tax": "Subtotal antes de impuestos",
+  "May affect customers with {conditions}.": "Puede afectar a clientes con {conditions}.",
+  "allergies to {allergens}": "alergias a: {allergens}",
+  "coeliac disease": "enfermedad celíaca",
+  "gluten intolerance": "intolerancia al gluten",
+  "lactose intolerance": "intolerancia a la lactosa",
+  "milk allergies": "alergia a la leche"
 }
