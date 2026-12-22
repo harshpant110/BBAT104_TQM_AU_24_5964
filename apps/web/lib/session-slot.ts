@@ -58,7 +58,7 @@ export function getSessionSlot(storage?: Storage | null, shared = sharedStorage(
  * Prevents session fixation and guarantees a duplicated tab logging in as a
  * different role never overwrites the source tab's HttpOnly session cookie.
  */
-export function rotateSessionSlot(storage?: Storage | null, shared = sharedStorage(storage)): string | null {
+export function rotateSessionSlot(storage?: Storage | null): string | null {
   const target =
     storage !== undefined
       ? storage
@@ -69,10 +69,19 @@ export function rotateSessionSlot(storage?: Storage | null, shared = sharedStora
   try {
     const created = mintSessionSlot();
     target.setItem(SESSION_SLOT_STORAGE_KEY, created);
-    shared?.setItem(LAST_SESSION_SLOT_KEY, created);
     return created;
   } catch {
     return null;
+  }
+}
+
+/** Point new tabs at this tab's slot. Only after the sign-in succeeded: a refused one has no session. */
+export function rememberSessionSlot(storage?: Storage | null, shared = sharedStorage(storage)): void {
+  const slot = getSessionSlot(storage, shared);
+  try {
+    if (slot) shared?.setItem(LAST_SESSION_SLOT_KEY, slot);
+  } catch {
+    // storage blocked
   }
 }
 

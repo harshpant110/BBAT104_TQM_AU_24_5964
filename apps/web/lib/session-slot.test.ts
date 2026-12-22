@@ -7,6 +7,7 @@ import {
   SESSION_SLOT_STORAGE_KEY,
   clearSessionSlot,
   getSessionSlot,
+  rememberSessionSlot,
   mintSessionSlot,
   rotateSessionSlot,
   sessionSlotHeaders,
@@ -89,11 +90,16 @@ test("a fresh tab starts on the last signed-in slot, and logging out forgets it"
   const shared = fakeStorage();
   const tabA = fakeStorage();
   const tabB = fakeStorage();
-  const manager = rotateSessionSlot(tabA, shared);
+  const manager = rotateSessionSlot(tabA);
+  rememberSessionSlot(tabA, shared);
   assert.equal(getSessionSlot(tabB, shared), manager);
 
   // Signing in as someone else in tab B leaves tab A alone.
-  const cashier = rotateSessionSlot(tabB, shared);
+  const cashier = rotateSessionSlot(tabB);
+  // A refused sign-in stops here: new tabs still open in the manager's session.
+  assert.equal(getSessionSlot(fakeStorage(), shared), manager);
+  rememberSessionSlot(tabB, shared);
+  assert.equal(getSessionSlot(fakeStorage(), shared), cashier);
   assert.notEqual(cashier, manager);
   assert.equal(getSessionSlot(tabA, shared), manager);
 
