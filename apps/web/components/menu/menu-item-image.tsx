@@ -5,8 +5,9 @@ import { UtensilsCrossed } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * Menu dish thumbnail with consistent aspect ratio, lazy loading, and a clean
- * neutral fallback when no image is configured or loading fails.
+ * Menu dish picture, always shown whole: whatever its shape, it is fitted inside the box the
+ * caller gives it, never cropped or stretched. Lazy loaded, with a neutral fallback when no
+ * image is configured or loading fails.
  */
 export function MenuItemImage({
   src,
@@ -36,7 +37,7 @@ export function MenuItemImage({
           loading="lazy"
           decoding="async"
           onError={() => setFailedSrc(src)}
-          className="h-full w-full object-cover"
+          className="h-full w-full object-contain"
         />
       ) : (
         <UtensilsCrossed className={cn("h-6 w-6", iconClassName)} aria-hidden />

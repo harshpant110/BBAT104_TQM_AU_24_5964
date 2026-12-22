@@ -488,6 +488,7 @@
   "site.takeaway": "外带",
   "site.takeawayText": "请致电订购外带餐食。",
   "site.veg": "素食",
+  "site.nonVeg": "非素食",
   "site.viewMenu": "查看菜单",
   "site.visit": "找到我们",
   "site.closedBanner": "我们暂停营业至 {date}。",
