@@ -6,7 +6,7 @@ import { CategoryMenu, MenuEmpty, MenuSearch } from "@/components/menu/category-
 import { MenuItemCard } from "@/components/menu/menu-item-card";
 import { Plus, ShoppingBag } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
-import { dishMatches, filterSections } from "@/lib/category-menu";
+import { guestSections } from "@/lib/category-menu";
 import { useI18n } from "@/lib/i18n/context";
 import type { KioskMenu, KioskMenuItem } from "@/lib/kiosk-api";
 import { basketCount, basketTotal, toInclusiveUnitPrice, type BasketLine } from "@/lib/kiosk-basket";
@@ -50,8 +50,8 @@ export function MenuScreen({
     );
 
   const sections = useMemo(
-    () => filterSections(menu.categories, (i) => dishMatches(i, deferredQuery)),
-    [menu.categories, deferredQuery],
+    () => guestSections(menu.categories, deferredQuery, pauseLabels),
+    [menu.categories, deferredQuery, pauseLabels],
   );
 
   const qtyOf = (itemId: string) =>

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import { CATEGORY_ORDER } from '../src/modules/menu/category-order';
 import { AuditService } from '../src/audit/audit.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 
@@ -45,10 +46,28 @@ run('Menu category order (e2e)', () => {
         .expect(200)
     ).body;
   const names = async () => (await list()).map((c) => c.name);
-  const save = (categoryIds: unknown, who = 'manager', branch = branchId) =>
-    as[who]
+  /** Saves from the order the menu has now, unless the test says what the caller started from. */
+  const save = async (
+    status: number | null,
+    categoryIds: unknown,
+    who = 'manager',
+    branch = branchId,
+    expected?: string[],
+  ) => {
+    const expectedCategoryIds =
+      expected ??
+      (
+        await db.menuCategory.findMany({
+          where: { branchId: branch },
+          orderBy: CATEGORY_ORDER,
+        })
+      ).map((c) => c.id);
+    const res = await as[who]
       .put(`/api/v1/menu/categories/order?branchId=${branch}`)
-      .send({ categoryIds });
+      .send({ categoryIds, expectedCategoryIds });
+    if (status) expect(res.status).toBe(status);
+    return res;
+  };
   const add = (body: object) =>
     as.manager.post(`/api/v1/menu/categories?branchId=${branchId}`).send(body);
   const positions = async (branch = branchId) =>
@@ -194,7 +213,10 @@ run('Menu category order (e2e)', () => {
       where: { branchId },
       orderBy: { id: 'asc' },
     });
-    const saved = await save(next.map((n) => ids[n])).expect(200);
+    const saved = await save(
+      200,
+      next.map((n) => ids[n]),
+    );
     expect(rows(saved.body).map((c) => c.name)).toEqual(next);
     expect(rows(saved.body).map((c) => c.sortOrder)).toEqual([
       0, 1, 2, 3, 4, 5,
@@ -249,7 +271,7 @@ run('Menu category order (e2e)', () => {
         ...branch,
         data: { websiteTakeawayEnabled: true },
       });
-      await save(reversed, 'manager', 'demo-branch').expect(200);
+      await save(200, reversed, 'manager', 'demo-branch');
       for (const path of ['takeaway/menu', 'restaurant/menu']) {
         const menu = await guest().get(`/api/v1/public/${path}`).expect(200);
         const got = rows(menu.body.categories).map((c) => c.id);
@@ -258,7 +280,7 @@ run('Menu category order (e2e)', () => {
       }
     } finally {
       await db.branch.update({ ...branch, data: { websiteTakeawayEnabled } });
-      await save(original, 'manager', 'demo-branch').expect(200);
+      await save(200, original, 'manager', 'demo-branch');
     }
   });
 
@@ -275,7 +297,7 @@ run('Menu category order (e2e)', () => {
     const before = await list();
     const reversed = before.map((c) => c.id).reverse();
     for (const who of ['cashier', 'waiter', 'kitchen']) {
-      await save(reversed, who).expect(403);
+      await save(403, reversed, who);
     }
     await guest()
       .put(`/api/v1/menu/categories/order?branchId=${branchId}`)
@@ -293,17 +315,17 @@ run('Menu category order (e2e)', () => {
     });
     const foreignIds = foreign.map((c) => c.id);
 
-    await save([...foreignIds].reverse(), 'manager', foreignBranch).expect(403);
-    await save([...foreignIds].reverse()).expect(409);
-    await save([...siblingIds].reverse()).expect(409);
+    await save(403, [...foreignIds].reverse(), 'manager', foreignBranch);
+    await save(409, [...foreignIds].reverse());
+    await save(409, [...siblingIds].reverse());
     // Right length, one id swapped for a sibling branch's category.
-    await save([
+    await save(409, [
       siblingIds[0],
       ...mine
         .slice(1)
         .map((c) => c.id)
         .reverse(),
-    ]).expect(409);
+    ]);
 
     expect(await list()).toEqual(mine);
     expect((await list(sibling)).map((c) => c.id)).toEqual(siblingIds);
@@ -314,19 +336,19 @@ run('Menu category order (e2e)', () => {
       }),
     ).toEqual(foreign);
 
-    await save([...siblingIds].reverse(), 'manager', sibling).expect(200);
+    await save(200, [...siblingIds].reverse(), 'manager', sibling);
     expect(await list()).toEqual(mine);
   });
 
   it('refuses a list that is incomplete, repeated or malformed, and changes nothing', async () => {
     const before = await list();
     const all = before.map((c) => c.id);
-    await save(all.slice(1)).expect(409);
-    await save([...all, 'no-such-category']).expect(409);
-    await save([...all.slice(1), all[1]]).expect(400);
-    await save([]).expect(400);
-    await save('nope').expect(400);
-    await save([1, 2]).expect(400);
+    await save(409, all.slice(1));
+    await save(409, [...all, 'no-such-category']);
+    await save(400, [...all.slice(1), all[1]]);
+    await save(400, []);
+    await save(400, 'nope');
+    await save(400, [1, 2]);
     await as.manager
       .put('/api/v1/menu/categories/order')
       .send({ categoryIds: all })
@@ -340,12 +362,30 @@ run('Menu category order (e2e)', () => {
       .spyOn(app.get(AuditService), 'record')
       .mockRejectedValue(new Error('audit down'));
     try {
-      await save(before.map((c) => c.id).reverse()).expect(500);
+      await save(500, before.map((c) => c.id).reverse());
       expect(spy).toHaveBeenCalled();
     } finally {
       spy.mockRestore();
     }
     expect(await list()).toEqual(before);
+  });
+
+  it('refuses a save that started from an order another manager has replaced', async () => {
+    const start = (await list()).map((c) => c.id);
+    const first = [...start.slice(1), start[0]];
+    const second = [...start].reverse();
+    await save(200, first, 'manager', branchId, start);
+    const late = await save(409, second, 'manager', branchId, start);
+    expect(late.body.message).toMatch(/changed by someone else/);
+    expect((await list()).map((c) => c.id)).toEqual(first);
+    // Leaving out what the caller started from is refused too, so nothing can overwrite silently.
+    await as.manager
+      .put(`/api/v1/menu/categories/order?branchId=${branchId}`)
+      .send({ categoryIds: second })
+      .expect(400);
+    // After reloading, the same change goes through.
+    await save(200, second, 'manager', branchId, first);
+    expect((await list()).map((c) => c.id)).toEqual(second);
   });
 
   it('handles saves and new categories arriving together without mixing or repeating positions', async () => {
@@ -354,15 +394,21 @@ run('Menu category order (e2e)', () => {
       ...all.slice(i % all.length),
       ...all.slice(0, i % all.length),
     ]);
-    const saves = await Promise.all(wanted.map((o) => save(o)));
-    expect(saves.map((r) => r.status)).toEqual(wanted.map(() => 200));
-    // The result is one of the requested orders, never a blend of two.
-    expect(wanted).toContainEqual((await list()).map((c) => c.id));
+    const saves = await Promise.all(
+      wanted.map((o) => save(null, o, 'manager', branchId, all)),
+    );
+    // One save wins whole. The others are told about it instead of overwriting it, except the one asking for no change.
+    const won = saves.flatMap((r, i) => (r.status === 200 ? [wanted[i]] : []));
+    expect(won.length).toBeGreaterThan(0);
+    for (const r of saves) expect([200, 409]).toContain(r.status);
+    const moved = won.filter((o) => o.join() !== all.join());
+    expect(moved.length).toBeLessThanOrEqual(1);
+    expect((await list()).map((c) => c.id)).toEqual(moved[0] ?? all);
 
     const mixed = await Promise.all([
       ...Array.from({ length: 6 }, (_, i) => add({ name: `Burst ${i}` })),
-      save(all),
-      save([...all].reverse()),
+      save(null, all),
+      save(null, [...all].reverse()),
     ]);
     expect(mixed.slice(0, 6).map((r) => r.status)).toEqual(Array(6).fill(201));
     // A save that lost the race to a new category is refused, not half applied.
@@ -379,8 +425,11 @@ run('Menu category order (e2e)', () => {
       .expect(200);
     const rest = before.filter((c) => c.id !== gone.id);
     expect(await list()).toEqual(rest);
-    await save(before.map((c) => c.id)).expect(409);
-    await save(rest.map((c) => c.id).reverse()).expect(200);
+    await save(
+      409,
+      before.map((c) => c.id),
+    );
+    await save(200, rest.map((c) => c.id).reverse());
     expect((await list()).map((c) => c.id)).toEqual(
       rest.map((c) => c.id).reverse(),
     );
@@ -398,7 +447,7 @@ run('Menu category order (e2e)', () => {
       })),
     });
     const reversed = (await list()).map((c) => c.id).reverse();
-    await save(reversed).expect(200);
+    await save(200, reversed);
     expect((await list()).map((c) => c.id)).toEqual(reversed);
     expect(await positions()).toEqual(reversed.map((_, i) => i));
   });

@@ -49,6 +49,9 @@ export function restoreOfflineCache(qc: QueryClient) {
       // Never overwrite something already fetched this session.
       if (qc.getQueryData(e.k) === undefined) qc.setQueryData(e.k, e.d, { updatedAt: e.t });
     }
+    // The copy may miss the last seconds before a reload (a category order just saved, for example), so screens show it
+    // but always ask the server too, however recent it looks.
+    void qc.invalidateQueries({ refetchType: "none" });
   } catch {
     clearOfflineCache();
   }

@@ -1343,14 +1343,15 @@ export class McpToolsBuilder {
         name: 'reorder_menu_categories',
         title: 'Reorder menu categories',
         description:
-          'Set the order menu categories appear in on every ordering screen. Pass every category id of the location, first to last.',
+          'Set the order menu categories appear in on every ordering screen. Pass every category id of the location, first to last, and the order you read before (expectedCategoryIds): the change is refused if someone else changed it since.',
         inputSchema: {
           type: 'object',
           properties: {
             branchId: { type: 'string' },
             categoryIds: { type: 'array', items: { type: 'string' } },
+            expectedCategoryIds: { type: 'array', items: { type: 'string' } },
           },
-          required: ['branchId', 'categoryIds'],
+          required: ['branchId', 'categoryIds', 'expectedCategoryIds'],
         },
         readOnly: false,
         requiredPermission: 'menu.manage',
@@ -1358,11 +1359,14 @@ export class McpToolsBuilder {
           const branchId = args.string('branchId');
           await this.assertBranch(actor, branchId);
           return json(
-            await this.menu.reorderCategories(
-              branchId,
-              actor.id,
-              (args.optionalArray('categoryIds') ?? []).map(String),
-            ),
+            await this.menu.reorderCategories(branchId, actor.id, {
+              categoryIds: (args.optionalArray('categoryIds') ?? []).map(
+                String,
+              ),
+              expectedCategoryIds: (
+                args.optionalArray('expectedCategoryIds') ?? []
+              ).map(String),
+            }),
           );
         },
       },

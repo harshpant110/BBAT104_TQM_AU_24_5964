@@ -9,6 +9,7 @@ import type {
   MenuItemDto,
   MenuItemPauseDto,
   ModifierGroupDto,
+  ReorderMenuCategoriesDto,
   UpdateMenuCategoryDto,
 } from '@nodedr-restaurant/types';
 import { AuditService } from '../../audit/audit.service';
@@ -65,14 +66,14 @@ export class MenuService {
   }
 
   /**
-   * Saves the order categories appear in on every ordering screen. The caller sends the whole list: if it does not
-   * match the branch's categories exactly (one was added or deleted meanwhile, or belongs to another branch),
-   * nothing is written.
+   * Saves the order categories appear in on every ordering screen. Nothing is written when the menu no longer has the
+   * order the caller started from (someone else moved, added or deleted a category), or when the new list is not made
+   * of exactly the branch's categories.
    */
   async reorderCategories(
     branchId: string,
     userId: string,
-    categoryIds: string[],
+    { categoryIds, expectedCategoryIds }: ReorderMenuCategoriesDto,
   ) {
     await this.prisma.$transaction(async (tx) => {
       await lockCategoryOrder(tx, branchId);
@@ -83,12 +84,14 @@ export class MenuService {
       });
       const names = new Map(current.map((c) => [c.id, c.name]));
       if (
+        expectedCategoryIds.length !== current.length ||
+        current.some((c, i) => c.id !== expectedCategoryIds[i]) ||
         categoryIds.length !== names.size ||
         new Set(categoryIds).size !== names.size ||
         !categoryIds.every((id) => names.has(id))
       ) {
         throw new ConflictException(
-          'The menu categories have changed. Reload the list and save the order again.',
+          'The menu categories were changed by someone else. Reload the list, then make your change again.',
         );
       }
       await tx.$executeRaw`

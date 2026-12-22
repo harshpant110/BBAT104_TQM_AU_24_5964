@@ -90,11 +90,7 @@ export class MenuController {
     body: ReorderMenuCategoriesDto,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.menuService.reorderCategories(
-      branchId,
-      user.id,
-      body.categoryIds,
-    );
+    return this.menuService.reorderCategories(branchId, user.id, body);
   }
 
   @Auth('menu.manage')

@@ -18,16 +18,17 @@ export const updateMenuCategorySchema = z.object({
 });
 export type UpdateMenuCategoryDto = z.infer<typeof updateMenuCategorySchema>;
 
-/** Every category of the branch, first to last. */
+const categoryIdListSchema = z
+  .array(z.string().min(1))
+  .min(1)
+  .max(1000)
+  .refine((ids) => new Set(ids).size === ids.length, "A category is listed twice");
+
 export const reorderMenuCategoriesSchema = z.object({
-  categoryIds: z
-    .array(z.string().min(1))
-    .min(1)
-    .max(1000)
-    .refine(
-      (ids) => new Set(ids).size === ids.length,
-      "A category is listed twice",
-    ),
+  /** Every category of the branch, first to last. */
+  categoryIds: categoryIdListSchema,
+  /** The order the caller started from. The save is refused when the menu has a different one by now. */
+  expectedCategoryIds: categoryIdListSchema,
 });
 export type ReorderMenuCategoriesDto = z.infer<
   typeof reorderMenuCategoriesSchema

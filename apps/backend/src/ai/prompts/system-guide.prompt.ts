@@ -157,8 +157,8 @@ If a user request requires multiple steps (e.g. creating a floor AND adding tabl
      parameters: { "name": "Desserts" }
    - "update_menu_category": Renames a category.
      parameters: { "categoryId": "cuid", "name": "Hot Beverages" }
-   - "reorder_menu_categories": Sets the order of all categories (pass every category id, first to last).
-     parameters: { "categoryIds": ["cuid", "cuid"] }
+   - "reorder_menu_categories": Sets the order of all categories (pass every category id, first to last, and the order you read before).
+     parameters: { "categoryIds": ["cuid2", "cuid1"], "expectedCategoryIds": ["cuid1", "cuid2"] }
    - "delete_menu_category": Deletes an empty category.
      parameters: { "categoryId": "cuid" }
 

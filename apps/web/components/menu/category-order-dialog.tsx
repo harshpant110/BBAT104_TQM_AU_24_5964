@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ArrowUpDown, EyeOff, GripVertical } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { motion, MotionConfig, Reorder, useDragControls } from "motion/react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,8 +9,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogT
 import { StatusNote, useStatusNote } from "@/components/ui/status-note";
 import { useReorderCategories, type MenuCategory } from "@/hooks/use-menu";
 import { ApiError } from "@/lib/api";
-import { mergeOrder, moveBy } from "@/lib/category-menu";
+import { moveBy } from "@/lib/category-menu";
 import { useI18n } from "@/lib/i18n/context";
+
+const sameOrder = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
 /** Drag-and-drop order of the menu categories, for every ordering screen. Nothing changes until it is saved. */
 export function CategoryOrderDialog({
@@ -23,42 +26,50 @@ export function CategoryOrderDialog({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<string[] | null>(null);
+  const queryClient = useQueryClient();
+  // The unsaved order, and the saved order it started from.
+  const [edit, setEdit] = useState<{ base: string[]; order: string[] } | null>(null);
   const [moved, setMoved] = useState("");
   const { note, show, clear } = useStatusNote();
   const reorder = useReorderCategories(branchId);
 
   const saved = categories.map((c) => c.id);
   const byId = new Map(categories.map((c) => [c.id, c]));
-  // Categories can be added or deleted elsewhere while this is open.
-  const order = draft ? mergeOrder(draft, saved) : saved;
-  const changed = order.some((id, i) => id !== saved[i]);
+  // A category deleted elsewhere while this is open cannot be shown any more.
+  const order = edit ? edit.order.filter((id) => byId.has(id)) : saved;
+  const changed = !sameOrder(order, saved);
+  // Somebody else changed the menu since this edit began. The server refuses such a save, so say it before trying too.
+  const refused = reorder.error instanceof ApiError && reorder.error.status === 409;
+  const outdated = !reorder.isPending && edit !== null && (refused || (changed && !sameOrder(edit.base, saved)));
+  const locked = reorder.isPending || outdated;
 
+  const setOrder = (next: string[]) => setEdit({ base: edit?.base ?? saved, order: next });
   const discard = () => {
-    setDraft(null);
+    setEdit(null);
+    reorder.reset();
     setMoved("");
     clear();
   };
   const move = (id: string, by: -1 | 1) => {
     const next = moveBy(order, id, by);
-    setDraft(next);
+    setOrder(next);
     setMoved(t("{name}: position {position} of {total}", { name: byId.get(id)!.name, position: next.indexOf(id) + 1, total: next.length }));
+  };
+  const loadLatest = () => {
+    discard();
+    void queryClient.invalidateQueries({ queryKey: ["menu", "categories", branchId] });
   };
   const save = () => {
     clear();
-    reorder.mutate(order, {
+    reorder.mutate({ categoryIds: order, expectedCategoryIds: edit?.base ?? saved }, {
       onSuccess: () => {
         discard();
         setOpen(false);
         onSaved();
       },
-      onError: (error) =>
-        show(
-          "error",
-          error instanceof ApiError && error.status === 409
-            ? t("The categories were changed elsewhere. Check the list and save again.")
-            : t("Could not save the category order. Please try again."),
-        ),
+      onError: (error) => {
+        if (!(error instanceof ApiError && error.status === 409)) show("error", t("Could not save the category order. Please try again."));
+      },
     });
   };
 
@@ -88,14 +99,14 @@ export function CategoryOrderDialog({
         <p role="status" className="sr-only">{moved}</p>
         <MotionConfig reducedMotion="user">
           <motion.div layoutScroll className="-mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">
-            <Reorder.Group axis="y" values={order} onReorder={setDraft} className="flex flex-col gap-2 py-1">
+            <Reorder.Group axis="y" values={order} onReorder={setOrder} className="flex flex-col gap-2 py-1">
               {order.map((id, i) => (
                 <Row
                   key={id}
                   category={byId.get(id)!}
                   position={i + 1}
                   last={i === order.length - 1}
-                  locked={reorder.isPending}
+                  locked={locked}
                   onMove={(by) => move(id, by)}
                 />
               ))}
@@ -103,14 +114,20 @@ export function CategoryOrderDialog({
           </motion.div>
         </MotionConfig>
         <StatusNote note={note} onClear={clear} />
+        {outdated && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-warning/15 px-3 py-2 text-sm text-foreground">
+            <span className="min-w-0 flex-1 basis-48">{t("Someone else changed the categories. Your order was not saved.")}</span>
+            <Button type="button" size="sm" variant="outline" onClick={loadLatest}>{t("Load latest order")}</Button>
+          </div>
+        )}
         <DialogFooter>
-          <Button type="button" variant="ghost" className="sm:mr-auto" disabled={!changed || reorder.isPending} onClick={discard}>
+          <Button type="button" variant="ghost" className="sm:mr-auto" disabled={!changed || locked} onClick={discard}>
             {t("Reset changes")}
           </Button>
           <Button type="button" variant="outline" disabled={reorder.isPending} onClick={() => { discard(); setOpen(false); }}>
             {t("Cancel")}
           </Button>
-          <Button type="button" disabled={!changed || reorder.isPending} onClick={save}>
+          <Button type="button" disabled={!changed || locked} onClick={save}>
             {reorder.isPending ? t("Saving…") : t("Save order")}
           </Button>
         </DialogFooter>
