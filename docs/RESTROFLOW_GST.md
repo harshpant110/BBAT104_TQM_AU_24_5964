@@ -72,7 +72,7 @@ bills.
 - Unregistered recipient details above ₹50,000 (Rule 46(p)) are not enforced;
   a cashier can add the buyer name and GSTIN on a tax invoice.
 - Invoice serial numbers are the existing per-branch daily bill numbers
-  (`YYYYMMDD-NNNN`, ≤ 16 characters, unique). Their date prefix is UTC (backlog B13).
+  (`YYYYMMDD-NNNN`, ≤ 16 characters, unique). Their date prefix is the restaurant's calendar day.
 - Credit notes for refunds are not issued as separate GST documents; GST
   reports reduce the period's values by refunds in the same period.
 

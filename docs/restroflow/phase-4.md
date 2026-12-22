@@ -81,6 +81,7 @@ This was checked on the phase 3 walkthrough database. `prisma migrate deploy` ap
 - **Part-paid open bills cannot be refunded.** Refunds work on PAID bills only, as in upstream. To correct a part payment, settle or cancel the bill first.
 - **Phone (offline) refunds above the limit are refused.** The phone has no approval screen, so the refund must be done again at a till.
 - **The bill detail dialog shows no discount line.** This is upstream behaviour: the total is correct but the discount is not itemised there. The receipt and reports itemise it.
+- **The refund limit counts every refund on the bill** (since 2026-12-22), not each refund on its own.
 - **The default refund limit is 0.** Every cashier refund needs a Manager or Owner until the Owner sets a limit in Settings.
 - **Few people have a PIN.** Staff without a PIN approve with their password. Setting PINs for managers makes approvals faster.
 - **Reservation deposits are unchanged.** They are handled by `reservations.manage`, not `payments.collect`.
