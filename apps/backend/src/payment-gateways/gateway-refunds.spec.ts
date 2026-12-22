@@ -94,7 +94,10 @@ function setup(
   const gateways: any = {
     context: jest.fn(() => ({ mode: 'LIVE', credentials: {} })),
   };
-  const orders: any = { refund: jest.fn(async () => ({ id: 'ref_local' })) };
+  const orders: any = {
+    refund: jest.fn(async () => ({ id: 'ref_local' })),
+    assertWithinRefundLimit: jest.fn(async () => undefined),
+  };
   const svc = new GatewayPaymentsService(prisma, gateways, orders);
   return { svc, prisma, orders, refunds };
 }
@@ -125,7 +128,7 @@ describe('refunding through the gateway', () => {
       expect.objectContaining({ amount: 50, method: 'OTHER' }),
       undefined,
       'gr1',
-      null,
+      { approvedById: null },
     );
     // The refund link is committed by OrdersService in the same transaction
     // as the local Refund; this update only records the provider result.
@@ -231,6 +234,29 @@ describe('refunding through the gateway', () => {
     const s = setup({}, 10000); // 100.00 already held of 123.45
     await expect(go(s, 50)).rejects.toThrow(/can still be refunded/);
     expect(fake.refund).not.toHaveBeenCalled();
+  });
+
+  it('re-checks the refund limit under the lock, before touching the provider', async () => {
+    const s = setup();
+    s.orders.assertWithinRefundLimit.mockRejectedValue(new Error('limit'));
+    await expect(
+      s.svc.refund(
+        'r1',
+        'b1',
+        'gp1',
+        'u2',
+        { amount: 5, reason: 'x' },
+        { approvedById: null, limit: 5 },
+      ),
+    ).rejects.toThrow('limit');
+    expect(s.orders.assertWithinRefundLimit).toHaveBeenCalledWith(
+      expect.anything(),
+      'o1',
+      5,
+      5,
+    );
+    expect(s.refunds).toHaveLength(0);
+    expect(s.orders.refund).not.toHaveBeenCalled();
   });
 
   it('cannot refund more than the order still allows, before touching the provider', async () => {

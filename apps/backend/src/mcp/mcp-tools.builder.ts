@@ -1288,9 +1288,10 @@ export class McpToolsBuilder {
             method: method as never,
             reason: args.string('reason'),
           };
-          const { approvedById } = await this.orders.authorizeRefund(
+          const authorization = await this.orders.authorizeRefund(
             actor,
             branchId,
+            args.string('orderId'),
             dto,
           );
           return json(
@@ -1301,7 +1302,7 @@ export class McpToolsBuilder {
               dto,
               undefined,
               undefined,
-              approvedById,
+              authorization,
             ),
           );
         },
