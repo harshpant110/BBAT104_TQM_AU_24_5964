@@ -3523,10 +3523,11 @@ export class OrdersService {
     userId: string,
     dto: RefundDto,
     /** A phone's event id: stored on the refund, so the same refund sent twice is refused by the unique index. */
-    clientRequestId?: string,
+    clientRequestId: string | undefined,
     /** Gateway reservation being finalized: excluded from the hold total and linked atomically below. */
-    excludeReservationId?: string,
-    { approvedById, limit }: RefundAuthorization = { approvedById: null },
+    excludeReservationId: string | undefined,
+    /** From authorizeRefund. Required, so no caller can skip the refund limit by leaving it out. */
+    { approvedById, limit }: RefundAuthorization,
   ) {
     // The REST route validates this with a schema, but other callers (the MCP tools) reach this method directly:
     // a zero or negative "refund" would be stored as a ledger entry and raise what can still be refunded.

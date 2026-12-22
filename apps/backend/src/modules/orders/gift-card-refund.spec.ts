@@ -54,11 +54,19 @@ function setup(
 }
 
 const refund = (svc: any, method: string, amount = 100) =>
-  svc.refund('b1', 'o1', 'u1', {
-    amount,
-    method: method as never,
-    reason: 'returned item',
-  });
+  svc.refund(
+    'b1',
+    'o1',
+    'u1',
+    {
+      amount,
+      method: method as never,
+      reason: 'returned item',
+    },
+    undefined,
+    undefined,
+    { approvedById: null },
+  );
 
 describe('gift card value on refund', () => {
   it('re-credits the full redeemed value when the whole refund goes back to the card', async () => {
