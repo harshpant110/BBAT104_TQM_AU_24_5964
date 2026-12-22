@@ -134,17 +134,18 @@ test("bootstrap script references only the five allowed themes and per-tab sessi
   }
 });
 
-test("bootstrap script draws Midnight Dark dark even without a stored mode", () => {
-  const drawnDark = (theme: string) => {
+test("bootstrap script keeps the two fixed-mode themes right without a stored mode", () => {
+  const drawnDark = (theme: string, deviceDark: boolean) => {
     let dark = false;
     const root = { dataset: {}, style: {}, classList: { toggle: (_: string, on: boolean) => (dark = on) } };
     new Function("document", "sessionStorage", "matchMedia", TAB_THEME_BOOTSTRAP_SCRIPT)(
       { documentElement: root },
       { getItem: (key: string) => (key === TAB_THEME_STORAGE_KEY ? theme : null) },
-      () => ({ matches: false }),
+      () => ({ matches: deviceDark }),
     );
     return dark;
   };
-  assert.equal(drawnDark("midnight-dark"), true);
-  assert.equal(drawnDark("ocean-blue"), false);
+  assert.equal(drawnDark("midnight-dark", false), true);
+  assert.equal(drawnDark("default-light", true), false);
+  assert.equal(drawnDark("ocean-blue", true), true);
 });
