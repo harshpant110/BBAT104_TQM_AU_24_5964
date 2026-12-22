@@ -7,17 +7,17 @@ name: CI
 # Independent checks run as parallel jobs (the e2e suite is the long pole, so the rest finish while it runs).
 # The workflow always triggers, so the single `CI gate` job below is a safe required status check: a
 # documentation-only pull request skips the heavy jobs and the gate still passes, while a failed or cancelled
-# job fails it. Pushes to master and manual runs always run everything.
+# job fails it. Pushes to the listed branches and manual runs always run everything.
 on:
   push:
-    branches: [master]
+    branches: [main, feature/restroflow-development]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# New commits to a pull request supersede its older runs. A push to master is never cancelled by the next one,
+# New commits to a pull request supersede its older runs. A push to a branch is never cancelled by the next one,
 # so every commit that lands keeps a complete result.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -96,8 +96,8 @@ jobs:
         run: |
           pnpm --filter backend build
           node apps/backend/scripts/check-runtime-deps.cjs
-      # Next.js keeps its incremental compiler and image cache here. Every run restores it; only master saves it,
-      # so pull requests read master's cache without each push writing another 100+ MB copy that would crowd out
+      # Next.js keeps its incremental compiler and image cache here. Every run restores it; only a branch push saves it,
+      # so pull requests read the branch's cache without each push writing another 100+ MB copy that would crowd out
       # the Docker build caches in the repository's shared cache quota. The key changes with the lockfile and the
       # web sources; a miss falls back to the newest cache for the same lockfile, which Next.js revalidates itself.
       - name: Restore Next.js build cache
@@ -135,8 +135,8 @@ jobs:
             ${{ runner.temp }}/csp-server.log
             ${{ runner.temp }}/csp-shots
           if-no-files-found: ignore
-      - name: Save Next.js build cache (master only)
-        if: github.ref == 'refs/heads/master' && steps.next-cache.outputs.cache-hit != 'true'
+      - name: Save Next.js build cache (branch pushes only)
+        if: github.event_name == 'push' && steps.next-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: apps/web/.next/cache
