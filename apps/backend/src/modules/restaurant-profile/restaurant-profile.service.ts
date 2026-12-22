@@ -332,10 +332,32 @@ export class RestaurantProfileService {
             isSeasonal: true,
             seasonStart: true,
             seasonEnd: true,
+            modifierGroups: {
+              orderBy: { sortOrder: 'asc' },
+              select: {
+                modifierGroup: {
+                  select: {
+                    name: true,
+                    isRequired: true,
+                    modifiers: {
+                      where: { isActive: true },
+                      orderBy: { sortOrder: 'asc' },
+                      select: { name: true, priceAdjustment: true },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
     });
+    const inclusive = (price: Prisma.Decimal, rate: Prisma.Decimal) =>
+      toEffectiveInclusiveUnitPrice(
+        Number(price),
+        Number(rate),
+        branch.taxMode,
+      ).toFixed(2);
     return {
       currency: r.currency,
       categories: categories
@@ -359,12 +381,18 @@ export class RestaurantProfileService {
               thumbnailUrl: thumbnailUrlFor(i.imageUrl),
               availableFrom: i.availableFrom ?? null,
               availableTo: i.availableTo ?? null,
-              price: toEffectiveInclusiveUnitPrice(
-                Number(i.price),
-                Number(i.taxRatePercent),
-                branch.taxMode,
-              ).toFixed(2),
+              price: inclusive(i.price, i.taxRatePercent),
               isVeg: i.isVeg,
+              options: i.modifierGroups
+                .map(({ modifierGroup: g }) => ({
+                  name: g.name,
+                  required: g.isRequired,
+                  choices: g.modifiers.map((m) => ({
+                    name: m.name,
+                    price: inclusive(m.priceAdjustment, i.taxRatePercent),
+                  })),
+                }))
+                .filter((g) => g.choices.length > 0),
             })),
         }))
         .filter((c) => c.items.length > 0),

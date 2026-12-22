@@ -41,6 +41,7 @@ export const razorpayAdapter: PaymentGatewayAdapter = {
   docsUrl:
     'https://razorpay.com/docs/api/payments/payment-links/create-standard',
   integration: 'Razorpay-hosted Payment Link (UPI, cards, netbanking, wallets)',
+  methods: ['UPI', 'CARD'],
   limitations: [
     'Refunds go back to the original payment method through the Razorpay API (Live payments only). Razorpay has no idempotency key, so a refund request is never retried automatically.',
     'Partial payments are disabled on the links this app creates.',
@@ -108,12 +109,34 @@ export const razorpayAdapter: PaymentGatewayAdapter = {
           reminder_enable: false,
           notify: { sms: false, email: false },
           notes: { gatewayPaymentId: i.reference },
+          // docs: payment-links/customise-payment-methods
+          ...(i.method
+            ? {
+                options: {
+                  checkout: {
+                    method: {
+                      upi: i.method === 'UPI',
+                      card: i.method === 'CARD',
+                      netbanking: false,
+                      wallet: false,
+                    },
+                  },
+                },
+              }
+            : {}),
         }),
       },
     );
     if (!r.id || !r.short_url)
       throw new GatewayError('Razorpay returned no payment link');
     return { providerRef: r.id, checkoutUrl: r.short_url };
+  },
+
+  async cancelPayment(ctx, providerRef): Promise<void> {
+    await gatewayFetch(
+      `${API}/v1/payment_links/${encodeURIComponent(providerRef)}/cancel`,
+      { method: 'POST', headers: { Authorization: auth(ctx) } },
+    );
   },
 
   async fetchStatus(ctx, providerRef): Promise<RemoteStatus> {

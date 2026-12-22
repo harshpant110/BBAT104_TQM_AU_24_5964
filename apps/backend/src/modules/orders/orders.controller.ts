@@ -428,7 +428,11 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.ordersService.createOrder(branchId, user.id, body as never);
+    return this.ordersService.createStaffOrder(
+      branchId,
+      user.id,
+      body as never,
+    );
   }
 
   @Auth('orders.edit')

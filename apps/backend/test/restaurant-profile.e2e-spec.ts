@@ -54,7 +54,7 @@ interface MenuBody {
   categories: {
     id: string;
     name: string;
-    items: { id: string; name: string; price: string }[];
+    items: { id: string; name: string; price: string; options: unknown }[];
   }[];
 }
 
@@ -529,6 +529,21 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
         costPrice: 40,
       },
     });
+    const size = await prisma.modifierGroup.create({
+      data: {
+        branchId: branch.id,
+        name: `Size ${tag}`,
+        isRequired: true,
+        modifiers: {
+          create: [
+            { name: 'Regular', sortOrder: 0 },
+            { name: 'Family', priceAdjustment: 60, sortOrder: 1 },
+            { name: 'Retired', isActive: false, sortOrder: 2 },
+          ],
+        },
+        menuItems: { create: { menuItemId: shown.id } },
+      },
+    });
     const paused = await prisma.menuItem.create({
       data: {
         branchId: branch.id,
@@ -558,9 +573,24 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
       expect(c.items.map((i) => i.id)).toEqual([shown.id]);
       const expected = branch.taxMode === 'EXCLUSIVE' ? '105.00' : '100.00';
       expect(c.items[0].price).toBe(expected);
+      // What the guest can choose, with the extra charge; retired options are not offered.
+      expect(c.items[0].options).toEqual([
+        {
+          name: `Size ${tag}`,
+          required: true,
+          choices: [
+            { name: 'Regular', price: '0.00' },
+            {
+              name: 'Family',
+              price: branch.taxMode === 'EXCLUSIVE' ? '63.00' : '60.00',
+            },
+          ],
+        },
+      ]);
       expect(JSON.stringify(body)).not.toContain('costPrice');
       expect(paused.id).toBeTruthy();
     } finally {
+      await prisma.modifierGroup.delete({ where: { id: size.id } });
       await prisma.menuItem.deleteMany({
         where: { categoryId: { in: [cat.id, hidden.id] } },
       });

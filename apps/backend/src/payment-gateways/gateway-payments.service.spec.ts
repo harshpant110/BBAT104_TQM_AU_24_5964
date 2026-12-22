@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-call -- hand-built prisma/adapter fakes */
+import { publicBaseUrl } from '../common/public-url';
 import {
   GatewayPaymentsService,
   WebhookRejected,
@@ -371,11 +372,12 @@ describe('interrupted settlement', () => {
 
 describe('redirect target', () => {
   it('only honours origins from the server allow-list', () => {
-    const { svc } = setup();
     process.env.CORS_ORIGIN = 'https://pos.example.com';
     delete process.env.PUBLIC_BASE_URL;
-    expect(svc.baseUrl('https://evil.example')).toBe('https://pos.example.com');
-    expect(svc.baseUrl('https://pos.example.com/')).toBe(
+    expect(publicBaseUrl('https://evil.example')).toBe(
+      'https://pos.example.com',
+    );
+    expect(publicBaseUrl('https://pos.example.com/')).toBe(
       'https://pos.example.com',
     );
   });

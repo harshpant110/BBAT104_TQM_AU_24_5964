@@ -12,11 +12,23 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import {
+  onlinePaymentMethodSchema,
   publicOrderSchema,
   publicRequestSchema,
 } from '@nodedr-restaurant/types';
+import { z } from 'zod';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import {
+  CUSTOMER_COOKIE,
+  CustomerAccountsService,
+} from '../customer-accounts/customer-accounts.service';
 import { PublicMenuService } from './public-menu.service';
+
+const payOnlineSchema = z.object({
+  // Only honoured if it is one of the server's own CORS origins.
+  origin: z.string().max(200).optional().catch(undefined),
+  method: onlinePaymentMethodSchema.optional(),
+});
 
 // Deliberately unauthenticated — this is the customer-facing table-QR menu
 // and ordering flow. No @Auth() here on purpose: a guest scanning a table's
@@ -25,7 +37,10 @@ import { PublicMenuService } from './public-menu.service';
 @ApiTags('public')
 @Controller('v1/public')
 export class PublicMenuController {
-  constructor(private readonly publicMenuService: PublicMenuService) {}
+  constructor(
+    private readonly publicMenuService: PublicMenuService,
+    private readonly customers: CustomerAccountsService,
+  ) {}
 
   @Get('menu/:qrToken')
   getMenu(@Param('qrToken') qrToken: string) {
@@ -38,7 +53,7 @@ export class PublicMenuController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post('menu/:qrToken/order')
   @UsePipes(new ZodValidationPipe(publicOrderSchema))
-  createOrder(
+  async createOrder(
     @Req() req: Request,
     @Param('qrToken') qrToken: string,
     @Body() body: unknown,
@@ -57,6 +72,9 @@ export class PublicMenuController {
       idempotencyKey,
       sessionToken,
       accessToken,
+      customer: await this.customers.fromToken(
+        (req.cookies as Record<string, unknown> | undefined)?.[CUSTOMER_COOKIE],
+      ),
       source: {
         ip: req.ip,
         userAgent: req.headers['user-agent'],
@@ -72,16 +90,18 @@ export class PublicMenuController {
     @Req() req: Request,
     @Param('qrToken') qrToken: string,
     @Param('orderId') orderId: string,
-    @Body() body: { origin?: string },
+    @Body(new ZodValidationPipe(payOnlineSchema))
+    body: z.infer<typeof payOnlineSchema>,
     @Headers('x-table-session') sessionToken?: string,
     @Headers('x-table-device') deviceId?: string,
   ) {
     return this.publicMenuService.payOnline(
       qrToken,
       orderId,
-      typeof body?.origin === 'string' ? body.origin.slice(0, 200) : undefined,
+      body.origin,
       sessionToken,
       { ip: req.ip, userAgent: req.headers['user-agent'], deviceId },
+      body.method,
     );
   }
 

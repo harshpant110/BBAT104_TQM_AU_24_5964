@@ -167,6 +167,7 @@ model Restaurant {
   paymentGatewayConnections PaymentGatewayConnection[]
   paymentGatewayCatalog     PaymentGatewayCatalogEntry[]
   gatewayPayments           GatewayPayment[]
+  customerAccounts          CustomerAccount[]
   gatewayRefunds            GatewayRefund[]
 
   @@map("restaurants")
@@ -1751,6 +1752,7 @@ model Customer {
   walletBalance   Decimal @default(0) @db.Decimal(12, 2) // store credit
 
   createdAt        DateTime          @default(now())
+  account          CustomerAccount?
   orders           Order[]
   giftCards        GiftCard[]
   addresses        CustomerAddress[]
@@ -1761,6 +1763,51 @@ model Customer {
   @@index([branchId, phone])
   @@index([branchId, phoneKey])
   @@map("customers")
+}
+
+// A guest's sign-in on the restaurant's website. It is a login for one Customer profile, never a staff
+// user: it has no role, no permission and its own session cookie. At least one of email / phoneKey is
+// set (CHECK in the migration).
+model CustomerAccount {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customerId   String     @unique
+  customer     Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  email        String? // lower case
+  phone        String?
+  phoneKey     String? // same key as Customer.phoneKey
+  passwordHash String
+  isActive     Boolean @default(true)
+
+  termsAcceptedAt DateTime
+  lastLoginAt     DateTime?
+  // SHA-256 of the emailed one-time reset token; the token itself is never stored.
+  resetTokenHash  String?   @unique
+  resetExpiresAt  DateTime?
+
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  orders    Order[]
+  sessions  CustomerSession[]
+
+  @@unique([restaurantId, email])
+  @@unique([restaurantId, phoneKey])
+  @@map("customer_accounts")
+}
+
+// One signed-in browser of a customer account. The cookie holds a random token; only its SHA-256 is kept,
+// so a copy of the database cannot be used to sign in, and signing out really ends the session.
+model CustomerSession {
+  tokenHash String          @id
+  accountId String
+  account   CustomerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now())
+  expiresAt DateTime
+
+  @@index([accountId])
+  @@map("customer_sessions")
 }
 
 // Saved delivery addresses (a customer can have several). An order copies the
@@ -1949,6 +1996,11 @@ model Order {
   customerId String?
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
+  // The website account that placed (or joined) this order. Only this link lets a guest see the order in
+  // their account; customerId is also set by a phone match at the till, so it is never used for that.
+  customerAccountId String?
+  customerAccount   CustomerAccount? @relation(fields: [customerAccountId], references: [id], onDelete: SetNull)
+
   createdById      String
   createdBy        User              @relation("OrderCreatedBy", fields: [createdById], references: [id])
   // RestroFlow phase 9: the waiter now responsible for this order after a Manager reassigned it.
@@ -2079,6 +2131,7 @@ model Order {
   @@unique([branchId, orderNumber])
   @@unique([branchId, clientRequestId])
   @@unique([branchId, externalSource, externalOrderId])
+  @@index([customerAccountId, createdAt])
   @@index([branchId, status])
   @@index([branchId, voidedAt])
   @@index([branchId, billRequestedAt])
@@ -2185,6 +2238,11 @@ model OrderItemModifier {
 // ---------------------------------------------------------------------------
 // Kitchen Order Tickets
 // ---------------------------------------------------------------------------
+
+enum OnlinePaymentMethod {
+  UPI
+  CARD
+}
 
 enum PayIntent {
   CASH // the guest will pay at the register
@@ -3543,6 +3601,8 @@ model GatewayPayment {
   orderId           String
   provider          String
   mode              GatewayMode
+  // What this link was limited to; null = every method the provider offers (links made at the till).
+  method            OnlinePaymentMethod?
   // Amount snapshot taken from the server-side bill when the link was made.
   amountMinor       Int
   currency          String

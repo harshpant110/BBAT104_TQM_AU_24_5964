@@ -6,6 +6,8 @@
 // payment. It never decides the outcome. The outcome always comes from
 // `fetchStatus`, a server-to-server call made with the merchant's secret.
 
+import type { OnlinePaymentMethod } from '@nodedr-restaurant/types';
+
 export type GatewayModeKey = 'TEST' | 'LIVE';
 
 export interface GatewayField {
@@ -34,6 +36,8 @@ export interface CreatePaymentInput {
   /** Server-to-server notification URL, for providers that take one per request. */
   notifyUrl: string;
   customer?: { name?: string; phone?: string; email?: string };
+  /** Offer only this way to pay on the hosted page (only ever one of the adapter's `methods`). */
+  method?: OnlinePaymentMethod;
 }
 
 export interface CreatePaymentResult {
@@ -107,6 +111,13 @@ export interface PaymentGatewayAdapter {
   readonly currencies?: string[];
   /** Cashfree-style providers insist on a payer phone. */
   readonly requiresCustomerPhone?: boolean;
+  /** The ways to pay the hosted page can be limited to. Absent = it always offers everything it has. */
+  readonly methods?: readonly OnlinePaymentMethod[];
+  /**
+   * Stops an open hosted page from taking money. It does not decide anything: the caller reads the status again
+   * afterwards, whether this worked or not.
+   */
+  cancelPayment?(ctx: GatewayContext, providerRef: string): Promise<void>;
   /** Honest list of what is not implemented. */
   readonly limitations: string[];
   /**

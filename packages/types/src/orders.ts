@@ -143,6 +143,8 @@ export const createOrderSchema = z.object({
   delivery: deliveryInfoSchema.optional(),
   // Scheduled order: ISO time in the future; the kitchen starts then.
   scheduledFor: z.string().datetime().optional(),
+  // Chosen once per cart by the till: sending the same cart again answers with the order it already made.
+  requestId: z.string().uuid().optional(),
   items: z.array(cartItemSchema).min(1),
 });
 export type CreateOrderDto = z.infer<typeof createOrderSchema>;

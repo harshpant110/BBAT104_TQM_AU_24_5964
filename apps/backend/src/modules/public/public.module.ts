@@ -3,9 +3,12 @@ import { Module } from '@nestjs/common';
 import { NotificationsModule } from '../../notifications/notifications.module';
 import { PaymentGatewaysModule } from '../../payment-gateways/payment-gateways.module';
 import { BillShareModule } from '../bill-share/bill-share.module';
+import { CustomerAccountsModule } from '../customer-accounts/customer-accounts.module';
 import { OrdersModule } from '../orders/orders.module';
 import { RatingsModule } from '../ratings/ratings.module';
 import { TablesModule } from '../tables/tables.module';
+import { CustomerOrdersController } from './customer-orders.controller';
+import { CustomerOrdersService } from './customer-orders.service';
 import { PublicTrackController } from './public-track.controller';
 import { PublicBookingController } from './public-booking.controller';
 import { PublicBookingService } from './public-booking.service';
@@ -32,6 +35,7 @@ import { ReservationsModule } from '../reservations/reservations.module';
     RatingsModule,
     BillShareModule,
     ReservationsModule,
+    CustomerAccountsModule,
   ],
   controllers: [
     PublicMenuController,
@@ -41,6 +45,7 @@ import { ReservationsModule } from '../reservations/reservations.module';
     PublicReservationsController,
     PublicTakeawayController,
     PublicBookingController,
+    CustomerOrdersController,
   ],
   providers: [
     PublicMenuService,
@@ -50,6 +55,7 @@ import { ReservationsModule } from '../reservations/reservations.module';
     PublicReservationsService,
     PublicTakeawayService,
     PublicBookingService,
+    CustomerOrdersService,
   ],
 })
 export class PublicModule {}

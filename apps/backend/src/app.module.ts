@@ -34,6 +34,7 @@ import { WaitlistModule } from './modules/waitlist/waitlist.module';
 import { PublicModule } from './modules/public/public.module';
 import { NfcModule } from './modules/nfc/nfc.module';
 import { DownloadsModule } from './modules/downloads/downloads.module';
+import { CustomerAccountsModule } from './modules/customer-accounts/customer-accounts.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { GiftCardsModule } from './modules/gift-cards/gift-cards.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
@@ -95,6 +96,7 @@ import { AllergensModule } from './modules/allergens/allergens.module';
     NfcModule,
     DownloadsModule,
     CustomersModule,
+    CustomerAccountsModule,
     GiftCardsModule,
     InventoryModule,
     SettingsModule,

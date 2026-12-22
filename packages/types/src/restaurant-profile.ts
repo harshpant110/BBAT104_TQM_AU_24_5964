@@ -256,6 +256,8 @@ export interface PublicMenuItem {
   /** Daily availability window ("HH:MM"), when the item is only served part of the day. */
   availableFrom: string | null;
   availableTo: string | null;
+  /** What can be chosen when ordering it; `price` is the extra charge, tax included. */
+  options: { name: string; required: boolean; choices: { name: string; price: string }[] }[];
 }
 
 export interface PublicMenuCategory {

@@ -6,12 +6,16 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import type { CartItemDto } from '@nodedr-restaurant/types';
+import type {
+  CartItemDto,
+  OnlinePaymentMethod,
+} from '@nodedr-restaurant/types';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { GatewayPaymentsService } from '../../payment-gateways/gateway-payments.service';
 import { PaymentGatewaysService } from '../../payment-gateways/payment-gateways.service';
+import type { CustomerPrincipal } from '../customer-accounts/customer-accounts.service';
 import { CATEGORY_ORDER } from '../menu/category-order';
 import { OrdersService } from '../orders/orders.service';
 import { RatingsService } from '../ratings/ratings.service';
@@ -21,6 +25,13 @@ import {
   SessionError,
   TableSessionsService,
 } from '../tables/table-sessions.service';
+
+/** An order as the phones at the table may see it: never the linked customer profile or its account. */
+function guestView<T extends object>(
+  order: T,
+): Omit<T, 'customer' | 'customerAccountId'> {
+  return { ...order, customer: undefined, customerAccountId: undefined };
+}
 
 @Injectable()
 export class PublicMenuService {
@@ -53,6 +64,9 @@ export class PublicMenuService {
     const categories = await this.menuCategoriesForBranch(branch.id);
     // Cash at the register is always possible; paying on the phone only when a gateway is switched on.
     const online = !!(await this.gateways.active(branch.restaurantId));
+    const gateway = await this.gatewayPayments.activeSummary(
+      branch.restaurantId,
+    );
     return {
       branchName: branch.name,
       currency: branch.restaurant.currency,
@@ -64,7 +78,7 @@ export class PublicMenuService {
       timezone: branch.restaurant.timezone,
       tableName: table.name ?? `Table ${table.number}`,
       categories,
-      payments: { cash: true, online },
+      payments: { cash: true, online, methods: gateway?.methods ?? [] },
       // The table QR only says WHICH table. Ordering needs the live table code that staff open (see TableSessionsService).
       session: { required: branch.restaurant.requireTableSession },
     };
@@ -216,6 +230,8 @@ export class PublicMenuService {
       sessionToken?: string;
       accessToken?: string;
       source?: { ip?: string; userAgent?: string; deviceId?: string };
+      /** Signed in on the website: the order also shows in their account, and is paid by UPI or card. */
+      customer?: CustomerPrincipal | null;
     } = {},
   ) {
     const table = await this.resolveTable(qrToken);
@@ -223,6 +239,19 @@ export class PublicMenuService {
     await this.assertCustomerOrderingOpen(branchId);
     // Dine-in ordering needs a live session grant or a verified tag tap; a photographed or shared static QR is not enough.
     const via = await this.authoriseTable(table, opts);
+
+    if (
+      opts.customer &&
+      opts.payment !== 'ONLINE' &&
+      (
+        await this.gatewayPayments.activeSummary(
+          table.floor.branch.restaurantId,
+        )
+      )?.methods.length
+    )
+      throw new BadRequestException(
+        'Orders from your account are paid by UPI or card.',
+      );
 
     // Claim before creating: two concurrent submissions of the same basket
     // must produce one order (and one kitchen ticket), not two.
@@ -236,7 +265,9 @@ export class PublicMenuService {
         },
       });
       return {
-        ...(await this.ordersService.getOrder(branchId, seen!.orderId)),
+        ...guestView(
+          await this.ordersService.getOrder(branchId, seen!.orderId),
+        ),
         duplicate: true,
         ratingToken: this.ratings.issue(seen!.orderId),
       };
@@ -260,6 +291,7 @@ export class PublicMenuService {
         guestName,
         opts.payment,
         via !== 'NONE',
+        opts.customer ?? null,
       );
       if (claimId) await this.confirmKey(claimId, result.id);
     } catch (e) {
@@ -279,7 +311,7 @@ export class PublicMenuService {
     }
     // The way to rate THIS order later, made by the server and handed only to the phone that placed it.
     return {
-      ...result,
+      ...guestView(result),
       ratingToken: this.ratings.issue(result.id),
       ...(sessionGrant ? { sessionGrant } : {}),
     };
@@ -292,7 +324,10 @@ export class PublicMenuService {
     guestName: string,
     payment?: 'CASH' | 'ONLINE',
     sessionHolder = false,
+    customer: CustomerPrincipal | null = null,
   ) {
+    const customerId =
+      customer?.customer.branchId === branchId ? customer.customerId : null;
     // A guest who already ordered once this visit and scans again to add more should land on the same
     // tab, not open a second order for the table; mirrors how staff add a round from the POS.
     const openOrder = await this.prisma.order.findFirst({
@@ -330,6 +365,15 @@ export class PublicMenuService {
       sameGuest &&
       paymentCompatible
     ) {
+      // The first signed-in phone at the table keeps the order in its account; later ones do not take it over.
+      if (customer && sessionHolder && !openOrder.customerAccountId)
+        await this.prisma.order.updateMany({
+          where: { id: openOrder.id, customerAccountId: null },
+          data: {
+            customerAccountId: customer.id,
+            customerId: openOrder.customerId ?? customerId,
+          },
+        });
       if (payment) {
         await this.prisma.order.update({
           where: { id: openOrder.id },
@@ -363,13 +407,20 @@ export class PublicMenuService {
     return this.ordersService.createOrder(
       branchId,
       createdById,
-      { type: 'QR_ORDER', tableId: table.id, guestName, items },
+      {
+        type: 'QR_ORDER',
+        tableId: table.id,
+        guestName,
+        items,
+        ...(customerId ? { customerId } : {}),
+      },
       // ONLINE: the kitchen waits for the confirmed payment. CASH: the kitchen starts now and the money is taken
       // at the register by staff; the order stays unpaid until they record it.
       {
         channel: 'ONLINE',
         payIntent: payment,
         heldForPayment: payment === 'ONLINE',
+        customerAccountId: customer?.id,
         ...(table.floor.branch.confirmQrOrders
           ? { requireAcceptance: 'ALWAYS' as const }
           : {}),
@@ -501,6 +552,7 @@ export class PublicMenuService {
     origin?: string,
     sessionToken?: string,
     source?: { ip?: string; userAgent?: string; deviceId?: string },
+    method?: OnlinePaymentMethod,
   ) {
     const { table, order } = await this.tableOrder(
       qrToken,
@@ -517,7 +569,7 @@ export class PublicMenuService {
       order.branchId,
       order.id,
       order.createdById,
-      { origin },
+      { origin, method, customerPhone: order.guestPhone ?? undefined },
     );
     return pay;
   }
