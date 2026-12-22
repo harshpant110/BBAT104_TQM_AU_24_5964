@@ -146,7 +146,9 @@ jobs:
     name: Backend e2e (real Postgres)
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    # Pinned: this image has PostgreSQL 16 client tools, like our server and Dockerfile. A newer pg_dump
+    # writes settings that a PostgreSQL 16 server refuses on restore.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
