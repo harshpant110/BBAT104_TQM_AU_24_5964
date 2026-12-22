@@ -174,12 +174,17 @@ export function buildReceiptPdf({
         timeStyle: 'short',
       });
 
-    const pageWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const pageWidth =
+      doc.page.width - doc.page.margins.left - doc.page.margins.right;
     const left = doc.page.margins.left;
     const right = left + pageWidth;
     const taxLabel = resolveTaxLabel(branch.taxRegime, branch.taxLabel);
     const taxIdLabel = resolveTaxIdLabel(branch.taxRegime);
-    const gstView = receiptGstView(order.gst, order.items, order.discountAmount);
+    const gstView = receiptGstView(
+      order.gst,
+      order.items,
+      order.discountAmount,
+    );
     const isExclusive = branch.taxMode === 'EXCLUSIVE';
     const isGstRegistered = order.gst?.registrationStatus === 'REGISTERED';
     const taxIdValue =
@@ -216,7 +221,11 @@ export function buildReceiptPdf({
     };
 
     // Header
-    doc.font(fontBold).fontSize(18).fillColor('#18181b').text(restaurantName, left, doc.y);
+    doc
+      .font(fontBold)
+      .fontSize(18)
+      .fillColor('#18181b')
+      .text(restaurantName, left, doc.y);
     doc.font(fontRegular).fontSize(9.5).fillColor('#52525b');
     if (branch.name) doc.text(branch.name);
     if (branch.address) doc.text(branch.address);
@@ -232,12 +241,12 @@ export function buildReceiptPdf({
       doc.text('GST Status: Unregistered');
     }
 
-    const heading =
-      order.voidedAt
-        ? 'VOIDED BILL'
-        : order.status === 'CANCELLED'
-          ? 'CANCELLED ORDER'
-          : gstView?.title ?? (order.status === 'PAID' ? 'TAX RECEIPT / BILL' : 'BILL SUMMARY');
+    const heading = order.voidedAt
+      ? 'VOIDED BILL'
+      : order.status === 'CANCELLED'
+        ? 'CANCELLED ORDER'
+        : (gstView?.title ??
+          (order.status === 'PAID' ? 'TAX RECEIPT / BILL' : 'BILL SUMMARY'));
     doc.moveUp(2.5);
     doc
       .font(fontBold)
@@ -266,7 +275,11 @@ export function buildReceiptPdf({
     // Order metadata grid
     const metaTop = doc.y;
     const colMid = left + pageWidth / 2;
-    doc.font(fontBold).fontSize(8.5).fillColor('#71717a').text('BILL / ORDER DETAILS', left, metaTop);
+    doc
+      .font(fontBold)
+      .fontSize(8.5)
+      .fillColor('#71717a')
+      .text('BILL / ORDER DETAILS', left, metaTop);
     doc.font(fontRegular).fontSize(9.5).fillColor('#18181b');
     doc.text(`Order / Bill #: ${order.orderNumber}`, left, doc.y + 3);
     doc.text(`Order Type: ${orderTypeLabel(order.type)}`);
@@ -275,10 +288,15 @@ export function buildReceiptPdf({
     if (order.cashierName) doc.text(`Staff / Cashier: ${order.cashierName}`);
     const leftEnd = doc.y;
 
-    doc.font(fontBold).fontSize(8.5).fillColor('#71717a').text('CUSTOMER DETAILS', colMid, metaTop);
+    doc
+      .font(fontBold)
+      .fontSize(8.5)
+      .fillColor('#71717a')
+      .text('CUSTOMER DETAILS', colMid, metaTop);
     doc.font(fontRegular).fontSize(9.5).fillColor('#18181b');
     doc.text(order.customer?.name ?? 'Walk-in guest', colMid, metaTop + 14);
-    if (order.customer?.phone) doc.text(`Phone: ${order.customer.phone}`, colMid);
+    if (order.customer?.phone)
+      doc.text(`Phone: ${order.customer.phone}`, colMid);
     if (order.deliveryAddress) {
       doc.text(
         `Address: ${order.deliveryAddress}${order.deliveryPincode ? ` - ${order.deliveryPincode}` : ''}`,
@@ -307,7 +325,10 @@ export function buildReceiptPdf({
       doc.text('ITEM', colItem + 6, y + 7, { width: colItemW - 8 });
       doc.text('QTY', colQty, y + 7, { width: 42, align: 'right' });
       doc.text('UNIT PRICE', colUnit, y + 7, { width: 80, align: 'right' });
-      doc.text('TOTAL', colTotal, y + 7, { width: colTotalW - 6, align: 'right' });
+      doc.text('TOTAL', colTotal, y + 7, {
+        width: colTotalW - 6,
+        align: 'right',
+      });
       doc.y = y + 26;
     };
 
@@ -318,7 +339,9 @@ export function buildReceiptPdf({
         ? preTaxAmountOf(item.lineTotal, Number(item.taxRateSnapshot))
         : item.lineTotal;
     const preTaxSubtotal = isExclusive
-      ? round2(order.items.reduce((sum, item) => sum + itemPreTaxTotal(item), 0))
+      ? round2(
+          order.items.reduce((sum, item) => sum + itemPreTaxTotal(item), 0),
+        )
       : order.subtotal;
 
     for (const item of order.items) {
@@ -334,7 +357,9 @@ export function buildReceiptPdf({
       const titleEndY = doc.y;
       const subLines: string[] = [
         ...item.modifiers.map((m) => `+ ${m.nameSnapshot}`),
-        ...(item.comboComponents ?? []).map((c) => `${c.quantity}x ${c.nameSnapshot}`),
+        ...(item.comboComponents ?? []).map(
+          (c) => `${c.quantity}x ${c.nameSnapshot}`,
+        ),
       ];
       if (item.weightGrams != null) {
         subLines.push(
@@ -356,9 +381,18 @@ export function buildReceiptPdf({
       }
       const nextY = Math.max(doc.y, rowY + 14) + 6;
       doc.font(fontRegular).fontSize(9.5).fillColor('#18181b');
-      doc.text(String(item.quantity), colQty, rowY, { width: 42, align: 'right' });
-      doc.text(money(displayUnitPrice), colUnit, rowY, { width: 80, align: 'right' });
-      doc.text(money(displayLineTotal), colTotal, rowY, { width: colTotalW - 6, align: 'right' });
+      doc.text(String(item.quantity), colQty, rowY, {
+        width: 42,
+        align: 'right',
+      });
+      doc.text(money(displayUnitPrice), colUnit, rowY, {
+        width: 80,
+        align: 'right',
+      });
+      doc.text(money(displayLineTotal), colTotal, rowY, {
+        width: colTotalW - 6,
+        align: 'right',
+      });
       hr(nextY - 3);
       doc.y = nextY;
     }
@@ -469,7 +503,9 @@ export function buildReceiptPdf({
       const y = doc.y;
       doc.font(fontRegular).fontSize(9.5).fillColor('#52525b');
       doc.text(label, sumLabelX, y, { width: 132, align: 'right' });
-      doc.fillColor('#18181b').text(value, sumValX, y, { width: 105, align: 'right' });
+      doc
+        .fillColor('#18181b')
+        .text(value, sumValX, y, { width: 105, align: 'right' });
       doc.y = y + 16;
     }
 
@@ -478,22 +514,38 @@ export function buildReceiptPdf({
     const grandY = doc.y;
     doc.font(fontBold).fontSize(12).fillColor('#18181b');
     doc.text('Final Total', sumLabelX, grandY, { width: 132, align: 'right' });
-    doc.text(money(order.totalAmount), sumValX, grandY, { width: 105, align: 'right' });
+    doc.text(money(order.totalAmount), sumValX, grandY, {
+      width: 105,
+      align: 'right',
+    });
     doc.y = grandY + 24;
 
     // Payments section (shows tendered vs applied vs change returned explicitly)
     if (order.payments.length > 0) {
       ensureSpace(40 + order.payments.length * 20);
-      doc.font(fontBold).fontSize(8.5).fillColor('#71717a').text('PAYMENT DETAILS', left, doc.y);
+      doc
+        .font(fontBold)
+        .fontSize(8.5)
+        .fillColor('#71717a')
+        .text('PAYMENT DETAILS', left, doc.y);
       doc.moveDown(0.4);
       const pHeaderY = doc.y;
       doc.save().rect(left, pHeaderY, pageWidth, 20).fill('#f4f4f5').restore();
       doc.font(fontBold).fontSize(8).fillColor('#3f3f46');
       doc.text('METHOD', left + 6, pHeaderY + 6, { width: 100 });
       doc.text('DATE / TIME', left + 110, pHeaderY + 6, { width: 140 });
-      doc.text('RECEIVED', right - 245, pHeaderY + 6, { width: 80, align: 'right' });
-      doc.text('APPLIED', right - 165, pHeaderY + 6, { width: 80, align: 'right' });
-      doc.text('CHANGE', right - 85, pHeaderY + 6, { width: 79, align: 'right' });
+      doc.text('RECEIVED', right - 245, pHeaderY + 6, {
+        width: 80,
+        align: 'right',
+      });
+      doc.text('APPLIED', right - 165, pHeaderY + 6, {
+        width: 80,
+        align: 'right',
+      });
+      doc.text('CHANGE', right - 85, pHeaderY + 6, {
+        width: 79,
+        align: 'right',
+      });
       doc.y = pHeaderY + 24;
 
       for (const p of order.payments) {
@@ -504,15 +556,28 @@ export function buildReceiptPdf({
             ? Number(p.tendered)
             : Number(p.amount);
         const change =
-          p.method === 'CASH' && p.changeGiven != null && Number(p.changeGiven) > 0
+          p.method === 'CASH' &&
+          p.changeGiven != null &&
+          Number(p.changeGiven) > 0
             ? Number(p.changeGiven)
             : 0;
         doc.font(fontRegular).fontSize(9).fillColor('#18181b');
         doc.text(p.method, left + 6, y, { width: 100 });
-        doc.text(p.createdAt ? dateFmt(p.createdAt) : '—', left + 110, y, { width: 140 });
-        doc.text(money(tendered), right - 245, y, { width: 80, align: 'right' });
-        doc.text(money(Number(p.amount)), right - 165, y, { width: 80, align: 'right' });
-        doc.text(change > 0 ? money(change) : '—', right - 85, y, { width: 79, align: 'right' });
+        doc.text(p.createdAt ? dateFmt(p.createdAt) : '—', left + 110, y, {
+          width: 140,
+        });
+        doc.text(money(tendered), right - 245, y, {
+          width: 80,
+          align: 'right',
+        });
+        doc.text(money(Number(p.amount)), right - 165, y, {
+          width: 80,
+          align: 'right',
+        });
+        doc.text(change > 0 ? money(change) : '—', right - 85, y, {
+          width: 79,
+          align: 'right',
+        });
         doc.y = y + 18;
       }
       hr(doc.y);
@@ -522,7 +587,11 @@ export function buildReceiptPdf({
     // Refunds section
     if (order.refunds && order.refunds.length > 0) {
       ensureSpace(36 + order.refunds.length * 16);
-      doc.font(fontBold).fontSize(8.5).fillColor('#71717a').text('REFUNDS', left, doc.y);
+      doc
+        .font(fontBold)
+        .fontSize(8.5)
+        .fillColor('#71717a')
+        .text('REFUNDS', left, doc.y);
       doc.moveDown(0.3);
       for (const r of order.refunds) {
         const y = doc.y;
@@ -543,7 +612,11 @@ export function buildReceiptPdf({
     }
 
     if (gstView?.note) {
-      doc.font(fontRegular).fontSize(8.5).fillColor('#52525b').text(gstView.note, left);
+      doc
+        .font(fontRegular)
+        .fontSize(8.5)
+        .fillColor('#52525b')
+        .text(gstView.note, left);
       doc.moveDown(0.5);
     }
 

@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { SessionUser } from '@nodedr-restaurant/types';
 import { BillHandoffService } from './bill-handoff.service';
 
@@ -70,11 +74,19 @@ describe('BillHandoffService (Waiter -> Cashier)', () => {
     expect(res.orderNumber).toBe('20261221-0010');
     expect(prisma.order.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'o1', branchId: 'b1', status: 'OPEN', billRequestedAt: null },
+        where: {
+          id: 'o1',
+          branchId: 'b1',
+          status: 'OPEN',
+          billRequestedAt: null,
+        },
       }),
     );
     expect(audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'order.bill_requested', entityId: 'o1' }),
+      expect.objectContaining({
+        action: 'order.bill_requested',
+        entityId: 'o1',
+      }),
     );
     expect(realtime.emitToBranch).toHaveBeenCalledWith('b1', 'order.updated', {
       id: 'o1',

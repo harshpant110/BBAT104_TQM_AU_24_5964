@@ -23,11 +23,7 @@ import {
   resolveProfile,
   type PrinterProfile,
 } from './escpos/encoder';
-import {
-  gstBreakup,
-  preTaxAmountOf,
-  splitTax,
-} from '../gst/gst.calc';
+import { gstBreakup, preTaxAmountOf, splitTax } from '../gst/gst.calc';
 import { round2 } from '../../common/money';
 import { receiptGstView, type ReceiptGst } from '../gst/gst.receipt';
 import type { GstTreatment } from '@nodedr-restaurant/types';
@@ -258,10 +254,7 @@ export function buildReceiptEscPosJob({
                 ),
               )
             : order.discountAmount;
-      w.row(
-        discountLabel(order.discountPercent),
-        `-${money(preTaxDiscount)}`,
-      );
+      w.row(discountLabel(order.discountPercent), `-${money(preTaxDiscount)}`);
     }
     const gstExcl = receiptGstView(
       order.gst,

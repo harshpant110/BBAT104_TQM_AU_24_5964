@@ -34,7 +34,10 @@ run('RestroFlow cross-role workflow & inventory deduction (e2e)', () => {
 
   const login = async (email: string) => {
     const a = request.agent(app.getHttpServer());
-    await a.post('/api/v1/auth/login').send({ email, password: PW }).expect(201);
+    await a
+      .post('/api/v1/auth/login')
+      .send({ email, password: PW })
+      .expect(201);
     return a;
   };
 
@@ -254,8 +257,12 @@ run('RestroFlow cross-role workflow & inventory deduction (e2e)', () => {
   });
 
   it('5. Waiter requests bill (idempotent) -> Cashier sees & settles with partial then final payment', async () => {
-    await as.waiter.post(`/api/v1/orders/${orderId}/bill-request${q}`).expect(201);
-    await as.waiter.post(`/api/v1/orders/${orderId}/bill-request${q}`).expect(201);
+    await as.waiter
+      .post(`/api/v1/orders/${orderId}/bill-request${q}`)
+      .expect(201);
+    await as.waiter
+      .post(`/api/v1/orders/${orderId}/bill-request${q}`)
+      .expect(201);
 
     const queue = await as.cashier
       .get(`/api/v1/orders/bill-requests${q}`)

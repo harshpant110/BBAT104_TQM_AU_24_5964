@@ -12,7 +12,9 @@ describe('dashboard reporting region and revenue accuracy', () => {
           }),
         },
         payment: {
-          findMany: jest.fn().mockResolvedValue([{ amount: 25, createdAt: sale }]),
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ amount: 25, createdAt: sale }]),
         },
         refund: {
           findMany: jest.fn().mockResolvedValue([]),

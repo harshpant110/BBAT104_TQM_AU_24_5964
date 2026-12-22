@@ -411,7 +411,9 @@ describe('RestroFlow six staff roles (Harsh 2026-12-19)', () => {
     expect(D.CHEF).toContain('allergens.manage');
     expect(D.KITCHEN_STAFF).not.toContain('allergens.manage');
     expect(D.RESTAURANT_MANAGER).toContain('allergens.review');
-    for (const r of ACTIVE_STAFF_ROLES.filter((x) => x !== 'RESTAURANT_MANAGER')) {
+    for (const r of ACTIVE_STAFF_ROLES.filter(
+      (x) => x !== 'RESTAURANT_MANAGER',
+    )) {
       expect(D[r]).not.toContain('allergens.review');
     }
   });
