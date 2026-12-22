@@ -29,6 +29,8 @@ export interface GatewayConnection {
   lastTestOk: boolean | null;
   lastError: string | null;
   webhookPaths: Record<GatewayMode, string>;
+  /** Demo server: test payments complete orders. */
+  testPaymentsSettle: boolean;
 }
 
 export interface GatewayProvider {
@@ -60,6 +62,8 @@ export interface GatewayPaymentRow {
   mode: GatewayMode;
   method?: OnlinePaymentMethod | null;
   status: "CREATED" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "NEEDS_REVIEW";
+  /** Recorded on the bill. A test payment is not, except on a demo server. */
+  settled: boolean;
   amountMinor: number;
   currency: string;
   checkoutUrl: string | null;

@@ -122,7 +122,7 @@ export class CustomerOrdersService {
     const attempt = await this.prisma.gatewayPayment.findFirst({
       where: { orderId: id },
       orderBy: { createdAt: 'desc' },
-      select: { status: true, mode: true, method: true },
+      select: { status: true, mode: true, method: true, appliedAt: true },
     });
     const gateway = await this.payments.activeSummary(c.restaurantId);
     const review = attempt?.status === 'NEEDS_REVIEW';
@@ -156,8 +156,11 @@ export class CustomerOrdersService {
         methods: o.payments.map((p) => p.method),
         refunded: o.refunds.reduce((sum, r) => sum + Number(r.amount), 0),
         lastAttempt: attempt?.status ?? null,
-        // A sandbox payment moved no money, so the order stays unpaid.
-        test: attempt?.mode === 'TEST',
+        // A sandbox payment moved no money, so the order stays unpaid unless this server is a demo that settles
+        // test payments. A paid order says "test" only when the test payment is what paid it.
+        test:
+          attempt?.mode === 'TEST' &&
+          (o.status !== 'PAID' || !!attempt.appliedAt),
         // A table order was placed with the table's live pass, so its own customer may pay it from here too.
         options:
           o.status === 'OPEN' &&

@@ -192,6 +192,62 @@ describe('confirming a payment', () => {
     expect(pay.note).toMatch(/no real money moved/i);
   });
 
+  describe('SETTLE_TEST_PAYMENTS (demo servers)', () => {
+    const restore = process.env.SETTLE_TEST_PAYMENTS;
+    beforeEach(() => (process.env.SETTLE_TEST_PAYMENTS = 'true'));
+    afterEach(() => {
+      if (restore === undefined) delete process.env.SETTLE_TEST_PAYMENTS;
+      else process.env.SETTLE_TEST_PAYMENTS = restore;
+    });
+
+    it('settles a confirmed TEST payment once and marks it as a test', async () => {
+      const { svc, orders, pay } = setup({ mode: 'TEST' });
+      fake.fetchStatus.mockResolvedValue(paid());
+      await expect(svc.refresh('gp1')).resolves.toMatchObject({
+        settled: true,
+      });
+      await svc.refresh('gp1');
+      expect(orders.checkout).toHaveBeenCalledTimes(1);
+      expect(orders.checkout.mock.calls[0][3].payments[0].reference).toBe(
+        'TEST fake:pay_9',
+      );
+      expect(pay.status).toBe('SUCCEEDED');
+      expect(pay.note).toMatch(/no real money moved/i);
+    });
+
+    it.each(['false', '', '1', 'TRUE'])(
+      'stays off for anything but "true" (%p)',
+      async (value) => {
+        process.env.SETTLE_TEST_PAYMENTS = value;
+        const { svc, orders } = setup({ mode: 'TEST' });
+        fake.fetchStatus.mockResolvedValue(paid());
+        await expect(svc.refresh('gp1')).resolves.toMatchObject({
+          status: 'SUCCEEDED',
+          settled: false,
+        });
+        expect(orders.checkout).not.toHaveBeenCalled();
+      },
+    );
+
+    it('needs the provider to confirm exactly what was asked, like a live payment', async () => {
+      const { svc, orders, pay } = setup({ mode: 'TEST' });
+      fake.fetchStatus.mockResolvedValue(paid({ paidMinor: 100 }));
+      await svc.refresh('gp1');
+      expect(orders.checkout).not.toHaveBeenCalled();
+      expect(pay.status).toBe('NEEDS_REVIEW');
+    });
+
+    it('changes nothing about a LIVE payment', async () => {
+      const { svc, orders, pay } = setup();
+      fake.fetchStatus.mockResolvedValue(paid());
+      await svc.refresh('gp1');
+      expect(orders.checkout.mock.calls[0][3].payments[0].reference).toBe(
+        'fake:pay_9',
+      );
+      expect(pay.note).toBeNull();
+    });
+  });
+
   it('survives the provider being unreachable', async () => {
     const { svc, pay } = setup();
     const warn = jest

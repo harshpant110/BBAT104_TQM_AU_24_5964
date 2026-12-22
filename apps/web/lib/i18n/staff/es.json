@@ -4727,7 +4727,7 @@
   "Do you work here?": "¿Trabajas aquí?",
   "Pay now to send the order to the kitchen": "Paga ahora para enviar el pedido a la cocina",
   "Opening the secure payment page…": "Abriendo la página de pago segura…",
-  "Test mode: no real money moves, and a test payment does not pay for the order.": "Modo de prueba: no se mueve dinero real y un pago de prueba no paga el pedido.",
+  "Test mode: no real money moves.": "Modo de prueba: no se mueve dinero real.",
   "You pay on the payment provider's secure page. We never see your card details.": "Pagas en la página segura del proveedor de pagos. Nunca vemos los datos de tu tarjeta.",
   "Have an account? Sign in": "¿Tienes cuenta? Inicia sesión",
   "Enter your full name": "Escribe tu nombre completo",
@@ -4750,5 +4750,7 @@
   "This reset link is not valid": "Este enlace no es válido",
   "An account with this email already exists. Please sign in.": "Ya existe una cuenta con este correo. Inicia sesión.",
   "An account with this mobile number already exists. Please sign in.": "Ya existe una cuenta con este número de móvil. Inicia sesión.",
-  "The mobile number, email or password is not correct": "El número de móvil, el correo o la contraseña no son correctos"
+  "The mobile number, email or password is not correct": "El número de móvil, el correo o la contraseña no son correctos",
+  "Test payment of {amount} recorded on the bill. No real money moved.": "Pago de prueba de {amount} registrado en la cuenta. No se movió dinero real.",
+  "This server is set up as a demo, so a test payment also completes the order.": "Este servidor está configurado como demostración, así que un pago de prueba también completa el pedido."
 }

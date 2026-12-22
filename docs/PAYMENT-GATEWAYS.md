@@ -84,6 +84,20 @@ Cashfree's dashboard and recorded here as an *Other* refund. Test payments canno
 A Test payment proves the wiring (link created, provider reached, webhook verified, status read
 back). It moved **no real money**, so it does **not** mark the bill as paid. The UI says so.
 
+### Demo servers: let test payments complete orders
+
+To show the whole flow (order, sandbox payment, kitchen, ready) without real money, set `SETTLE_TEST_PAYMENTS=true` in
+`.env` and recreate the backend container (`docker compose up -d backend`). It is off by default.
+
+- The payment is still confirmed by the provider's sandbox: same amount, currency, reference and signature checks. Nothing
+  in the browser can complete an order.
+- The bill is marked paid and the order goes to the kitchen. The payment's reference starts with `TEST`, Settings →
+  Payments and the customer's order page say no real money moved, and the backend logs a warning at every start.
+- The order counts in sales reports and the till like a paid one. Never switch it on where real orders are taken: customers
+  could eat for free.
+- Live payments never look at this setting. Test payments still cannot be refunded through the gateway.
+- Turning it on or off does not change payments that were already confirmed.
+
 ## UPI and card only
 
 Dine-in Ordering, website orders and signed-in table orders ask for one method, `UPI` or `CARD`, and the provider's page

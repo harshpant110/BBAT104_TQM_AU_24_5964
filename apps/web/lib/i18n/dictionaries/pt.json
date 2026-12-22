@@ -697,7 +697,7 @@
   "Do you work here?": "Trabalha aqui?",
   "Pay now to send the order to the kitchen": "Pague agora para enviar o pedido para a cozinha",
   "Opening the secure payment page…": "A abrir a página de pagamento segura…",
-  "Test mode: no real money moves, and a test payment does not pay for the order.": "Modo de teste: não há dinheiro real e um pagamento de teste não paga o pedido.",
+  "Test mode: no real money moves.": "Modo de teste: nenhum dinheiro real é movimentado.",
   "You pay on the payment provider's secure page. We never see your card details.": "Paga na página segura do prestador. Nunca vemos os dados do seu cartão.",
   "Have an account? Sign in": "Tem conta? Inicie sessão",
   "Enter your full name": "Introduza o seu nome completo",

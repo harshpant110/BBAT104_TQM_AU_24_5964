@@ -289,6 +289,31 @@ run('Customer orders and online payment (e2e)', () => {
     expect(await kots(o.id)).toBe(0);
   });
 
+  it('on a demo server (SETTLE_TEST_PAYMENTS) a sandbox payment completes the order and is still shown as a test', async () => {
+    await setGateway('TEST');
+    process.env.SETTLE_TEST_PAYMENTS = 'true';
+    try {
+      const a = await customer();
+      const o = await place(a);
+      const link = await pay(a, o.id);
+      // Opening the payment page is not paying.
+      expect((await see(a, o.id)).paid).toBe(false);
+      rzp.pay(link);
+      const seen = await see(a, o.id);
+      expect(seen.payment).toMatchObject({ state: 'PAID', test: true });
+      expect(seen.stage).not.toBe('AWAITING_PAYMENT');
+      expect(await kots(o.id)).toBe(1);
+      await see(a, o.id);
+      const booked = await prisma.payment.findMany({
+        where: { orderId: o.id },
+      });
+      expect(booked).toHaveLength(1);
+      expect(booked[0].reference).toMatch(/^TEST razorpay:pay_/);
+    } finally {
+      delete process.env.SETTLE_TEST_PAYMENTS;
+    }
+  });
+
   describe('live gateway', () => {
     beforeAll(() => setGateway('LIVE'));
 

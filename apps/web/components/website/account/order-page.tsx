@@ -154,6 +154,7 @@ function Payment({ o, money, came }: { o: CustomerOrder; money: (n: number) => s
       <section className={`${box} border-success/40 bg-success/5`} data-testid="payment-state">
         <p className="flex items-center gap-2 text-lg font-semibold"><CheckCircle2 className="h-6 w-6 text-success" aria-hidden /> {t("Payment received: {amount}", { amount: money(o.total) })}</p>
         {p.methods.length > 0 && <p className="mt-1 text-muted-foreground">{p.methods.map((m) => (m === "UPI" ? "UPI" : m === "CARD" ? t("Card") : m === "CASH" ? t("Cash") : t("Online"))).join(", ")}</p>}
+        {p.test && <p className="mt-1" role="note">{t("Test mode: no real money moves.")}</p>}
         {p.refunded > 0 && <p className="mt-1">{t("Refunded: {amount}", { amount: money(p.refunded) })}</p>}
       </section>
     );

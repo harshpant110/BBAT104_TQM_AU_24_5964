@@ -50,7 +50,8 @@ not. Texts are in English, Spanish, French, Italian and Portuguese; the other gu
   choosing the other method closes the first page before opening a new one.
 - A takeaway nobody paid within 30 minutes is cancelled by the server and its payment page closed.
 - Without a connected gateway the earlier guest takeaway (pay at pickup, no account) stays available.
-- Test mode: a sandbox payment is shown as a test and never marks an order as paid.
+- Test mode: a sandbox payment is shown as a test and does not mark an order as paid, unless the server is a demo with
+  `SETTLE_TEST_PAYMENTS=true` (off by default, see [PAYMENT-GATEWAYS.md](../PAYMENT-GATEWAYS.md)).
 
 ## Tests
 

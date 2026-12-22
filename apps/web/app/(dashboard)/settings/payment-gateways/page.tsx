@@ -303,7 +303,7 @@ function ProviderSetup({ p, country, open, onToggle }: { p: GatewayProvider; cou
               {c.mode === "TEST" ? (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    <strong>{t("Test mode.")}</strong> {t("Uses your Test credentials. A test payment verifies the setup without moving real money.")} <em>{t("It does not mark the bill as paid.")}</em>
+                    <strong>{t("Test mode.")}</strong> {t("Uses your Test credentials. A test payment verifies the setup without moving real money.")} <em>{c.testPaymentsSettle ? t("This server is set up as a demo, so a test payment also completes the order.") : t("It does not mark the bill as paid.")}</em>
                   </p>
                   <div><Button size="sm" variant="outline" disabled={!c.liveComplete} onClick={() => setLiveOpen(true)}>{t("Switch to Live…")}</Button>
                     {!c.liveComplete && <span className="ml-2 text-xs text-muted-foreground">{t("Save all Live credentials first.")}</span>}</div>

@@ -69,7 +69,7 @@ export function OnlinePayment({
       refresh.mutate(pay.id, {
         onSuccess: (r) => {
           setPay(r);
-          if (r.status === "SUCCEEDED" && r.mode === "LIVE") void qc.invalidateQueries();
+          if (r.settled) void qc.invalidateQueries();
         },
       });
     }, 4000);
@@ -165,7 +165,9 @@ export function OnlinePayment({
         <p className="flex items-start gap-2 rounded-lg bg-success/10 px-3 py-2 text-sm text-success" role="status">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {pay.mode === "TEST"
-            ? translate("Test payment of {amount} worked. No real money moved and the bill is still unpaid.", { amount })
+            ? pay.settled
+              ? translate("Test payment of {amount} recorded on the bill. No real money moved.", { amount })
+              : translate("Test payment of {amount} worked. No real money moved and the bill is still unpaid.", { amount })
             : translate("Paid {amount} online.", { amount })}
         </p>
       )}

@@ -338,7 +338,7 @@ export function TakeawayApp() {
                 {sending
                   ? t("Opening the secure payment page…")
                   : menu.payment.test
-                    ? t("Test mode: no real money moves, and a test payment does not pay for the order.")
+                    ? t("Test mode: no real money moves.")
                     : t("You pay on the payment provider's secure page. We never see your card details.")}
               </p>
             </fieldset>

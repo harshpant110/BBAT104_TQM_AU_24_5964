@@ -28,7 +28,10 @@ import {
 import { getAdapter } from './adapters/registry';
 import { fromMinor, toMinor } from './money';
 import type { OnlinePaymentMethod, RefundDto } from '@nodedr-restaurant/types';
-import { PaymentGatewaysService } from './payment-gateways.service';
+import {
+  PaymentGatewaysService,
+  testPaymentsSettle,
+} from './payment-gateways.service';
 
 // A link already made for this exact bill is reused for this long, so a
 // double-tap or a second cashier never creates a second chargeable link.
@@ -419,7 +422,12 @@ export class GatewayPaymentsService {
 
   /** Settles the order once, however many times this is reached. */
   private async apply(p: GatewayPayment, providerPaymentId: string | null) {
-    if (p.mode === 'TEST') {
+    const test = p.mode === 'TEST';
+    const settledNote = test
+      ? 'Test payment: no real money moved. This server lets test payments complete orders (SETTLE_TEST_PAYMENTS).'
+      : null;
+    // `appliedAt`: a payment claimed while the setting was on is finished even if it has been switched off since.
+    if (test && !testPaymentsSettle() && !p.appliedAt) {
       // A test payment proves the wiring but moved no money, so it must not
       // mark a real order as paid.
       return this.updateUnclaimed(p.id, ['CREATED', 'NEEDS_REVIEW'], {
@@ -465,7 +473,7 @@ export class GatewayPaymentsService {
           }
           return this.prisma.gatewayPayment.update({
             where: { id: current.id },
-            data: { status: 'SUCCEEDED', note: null },
+            data: { status: 'SUCCEEDED', note: settledNote },
           });
         }
         // A second confirmation can arrive while the claim owner is still in
@@ -509,7 +517,7 @@ export class GatewayPaymentsService {
             method: p.method ?? 'OTHER',
             amount: booked,
             reference:
-              `${p.provider}:${providerPaymentId ?? p.providerRef}`.slice(
+              `${test ? 'TEST ' : ''}${p.provider}:${providerPaymentId ?? p.providerRef}`.slice(
                 0,
                 120,
               ),
@@ -529,7 +537,7 @@ export class GatewayPaymentsService {
       }
       return await this.prisma.gatewayPayment.update({
         where: { id: p.id },
-        data: { status: 'SUCCEEDED', note: null },
+        data: { status: 'SUCCEEDED', note: settledNote },
       });
     } catch (e) {
       // Money was taken but the bill would not accept it (changed, cancelled,
@@ -1180,6 +1188,8 @@ export class GatewayPaymentsService {
       mode: p.mode,
       method: p.method,
       status: p.status,
+      /** Recorded on the bill. A test payment normally is not. */
+      settled: p.status === 'SUCCEEDED' && !!p.appliedAt,
       amountMinor: p.amountMinor,
       currency: p.currency,
       checkoutUrl: p.checkoutUrl,
