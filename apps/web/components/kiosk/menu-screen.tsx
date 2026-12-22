@@ -2,16 +2,16 @@
 
 import { combineAllergenSummaries } from "@nodedr-restaurant/types";
 import { AllergenSummary } from "@/components/allergens/allergen-summary";
-import { MenuItemImage } from "@/components/menu/menu-item-image";
-import { PauseBadge } from "@/components/menu/pause-badge";
-import { Plus, Search, ShoppingBag, X } from "lucide-react";
+import { CategoryMenu, MenuEmpty, MenuSearch } from "@/components/menu/category-menu";
+import { MenuItemCard } from "@/components/menu/menu-item-card";
+import { Plus, ShoppingBag } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
+import { dishMatches, filterSections } from "@/lib/category-menu";
 import { useI18n } from "@/lib/i18n/context";
 import type { KioskMenu, KioskMenuItem } from "@/lib/kiosk-api";
 import { basketCount, basketTotal, toInclusiveUnitPrice, type BasketLine } from "@/lib/kiosk-basket";
-import { cn } from "@/lib/utils";
 import { BasketLines } from "./basket-lines";
-import { Banner, KButton, TOUCH } from "./kiosk-ui";
+import { Banner, KButton } from "./kiosk-ui";
 import { ModifierSheet, type ModifierChoice } from "./modifier-sheet";
 
 export function MenuScreen({
@@ -36,9 +36,8 @@ export function MenuScreen({
   header: React.ReactNode;
 }) {
   const { t } = useI18n();
-  const [categoryId, setCategoryId] = useState(menu.categories[0]?.id ?? "");
   const [query, setQuery] = useState("");
-  const deferredQuery = useDeferredValue(query.trim().toLowerCase());
+  const deferredQuery = useDeferredValue(query.trim());
   const [picking, setPicking] = useState<KioskMenuItem | null>(null);
 
   const unit = (item: KioskMenuItem, extra = 0, weightGrams?: number) =>
@@ -50,18 +49,10 @@ export function MenuScreen({
       menu.taxMode,
     );
 
-  const visible = useMemo(() => {
-    if (deferredQuery) {
-      return menu.categories.flatMap((c) =>
-        c.items.filter(
-          (i) =>
-            i.name.toLowerCase().includes(deferredQuery) ||
-            (i.description ?? "").toLowerCase().includes(deferredQuery),
-        ),
-      );
-    }
-    return menu.categories.find((c) => c.id === categoryId)?.items ?? [];
-  }, [menu, categoryId, deferredQuery]);
+  const sections = useMemo(
+    () => filterSections(menu.categories, (i) => dishMatches(i, deferredQuery)),
+    [menu.categories, deferredQuery],
+  );
 
   const qtyOf = (itemId: string) =>
     basket.filter((l) => l.menuItemId === itemId).reduce((s, l) => s + l.quantity, 0);
@@ -100,107 +91,54 @@ export function MenuScreen({
           <Banner tone="warning" title={t("kiosk.menu.unavailable", { names: unavailableNames.join(", ") })} />
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        {/* categories: rail on wide screens, scrolling row on narrow ones */}
-        <nav
-          aria-label={t("kiosk.menu.categories")}
-          className="flex shrink-0 gap-2 overflow-x-auto border-b border-border p-3 md:w-[15rem] md:flex-col md:overflow-y-auto md:overflow-x-hidden md:border-b-0 md:border-r"
-        >
-          {menu.categories.map((c) => {
-            const on = !deferredQuery && c.id === categoryId;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                aria-current={on ? "true" : undefined}
-                onClick={() => {
-                  setQuery("");
-                  setCategoryId(c.id);
-                }}
-                className={cn(
-                  "shrink-0 touch-manipulation select-none rounded-2xl px-4 text-left text-[1.2rem] font-semibold leading-tight",
-                  "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/40",
-                  "py-3",
-                  on ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-muted",
-                )}
-              >
-                {c.name}
-              </button>
-            );
-          })}
-        </nav>
-
+      <div className="flex min-h-0 flex-1">
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="p-3 pb-0">
-            <label className="relative block">
-              <span className="sr-only">{t("kiosk.menu.search")}</span>
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-6 w-6 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <input
-                type="search"
-                inputMode="search"
-                enterKeyHint="search"
-                autoComplete="off"
-                value={query}
-                onChange={(e) => setQuery(e.target.value.slice(0, 40))}
-                placeholder={t("kiosk.menu.search")}
-                className={cn(
-                  "w-full select-text rounded-2xl border-2 border-border bg-card pl-12 pr-14 text-[1.15rem] focus-visible:border-primary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/30",
-                  "py-3",
-                )}
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label={t("kiosk.menu.clearSearch")}
-                  onClick={() => setQuery("")}
-                  className={cn("absolute right-1 top-1/2 flex -translate-y-1/2 items-center justify-center rounded-full", TOUCH)}
+          <CategoryMenu
+            large
+            className="px-3"
+            barClassName="-mx-3 px-3 pt-3"
+            sections={sections}
+            resetKey={deferredQuery}
+            gridClassName="sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]"
+            toolbar={
+              <MenuSearch large value={query} onChange={(v) => setQuery(v.slice(0, 40))} label={t("kiosk.menu.search")} />
+            }
+            placeholder={
+              deferredQuery ? (
+                <MenuEmpty message={t("kiosk.menu.searchNone", { query: deferredQuery })} onClear={() => setQuery("")} />
+              ) : (
+                <MenuEmpty message={t("kiosk.menu.empty.title")} />
+              )
+            }
+            renderItem={(item) => {
+              const qty = qtyOf(item.id);
+              return (
+                <MenuItemCard
+                  name={item.name}
+                  imageUrl={item.imageUrl}
+                  isVeg={item.isVeg}
+                  description={item.description}
+                  pauseLabel={pauseLabels.get(item.id)}
+                  price={
+                    item.soldByWeight
+                      ? `${fmt(toInclusiveUnitPrice(Number(item.weightPricePerKg ?? 0), Number(item.taxRatePercent), menu.taxMode))} / kg`
+                      : fmt(unit(item))
+                  }
+                  action={
+                    <KButton disabled={pauseLabels.has(item.id)} onClick={() => add(item)} aria-label={`${t("kiosk.menu.add")} ${item.name}`}>
+                      <Plus className="h-5 w-5" aria-hidden />
+                      {t("kiosk.menu.add")}
+                      {qty > 0 && (
+                        <span className="ml-1 rounded-full bg-primary-foreground/25 px-2 text-[0.95rem] tabular-nums">×{qty}</span>
+                      )}
+                    </KButton>
+                  }
                 >
-                  <X className="h-6 w-6" aria-hidden />
-                </button>
-              )}
-            </label>
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {visible.length === 0 ? (
-              <p className="py-16 text-center text-[1.4rem] text-muted-foreground">
-                {t("kiosk.menu.searchNone", { query })}
-              </p>
-            ) : (
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-3">
-                {visible.map((item) => {
-                  const qty = qtyOf(item.id);
-                  return (
-                    <li key={item.id} className="flex flex-col overflow-hidden rounded-2xl border-2 border-border bg-card">
-                      <MenuItemImage src={item.imageUrl} alt={item.name} className="h-32 w-full" iconClassName="h-8 w-8" />
-                      <div className="flex flex-1 flex-col gap-1 p-4">
-                        <h3 className="text-[1.3rem] font-bold leading-tight">{item.name}</h3>
-                        <PauseBadge label={pauseLabels.get(item.id)} />
-                        <AllergenSummary information={item.allergenInformation} compact />
-                        {item.description && (
-                          <p className="line-clamp-2 text-[0.95rem] leading-snug text-muted-foreground">{item.description}</p>
-                        )}
-                        <div className="mt-auto flex items-center justify-between gap-3 pt-3">
-                          <span className="text-[1.35rem] font-bold tabular-nums">
-                            {item.soldByWeight
-                              ? `${fmt(toInclusiveUnitPrice(Number(item.weightPricePerKg ?? 0), Number(item.taxRatePercent), menu.taxMode))} / kg`
-                              : fmt(unit(item))}
-                          </span>
-                          <KButton disabled={pauseLabels.has(item.id)} onClick={() => add(item)} aria-label={`${t("kiosk.menu.add")} ${item.name}`}>
-                            <Plus className="h-5 w-5" aria-hidden />
-                            {t("kiosk.menu.add")}
-                            {qty > 0 && (
-                              <span className="ml-1 rounded-full bg-primary-foreground/25 px-2 text-[0.95rem] tabular-nums">×{qty}</span>
-                            )}
-                          </KButton>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                  <AllergenSummary information={item.allergenInformation} compact />
+                </MenuItemCard>
+              );
+            }}
+          />
         </main>
 
         {/* basket: side panel on wide screens */}
