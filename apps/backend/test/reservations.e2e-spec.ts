@@ -197,7 +197,10 @@ run('Reservations and waitlist keep tables consistent (e2e)', () => {
     await set('OCCUPIED');
     await setStatus(later.id, 'CANCELLED').expect(200);
     expect(await tableStatus(tables.B)).toBe('OCCUPIED');
+    await move(30); // cancelled, then staff keep the table for someone else
     await set('RESERVED');
+    await sweep();
+    expect(await tableStatus(tables.B)).toBe('RESERVED');
   });
 
   it('refuses to seat a waitlist party at a reserved or occupied table, and seats at a free one', async () => {
@@ -489,6 +492,28 @@ run('Reservations and waitlist keep tables consistent (e2e)', () => {
       });
       expect((await bookAt(mine.six, soon(60))).status).toBe(409);
       await bookAt(mine.six, soon(151)).expect(201); // 90 minutes' stay plus the hour
+      await clear();
+      // Kept by hand for a guest: the same as a walk-in. Kept for a booking: only that booking counts.
+      await prisma.table.update({
+        where: { id: mine.six },
+        data: { status: 'RESERVED', statusSince: new Date() },
+      });
+      expect((await bookAt(mine.six, soon(100))).status).toBe(409);
+      await bookAt(mine.six, soon(151)).expect(201);
+      await clear();
+      await prisma.reservation.create({
+        data: {
+          branchId: BRANCH,
+          customerName: `Guest ${tag}`,
+          guestCount: 2,
+          tableId: mine.six,
+          reservedAt: new Date(soon(-10)),
+          durationMinutes: 15,
+        },
+      });
+      expect((await bookAt(mine.six, soon(64))).status).toBe(409);
+      await bookAt(mine.six, soon(66)).expect(201);
+      await clear();
       await prisma.table.update({
         where: { id: mine.six },
         data: { status: 'AVAILABLE' },

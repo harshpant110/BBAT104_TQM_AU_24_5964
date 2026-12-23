@@ -63,6 +63,10 @@ describe('table availability', () => {
     const big = [table('a', 4), table('b', 4), table('c', 4)];
     placeBookings(big, [booking({ guestCount: 7 })], at(9));
     expect(big.filter((t) => isFree(t.busy, slot(14)))).toHaveLength(1);
+    // staff accepted more guests than fit: nothing is left to promise to others
+    const small = [table('a', 2), table('b', 2)];
+    placeBookings(small, [booking({ guestCount: 6 })], at(9));
+    expect(pickTable(small, 2, slot(14))).toBeUndefined();
   });
 
   it('a seated party that overstays keeps its table until it leaves', () => {

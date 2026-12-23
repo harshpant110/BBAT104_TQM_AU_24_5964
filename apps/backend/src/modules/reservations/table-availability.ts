@@ -28,6 +28,15 @@ export function bookingInterval(at: Date, minutes: number): Interval {
   return [start, start + minutes * MINUTE];
 }
 
+/** A booking keeps the floor tile RESERVED from an hour before it starts until its time is over. */
+export function holdsFloorNow(
+  b: { reservedAt: Date; durationMinutes: number },
+  now: number,
+): boolean {
+  const [start, end] = bookingInterval(b.reservedAt, b.durationMinutes);
+  return start - BUFFER_MINUTES * MINUTE <= now && end > now;
+}
+
 /** True when [start, end) keeps the buffer clear of everything already on the table. */
 export function isFree(busy: Interval[], [start, end]: Interval): boolean {
   const gap = BUFFER_MINUTES * MINUTE;
@@ -112,10 +121,37 @@ export async function loadSchedule(
     },
     orderBy: [{ capacity: 'asc' }, { number: 'asc' }],
   });
+  const bookings = await db.reservation.findMany({
+    where: {
+      branchId,
+      status: { in: [...HOLDING_STATUSES] },
+      reservedAt: { gt: new Date(from - DAY - gap), lt: new Date(to + gap) },
+    },
+    select: {
+      id: true,
+      tableId: true,
+      guestCount: true,
+      reservedAt: true,
+      durationMinutes: true,
+      status: true,
+    },
+  });
+  const heldForBooking = new Set(
+    bookings
+      // The booking being moved may be why staff keep its table.
+      .filter(
+        (b) => b.id === exceptReservationId || holdsFloorNow(b, now.getTime()),
+      )
+      .map((b) => b.tableId),
+  );
   const tables = rows.map((t): TableSchedule => {
     const since =
       t.orders[0]?.createdAt ??
-      (t.status === 'OCCUPIED' ? t.statusSince : null);
+      // A walk-in without an order yet, or a table staff keep for someone by hand.
+      (t.status === 'OCCUPIED' ||
+      (t.status === 'RESERVED' && !heldForBooking.has(t.id))
+        ? t.statusSince
+        : null);
     if (!since) return { id: t.id, capacity: t.capacity, busy: [] };
     const [start, end] = bookingInterval(since, SEATED_MINUTES);
     return {
@@ -124,22 +160,11 @@ export async function loadSchedule(
       busy: [[start, Math.max(end, now.getTime())]],
     };
   });
-  const bookings = await db.reservation.findMany({
-    where: {
-      branchId,
-      status: { in: [...HOLDING_STATUSES] },
-      ...(exceptReservationId ? { id: { not: exceptReservationId } } : {}),
-      reservedAt: { gt: new Date(from - DAY - gap), lt: new Date(to + gap) },
-    },
-    select: {
-      tableId: true,
-      guestCount: true,
-      reservedAt: true,
-      durationMinutes: true,
-      status: true,
-    },
-  });
-  placeBookings(tables, bookings, now);
+  placeBookings(
+    tables,
+    bookings.filter((b) => b.id !== exceptReservationId),
+    now,
+  );
   return tables;
 }
 

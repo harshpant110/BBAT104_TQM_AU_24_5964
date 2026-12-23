@@ -25,6 +25,7 @@ import {
   BUFFER_MINUTES,
   HOLDING_STATUSES,
   bookingInterval,
+  holdsFloorNow,
   isFree,
   loadSchedule,
   lockBranchBookings,
@@ -55,15 +56,6 @@ const TRANSITIONS: Record<ReservationStatusDto, ReservationStatusDto[]> = {
 // The floor shows a table as RESERVED from this long before the booking, the same gap no other booking may use.
 const HOLD_MS = BUFFER_MINUTES * 60_000;
 const DAY_MS = 24 * 3_600_000;
-
-/** A booking keeps the floor tile RESERVED from an hour before it starts until its time is over. */
-function holdsFloorNow(
-  b: { reservedAt: Date; durationMinutes: number },
-  now: number,
-): boolean {
-  const [start, end] = bookingInterval(b.reservedAt, b.durationMinutes);
-  return start - HOLD_MS <= now && end > now;
-}
 
 @Injectable()
 export class ReservationsService {
@@ -1205,15 +1197,14 @@ export class ReservationsService {
         status: true,
         reservedAt: true,
         durationMinutes: true,
+        updatedAt: true,
       },
     });
+    const isWaiting = (r: { status: string }) =>
+      r.status === 'RESERVED' || r.status === 'CONFIRMED';
     const holding = new Set(
       near
-        .filter(
-          (r) =>
-            (r.status === 'RESERVED' || r.status === 'CONFIRMED') &&
-            holdsFloorNow(r, now),
-        )
+        .filter((r) => isWaiting(r) && holdsFloorNow(r, now))
         .map((r) => r.tableId as string),
     );
     const tables = await this.prisma.table.findMany({
@@ -1235,7 +1226,10 @@ export class ReservationsService {
         !holding.has(t.id) &&
         near.some(
           (r) =>
-            r.tableId === t.id && holdsFloorNow(r, t.statusSince.getTime()),
+            r.tableId === t.id &&
+            holdsFloorNow(r, t.statusSince.getTime()) &&
+            // One that was cancelled before the hold began did not cause it.
+            (isWaiting(r) || r.updatedAt >= t.statusSince),
         );
       if (!hold && !release) continue;
       const { count } = await this.prisma.table.updateMany({

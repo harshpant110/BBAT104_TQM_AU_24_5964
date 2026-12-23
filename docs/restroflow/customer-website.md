@@ -68,6 +68,8 @@ One rule set decides for the website, the staff screen, the phone app's sync and
   14:00-15:00 booking the same table can start at 16:00, and a booking before it must end by 13:00.
 - Only `RESERVED`, `CONFIRMED` and `ARRIVED` hold a table. Tables out of service are never offered. Bookings taken
   without a table are placed on the smallest table that fits, so the website does not promise their seats twice.
+- A table in use now (open bill, walk-in, or marked reserved by staff with no booking due) counts as taken for 90
+  minutes from when that began, or until now if longer, plus the hour. A table being cleaned can still be booked.
 - The website offers a time when a real table that seats the party is free, and gives the booking the smallest one. The
   largest party it accepts is the largest single table; bigger groups are asked to call.
 - Every write locks the branch row and checks again inside the same transaction, so two people cannot get one table.

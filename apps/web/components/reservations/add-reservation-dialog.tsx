@@ -60,7 +60,9 @@ function PhoneSuggestions({
           className="flex w-full flex-col items-start rounded-md border border-border bg-card px-2.5 py-1.5 text-left text-xs transition-colors hover:border-primary/50 hover:bg-secondary"
           onClick={() => onPick(c)}
         >
-          <span className="font-medium text-foreground">{c.name ?? c.phone}</span>
+          <span className="font-medium text-foreground">
+            {c.name ?? c.phone}
+          </span>
           {c.phone && <span className="text-muted-foreground">{c.phone}</span>}
         </button>
       ))}
@@ -74,7 +76,9 @@ function defaultDateTimeLocal() {
   const d = new Date(Date.now() + 60 * 60 * 1000);
   d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
   // The field holds local wall time, so shift before formatting as ISO.
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16);
 }
 
 export function AddReservationDialog({
@@ -94,14 +98,24 @@ export function AddReservationDialog({
   const [specialRequests, setSpecialRequests] = useState("");
 
   const createReservation = useCreateReservation(branchId);
-  const free = useFreeTables(open ? branchId : null, reservedAt, DURATION_MINUTES);
-  const isTaken = (id: string) => !!free.data && !free.data.tableIds.includes(id);
+  const free = useFreeTables(
+    open ? branchId : null,
+    reservedAt,
+    DURATION_MINUTES,
+  );
+  const isTaken = (id: string) =>
+    !!free.data && !free.data.tableIds.includes(id);
   const takenPick = !!tableId && isTaken(tableId);
   const tableLabel = (t: RestaurantTable) =>
-    translate(isTaken(t.id) ? "{table} · {capacity} seats · taken" : "{table} · {capacity} seats", {
-      table: t.name ?? translate("Table {number}", { number: t.number }),
-      capacity: t.capacity,
-    });
+    translate(
+      isTaken(t.id)
+        ? "{table} · {capacity} seats · taken"
+        : "{table} · {capacity} seats",
+      {
+        table: t.name ?? translate("Table {number}", { number: t.number }),
+        capacity: t.capacity,
+      },
+    );
 
   // Debounced phone digits for the returning-guest suggestions; the
   // picked key hides them until the typed number changes again.
@@ -140,19 +154,27 @@ export function AddReservationDialog({
       },
       {
         onSuccess: () => {
-          toast.success(translate("Reservation added for {customerName}", { customerName }));
+          toast.success(
+            translate("Reservation added for {customerName}", { customerName }),
+          );
           setOpen(false);
           reset();
         },
         onError: (err) =>
-          toast.error(err instanceof ApiError ? err.message : translate("Could not add reservation")),
+          toast.error(
+            err instanceof ApiError
+              ? err.message
+              : translate("Could not add reservation"),
+          ),
       },
     );
   };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="sm">{translate("New reservation")}</Button>} />
+      <DialogTrigger
+        render={<Button size="sm">{translate("New reservation")}</Button>}
+      />
       <DialogContent className="sm:max-w-md">
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <DialogHeader>
@@ -173,7 +195,11 @@ export function AddReservationDialog({
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor="r-phone">{translate("Phone")}</Label>
-              <Input id="r-phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <Input
+                id="r-phone"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
               {debouncedPhone.length >= 4 &&
                 !pickedGuestKey.startsWith(`${phoneDigits}:`) && (
                   <PhoneSuggestions
@@ -182,8 +208,9 @@ export function AddReservationDialog({
                     currentDigits={phoneDigits}
                     onPick={(c) => {
                       if (c.name) setCustomerName(c.name);
-                      if (c.phone) setPhone(c.phone);
-                      setPickedGuestKey(`${phoneDigits}:${c.id}`);
+                      const picked = c.phone || phone;
+                      setPhone(picked);
+                      setPickedGuestKey(`${picked.replace(/\D/g, "")}:${c.id}`);
                     }}
                   />
                 )}
@@ -232,7 +259,9 @@ export function AddReservationDialog({
             </Select>
             {takenPick && (
               <p role="alert" className="text-xs text-destructive">
-                {translate("This table is already taken at that time. Bookings need an hour free before and after.")}
+                {translate(
+                  "This table is already taken at that time. Bookings need an hour free before and after.",
+                )}
               </p>
             )}
           </div>
@@ -248,8 +277,13 @@ export function AddReservationDialog({
           </div>
 
           <DialogFooter>
-            <Button type="submit" disabled={createReservation.isPending || takenPick}>
-              {createReservation.isPending ? translate("Saving…") : translate("Save reservation")}
+            <Button
+              type="submit"
+              disabled={createReservation.isPending || takenPick}
+            >
+              {createReservation.isPending
+                ? translate("Saving…")
+                : translate("Save reservation")}
             </Button>
           </DialogFooter>
         </form>
