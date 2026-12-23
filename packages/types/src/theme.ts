@@ -10,7 +10,8 @@ export const THEME_PREFERENCES = [
 
 export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 
-export const DEFAULT_THEME_PREFERENCE: ThemePreference = "default-light";
+/** What everyone sees until they choose: staff, signed-out pages and the public website. The database column has the same default. */
+export const DEFAULT_THEME_PREFERENCE: ThemePreference = "midnight-dark";
 
 export const themePreferenceSchema = z.enum(THEME_PREFERENCES);
 /** Light/dark on top of the colour theme; null = the theme's own base mode. */

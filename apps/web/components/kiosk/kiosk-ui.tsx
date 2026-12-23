@@ -16,7 +16,7 @@ const VARIANT: Record<Variant, string> = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-primary/50",
   secondary: "border-2 border-border bg-card text-foreground hover:bg-secondary",
   ghost: "text-foreground hover:bg-secondary",
-  danger: "bg-destructive text-white hover:bg-destructive/90",
+  danger: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
 };
 
 export function KButton({

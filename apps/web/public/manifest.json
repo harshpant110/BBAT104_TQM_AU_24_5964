@@ -10,8 +10,8 @@
     "standalone"
   ],
   "orientation": "any",
-  "background_color": "#0f0f11",
-  "theme_color": "#C2410C",
+  "background_color": "#111114",
+  "theme_color": "#111114",
   "lang": "en",
   "categories": [
     "business",

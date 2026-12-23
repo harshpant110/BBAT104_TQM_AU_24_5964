@@ -230,7 +230,7 @@ export function NativeBridge({ userId }: { userId?: string }) {
     // Sits just above the phone bottom bar (h-16 + safe area) so it never hides navigation; at lg the bar is gone.
     <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 flex flex-col gap-px lg:bottom-[env(safe-area-inset-bottom)]">
       {refused.length > 0 && (
-        <div role="alert" className="flex items-start gap-3 bg-destructive px-4 py-3 text-sm text-white">
+        <div role="alert" className="flex items-start gap-3 bg-destructive px-4 py-3 text-sm text-destructive-foreground">
           <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="font-semibold">{translate("The server did not accept")} {refused.length === 1 ? translate("an update") : translate("{count} updates", { count: refused.length })}</p>

@@ -95,6 +95,7 @@ describe('Per-user theme preferences', () => {
       DEFAULT_THEME_PREFERENCE,
     );
     expect(normalizeThemePreference(null)).toBe(DEFAULT_THEME_PREFERENCE);
+    expect(DEFAULT_THEME_PREFERENCE).toBe('midnight-dark');
   });
 
   it('persists preferences independently per user without altering unrelated fields', async () => {
@@ -202,11 +203,11 @@ describe('Per-user theme preferences', () => {
     ]);
 
     expect(await service.getOwnThemePreference('user-corrupt')).toEqual({
-      themePreference: 'default-light',
+      themePreference: DEFAULT_THEME_PREFERENCE,
       themeMode: null,
     });
     expect(await service.ownProfile('user-corrupt')).toMatchObject({
-      themePreference: 'default-light',
+      themePreference: DEFAULT_THEME_PREFERENCE,
     });
     await expect(
       service.updateOwnThemePreference('user-inactive', {

@@ -1,122 +1,24 @@
 // Per-tab theme helper. The colour theme and its light/dark mode live on the
 // user row in PostgreSQL; sessionStorage only caches what this tab shows, so
-// multi-role tabs in one browser never change each other's appearance. Signed
-// out, a tab follows the device's light/dark setting.
+// multi-role tabs in one browser never change each other's appearance. Until
+// someone picks another one, every page shows DEFAULT_THEME_PREFERENCE,
+// whatever the device's own light/dark setting is.
 
-export const THEME_PREFERENCES = [
-  "default-light",
-  "midnight-dark",
-  "ocean-blue",
-  "emerald-green",
-  "violet",
-] as const;
+import {
+  DEFAULT_THEME_PREFERENCE,
+  THEME_OPTIONS,
+  THEME_PREFERENCES,
+  normalizeThemePreference as sanitizeThemePreference,
+  type ThemePalettePreview as ThemeOption,
+  type ThemePreference,
+} from "@nodedr-restaurant/types";
 
-export type ThemePreference = (typeof THEME_PREFERENCES)[number];
+// The list of themes and the default are the ones the server validates and stores.
+export { DEFAULT_THEME_PREFERENCE, THEME_OPTIONS, THEME_PREFERENCES, sanitizeThemePreference };
+export type { ThemeOption, ThemePreference };
 
-export const DEFAULT_THEME_PREFERENCE: ThemePreference = "default-light";
 export const TAB_THEME_STORAGE_KEY = "restroflow.theme";
 export const TAB_THEME_MODE_STORAGE_KEY = "restroflow.themeMode";
-
-export interface ThemeOption {
-  id: ThemePreference;
-  label: string;
-  description: string;
-  baseMode: "light" | "dark";
-  supportsDarkModeToggle: boolean;
-  swatches: {
-    background: string;
-    card: string;
-    primary: string;
-    accent: string;
-    border: string;
-    foreground: string;
-  };
-}
-
-export const THEME_OPTIONS: readonly ThemeOption[] = [
-  {
-    id: "default-light",
-    label: "Default Light",
-    description: "Clean neutral surfaces for everyday clarity",
-    baseMode: "light",
-    supportsDarkModeToggle: false,
-    swatches: {
-      background: "#F7F7F5",
-      card: "#FFFFFF",
-      primary: "#27272A",
-      accent: "#ECECEE",
-      border: "#E4E4E7",
-      foreground: "#18181B",
-    },
-  },
-  {
-    id: "midnight-dark",
-    label: "Midnight Dark",
-    description: "Low-glare dark surfaces with high contrast",
-    baseMode: "dark",
-    supportsDarkModeToggle: false,
-    swatches: {
-      background: "#111114",
-      card: "#19191E",
-      primary: "#A18AFF",
-      accent: "#30284B",
-      border: "#34343C",
-      foreground: "#F4F4F5",
-    },
-  },
-  {
-    id: "ocean-blue",
-    label: "Ocean Blue",
-    description: "Calm blue accents across navigation and controls",
-    baseMode: "light",
-    supportsDarkModeToggle: true,
-    swatches: {
-      background: "#F3F7FB",
-      card: "#FFFFFF",
-      primary: "#0369A1",
-      accent: "#E0F2FE",
-      border: "#D6E3EF",
-      foreground: "#0F172A",
-    },
-  },
-  {
-    id: "emerald-green",
-    label: "Emerald Green",
-    description: "Balanced green palette with clear visual focus",
-    baseMode: "light",
-    supportsDarkModeToggle: true,
-    swatches: {
-      background: "#F3F8F5",
-      card: "#FFFFFF",
-      primary: "#047857",
-      accent: "#D1FAE5",
-      border: "#CFE0D7",
-      foreground: "#102018",
-    },
-  },
-  {
-    id: "violet",
-    label: "Violet",
-    description: "Distinctive violet highlights on soft neutral surfaces",
-    baseMode: "light",
-    supportsDarkModeToggle: true,
-    swatches: {
-      background: "#F6F5FA",
-      card: "#FFFFFF",
-      primary: "#6D4AFF",
-      accent: "#F0EBFF",
-      border: "#E2DCEE",
-      foreground: "#18181B",
-    },
-  },
-] as const;
-
-export function sanitizeThemePreference(value: unknown): ThemePreference {
-  return typeof value === "string" &&
-    (THEME_PREFERENCES as readonly string[]).includes(value)
-    ? (value as ThemePreference)
-    : DEFAULT_THEME_PREFERENCE;
-}
 
 export function getThemeOption(theme: ThemePreference): ThemeOption {
   return THEME_OPTIONS.find((t) => t.id === theme) ?? THEME_OPTIONS[0];
@@ -125,6 +27,9 @@ export function getThemeOption(theme: ThemePreference): ThemeOption {
 export function baseModeForTheme(theme: ThemePreference): "light" | "dark" {
   return getThemeOption(theme).baseMode;
 }
+
+/** How a page looks before anyone has chosen: <html> is sent like this, so there is nothing to flash. */
+export const DEFAULT_THEME_MODE = baseModeForTheme(DEFAULT_THEME_PREFERENCE);
 
 export function readTabTheme(storage?: Storage | null): ThemePreference | null {
   const target =
@@ -238,7 +143,6 @@ export function choiceForMode(theme: ThemePreference, mode: ThemeMode): ThemeCho
 }
 
 const modeListeners = new Set<() => void>();
-const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 /** Set while a page of the restaurant's own website is on screen; staff themes then wait underneath. */
 let siteMode: ThemeMode | null = null;
@@ -246,7 +150,7 @@ let siteMode: ThemeMode | null = null;
 /** The light/dark mode this tab shows now. */
 export function currentThemeMode(): ThemeMode {
   if (siteMode) return siteMode;
-  return readTabThemeMode() ?? (window.matchMedia(DARK_QUERY).matches ? "dark" : "light");
+  return readTabThemeMode() ?? DEFAULT_THEME_MODE;
 }
 
 function showMode() {
@@ -259,15 +163,12 @@ function showMode() {
 
 export function subscribeThemeMode(onChange: () => void): () => void {
   modeListeners.add(onChange);
-  const device = window.matchMedia(DARK_QUERY);
-  device.addEventListener("change", showMode);
   return () => {
     modeListeners.delete(onChange);
-    device.removeEventListener("change", showMode);
   };
 }
 
-// The restaurant's website has a light/dark choice of its own: kept for this browser, light until the guest picks,
+// The restaurant's website has a light/dark choice of its own: kept for this browser, the default until the guest picks,
 // and separate from the staff app's per-tab theme in both directions.
 export const SITE_THEME_STORAGE_KEY = "restaurant-site-theme";
 
@@ -276,9 +177,10 @@ export const SITE_PATHS = /^\/(?:$|(?:our-menu|about|contact|order-online|accoun
 
 function savedSiteMode(): ThemeMode {
   try {
-    return localStorage.getItem(SITE_THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
+    const saved = localStorage.getItem(SITE_THEME_STORAGE_KEY);
+    return saved === "light" || saved === "dark" ? saved : DEFAULT_THEME_MODE;
   } catch {
-    return siteMode ?? "light";
+    return siteMode ?? DEFAULT_THEME_MODE;
   }
 }
 
@@ -319,7 +221,7 @@ export function showUserTheme(user: { themePreference?: unknown; themeMode?: The
   showMode();
 }
 
-/** Back to the device's own light/dark setting (signing out). */
+/** Back to the default theme (signing out). */
 export function forgetUserTheme(): void {
   clearTabTheme();
   resetDocumentTheme();
@@ -337,7 +239,7 @@ export function applyDocumentTheme(
   target.documentElement.dataset.theme = sanitizeThemePreference(theme);
 }
 
-/** Remove `data-theme` from the document root on logout so :root defaults take over. */
+/** Remove `data-theme` from the document root on logout so the default palettes take over. */
 export function resetDocumentTheme(doc?: Document | null): void {
   const target =
     doc !== undefined ? doc : typeof document !== "undefined" ? document : null;
@@ -346,7 +248,7 @@ export function resetDocumentTheme(doc?: Document | null): void {
 }
 
 /** Tiny inline script (CSP-nonced) that shows this tab's theme before the page is drawn. */
-export const TAB_THEME_BOOTSTRAP_SCRIPT = `try{var r=document.documentElement,t=null,m=null;try{t=sessionStorage.getItem("${TAB_THEME_STORAGE_KEY}");m=sessionStorage.getItem("${TAB_THEME_MODE_STORAGE_KEY}")}catch(e){}var ok={"default-light":1,"midnight-dark":1,"ocean-blue":1,"emerald-green":1,"violet":1};if(t&&ok[t])r.dataset.theme=t;var d=t==="midnight-dark"||m==="dark"||(m!=="light"&&t!=="default-light"&&matchMedia("${DARK_QUERY}").matches);r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"}catch(e){}`;
+export const TAB_THEME_BOOTSTRAP_SCRIPT = `try{var r=document.documentElement,t=null,m=null;try{t=sessionStorage.getItem("${TAB_THEME_STORAGE_KEY}");m=sessionStorage.getItem("${TAB_THEME_MODE_STORAGE_KEY}")}catch(e){}if(${JSON.stringify(THEME_PREFERENCES)}.indexOf(t)<0)t=null;if(t)r.dataset.theme=t;var d=t==="midnight-dark"||t!=="default-light"&&(m==="light"||m==="dark"?m:"${DEFAULT_THEME_MODE}")==="dark";r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"}catch(e){}`;
 
 /** The same for the website: runs after the script above and has the last word on guest pages. */
-export const SITE_THEME_BOOTSTRAP_SCRIPT = `if(${SITE_PATHS}.test(location.pathname))try{var r=document.documentElement,d=false;try{d=localStorage.getItem("${SITE_THEME_STORAGE_KEY}")==="dark"}catch(e){}r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"}catch(e){}`;
+export const SITE_THEME_BOOTSTRAP_SCRIPT = `if(${SITE_PATHS}.test(location.pathname))try{var r=document.documentElement,s=null;try{s=localStorage.getItem("${SITE_THEME_STORAGE_KEY}")}catch(e){}var d=(s==="light"||s==="dark"?s:"${DEFAULT_THEME_MODE}")==="dark";r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light"}catch(e){}`;

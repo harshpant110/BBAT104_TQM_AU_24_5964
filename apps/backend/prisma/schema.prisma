@@ -472,7 +472,7 @@ model User {
   // Personal dashboard layout (widget order/visibility, reporting window).
   dashboardPrefs          Json?
   // Personal colour theme preference (default-light, midnight-dark, ocean-blue, emerald-green, violet).
-  themePreference         String    @default("default-light")
+  themePreference         String    @default("midnight-dark")
   // light | dark on top of an accent theme; null = the theme's own base mode.
   themeMode               String?
   twoFactorSecret         String? // AES-GCM sealed TOTP secret (see auth/totp.ts)
