@@ -1,7 +1,8 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/context";
-import { MessageCircle, Phone, User } from "lucide-react";
+import { Phone, User } from "lucide-react";
+import { BrandIcon } from "@/components/ui/brand-icon";
 import { buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -58,7 +59,7 @@ export function ContactDetailsDialog({
                 rel="noreferrer"
                 className={cn(buttonVariants({ variant: "outline", size: "sm" }), "flex-1")}
               >
-                <MessageCircle className="mr-1.5 h-4 w-4" /> {t("WhatsApp")}
+                <BrandIcon brand="whatsapp" className="mr-1.5 h-4 w-4" /> {t("WhatsApp")}
               </a>
             </div>
           )}

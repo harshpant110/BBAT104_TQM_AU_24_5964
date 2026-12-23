@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, CircleDashed, Copy, ExternalLink, FlaskCon
 import { useMemo, useState } from "react";
 import { SettingsTabs } from "@/components/settings/settings-tabs";
 import { Badge } from "@/components/ui/badge";
+import { BrandIcon, isBrand } from "@/components/ui/brand-icon";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -249,7 +250,7 @@ function ProviderSetup({ p, country, open, onToggle }: { p: GatewayProvider; cou
     <Card className="flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-[18px] font-medium text-foreground">{p.name}</h3>
+          <h3 className="flex items-center gap-2 text-[18px] font-medium text-foreground">{isBrand(p.key) && <BrandIcon brand={p.key} />}{p.name}</h3>
           <StatusLine p={p} />
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-3">

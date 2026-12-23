@@ -2,10 +2,11 @@
 
 import { useStaffFormat, type StaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { ArrowLeft, MessageCircle } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { PayDueDialog } from "@/components/customers/pay-due-dialog";
+import { BrandIcon } from "@/components/ui/brand-icon";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -182,7 +183,7 @@ export default function CustomerDuesPage() {
                         rel="noopener noreferrer"
                         className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-input px-2.5 text-sm hover:bg-secondary"
                       >
-                        <MessageCircle className="h-3.5 w-3.5" /> {t("Remind on WhatsApp")}
+                        <BrandIcon brand="whatsapp" className="h-3.5 w-3.5" /> {t("Remind on WhatsApp")}
                       </a>
                     ) : (
                       <span className="text-xs text-muted-foreground">{reminder.reason}</span>

@@ -187,7 +187,7 @@ export class StandaloneReservationsService {
         specialRequests: r.specialRequests || null,
       });
     }
-    const next = { ...existing, ...data } as Reservation;
+    const next = { ...existing, ...data };
     // Only a change that takes a table or a new time needs the check; an arrival or a note never does.
     const takesTable =
       next.tableId !== null &&

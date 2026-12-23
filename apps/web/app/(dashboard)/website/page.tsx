@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ExternalLink, ImagePlus, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ExternalLink, Globe, ImagePlus, Plus, Trash2 } from "lucide-react";
 import {
   SOCIAL_NETWORKS,
   type OpeningPeriod,
   type RestaurantIdentityDto,
   type SocialLinks,
 } from "@nodedr-restaurant/types";
+import { BrandIcon, isBrand } from "@/components/ui/brand-icon";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -107,10 +108,10 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
   );
 }
 
-function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
+function Field({ id, label, icon, children }: { id: string; label: string; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>{icon}{label}</Label>
       {children}
     </div>
   );
@@ -244,7 +245,7 @@ function IdentityCard({ data, editable }: { data: RestaurantProfileView; editabl
           </Field>
         </div>
         {SOCIAL_NETWORKS.map((n) => (
-          <Field key={n} id={`rp-social-${n}`} label={SOCIAL_LABELS[n]}>
+          <Field key={n} id={`rp-social-${n}`} label={SOCIAL_LABELS[n]} icon={isBrand(n) ? <BrandIcon brand={n} className="h-4 w-4" /> : <Globe className="h-4 w-4" aria-hidden />}>
             <Input
               id={`rp-social-${n}`}
               value={form.socialLinks[n] ?? ""}

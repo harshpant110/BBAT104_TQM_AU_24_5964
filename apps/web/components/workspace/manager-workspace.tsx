@@ -75,7 +75,7 @@ export function ManagerWorkspace({ branchId, can, meId, today }: WorkspaceContex
         <Panel title={t("Today's operations")} icon={TrendingUp} href="/reports" linkLabel={t("Operational reports")} query={summary} what={t("today's figures")}>
           {s && (
             <StatGrid>
-              <Stat label={t("Sales today")} value={fmt.currency(s.todayRevenue)} />
+              <Stat label={t("Revenue today")} value={fmt.currency(s.todayRevenue)} />
               <Stat label={t("Orders today")} value={fmt.number(s.todayOrders)} />
               <Stat label={t("Waiting for acceptance")} value={fmt.number(pending.data?.length ?? 0)} tone={(pending.data?.length ?? 0) > 0 ? "warning" : undefined} href="/orders?tab=pending" />
               <Stat label={t("Part-paid bills")} value={fmt.number(s.pendingPayments.count)} hint={fmt.currency(s.pendingPayments.balance)} />

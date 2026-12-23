@@ -454,7 +454,9 @@ run('Reservations and waitlist keep tables consistent (e2e)', () => {
       const [a, b] = await Promise.all([web(when, 5, id), web(when, 5, id)]);
       const c = await web(when, 5, id);
       expect([a.status, b.status, c.status]).toEqual([201, 201, 201]);
-      expect(new Set([a, b, c].map((r) => r.body.token)).size).toBe(1);
+      expect(
+        new Set([a, b, c].map((r) => (r.body as { token: string }).token)).size,
+      ).toBe(1);
       expect(
         await prisma.reservation.count({ where: { tableId: mine.six } }),
       ).toBe(1);
@@ -512,7 +514,7 @@ run('Reservations and waitlist keep tables consistent (e2e)', () => {
               },
             ],
           })
-        ).body.results[0];
+        ).body.results[0] as { status: string; reason?: string };
       expect(await sync({ tableId: mine.six })).toMatchObject({
         status: 'refused',
         reason: expect.stringContaining('already taken') as string,

@@ -1,12 +1,13 @@
 "use client";
 
 import type { PublicRestaurant } from "@nodedr-restaurant/types";
-import { IdCard, Menu, UserRound, X } from "lucide-react";
+import { Globe, IdCard, Menu, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { Logo } from "@/components/layout/logo";
+import { BrandIcon, isBrand } from "@/components/ui/brand-icon";
 import { RestroFlowCredit } from "@/components/layout/restroflow-credit";
 import { UploadImage } from "@/components/ui/upload-image";
 import { useCustomer } from "@/hooks/use-customer";
@@ -198,7 +199,7 @@ function SiteFooter({ r }: { r: PublicRestaurant }) {
     <footer className="bg-wine text-wine-foreground">
       <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:grid-cols-2 sm:px-8 lg:grid-cols-[1.6fr_1fr_1fr]">
         <div>
-          <p className="font-display text-3xl text-saffron">{r.name}</p>
+          {r.logoUrl ? <UploadImage src={r.logoUrl} width={160} height={80} alt={r.name} className="h-20 w-auto max-w-48 rounded-md object-contain" /> : <p className="font-display text-3xl text-saffron">{r.name}</p>}
           {lines.length > 0 && <address className="mt-4 max-w-xs not-italic leading-relaxed opacity-85">{lines.join(", ")}</address>}
           {r.phone && <p className="mt-2"><a href={telHref(r.phone) ?? undefined} className={link}>{r.phone}</a></p>}
           {r.email && <p><a href={`mailto:${r.email}`} className={`${link} [overflow-wrap:anywhere]`}>{r.email}</a></p>}
@@ -214,9 +215,13 @@ function SiteFooter({ r }: { r: PublicRestaurant }) {
         {socials.length > 0 && (
           <div className="flex flex-col">
             <p className="flex min-h-9 items-center font-semibold">{t("site.follow")}</p>
-            {socials.map(([network, url]) => (
-              <a key={network} href={url} target="_blank" rel="noopener noreferrer" className={link}>{SOCIAL_NAMES[network] ?? network}</a>
-            ))}
+            <div className="mt-2 flex flex-wrap gap-2.5">
+              {socials.map(([network, url]) => (
+                <a key={network} href={url} target="_blank" rel="noopener noreferrer" aria-label={SOCIAL_NAMES[network] ?? network} title={SOCIAL_NAMES[network] ?? network} className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-current/25 transition-colors hover:border-saffron hover:text-saffron focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-saffron">
+                  {isBrand(network) ? <BrandIcon brand={network} /> : <Globe className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
+                </a>
+              ))}
+            </div>
           </div>
         )}
       </div>

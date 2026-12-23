@@ -2,9 +2,10 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
-import { Check, Download, HandCoins, MessageCircle, Pencil, Phone, Send, X } from "lucide-react";
+import { Check, Download, HandCoins, Pencil, Phone, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { BrandIcon } from "@/components/ui/brand-icon";
 import { StatusNote, useNoteToast } from "@/components/ui/status-note";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -259,7 +260,7 @@ export function OrderDetailDialog({
                       rel="noreferrer"
                       className={cn(buttonVariants({ variant: "outline", size: "sm" }), "flex-1")}
                     >
-                      <MessageCircle className="mr-1.5 h-4 w-4" /> {t("WhatsApp")}
+                      <BrandIcon brand="whatsapp" className="mr-1.5 h-4 w-4" /> {t("WhatsApp")}
                     </a>
                   </div>
                 </>

@@ -73,8 +73,16 @@ run(
           },
         },
       });
+    type Figures = {
+      revenue: { date: string; amount: number }[];
+      todayRevenue: number;
+      cards: { key: string; value: number }[];
+      daily: { revenue: number }[];
+      grossCollected: number;
+      refunds: number;
+    };
     const get = async (path: string) =>
-      (await owner.get(`/api/v1/${path}`).expect(200)).body;
+      (await owner.get(`/api/v1/${path}`).expect(200)).body as Figures;
     const figures = async (daysBack: number, until = 0) => {
       const from = addDaysToDate(today, -daysBack);
       const to = addDaysToDate(today, -until);
@@ -85,23 +93,16 @@ run(
         ),
         get(`accounting/profit-loss?branchId=${BRANCH}&from=${from}&to=${to}`),
       ]);
-      const days = (
-        trends.revenue as { date: string; amount: number }[]
-      ).filter((d) => d.date >= from && d.date <= to);
+      const days = trends.revenue.filter((d) => d.date >= from && d.date <= to);
       const card = (key: string) =>
-        report.cards.find((c: { key: string }) => c.key === key)
-          .value as number;
+        report.cards.find((c) => c.key === key)!.value;
       return {
         dashboard:
           Math.round(days.reduce((a, d) => a + d.amount, 0) * 100) / 100,
         report: card('revenue'),
         daily:
-          Math.round(
-            report.daily.reduce(
-              (a: number, d: { revenue: number }) => a + d.revenue,
-              0,
-            ) * 100,
-          ) / 100,
+          Math.round(report.daily.reduce((a, d) => a + d.revenue, 0) * 100) /
+          100,
         pnl: Math.round((pnl.grossCollected - pnl.refunds) * 100) / 100,
         refunds: card('refunds'),
       };
@@ -127,10 +128,10 @@ run(
         include: { restaurant: true },
       });
       userId = user.id;
-      tz = user.restaurant!.timezone;
+      tz = user.restaurant.timezone;
       today = localDate(new Date(), tz);
       await prisma.branch.create({
-        data: { id: BRANCH, name: BRANCH, restaurantId: user.restaurantId! },
+        data: { id: BRANCH, name: BRANCH, restaurantId: user.restaurantId },
       });
       owner = request.agent(app.getHttpServer());
       await owner

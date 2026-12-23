@@ -3,10 +3,11 @@
 import { useStaffFormat, type StaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
 import type { DepositPaymentMethodDto } from "@nodedr-restaurant/types";
-import { Check, MessageCircle, Phone, Users, X } from "lucide-react";
+import { Check, Phone, Users, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "@/lib/toast";
+import { BrandIcon } from "@/components/ui/brand-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ChannelBadge } from "@/components/orders/channel-badges";
@@ -250,7 +251,7 @@ export function ReservationManageDialog({
                       rel="noreferrer"
                       className={cn(buttonVariants({ variant: "outline", size: "sm" }), "flex-1")}
                     >
-                      <MessageCircle className="mr-1.5 h-4 w-4" /> {t("WhatsApp")}
+                      <BrandIcon brand="whatsapp" className="mr-1.5 h-4 w-4" /> {t("WhatsApp")}
                     </a>
                   </div>
                 </>

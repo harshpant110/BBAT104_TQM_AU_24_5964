@@ -4,6 +4,7 @@ import { type AdItem, screenFor } from "@nodedr-restaurant/types";
 import { useSearchParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { BrandIcon } from "@/components/ui/brand-icon";
 import { playPaymentReceived } from "@/lib/celebrate";
 import { subscribeDisplay, type DisplayState } from "@/lib/customer-display";
 import { useI18n } from "@/lib/i18n/context";
@@ -87,7 +88,14 @@ function OrderScreen({ state, currency }: { state: DisplayState; currency?: stri
         <div className="mt-8 rounded-3xl bg-white p-6 shadow-xl">
           <QRCodeSVG value={state.uri} size={320} level="M" marginSize={1} />
         </div>
-        <p className="mt-6 text-xl text-muted-foreground">Pay {state.payee ? `to ${state.payee} ` : ""}{state.label && state.label !== "UPI" ? `with your ${state.label} app` : "with GPay, PhonePe, Paytm or any UPI app"}</p>
+        <p className="mt-6 text-xl text-muted-foreground">Pay {state.payee ? `to ${state.payee} ` : ""}{state.label && state.label !== "UPI" ? `with your ${state.label} app` : "with any UPI app"}</p>
+        {(!state.label || state.label === "UPI") && (
+          <div className="mt-3 flex items-center justify-center gap-8 text-foreground">
+            <BrandIcon brand="googlepay" label="Google Pay" className="h-14 w-14" />
+            <BrandIcon brand="phonepe" label="PhonePe" className="h-10 w-10" />
+            <BrandIcon brand="paytm" label="Paytm" className="h-14 w-14" />
+          </div>
+        )}
       </div>
     );
   }
