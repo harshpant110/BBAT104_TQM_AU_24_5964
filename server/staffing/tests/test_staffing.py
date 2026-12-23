@@ -405,7 +405,7 @@ class RightsTests(StaffingCase):
         self.no("not_allowed", self.client_for(Role.KITCHEN), "get", "bookings/free-tables")
         self.rights(self.me)
         self.no("not_allowed", self.waiter, "get", "bookings/free-tables")
-        self.assertIn("+ Take and change bookings", str(AuditEntry.objects.filter(action="rights_changed").first().details))
+        self.assertIn("with: Take and change bookings", str(AuditEntry.objects.filter(action="rights_changed").first().details))
 
     def test_one_person_has_less(self):
         self.rights(self.other, {"code": "give_refunds", "gives": False})

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useLive } from "../live";
-import { iso, type Period, PeriodPicker, thisWeek } from "../period";
+import { type Period, PeriodPicker, thisWeek } from "../period";
 import { useMe } from "../session";
 import { amount, num } from "../stock";
 import { dayName, Field, Loading, Mark, PageHead, Rows, Section, Segments } from "../ui";
+import { t, workingDay } from "../words";
 
 type Times = { tickets: number; minutes: number; late: number };
 type Report = {
@@ -28,14 +29,14 @@ export function KitchenReportScreen() {
   const [part, setPart] = useState<"cooked" | "prepare">("cooked");
   return (
     <>
-      <PageHead title="Kitchen report">
+      <PageHead title={t("Kitchen report")}>
         <Segments
-          label="Which part"
+          label={t("Which part")}
           value={part}
           onChange={setPart}
           options={[
-            { value: "cooked", name: "What was cooked" },
-            { value: "prepare", name: "What to prepare" },
+            { value: "cooked", name: t("What was cooked") },
+            { value: "prepare", name: t("What to prepare") },
           ]}
         />
       </PageHead>
@@ -58,45 +59,45 @@ function Cooked() {
       {!data ? (
         <Loading error={error} />
       ) : !plates ? (
-        <p className="text-quiet">No tickets reached the kitchen in this time.</p>
+        <p className="text-quiet">{t("No tickets reached the kitchen in this time.")}</p>
       ) : (
         <>
-          <p className="text-4xl font-semibold">{num(plates)} plates</p>
+          <p className="text-4xl font-semibold">{t("{plates} plates", { plates: num(plates) })}</p>
           <p className="mb-8 text-quiet">
-            {all && `${all.tickets} tickets ready, ${num(all.minutes)} minutes each on average, ${all.late || "none"} late.`} {data.refused > 0 && `${data.refused} dishes were refused.`}
+            {all && t("{tickets} tickets ready, {minutes} minutes each on average, {late} late.", { tickets: all.tickets, minutes: num(all.minutes), late: all.late || t("none") })} {data.refused > 0 && t("{refused} dishes were refused.", { refused: data.refused })}
           </p>
           <div className="grid items-start gap-x-10 lg:grid-cols-2">
-            <Section title="Dishes, the most wanted first">
+            <Section title={t("Dishes, the most wanted first")}>
               <Rows
-                head={["Dish", "Plates", "Portions", "Tickets"]}
+                head={[t("Dish"), t("Plates"), t("Portions"), t("Tickets")]}
                 right={[1, 2, 3]}
                 rows={data.dishes.map((row) => [row.dish, row.plates, num(row.portions), row.tickets])}
               />
             </Section>
             <div>
-              <Section title="Hour by hour">
+              <Section title={t("Hour by hour")}>
                 <ul className="grid gap-1.5">
                   {data.hours.map((row) => (
                     <li key={row.hour} className="grid grid-cols-[3.5rem_1fr_auto] items-center gap-3">
                       <span className="tabular-nums">{clock(row.hour)}</span>
                       <span className="h-3 rounded-r bg-bar" style={{ width: `${(100 * row.plates) / busiest}%` }} />
-                      <span className="text-base text-quiet tabular-nums">{row.plates} plates</span>
+                      <span className="text-base text-quiet tabular-nums">{t("{plates} plates", { plates: row.plates })}</span>
                     </li>
                   ))}
                 </ul>
               </Section>
               {data.performance.stations.length > 0 && (
-                <Section title="Stations">
+                <Section title={t("Stations")}>
                   <Rows
-                    head={["Station", "Tickets", "Minutes each", "Late"]}
+                    head={[t("Station"), t("Tickets"), t("Minutes each"), t("Late")]}
                     right={[1, 2, 3]}
-                    rows={data.performance.stations.map((row) => [row.name, row.tickets, num(row.minutes), row.late ? `${row.late}, over ${row.target_minutes} min` : ""])}
+                    rows={data.performance.stations.map((row) => [row.name, row.tickets, num(row.minutes), row.late ? t("{late}, over {target_minutes} min", { late: row.late, target_minutes: row.target_minutes }) : ""])}
                   />
                 </Section>
               )}
               {data.days.length > 1 && (
-                <Section title="Day by day">
-                  <Rows head={["Day", "Plates", "Tickets"]} right={[1, 2]} rows={data.days.map((row) => [dayName(row.day), row.plates, row.tickets])} />
+                <Section title={t("Day by day")}>
+                  <Rows head={[t("Day"), t("Plates"), t("Tickets")]} right={[1, 2]} rows={data.days.map((row) => [dayName(row.day), row.plates, row.tickets])} />
                 </Section>
               )}
             </div>
@@ -109,31 +110,31 @@ function Cooked() {
 
 function Prepare() {
   const sees = useMe().permissions.includes("see_stock");
-  const [day, setDay] = useState(() => iso(new Date(Date.now() + 86_400_000)));
+  const [day, setDay] = useState(() => workingDay(1));
   const { data, error } = useLive<Prep>(`kitchen/prep-list?day=${day}`, { keep: true });
   return (
     <>
       <div className="mb-6 max-w-60">
-        <Field label="For which day" name="day" type="date" min={iso(new Date())} value={day} onChange={(event) => event.target.value && setDay(event.target.value)} error={error} />
+        <Field label={t("For which day")} name="day" type="date" min={workingDay()} value={day} onChange={(event) => event.target.value && setDay(event.target.value)} error={error} />
       </div>
       {!data ? (
         <Loading error={error} />
       ) : (
         <>
           <p className="mb-6 max-w-3xl text-quiet">
-            {data.days ? `Going by the same weekday of the last weeks (${data.days} ${data.days === 1 ? "day" : "days"}). A guess, not a promise.` : "There is no same weekday in the last 4 weeks to go by yet."}{" "}
-            {data.bookings > 0 && `${data.bookings} ${data.bookings === 1 ? "booking" : "bookings"} for ${data.guests} guests so far.`}
+            {data.days ? t("Going by the same weekday of the last weeks ({days} {days2}). A guess, not a promise.", { days: data.days, days2: data.days === 1 ? t("day") : t("days") }) : t("There is no same weekday in the last 4 weeks to go by yet.")}{" "}
+            {data.bookings > 0 && t("{bookings} {bookings2} for {guests} guests so far.", { bookings: data.bookings, bookings2: data.bookings === 1 ? t("booking") : t("bookings"), guests: data.guests })}
           </p>
           {data.dishes.length > 0 && (
             <div className="grid items-start gap-x-10 lg:grid-cols-2">
-              <Section title="Dishes">
-                <Rows head={["Dish", "Portions"]} right={[1]} rows={data.dishes.map((row) => [row.dish, row.portions])} />
+              <Section title={t("Dishes")}>
+                <Rows head={[t("Dish"), t("Portions")]} right={[1]} rows={data.dishes.map((row) => [row.dish, row.portions])} />
               </Section>
-              <Section title="What that takes">
+              <Section title={t("What that takes")}>
                 <Rows
-                  head={["Item", "Needed", "In stock", "Missing"]}
+                  head={[t("Item"), t("Needed"), t("In stock"), t("Missing")]}
                   right={[1, 2, 3]}
-                  empty="No recipe is known for these dishes."
+                  empty={t("No recipe is known for these dishes.")}
                   rows={data.items.map((row) => [
                     <span key="item">
                       {sees ? (
@@ -143,7 +144,7 @@ function Prepare() {
                       ) : (
                         row.item
                       )}{" "}
-                      {row.is_made && <Mark tone="quiet">Made here</Mark>}
+                      {row.is_made && <Mark tone="quiet">{t("Made here")}</Mark>}
                     </span>,
                     amount(row.needed, row.unit),
                     amount(row.on_hand, row.unit),
@@ -162,3 +163,4 @@ function Prepare() {
     </>
   );
 }
+

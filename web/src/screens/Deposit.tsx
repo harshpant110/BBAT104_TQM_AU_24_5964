@@ -6,6 +6,7 @@ import { useMe } from "../session";
 import { Actions, Button, BY_HAND, Choice, Dialog, Field, Form, inRupees, METHODS, MoneyField, paise, post, Problem, rupees, when } from "../ui";
 import { Asked } from "./Approvals";
 import type { Booking } from "./Bookings";
+import { said, t } from "../words";
 
 export type Deposit = {
   asked: number;
@@ -15,9 +16,9 @@ export type Deposit = {
   state: "asked" | "part_paid" | "paid" | "used" | "returned";
   rows: { id: number; why: string; why_name: string; method: Method | ""; change: number; reference: string; reason: string; at: string; by: string }[];
 };
-const STATES = { asked: "asked", part_paid: "partly paid", paid: "paid", used: "used", returned: "given back" };
+const STATES = { asked: t("asked for"), part_paid: t("partly paid"), paid: t("paid"), used: t("used"), returned: t("given back") };
 export const depositText = ({ asked, received, held, due, state }: Deposit) =>
-  due > 0 ? `${rupees(received)} of ${rupees(asked)} deposit received` : held > 0 ? `${rupees(held)} deposit held` : `Deposit ${STATES[state]}`;
+  due > 0 ? t("{received} of {asked} deposit received", { received: rupees(received), asked: rupees(asked) }) : held > 0 ? t("{held} deposit held", { held: rupees(held) }) : t("Deposit {STATES}", { STATES: STATES[state] });
 
 /** Money a guest leaves ahead. It comes off the bill, or goes back to them. */
 export function DepositPart({ booking }: { booking: Booking }) {
@@ -30,15 +31,15 @@ export function DepositPart({ booking }: { booking: Booking }) {
   if (!deposit && !open) return null;
   const close = () => setDoing("");
   return (
-    <section aria-label="Deposit" className="mb-5 grid gap-3 rounded-lg border border-line p-4">
-      <p className="font-medium">{deposit ? depositText(deposit) : "No deposit asked for."}</p>
+    <section aria-label={t("Deposit")} className="mb-5 grid gap-3 rounded-lg border border-line p-4">
+      <p className="font-medium">{deposit ? depositText(deposit) : t("No deposit asked for.")}</p>
       {deposit && deposit.rows.length > 0 && (
         <ul className="grid gap-2">
           {deposit.rows.map((row) => (
             <li key={row.id} className="flex justify-between gap-4 text-base">
               <span>
-                {row.why_name}
-                {row.method && `, ${METHODS[row.method]}`}
+                {said(row.why_name)}
+                {row.method && `, ${said(METHODS[row.method])}`}
                 <span className="block text-quiet">{[when(row.at), row.by, row.reference, row.reason].filter(Boolean).join(" · ")}</span>
               </span>
               <span className="whitespace-nowrap tabular-nums">{rupees(row.change)}</span>
@@ -50,9 +51,9 @@ export function DepositPart({ booking }: { booking: Booking }) {
         <Asked key={approval.id} approval={approval} />
       ))}
       <div className="flex flex-wrap gap-2">
-        {deposit && deposit.due > 0 && <Button onClick={() => setDoing("take")}>Record money received</Button>}
-        {open && <Button onClick={() => setDoing("ask")}>{deposit ? "Change the amount" : "Ask for a deposit"}</Button>}
-        {deposit && deposit.held > 0 && me.permissions.includes("give_refunds") && <Button onClick={() => setDoing("back")}>Give it back</Button>}
+        {deposit && deposit.due > 0 && <Button onClick={() => setDoing("take")}>{t("Record money received")}</Button>}
+        {open && <Button onClick={() => setDoing("ask")}>{deposit ? t("Change the amount") : t("Ask for a deposit")}</Button>}
+        {deposit && deposit.held > 0 && me.permissions.includes("give_refunds") && <Button onClick={() => setDoing("back")}>{t("Give it back")}</Button>}
       </div>
       {doing === "ask" && <AskFor booking={booking} deposit={deposit} onClose={close} />}
       {doing === "take" && <Take booking={booking} due={deposit!.due} onClose={close} />}
@@ -64,11 +65,11 @@ export function DepositPart({ booking }: { booking: Booking }) {
 function AskFor({ booking, deposit, onClose }: { booking: Booking; deposit: Deposit | null; onClose: () => void }) {
   const ask = useAct((values: Record<string, string>) => call("PUT", `bookings/${booking.id}/deposit`, { amount: paise(values.amount || "0") }), onClose);
   return (
-    <Dialog title="Ask for a deposit" onClose={onClose}>
+    <Dialog title={t("Ask for a deposit")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => ask.mutate(values)}>
-        <MoneyField label="Amount" name="amount" defaultValue={inRupees(deposit?.asked || null)} error={ask.error} hint="The guest reads it on the booking page and in the reminder. Nothing is charged by itself. 0 asks for nothing." />
+        <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(deposit?.asked || null)} error={ask.error} hint={t("The guest reads it on the booking page and in the reminder. Nothing is charged by itself. 0 asks for nothing.")} />
         <Problem error={ask.error} />
-        <Actions onClose={onClose} busy={ask.isPending} label="Ask for it" />
+        <Actions onClose={onClose} busy={ask.isPending} label={t("Ask for it")} />
       </Form>
     </Dialog>
   );
@@ -76,10 +77,10 @@ function AskFor({ booking, deposit, onClose }: { booking: Booking; deposit: Depo
 
 function Way({ error }: { error: ReturnType<typeof useAct>["error"] }) {
   return (
-    <Choice label="How" name="method" defaultValue="upi" error={error}>
+    <Choice label={t("How")} name="method" defaultValue="upi" error={error}>
       {BY_HAND.map((method) => (
         <option key={method} value={method}>
-          {METHODS[method]}
+          {said(METHODS[method])}
         </option>
       ))}
     </Choice>
@@ -90,14 +91,14 @@ function Take({ booking, due, onClose }: { booking: Booking; due: number; onClos
   const [key] = useState(newKey);
   const take = useAct((values: Record<string, string>) => post(`bookings/${booking.id}/deposit/payments`, { key, method: values.method, amount: paise(values.amount), reference: values.reference }), onClose);
   return (
-    <Dialog title="Deposit received" onClose={onClose}>
+    <Dialog title={t("Deposit received")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => take.mutate(values)}>
-        <MoneyField label="Amount" name="amount" defaultValue={inRupees(due)} error={take.error} />
+        <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(due)} error={take.error} />
         <Way error={take.error} />
-        <Field label="Reference (optional)" name="reference" maxLength={60} autoComplete="off" error={take.error} hint="Such as the UPI transaction number." />
-        <p className="text-quiet">Check that the money has arrived first. Cash goes into your till.</p>
+        <Field label={t("Reference (optional)")} name="reference" maxLength={60} autoComplete="off" error={take.error} hint={t("Such as the UPI transaction number.")} />
+        <p className="text-quiet">{t("Check that the money has arrived first. Cash goes into your till.")}</p>
         <Problem error={take.error} />
-        <Actions onClose={onClose} busy={take.isPending} label="Record it" />
+        <Actions onClose={onClose} busy={take.isPending} label={t("Record it")} />
       </Form>
     </Dialog>
   );
@@ -110,15 +111,16 @@ function GiveBack({ booking, held, onClose }: { booking: Booking; held: number; 
     onClose,
   );
   return (
-    <Dialog title="Give the deposit back" onClose={onClose}>
+    <Dialog title={t("Give the deposit back")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => give.mutate(values)}>
-        <MoneyField label="Amount" name="amount" defaultValue={inRupees(held)} error={give.error} />
+        <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(held)} error={give.error} />
         <Way error={give.error} />
-        <Field label="Reason" name="reason" maxLength={300} autoComplete="off" error={give.error} />
+        <Field label={t("Reason")} name="reason" maxLength={300} autoComplete="off" error={give.error} />
         <OnTheSpot error={give.error} />
         <Problem error={give.error} />
-        <Actions onClose={onClose} busy={give.isPending} label="Give it back" kind="danger" />
+        <Actions onClose={onClose} busy={give.isPending} label={t("Give it back")} kind="danger" />
       </Form>
     </Dialog>
   );
 }
+

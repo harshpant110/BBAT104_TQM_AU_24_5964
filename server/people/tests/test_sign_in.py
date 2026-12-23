@@ -189,3 +189,17 @@ class PasswordTests(ApiTestCase):
         self.assertEqual((me["full_name"], me["role"], me["username"]), ("Ravi K", "waiter", "waiter"))
         entry = AuditEntry.objects.get(action="profile_changed")
         self.assertNotIn("98765", str(entry.details))
+
+    def test_everybody_chooses_the_language_of_their_own_screens(self):
+        client = self.client_for(Role.WAITER)
+        own = {"full_name": "Waiter Person"}
+        self.assertEqual(self.call(client, "get", "session").json()["me"]["language"], "")
+        self.assertEqual(self.call(client, "put", "me", own | {"language": "hi"}).json()["me"]["language"], "hi")
+        self.assertEqual(self.call(client, "put", "me", own).json()["me"]["language"], "hi")  # not named, not changed
+        self.assertEqual(self.call(client, "put", "me", own | {"language": "xx"}).status_code, 422)
+        self.assertEqual(AuditEntry.objects.get(action="profile_changed").details, {"language": ["", "hi"]})
+        self.assertEqual(self.call(self.client_for(Role.CHEF), "get", "session").json()["me"]["language"], "")
+
+    def test_a_field_with_something_else_in_it_says_so_in_plain_words(self):
+        fields = self.call(self.client_for(Role.WAITER), "post", "my-leave", {"kind": "longer", "since": "soon", "until": "", "reason": ""}).json()["fields"]
+        self.assertEqual((fields["since"], fields["until"], fields["kind"]), ("Choose a day.", "Choose a day.", "Check how this is written."))

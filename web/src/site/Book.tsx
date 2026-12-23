@@ -53,7 +53,7 @@ export function BookPage({ site }: { site: Site }) {
 
   return (
     <Page title={t("Book a table")}>
-      {site.booking_note && <p className="mb-6 text-quiet">{site.booking_note}</p>}
+      {site.booking_note && <p className="mb-6 text-quiet"><bdi>{site.booking_note}</bdi></p>}
       <div className="grid gap-7">
         <div className="flex flex-wrap items-end gap-x-8 gap-y-5">
           <div>
@@ -194,7 +194,7 @@ function BookingSlip({ booking, name, address }: { booking: GuestBooking; name: 
       <p className="mt-3 text-lg">
         {many(booking.guests, "{n} guest", "{n} guests")}, {booking.name}
       </p>
-      {booking.note && <p className="mt-1">“{booking.note}”</p>}
+      {booking.note && <p className="mt-1">“<bdi>{booking.note}</bdi>”</p>}
       {address && <p className="mt-3 opacity-75">{address}</p>}
     </div>
   );

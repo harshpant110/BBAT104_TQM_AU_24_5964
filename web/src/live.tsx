@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { type Alert, ApiError, call } from "./api";
 import { queries } from "./session";
+import { ring } from "./sound";
+import { said, t } from "./words";
 
 /** Data that other people change too. It loads again as soon as anything changes on the server. */
 export function useLive<T>(path: string, { keep = false, on = true, every = 0 } = {}) {
@@ -66,7 +68,7 @@ export function Live({ children }: { children: ReactNode }) {
     <>
       {state === "off" && (
         <p role="alert" className="sticky top-0 z-30 bg-bad px-4 py-2 text-center font-medium text-ground">
-          No connection. What you see may be old, and nothing is sent.
+          {t("No connection. What you see may be old, and nothing is sent.")}
         </p>
       )}
       {state !== "starting" && children}
@@ -83,31 +85,8 @@ export function useTick(ms: number) {
   }, [ms]);
 }
 
-let audio: AudioContext | undefined;
-addEventListener("pointerdown", () => {
-  // Browsers allow sound only after the first touch.
-  audio ??= new AudioContext();
-  if (audio.state === "suspended") audio.resume();
-});
-export const isSoundOn = () => localStorage.getItem("sound") !== "off";
-
-export function ring(long = false) {
-  if (!audio || !isSoundOn()) return;
-  const notes = long ? [880, 1320, 880, 1320] : [880, 1175];
-  notes.forEach((pitch, i) => {
-    const start = audio!.currentTime + i * 0.22;
-    const tone = audio!.createOscillator();
-    const volume = audio!.createGain();
-    tone.frequency.value = pitch;
-    volume.gain.setValueAtTime(0.35, start);
-    volume.gain.exponentialRampToValueAtTime(0.001, start + 0.5);
-    tone.connect(volume).connect(audio!.destination);
-    tone.start(start);
-    tone.stop(start + 0.5);
-  });
-}
-
 export const useAlerts = () => useLive<{ alerts: Alert[] }>("alerts").data?.alerts ?? [];
+export const useUnread = () => useLive<{ unread: number }>("alerts").data?.unread ?? 0;
 
 /** New alerts: a sound, and a note that leads to the right screen. */
 export function Alerts() {
@@ -128,16 +107,17 @@ export function Alerts() {
   }, [alerts, loaded]);
 
   const { pathname } = useLocation();
+  const read = useAct((key: string) => call("POST", "notes/read", { keys: [key] }));
   const drop = (key: string) => setNotes((old) => old.filter((note) => note.key !== key));
   return (
-    <div role="status" className="pointer-events-none fixed inset-x-3 top-3 z-20 grid gap-2 md:top-auto md:right-4 md:bottom-4 md:left-auto md:w-96">
+    <div role="status" className="pointer-events-none fixed inset-x-3 top-3 z-20 grid gap-2 md:top-auto md:end-4 md:bottom-4 md:start-auto md:w-96">
       {/* On the kitchen screen the ticket itself is the message. */}
       {notes.filter((note) => note.kind !== "ticket" || note.to !== pathname).map((note) => (
         <div key={note.key} className="pointer-events-auto flex w-full items-stretch rounded-md border border-accent bg-panel shadow-lg shadow-black/30">
-          <Link to={note.to} onClick={() => drop(note.key)} className="min-w-0 flex-1 px-4 py-3 font-medium hover:bg-raised">
-            {note.text}
+          <Link to={note.to} onClick={() => (drop(note.key), read.mutate(note.key))} className="min-w-0 flex-1 px-4 py-3 font-medium hover:bg-raised">
+            {said(note.text)}
           </Link>
-          <button type="button" onClick={() => drop(note.key)} aria-label={`Hide: ${note.text}`} className="px-4 text-xl text-quiet hover:bg-raised">
+          <button type="button" onClick={() => drop(note.key)} aria-label={t("Hide: {text}", { text: said(note.text) })} className="px-4 text-xl text-quiet hover:bg-raised">
             ×
           </button>
         </div>
@@ -145,3 +125,4 @@ export function Alerts() {
     </div>
   );
 }
+

@@ -53,6 +53,8 @@ INSTALLED_APPS = [
     "books",
     "reports",
     "devices",
+    "office",
+    "connections",
 ]
 
 MIDDLEWARE = [

@@ -4,9 +4,11 @@ import { Link } from "react-router";
 import type { ApiError, Bill, Order, Table, Upi } from "../api";
 import { useCustomerScreen } from "../beside";
 import { useAct, useLive } from "../live";
+import { paidHere, PrintBill, usePrinterHere } from "../printing";
 import { useMe } from "../session";
-import { Button, Choice, Dialog, Field, Loading, METHODS, PageHead, PdfLink, post, Problem, rupees, Segments, Stepper, Sum, UpiCode } from "../ui";
+import { Button, Choice, Dialog, Field, Loading, METHODS, PageHead, post, Problem, rupees, Segments, Stepper, Sum, UpiCode } from "../ui";
 import { type Cart, empty, Picker, SendProblem, unsure, useCart, wanted } from "./PickDishes";
+import { said, t } from "../words";
 
 type Done = { order: Order; bill: Bill | null };
 type Sums = { items_total: number; discount: number; gst: number; rounding: number; total: number; upi: Upi | null };
@@ -25,6 +27,7 @@ export function QuickScreen() {
   const every = me.permissions.includes("manage_orders");
 
   useCustomerScreen(!takes ? null : cart.items.length ? { items: wanted(cart), paying } : done?.bill ? { bill_id: done.bill.id } : null);
+  const printer = usePrinterHere();
   const send = useAct(
     (pay: { method: "" | "upi" | "card"; reference: string; total: number }) =>
       post<Done>("quick-orders", {
@@ -43,6 +46,7 @@ export function QuickScreen() {
       setName("");
       setPaying(false);
       setDone(result);
+      if (result.bill) paidHere(result.bill.id, printer);
     },
   );
   const sendNow = (pay: Parameters<typeof send.mutate>[0]) => send.mutate(pay, { onError: (error) => setCart(unsure(cart, error)) });
@@ -55,27 +59,27 @@ export function QuickScreen() {
       <Picker
         cart={cart}
         setCart={setCart}
-        title={place ? `Table ${free.find((table) => String(table.id) === place)?.name ?? ""}` : "Takeaway"}
-        next={takes ? "Check and pay" : "Check and send"}
+        title={place ? t("Table {name}", { name: free.find((table) => String(table.id) === place)?.name ?? "" }) : t("Takeaway")}
+        next={takes ? t("Check and pay") : t("Check and send")}
         head={
           <>
-            <PageHead title="Dine-in Ordering" />
+            <PageHead title={t("Dine-in Ordering")} />
             <fieldset disabled={cart.unsure} className="mb-5 grid items-end gap-4 sm:grid-cols-2">
-              <Choice label="Where" name="place" value={place} onChange={(event) => setPlace(event.target.value)}>
-                <option value="">Takeaway</option>
+              <Choice label={t("Where")} name="place" value={place} onChange={(event) => setPlace(event.target.value)}>
+                <option value="">{t("Takeaway")}</option>
                 {free.map((table) => (
                   <option key={table.id} value={table.id}>
-                    Table {table.name}, {table.seats} seats{table.section && `, ${table.section}`}
+                    {t("Table {name}, {seats} seats{section}", { name: table.name, seats: table.seats, section: table.section && `, ${table.section}` })}
                   </option>
                 ))}
               </Choice>
               {place ? (
                 <div>
-                  <p className="mb-1 font-medium">Guests</p>
-                  <Stepper label="guests" value={guests} max={200} onChange={setGuests} />
+                  <p className="mb-1 font-medium">{t("Guests")}</p>
+                  <Stepper label={t("guests")} value={guests} max={200} onChange={setGuests} />
                 </div>
               ) : (
-                <Field label="Guest’s name (optional)" name="guest_name" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} />
+                <Field label={t("Guest’s name (optional)")} name="guest_name" autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} />
               )}
             </fieldset>
           </>
@@ -85,11 +89,11 @@ export function QuickScreen() {
             <>
               {!paying && <SendProblem cart={cart} error={send.error} />}
               <Button kind="main" className="text-lg" onClick={() => setPaying(true)}>
-                Take the payment
+                {t("Take the payment")}
               </Button>
               {place && (
                 <Button disabled={send.isPending} onClick={() => sendNow({ method: "", reference: "", total: 0 })}>
-                  Send {count} now, pay later
+                  {t("Send {count} now, pay later", { count })}
                 </Button>
               )}
             </>
@@ -97,7 +101,7 @@ export function QuickScreen() {
             <>
               <SendProblem cart={cart} error={send.error} />
               <Button kind="main" className="text-lg" disabled={send.isPending} onClick={() => sendNow({ method: "", reference: "", total: 0 })}>
-                {send.isPending ? "Sending…" : `Send ${count} to the kitchen and the cashier`}
+                {send.isPending ? t("Sending…") : t("Send {count} to the kitchen and the cashier", { count })}
               </Button>
             </>
           )
@@ -114,27 +118,27 @@ function Pay({ cart, busy, error, onClose, onPay }: { cart: Cart; busy: boolean;
   const [reference, setReference] = useState("");
   const sums = useQuery<Sums, ApiError>({ queryKey: ["sum", JSON.stringify(wanted(cart))], queryFn: () => post<Sums>("quick-orders/sum", { items: wanted(cart) }), staleTime: 0 });
   return (
-    <Dialog title="Take the payment" onClose={onClose}>
+    <Dialog title={t("Take the payment")} onClose={onClose}>
       {!sums.data ? (
         <div className="grid gap-4">
           <Loading error={sums.error} />
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>{t("Close")}</Button>
         </div>
       ) : (
         <div className="grid gap-4">
           <Sum
-            parts={[["Dishes", rupees(sums.data.items_total)], sums.data.discount > 0 && ["Happy hour", rupees(-sums.data.discount)], sums.data.gst > 0 && ["GST", rupees(sums.data.gst)], sums.data.rounding !== 0 && ["Rounding", rupees(sums.data.rounding)]]}
-            total={["To pay", rupees(sums.data.total)]}
+            parts={[[t("Dishes"), rupees(sums.data.items_total)], sums.data.discount > 0 && [t("Happy hour"), rupees(-sums.data.discount)], sums.data.gst > 0 && ["GST", rupees(sums.data.gst)], sums.data.rounding !== 0 && [t("Rounding"), rupees(sums.data.rounding)]]}
+            total={[t("To pay"), rupees(sums.data.total)]}
           />
-          <Segments label="Paid by" value={method} onChange={setMethod} options={[{ value: "upi", name: METHODS.upi }, { value: "card", name: METHODS.card }]} />
+          <Segments label={t("Paid by")} value={method} onChange={setMethod} options={[{ value: "upi", name: said(METHODS.upi) }, { value: "card", name: said(METHODS.card) }]} />
           {method === "upi" && sums.data.upi && <UpiCode upi={sums.data.upi} />}
-          <Field label="Reference (optional)" name="reference" autoComplete="off" maxLength={60} value={reference} onChange={(event) => setReference(event.target.value)} />
+          <Field label={t("Reference (optional)")} name="reference" autoComplete="off" maxLength={60} value={reference} onChange={(event) => setReference(event.target.value)} />
           {cart.unsure ? <SendProblem cart={cart} error={error} /> : <Problem error={error} />}
           <Button kind="main" className="text-lg" disabled={busy} onClick={() => onPay(method, reference, sums.data.total)}>
-            {rupees(sums.data.total)} received by {METHODS[method]}
+            {t("{total} received by {METHODS}", { total: rupees(sums.data.total), METHODS: said(METHODS[method]) })}
           </Button>
-          <Button onClick={onClose}>Close</Button>
-          <p className="text-base text-quiet">Check that the money has arrived first. Then the dishes go to the kitchen and the bill is made.</p>
+          <Button onClick={onClose}>{t("Close")}</Button>
+          <p className="text-base text-quiet">{t("Check that the money has arrived first. Then the dishes go to the kitchen and the bill is made.")}</p>
         </div>
       )}
     </Dialog>
@@ -144,22 +148,22 @@ function Pay({ cart, busy, error, onClose, onPay }: { cart: Cart; busy: boolean;
 function Finished({ order, bill, onClose }: Done & { onClose: () => void }) {
   const kots = order.tickets.map((ticket) => ticket.number).filter(Boolean);
   return (
-    <Dialog title={bill ? `Paid, ${rupees(bill.figures.total)}` : "Sent to the kitchen"} onClose={onClose}>
+    <Dialog title={bill ? t("Paid, {total}", { total: rupees(bill.figures.total) }) : t("Sent to the kitchen")} onClose={onClose}>
       <div className="grid gap-4">
         <p>
-          {order.place}, order #{order.id}, KOT {kots.join(" and ")}
-          {bill && `, bill ${bill.number}`}.{!bill && " The cashier takes the payment."}
+          {t("{place}, order #{id}, KOT {kots}{bill}.{bill2}", { place: said(order.place), id: order.id, kots: kots.join(" and "), bill: bill && t(", bill {number}", { number: bill.number }), bill2: !bill && t(" The cashier takes the payment.") })}
         </p>
         <div className="flex flex-wrap gap-2">
-          {bill && <PdfLink path={`bills/${bill.id}/invoice.pdf`}>Print the bill</PdfLink>}
+          {bill && <PrintBill billId={bill.id} />}
           <Link to={`/orders/${order.id}`} className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
-            Open the order
+            {t("Open the order")}
           </Link>
           <Button kind="main" className="ml-auto" onClick={onClose}>
-            Next order
+            {t("Next order")}
           </Button>
         </div>
       </div>
     </Dialog>
   );
 }
+

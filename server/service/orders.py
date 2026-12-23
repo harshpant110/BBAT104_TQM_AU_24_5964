@@ -278,6 +278,8 @@ def send_to_kitchen(request, order_id, *, key, items, is_priority=False, hold=Fa
     if Ticket.objects.filter(key=key, order=order).exists():
         return order
     refuse_if_billed(order)
+    if order.source == Order.Source.PLATFORM:
+        raise Problem(409, "app_order", "This order came from a delivery app. What is added has to be ordered there.")
     check_time(due_at)
     if allergies is not None:
         write_allergies(order, allergies)
@@ -333,7 +335,7 @@ def close_if_finished(order):
         return
     if not order.is_paid and not order.bills.filter(status="issued", on_account_at__isnull=False).exists():
         return
-    waiting = order.lines.filter(status__in=[S.WAITING, *IN_KITCHEN, *([S.READY] if order.kind == Order.Kind.TAKEAWAY else [])])
+    waiting = order.lines.filter(status__in=[S.WAITING, *IN_KITCHEN, *([] if order.table_id else [S.READY])])
     if waiting.exists():
         return
     now = timezone.now()

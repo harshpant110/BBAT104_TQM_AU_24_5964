@@ -5,9 +5,13 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections, connection
 from django.utils import timezone
 
+from connections.messages import send_messages
+from connections.models import NotTaken
+from devices.models import PrintJob
 from guests.mail import send_booking_mails
-from guests.models import Device, SignIn
+from guests.models import Device, SignIn, Tap
 from money.online import keep_up
+from office.notes import forget_notes, write_notes
 from regulars.letters import send_letters
 from reports.mail import send_due_reports
 from reports.watch import forget_old
@@ -33,13 +37,16 @@ def dishes_back():
 
 
 def tidy_up():
+    NotTaken.objects.filter(at__lt=timezone.now() - timezone.timedelta(days=2)).delete()
+    PrintJob.objects.filter(made_at__lt=timezone.now() - timezone.timedelta(days=30)).delete()
     SignIn.objects.filter(until__lt=timezone.now()).delete()
+    Tap.objects.filter(at__lt=timezone.now() - timezone.timedelta(hours=1)).delete()
     # Phones that never ordered, booked or wrote anything, and were not seen for half a year.
     Device.objects.filter(created_at__lt=timezone.now() - timezone.timedelta(days=200), seats=None, issues=None).delete()
     return 0
 
 
-JOBS = [keep_up, send_due, missed_bookings, dishes_back, send_booking_mails, send_letters, send_due_reports, send_outside, forget_old, tidy_up]
+JOBS = [keep_up, send_due, missed_bookings, dishes_back, send_booking_mails, send_letters, send_due_reports, send_outside, forget_old, tidy_up, write_notes, forget_notes, send_messages]
 
 
 def run_once():

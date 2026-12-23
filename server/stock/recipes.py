@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404
 from people.access import Problem
 from service.models import Dish, Option, OrderLine
 
+from . import allergens
 from .ledger import Book, Kind
 from .models import Item, Move, Recipe, RecipeLine, Sold
 from .units import rounded, to_stock
@@ -60,6 +61,7 @@ FOR = {"dish": Dish, "option": Option, "item": Item}
 @transaction.atomic
 def save_recipe(kind, thing_id, way, lines, makes=1, note=""):
     """`lines` are (item id, amount, unit). Gives back what it is for and the recipe as it was before."""
+    allergens.lock()
     thing = get_object_or_404(FOR[kind].objects.select_for_update(of=("self",)), pk=thing_id)
     if kind == "item" and (not thing.is_made or way != Way.RECIPE):
         raise Problem(422, "not_made_here", f"{thing} is not marked as made here.")
@@ -79,6 +81,7 @@ def save_recipe(kind, thing_id, way, lines, makes=1, note=""):
     if any(not line.amount for line in made):
         raise Problem(422, "check_fields", "An amount is missing.", {"lines": "Every amount must be more than 0."})
     RecipeLine.objects.bulk_create(made)
+    allergens.refresh()
     return thing, before, describe(recipe)
 
 

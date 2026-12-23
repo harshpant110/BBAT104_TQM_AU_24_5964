@@ -26,6 +26,13 @@ class StaffManager(BaseUserManager):
         return self.get(username=username.lower())
 
 
+class Language(models.TextChoices):
+    """What the staff screens speak. For another one: its name here and in web/src/language.ts, its words in web/src/words."""
+
+    ENGLISH = "en", "English"
+    HINDI = "hi", "हिन्दी"
+
+
 class Staff(AbstractBaseUser):
     """One person, one account. Accounts are switched off, never deleted, so history keeps its names."""
 
@@ -34,6 +41,7 @@ class Staff(AbstractBaseUser):
     role = models.CharField(max_length=20, choices=Role)
     phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
+    language = models.CharField(max_length=5, choices=Language, blank=True)  # empty: whatever the device speaks
     department = models.ForeignKey(Department, null=True, on_delete=models.SET_NULL, related_name="people")
     is_active = models.BooleanField(default=True)
     must_change_password = models.BooleanField(default=False)

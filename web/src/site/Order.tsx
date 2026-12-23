@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import type { LineStatus } from "../api";
 import { Button, clock, Dialog, Field, FoodMark, Form, Loading, Mark, PdfLink, Problem, rupees, type Tone, when } from "../ui";
-import { many, t } from "../words";
+import { many, said, t } from "../words";
 import { type GuestLine, type GuestOrder, OVER, post, type ShortOrder, type Site, type Stage, useAct, useGet } from "./data";
 import { Page } from "./SiteApp";
 import { SumsTable } from "./Sums";
@@ -56,7 +56,7 @@ export function OrderPage({ site }: { site: Site }) {
   const payFirst = !table || order.bill_asked || Boolean(order.bill);
   return (
     <Page title={stageText(order.stage, order.kind)}>
-      <p className="-mt-4 mb-6 text-quiet">{table ? order.place : t("Takeaway, order {id}", { id: order.id })}</p>
+      <p className="-mt-4 mb-6 text-quiet">{table ? said(order.place) : t("Takeaway, order {id}", { id: order.id })}</p>
       {order.reason && <p className="mb-6">{t("They wrote: {text}", { text: order.reason })}</p>}
       {order.payment_problem && (
         <p role="alert" className="mb-6 rounded-md border border-bad p-4">
@@ -181,7 +181,7 @@ function Friends({ order }: { order: GuestOrder }) {
   return (
     <section aria-label={t("Others at your table")} className="mb-6 rounded-lg border border-line p-4">
       <p>
-        {t("Others at your table scan the same code and type")} <strong className="ml-1 text-2xl tracking-[0.2em]">{order.join_code}</strong>
+        {t("Others at your table scan the same code and type")} <strong className="ms-1 text-2xl tracking-[0.2em]">{order.join_code}</strong>
       </p>
       {order.phones.length > 1 && <p className="mt-1 text-quiet">{t("Joined: {names}", { names: order.phones.join(", ") })}</p>}
     </section>
@@ -253,7 +253,7 @@ export function OrderList({ orders }: { orders: ShortOrder[] }) {
             <span className="min-w-0">
               <span className="block font-medium">{stageText(order.stage, order.kind)}</span>
               <span className="block text-quiet">
-                {order.kind === "dine_in" ? order.place : t("Takeaway")}, {when(order.opened_at)}
+                {order.kind === "dine_in" ? said(order.place) : t("Takeaway")}, {when(order.opened_at)}
               </span>
               <span className="line-clamp-1 text-quiet">{order.dishes}</span>
             </span>

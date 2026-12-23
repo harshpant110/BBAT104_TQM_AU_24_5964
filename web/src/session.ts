@@ -1,6 +1,7 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError, call, lastCall, type Me, type Session } from "./api";
+import { speakAs } from "./language";
 import { setZone } from "./words";
 
 export const queries = new QueryClient({
@@ -16,7 +17,8 @@ export function useSession() {
     queryKey: ["session"],
     queryFn: async () => {
       const session = await call<Session>("GET", "session");
-      setZone(session.zone);
+      setZone(session.zone, session.day_starts_at);
+      if (session.me) speakAs(session.me.language);
       return session;
     },
     staleTime: Infinity,
@@ -35,6 +37,7 @@ export function setSession(session: Session) {
     queries.removeQueries({ predicate: (query) => query.queryKey[0] !== "session" });
   }
   queries.setQueryData(["session"], session);
+  if (session.me) speakAs(session.me.language);
 }
 
 async function checkSession(background: boolean) {

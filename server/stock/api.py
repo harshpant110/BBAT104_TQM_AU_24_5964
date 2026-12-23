@@ -280,6 +280,11 @@ def read_kitchen_report(request, since: Day | None = None, until: Day | None = N
     return {"since": since, "until": until, **kitchen.report(since, until)}
 
 
+@router.get("/kitchen/home", auth=needs("work_kitchen"))
+def read_kitchen_home(request):
+    return reports.kitchen_home(with_stock=request.user.can("see_stock"))
+
+
 @router.get("/kitchen/prep-list", auth=COOKS)
 def read_prep_list(request, day: Day | None = None):
     today = Restaurant.current().day_of()

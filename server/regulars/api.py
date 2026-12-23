@@ -404,7 +404,7 @@ def print_card(request, card_id: int, download: bool = False):
     code = ledger.code_for(card.key)
     if card.code_hash != ledger.hashed(code):
         raise Problem(409, "code_lost", "The code of this card cannot be read any more, because the server got a new secret key.")
-    return pdf.gift_card(card, ledger.written(code), download=download)
+    return pdf.answer(pdf.gift_card(card, ledger.written(code)), download)
 
 
 class SwitchIn(Schema):

@@ -21,6 +21,7 @@ const server = (name: string, port: number, data = name) => ({
 export default defineConfig({
   testDir: "e2e",
   timeout: 90_000,
+  reporter: "list",
   use: { locale: "en-IN", timezoneId: "Asia/Kolkata", screenshot: "only-on-failure", actionTimeout: 8000 },
   projects: [
     { name: "foundations", testMatch: "foundations.spec.ts", use: { baseURL: "http://localhost:8099" } },
@@ -32,9 +33,14 @@ export default defineConfig({
     { name: "customers", testMatch: "customers.spec.ts", use: { baseURL: "http://localhost:8091" } },
     { name: "safety", testMatch: "safety.spec.ts", use: { baseURL: "http://localhost:8090" } },
     { name: "paying", testMatch: "paying.spec.ts", use: { baseURL: "http://localhost:8089" } },
+    { name: "devices", testMatch: "devices.spec.ts", use: { baseURL: "http://localhost:8088" } },
+    { name: "kiosk", testMatch: "kiosk.spec.ts", use: { baseURL: "http://localhost:8087" } },
+    { name: "office", testMatch: "office.spec.ts", use: { baseURL: "http://localhost:8086" } },
+    { name: "connections", testMatch: "connections.spec.ts", use: { baseURL: "http://localhost:8085" } },
+    { name: "languages", testMatch: "languages.spec.ts", use: { baseURL: "http://localhost:8084" } },
     { name: "guests", testMatch: "guests.spec.ts", use: { baseURL: "http://localhost:8096" } },
   ],
-  webServer: [server("foundations", 8099), server("service", 8097), server("floor", 8095, "service"), server("stock", 8094, "service"), server("money", 8093, "service"), server("staff", 8092, "service"), server("customers", 8091, "service"), server("safety", 8090, "service"), server("paying", 8089, "service"), server("guests", 8096)].filter(
+  webServer: [server("foundations", 8099), server("service", 8097), server("floor", 8095, "service"), server("stock", 8094, "service"), server("money", 8093, "service"), server("staff", 8092, "service"), server("customers", 8091, "service"), server("safety", 8090, "service"), server("paying", 8089, "service"), server("devices", 8088, "service"), server("kiosk", 8087, "service"), server("office", 8086, "service"), server("connections", 8085, "service"), server("languages", 8084, "service"), server("guests", 8096)].filter(
     ({ env }) => !process.env.ONLY || process.env.ONLY.split(" ").includes(env.POSTGRES_DB.replace("walkthrough_", "")), // ONLY="money stock" starts just those servers
   ),
 });

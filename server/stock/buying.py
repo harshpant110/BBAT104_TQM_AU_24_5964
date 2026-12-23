@@ -303,7 +303,7 @@ def take_back_payment(request, payment_id, key, reason):
     if payment.amount < 0 or InvoicePayment.objects.filter(takes_back=payment).exists():
         raise Problem(409, "already_decided", "This payment was taken back already.")
     InvoicePayment.objects.create(
-        key=key, invoice=invoice, amount=-payment.amount, way=payment.way, day=timezone.localdate(), reference=reason[:120], takes_back=payment, by=request.user
+        key=key, invoice=invoice, amount=-payment.amount, way=payment.way, day=Restaurant.current().day_of(), reference=reason[:120], takes_back=payment, by=request.user
     )
     record(request, "supplier_payment_undone", subject=invoice, reason=reason, amount=rupees(payment.amount))
     return invoice

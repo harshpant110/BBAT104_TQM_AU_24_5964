@@ -6,7 +6,7 @@ import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { linkLook } from "../sheet";
 import { Actions, Button, Check, dayName, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, rupees, Section, Segments, when } from "../ui";
-import { dateOf } from "../words";
+import { dateOf, said, t } from "../words";
 import type { GiftCard } from "./GiftCards";
 
 type Row = Customer & { visits: number; last_visit: string | null };
@@ -49,14 +49,14 @@ export function CustomersScreen() {
   const { data, error } = useLive<{ customers: Row[]; more: boolean }>(`customers?${new URLSearchParams({ text, state, page: String(page) })}`, { keep: true });
   return (
     <>
-      <PageHead title="Customers">
+      <PageHead title={t("Customers")}>
         <Button kind="main" onClick={() => setAdding(true)}>
-          Write down a customer
+          {t("Write down a customer")}
         </Button>
       </PageHead>
       <div className="mb-6 flex flex-wrap items-end gap-3">
         <Field
-          label="Name, phone or email"
+          label={t("Name, phone or email")}
           name="text"
           value={text}
           maxLength={60}
@@ -67,15 +67,15 @@ export function CustomersScreen() {
           }}
         />
         <Segments
-          label="Which customers"
+          label={t("Which customers")}
           value={state}
           onChange={(next) => {
             setState(next);
             setPage(1);
           }}
           options={[
-            { value: "active", name: "Active" },
-            { value: "closed", name: "Not active" },
+            { value: "active", name: t("Active") },
+            { value: "closed", name: t("Not active") },
           ]}
         />
       </div>
@@ -84,7 +84,7 @@ export function CustomersScreen() {
       ) : (
         <>
           <Rows
-            head={["Name", "Phone", "Visits", "Last visit", "Points", "Credit"]}
+            head={[t("Name"), t("Phone"), t("Visits"), t("Last visit"), t("Points"), t("Credit")]}
             right={[2, 4, 5]}
             rows={data.customers.map((one) => [
               <Link key="name" to={`/customers/${one.id}`} className="font-medium text-accent underline">
@@ -96,11 +96,11 @@ export function CustomersScreen() {
               one.points,
               one.credit ? rupees(one.credit) : "",
             ])}
-            empty={text ? "Nobody fits." : "Nobody is written down yet."}
+            empty={text ? t("Nobody fits.") : t("Nobody is written down yet.")}
           />
           <div className="mt-4 flex gap-3">
-            {page > 1 && <Button onClick={() => setPage(page - 1)}>Back</Button>}
-            {data.more && <Button onClick={() => setPage(page + 1)}>More</Button>}
+            {page > 1 && <Button onClick={() => setPage(page - 1)}>{t("Back")}</Button>}
+            {data.more && <Button onClick={() => setPage(page + 1)}>{t("More")}</Button>}
           </div>
         </>
       )}
@@ -132,42 +132,42 @@ function CustomerForm({ customer, onClose, onDone }: { customer?: Person; onClos
   );
   const edit = (i: number, change: Partial<Address>) => setAddresses(addresses.map((one, at) => (at === i ? { ...one, ...change } : one)));
   return (
-    <Dialog title={customer ? "Change the record" : "Write down a customer"} onClose={onClose} wide>
+    <Dialog title={customer ? t("Change the record") : t("Write down a customer")} onClose={onClose} wide>
       <Form className="grid gap-4 sm:grid-cols-2" onSubmit={(values) => save.mutate(values)}>
-        <Field label="Name" name="name" defaultValue={customer?.name} autoComplete="off" error={save.error} />
-        <Field label="Phone" name="phone" type="tel" defaultValue={customer?.phone} autoComplete="off" readOnly={customer?.has_account} hint={customer?.has_account ? "Their website account uses it, so only they change it." : undefined} error={save.error} />
-        <Field label="Email" name="email" type="email" defaultValue={customer?.email} autoComplete="off" readOnly={customer?.has_account} error={save.error} />
-        {rules?.friends_on && <Field label="Code of a friend" name="friend_code" autoComplete="off" autoCapitalize="characters" maxLength={12} error={save.error} hint="Only for somebody who never paid here before." />}
-        <Field label="Birthday" name="birthday" type="date" defaultValue={customer?.birthday ?? ""} error={save.error} />
-        <Field label="Anniversary" name="anniversary" type="date" defaultValue={customer?.anniversary ?? ""} error={save.error} />
+        <Field label={t("Name")} name="name" defaultValue={customer?.name} autoComplete="off" error={save.error} />
+        <Field label={t("Phone")} name="phone" type="tel" defaultValue={customer?.phone} autoComplete="off" readOnly={customer?.has_account} hint={customer?.has_account ? t("Their website account uses it, so only they change it.") : undefined} error={save.error} />
+        <Field label={t("Email")} name="email" type="email" defaultValue={customer?.email} autoComplete="off" readOnly={customer?.has_account} error={save.error} />
+        {rules?.friends_on && <Field label={t("Code of a friend")} name="friend_code" autoComplete="off" autoCapitalize="characters" maxLength={12} error={save.error} hint={t("Only for somebody who never paid here before.")} />}
+        <Field label={t("Birthday")} name="birthday" type="date" defaultValue={customer?.birthday ?? ""} error={save.error} />
+        <Field label={t("Anniversary")} name="anniversary" type="date" defaultValue={customer?.anniversary ?? ""} error={save.error} />
         <div className="sm:col-span-2">
-          <Field label="Allergies" name="allergies" defaultValue={customer?.allergies} maxLength={300} autoComplete="off" error={save.error} hint="Private: it only shows on this page, never on a ticket. Ask again with every order." />
+          <Field label={t("Allergies")} name="allergies" defaultValue={customer?.allergies} maxLength={300} autoComplete="off" error={save.error} hint={t("Private: it only shows on this page, never on a ticket. Ask again with every order.")} />
         </div>
         <div className="sm:col-span-2">
-          <Field label="Note" name="note" defaultValue={customer?.note} maxLength={500} autoComplete="off" error={save.error} />
+          <Field label={t("Note")} name="note" defaultValue={customer?.note} maxLength={500} autoComplete="off" error={save.error} />
         </div>
         <fieldset className="grid gap-3 sm:col-span-2">
-          <legend className="mb-2 font-medium">Addresses</legend>
+          <legend className="mb-2 font-medium">{t("Addresses")}</legend>
           {addresses.map((one, i) => (
             <div key={i} className="grid items-end gap-3 sm:grid-cols-[9rem_1fr_auto]">
-              <Field label="Called" name={`address_name_${i}`} value={one.name} maxLength={40} onChange={(event) => edit(i, { name: event.target.value })} />
-              <Field label="Address" name={`address_${i}`} value={one.text} maxLength={300} onChange={(event) => edit(i, { text: event.target.value })} />
-              <Button onClick={() => setAddresses(addresses.filter((_, at) => at !== i))} aria-label={`Remove the address ${one.name || i + 1}`}>
-                Remove
+              <Field label={t("Called")} name={`address_name_${i}`} value={one.name} maxLength={40} onChange={(event) => edit(i, { name: event.target.value })} />
+              <Field label={t("Address")} name={`address_${i}`} value={one.text} maxLength={300} onChange={(event) => edit(i, { text: event.target.value })} />
+              <Button onClick={() => setAddresses(addresses.filter((_, at) => at !== i))} aria-label={t("Remove the address {name}", { name: one.name || i + 1 })}>
+                {t("Remove")}
               </Button>
             </div>
           ))}
           {addresses.length < 10 && (
             <Button className="justify-self-start" onClick={() => setAddresses([...addresses, { name: "", text: "" }])}>
-              Add an address
+              {t("Add an address")}
             </Button>
           )}
         </fieldset>
         <div className="grid gap-2 sm:col-span-2">
-          <Check name="no_adverts" label="No advertising" hint="They never get messages about offers." defaultChecked={customer?.no_adverts} />
-          {customer && <Check name="is_active" label="Active" hint="Switched off, nobody finds them while taking an order." defaultChecked={customer.is_active} />}
+          <Check name="no_adverts" label={t("No advertising")} hint={t("They never get messages about offers.")} defaultChecked={customer?.no_adverts} />
+          {customer && <Check name="is_active" label={t("Active")} hint={t("Switched off, nobody finds them while taking an order.")} defaultChecked={customer.is_active} />}
           <Problem error={save.error} />
-          <Actions onClose={onClose} busy={save.isPending} label="Save" />
+          <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
         </div>
       </Form>
     </Dialog>
@@ -180,12 +180,12 @@ const amount = (move: Move) => (move.what === "points" ? `${move.change > 0 ? "+
 export function Moves({ moves }: { moves: Move[] }) {
   return (
     <Rows
-      head={["When", "What", "Change", "After", "By"]}
+      head={[t("When"), t("What"), t("Change"), t("After"), t("By")]}
       right={[2, 3]}
       rows={moves.map((move) => [
         when(move.at),
         <span key="why">
-          {move.why}
+          {said(move.why)}
           {move.bill && (
             <>
               {", "}
@@ -198,7 +198,7 @@ export function Moves({ moves }: { moves: Move[] }) {
         </span>,
         amount(move),
         move.what === "points" ? move.after : rupees(move.after),
-        move.by || "By itself",
+        move.by || t("By itself"),
       ])}
     />
   );
@@ -216,21 +216,21 @@ export function CustomerScreen() {
   const remove = useAct(() => post(`customers/${customerId}/delete`), () => go("/customers", { replace: true }));
   if (!one) return <Loading error={error} />;
   const facts = [
-    one.birthday && `Birthday ${dayName(one.birthday, day)}`,
-    one.anniversary && `Anniversary ${dayName(one.anniversary, day)}`,
-    one.no_adverts && "No advertising",
-    one.has_account && "Has a website account",
+    one.birthday && t("Birthday {birthday}", { birthday: dayName(one.birthday, day) }),
+    one.anniversary && t("Anniversary {anniversary}", { anniversary: dayName(one.anniversary, day) }),
+    one.no_adverts && t("No advertising"),
+    one.has_account && t("Has a website account"),
   ].filter(Boolean);
   return (
     <>
-      <PageHead title={one.name}>{!one.is_active && <Mark>Not active</Mark>}</PageHead>
+      <PageHead title={one.name}>{!one.is_active && <Mark>{t("Not active")}</Mark>}</PageHead>
       <div className="mb-8 grid gap-x-12 gap-y-6 md:grid-cols-2">
         <div>
           <p className="text-lg">{[one.phone, one.email].filter(Boolean).join(", ")}</p>
           <p className="text-quiet">{facts.join(" · ")}</p>
           {one.allergies && (
             <p className="mt-3 rounded-md border border-bad px-3 py-2">
-              <span className="font-semibold text-bad">Allergies: </span>
+              <span className="font-semibold text-bad">{t("Allergies:")} </span>
               {one.allergies}
             </p>
           )}
@@ -242,23 +242,23 @@ export function CustomerScreen() {
             </p>
           ))}
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button onClick={() => setOpen("change")}>Change</Button>
-            {manages && <Button onClick={() => setOpen("join")}>Join with another record</Button>}
+            <Button onClick={() => setOpen("change")}>{t("Change")}</Button>
+            {manages && <Button onClick={() => setOpen("join")}>{t("Join with another record")}</Button>}
             {manages && (
               <Button kind="danger" onClick={() => setOpen("delete")}>
-                Delete
+                {t("Delete")}
               </Button>
             )}
           </div>
         </div>
         <dl className="grid content-start gap-1.5">
           {[
-            ["Visits", one.visits],
-            ["Spent", rupees(one.spent)],
-            one.owes > 0 && ["Still owes", rupees(one.owes)],
-            ["Points", one.points > 0 ? `${one.points}, worth ${rupees(one.worth)}` : 0],
-            ["Store credit", rupees(one.credit)],
-            ["Known since", dayName(dateOf(one.since))],
+            [t("Visits"), one.visits],
+            [t("Spent"), rupees(one.spent)],
+            one.owes > 0 && [t("Still owes"), rupees(one.owes)],
+            [t("Points"), one.points > 0 ? t("{points}, worth {worth}", { points: one.points, worth: rupees(one.worth) }) : 0],
+            [t("Store credit"), rupees(one.credit)],
+            [t("Known since"), dayName(dateOf(one.since))],
           ]
             .filter((row): row is [string, string | number] => Boolean(row))
             .map(([name, value]) => (
@@ -269,7 +269,7 @@ export function CustomerScreen() {
             ))}
           {manages && (
             <Button className="mt-2 justify-self-end" onClick={() => setOpen("points")}>
-              Correct the points
+              {t("Correct the points")}
             </Button>
           )}
         </dl>
@@ -277,7 +277,7 @@ export function CustomerScreen() {
 
       {one.twins.length > 0 && (
         <p className="mb-8 rounded-lg border border-accent p-4">
-          The same phone number stands on another record:{" "}
+          {t("The same phone number stands on another record: ")}
           {one.twins.map((twin, i) => (
             <span key={twin.id}>
               {i > 0 && ", "}
@@ -286,64 +286,64 @@ export function CustomerScreen() {
               </Link>
             </span>
           ))}
-          . If this is one person, {manages ? "join the two records." : "a Manager can join the two records."}
+          {t(". If this is one person, {a}", { a: manages ? t("join the two records.") : t("a Manager can join the two records.") })}
         </p>
       )}
       {one.friends_on && one.is_active && (
-        <Section title="Bring a friend">
+        <Section title={t("Bring a friend")}>
           <p>
-            Their code to share: <strong className="tracking-widest">{one.friend_code}</strong>. {one.brought > 0 && `${one.brought} ${one.brought === 1 ? "guest" : "guests"} came with it.`}
+            {t("Their code to share:")} <strong className="tracking-widest">{one.friend_code}</strong>. {one.brought > 0 && t("{brought} {guests} came with it.", { brought: one.brought, guests: one.brought === 1 ? t("guest") : t("guests") })}
           </p>
           {one.brought_by ? (
             <p className="text-quiet">
-              Came through {one.brought_by}. {one.brought_at ? "Both got their points." : "The points come with the first order that is large enough."}
+              {t("Came through {brought_by}. {the}", { brought_by: one.brought_by, the: one.brought_at ? t("Both got their points.") : t("The points come with the first order that is large enough.") })}
             </p>
           ) : (
             one.visits === 0 && (
               <Button className="mt-2" onClick={() => setOpen("friend")}>
-                They have a friend’s code
+                {t("They have a friend’s code")}
               </Button>
             )
           )}
         </Section>
       )}
-      <Section title="Bills">
+      <Section title={t("Bills")}>
         <Rows
-          head={["Bill", "Day", "Where", "Total", "Still open"]}
+          head={[t("Bill"), t("Day"), t("Where"), t("Total"), t("Still open")]}
           right={[3, 4]}
           rows={one.bills.map((bill) => [
             <Link key="bill" to={`/bills/${bill.id}`} className="text-accent underline">
               {bill.number}
             </Link>,
             dayName(bill.day),
-            bill.place,
+            said(bill.place),
             rupees(bill.total),
             bill.due > 0 ? rupees(bill.due) : "",
           ])}
-          empty="No bills yet."
+          empty={t("No bills yet.")}
         />
       </Section>
       {one.moves.length > 0 && (
-        <Section title="Points and credit">
+        <Section title={t("Points and credit")}>
           <Moves moves={one.moves} />
         </Section>
       )}
       {(one.vouchers.length > 0 || one.gift_cards.length > 0) && (
-        <Section title="Vouchers and gift cards">
+        <Section title={t("Vouchers and gift cards")}>
           <ul className="divide-y divide-line">
             {one.vouchers.map((voucher) => (
               <li key={voucher.code} className="flex justify-between gap-4 py-2">
                 <span>
-                  {voucher.code}, {voucher.times === 1 ? "used once" : `used ${voucher.times} times`}
+                  {voucher.code}, {voucher.times === 1 ? t("used once") : t("used {times} times", { times: voucher.times })}
                 </span>
-                <span className="tabular-nums">{rupees(voucher.off)} off</span>
+                <span className="tabular-nums">{t("{off} off", { off: rupees(voucher.off) })}</span>
               </li>
             ))}
             {one.gift_cards.map((card) => (
               <li key={card.id} className="flex justify-between gap-4 py-2">
-                <span>Gift card …{card.ending}</span>
+                <span>{t("Gift card …{ending}", { ending: card.ending })}</span>
                 <span className="tabular-nums">
-                  {rupees(card.left)} of {rupees(card.value)} left
+                  {t("{left} of {value} left", { left: rupees(card.left), value: rupees(card.value) })}
                 </span>
               </li>
             ))}
@@ -351,7 +351,7 @@ export function CustomerScreen() {
         </Section>
       )}
       <Link to="/customers" className={linkLook}>
-        All customers
+        {t("All customers")}
       </Link>
 
       {open === "change" && <CustomerForm customer={one} onClose={close} />}
@@ -359,15 +359,15 @@ export function CustomerScreen() {
       {open === "friend" && <FriendForm one={one} onClose={close} />}
       {open === "join" && <JoinForm one={one} busy={join.isPending} error={join.error} onJoin={(id) => join.mutate(id)} onClose={close} />}
       {open === "delete" && (
-        <Dialog title={`Delete ${one.name}?`} onClose={close}>
+        <Dialog title={t("Delete {name}?", { name: one.name })} onClose={close}>
           <p className="mb-4">
-            Name, number, birthday, notes and addresses go, everywhere. Their points{one.credit > 0 && ` and ${rupees(one.credit)} of store credit`} are lost. Issued bills keep the name that stands on them, because the tax law asks for it. This cannot be undone.
+            {t("Name, number, birthday, notes and addresses go, everywhere. Their points{credit} are lost. Issued bills keep the name that stands on them, because the tax law asks for it. This cannot be undone.", { credit: one.credit > 0 && t(" and {credit} of store credit", { credit: rupees(one.credit) }) })}
           </p>
           <Problem error={remove.error} />
           <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <Button onClick={close}>Close</Button>
+            <Button onClick={close}>{t("Close")}</Button>
             <Button kind="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-              Delete everything about them
+              {t("Delete everything about them")}
             </Button>
           </div>
         </Dialog>
@@ -379,15 +379,15 @@ export function CustomerScreen() {
 function PointsForm({ one, onClose }: { one: Person; onClose: () => void }) {
   const save = useAct((values: Record<string, string>) => post(`customers/${one.id}/points`, { change: Math.round(Number(values.change || 0)), reason: values.reason }), onClose);
   return (
-    <Dialog title="Correct the points" onClose={onClose}>
+    <Dialog title={t("Correct the points")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
         <p className="text-quiet">
-          {one.name} has {pointsText(one.points)}.
+          {t("{name} has {points}.", { name: one.name, points: pointsText(one.points) })}
         </p>
-        <Field label="Add or take off" name="change" type="number" step={1} error={save.error} hint="With a minus sign to take points off." />
-        <Field label="Why" name="reason" maxLength={300} autoComplete="off" error={save.error} />
+        <Field label={t("Add or take off")} name="change" type="number" step={1} error={save.error} hint={t("With a minus sign to take points off.")} />
+        <Field label={t("Why")} name="reason" maxLength={300} autoComplete="off" error={save.error} />
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Save" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
       </Form>
     </Dialog>
   );
@@ -396,11 +396,11 @@ function PointsForm({ one, onClose }: { one: Person; onClose: () => void }) {
 function FriendForm({ one, onClose }: { one: Person; onClose: () => void }) {
   const save = useAct((values: Record<string, string>) => post(`customers/${one.id}/friend`, values), onClose);
   return (
-    <Dialog title="A friend’s code" onClose={onClose}>
+    <Dialog title={t("A friend’s code")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <Field label="Code of the friend" name="friend_code" autoComplete="off" autoCapitalize="characters" maxLength={12} error={save.error} hint="Only for somebody who never paid here before, and only once." />
+        <Field label={t("Code of the friend")} name="friend_code" autoComplete="off" autoCapitalize="characters" maxLength={12} error={save.error} hint={t("Only for somebody who never paid here before, and only once.")} />
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Use the code" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Use the code")} />
       </Form>
     </Dialog>
   );
@@ -410,27 +410,27 @@ function JoinForm({ one, busy, error, onJoin, onClose }: { one: Person; busy: bo
   const [text, setText] = useState(one.twins.length ? one.phone : "");
   const [other, setOther] = useState<Customer | null>(null);
   return (
-    <Dialog title="Join with another record" onClose={onClose}>
+    <Dialog title={t("Join with another record")} onClose={onClose}>
       <div className="grid gap-4">
         {other ? (
           <>
             <p>
-              Orders, points, store credit, addresses and bookings of <strong>{other.name}</strong> ({other.phone || other.email}) move to <strong>{one.name}</strong>. The other record is closed. This cannot be undone.
+              {t("Orders, points, store credit, addresses and bookings of")} <strong>{other.name}</strong> {t("({phone}) move to", { phone: other.phone || other.email })} <strong>{one.name}</strong>{t(". The other record is closed. This cannot be undone.")}
             </p>
             <Problem error={error} />
             <div className="flex flex-wrap justify-end gap-2">
-              <Button onClick={() => setOther(null)}>Back</Button>
+              <Button onClick={() => setOther(null)}>{t("Back")}</Button>
               <Button kind="danger" disabled={busy} onClick={() => onJoin(other.id)}>
-                Join the two
+                {t("Join the two")}
               </Button>
             </div>
           </>
         ) : (
           <>
-            <Field label="Find the other record" name="text" value={text} autoComplete="off" onChange={(event) => setText(event.target.value)} />
+            <Field label={t("Find the other record")} name="text" value={text} autoComplete="off" onChange={(event) => setText(event.target.value)} />
             <Matches text={text} empty onPick={(found) => found.id !== one.id && setOther(found)} />
             <Button className="justify-self-end" onClick={onClose}>
-              Close
+              {t("Close")}
             </Button>
           </>
         )}
@@ -438,3 +438,4 @@ function JoinForm({ one, busy, error, onJoin, onClose }: { one: Person; busy: bo
     </Dialog>
   );
 }
+

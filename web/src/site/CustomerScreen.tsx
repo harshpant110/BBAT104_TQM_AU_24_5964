@@ -47,7 +47,7 @@ export function CustomerScreenPage() {
       {data.logo && <img src={data.logo} alt="" className="max-h-56 max-w-md object-contain" />}
       <h1 className="!text-6xl">{data.name}</h1>
       <p className="text-3xl text-quiet">{lost ? t("One moment, please.") : t("Welcome")}</p>
-      <div className="absolute right-4 bottom-4">
+      <div className="absolute end-4 bottom-4">
         <FillScreen />
       </div>
     </main>

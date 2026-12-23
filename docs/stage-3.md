@@ -8,7 +8,7 @@
 | G1 pages, words and photos | Home, menu, booking, takeaway, contact. Owner and Manager write it; name, address and logo rights stay with the Owner. Empty parts do not show | `RestaurantTests`, `SitePhotoTests`, walkthrough |
 | G2 opening hours, special days, closures | A closure wins over a special day, which wins over the week | `test_opening_hours_special_days_and_closures`, `test_times_follow_the_opening_hours` |
 | CUS-007, CUS-008, G3 menu | Search, veg only, photos, options, vegan, spice, hours and seasons | `test_the_menu_guests_get`, walkthrough |
-| G4, K9 allergens | Guests see what the kitchen declared, nothing else | `test_allergens_reach_the_guest_and_only_the_kitchen_declares_them` |
+| G4 allergens | Guests see what the kitchen declared, nothing else. Versions came with [stage 5](stage-5.md) | `test_allergens_reach_the_guest_and_only_the_kitchen_declares_them` |
 | G6 dark and light | Dark first, remembered per device, apart from the staff app | walkthrough |
 | CUS-054 limits against abuse | Public calls are counted per address and device | `test_too_much_at_once`, `test_too_many_bookings_from_one_address_have_to_wait` |
 | **Bookings** | | |
@@ -34,10 +34,9 @@
 
 - **Takeaway needs no account.** With a payment provider connected, everyone pays online first; without one, at pickup.
 - **Unpaid online orders** end by themselves after 30 minutes.
-- **Default rights.** Managers and cashiers handle website orders and bookings. Waiters do not, until the Owner allows it on the Roles screen.
+- **Default rights.** Managers and cashiers handle guest orders and bookings. Waiters do not, until the Owner allows it on the Roles screen.
 
 ## Before real use
 
 - No payment provider was tried with a real account. The rules for Razorpay, Cashfree and Stripe were built from their documents and tested against a stand-in. Make one small real payment and one refund before you announce it.
 - Emails need a mail server in `.env`.
-- Guest pages are in English for now. The other languages come with the extras.

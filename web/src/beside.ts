@@ -1,14 +1,14 @@
 import { useEffect } from "react";
 import { call } from "./api";
 
-/** Which customer screen stands beside this till. The device remembers it, see My account. */
-const KEY = "customer-screen";
-export const besideThis = () => localStorage.getItem(KEY) ?? "";
-export const putBeside = (id: string) => localStorage.setItem(KEY, id);
+/** What stands beside this device: a screen that faces the guests, and a printer. The device remembers it, see My account. */
+export type Beside = "customer-screen" | "printer";
+export const besideThis = (what: Beside) => localStorage.getItem(what) ?? "";
+export const putBeside = (what: Beside, id: string) => localStorage.setItem(what, id);
 
 /** A screen that cannot be reached never holds up the till. */
 const send = (body: string) => {
-  const id = besideThis();
+  const id = besideThis("customer-screen");
   if (id) call("PUT", `customer-screens/${id}/show`, JSON.parse(body), true).catch(() => {});
 };
 
@@ -21,3 +21,4 @@ export function useCustomerScreen(shows: { items?: unknown[]; bill_id?: number; 
   }, [body]);
   useEffect(() => () => send("{}"), []);
 }
+

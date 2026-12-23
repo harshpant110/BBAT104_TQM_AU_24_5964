@@ -4,6 +4,7 @@ import { call, type Place, type Plan, type Table, type Tables } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { Button, Check, Choice, Dialog, Field, Form, Loading, PageHead, post, Problem } from "../ui";
+import { t } from "../words";
 
 /* A plan is a grid 100 wide. One step is one hundredth of its width, also downwards, so round tables stay round. */
 type Places = Record<string, Place>;
@@ -11,12 +12,12 @@ const heightOf = (places: Places) => Math.max(40, ...Object.values(places).map((
 const at = ({ x, y, width, height }: Place): CSSProperties => ({ left: `${x}cqw`, top: `${y}cqw`, width: `${width}cqw`, height: `${height}cqw` });
 
 const SHAPES: Record<Place["shape"], [name: string, look: string]> = {
-  square: ["Square", "rounded-md"],
-  round: ["Round", "rounded-[50%]"],
-  long: ["Long", "rounded-md"],
-  oval: ["Oval", "rounded-[50%]"],
-  booth: ["Booth", "rounded-t-3xl rounded-b-sm border-t-8"],
-  counter: ["Counter", "rounded-sm border-b-8"],
+  square: [t("Square"), "rounded-md"],
+  round: [t("Round"), "rounded-[50%]"],
+  long: [t("Long"), "rounded-md"],
+  oval: [t("Oval"), "rounded-[50%]"],
+  booth: [t("Booth"), "rounded-t-3xl rounded-b-sm border-t-8"],
+  counter: [t("Counter"), "rounded-sm border-b-8"],
 };
 function Shape({ place, look = "border-line bg-panel" }: { place: Place; look?: string }) {
   const colour = place.colour && { backgroundColor: `color-mix(in oklab, ${place.colour} 22%, transparent)` };
@@ -60,7 +61,7 @@ export function PlanEditor() {
   const { data, error } = useLive<{ layouts: Plan[] }>("layouts");
   const [section, setSection] = useState<string | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
-  if (!me.permissions.includes("manage_tables")) return <p>Your role does not include setting up tables.</p>;
+  if (!me.permissions.includes("manage_tables")) return <p>{t("Your role does not include setting up tables.")}</p>;
   if (!data || !tables.data) return <Loading error={error ?? tables.error} />;
   const sections = [...new Set(tables.data.tables.map((table) => table.section))];
   const here = section ?? sections[0] ?? "";
@@ -68,15 +69,15 @@ export function PlanEditor() {
   const plan = plans.find((one) => one.id === chosen) ?? plans.find((one) => one.is_current) ?? null;
   return (
     <>
-      <PageHead title="Floor plan">
+      <PageHead title={t("Floor plan")}>
         <Link to="../setup" relative="path" className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
-          Set up tables
+          {t("Set up tables")}
         </Link>
       </PageHead>
       <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:max-w-2xl">
         {sections.length > 1 && (
           <Choice
-            label="Section"
+            label={t("Section")}
             name="section"
             value={here}
             onChange={(event) => {
@@ -86,17 +87,17 @@ export function PlanEditor() {
           >
             {sections.map((name) => (
               <option key={name} value={name}>
-                {name || "Without a section"}
+                {name || t("Without a section")}
               </option>
             ))}
           </Choice>
         )}
         {plans.length > 0 && (
-          <Choice label="Plan" name="plan" value={plan!.id} onChange={(event) => setChosen(Number(event.target.value))}>
+          <Choice label={t("Plan")} name="plan" value={plan!.id} onChange={(event) => setChosen(Number(event.target.value))}>
             {plans.map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
-                {one.is_current && ", in use"}
+                {one.is_current && t(", in use")}
               </option>
             ))}
           </Choice>
@@ -157,16 +158,16 @@ function Drawing({ section, plan, alone, tables, onSaved }: { section: string; p
     change(id, { x: places[id]!.x + by[0]!, y: places[id]!.y + by[1]! });
   }
 
-  if (!tables.length) return <p className="text-quiet">Add tables first. Then you can place them here.</p>;
+  if (!tables.length) return <p className="text-quiet">{t("Add tables first. Then you can place them here.")}</p>;
   return (
     <>
-      <p className="mb-3 text-quiet">Drag a table to its place, or choose it and use the arrow keys.</p>
+      <p className="mb-3 text-quiet">{t("Drag a table to its place, or choose it and use the arrow keys.")}</p>
       <Floor places={places} className="mb-4 bg-raised/40" onPointerDown={() => setPicked(null)}>
         {drawn.map(([id, one]) => (
           <button
             key={id}
             type="button"
-            aria-label={`Table ${names.get(id)!.name}`}
+            aria-label={t("Table {name}", { name: names.get(id)!.name })}
             aria-pressed={picked === id}
             style={at(one)}
             className={`absolute cursor-grab touch-none ${picked === id ? "z-10 outline-2 outline-offset-4 outline-accent" : ""}`}
@@ -184,11 +185,11 @@ function Drawing({ section, plan, alone, tables, onSaved }: { section: string; p
             </span>
           </button>
         ))}
-        {drawn.length === 0 && <p className="absolute inset-0 grid place-items-center text-quiet">No table is placed yet.</p>}
+        {drawn.length === 0 && <p className="absolute inset-0 grid place-items-center text-quiet">{t("No table is placed yet.")}</p>}
       </Floor>
       {loose.length > 0 && (
         <div className="mb-4">
-          <p className="mb-2 font-medium">Not on the plan yet</p>
+          <p className="mb-2 font-medium">{t("Not on the plan yet")}</p>
           <div className="flex flex-wrap gap-2">
             {loose.map((table) => (
               <Button
@@ -198,7 +199,7 @@ function Drawing({ section, plan, alone, tables, onSaved }: { section: string; p
                   setPicked(String(table.id));
                 }}
               >
-                Place {table.name}
+                {t("Place {name}", { name: table.name })}
               </Button>
             ))}
           </div>
@@ -206,22 +207,22 @@ function Drawing({ section, plan, alone, tables, onSaved }: { section: string; p
       )}
       {place && (
         <fieldset className="mb-5 grid grid-cols-2 gap-4 rounded-lg border border-line bg-panel p-4 sm:grid-cols-5">
-          <legend className="px-1 font-semibold">Table {names.get(picked!)!.name}</legend>
-          <Choice label="Shape" name="shape" value={place.shape} onChange={(event) => change(picked!, { shape: event.target.value as Place["shape"] })}>
+          <legend className="px-1 font-semibold">{t("Table {name}", { name: names.get(picked!)!.name })}</legend>
+          <Choice label={t("Shape")} name="shape" value={place.shape} onChange={(event) => change(picked!, { shape: event.target.value as Place["shape"] })}>
             {Object.entries(SHAPES).map(([value, [name]]) => (
               <option key={value} value={value}>
                 {name}
               </option>
             ))}
           </Choice>
-          <Field label="Width" name="width" type="number" min={3} max={50} value={place.width} onChange={(event) => change(picked!, { width: within(Number(event.target.value), 3, 50) })} />
-          <Field label="Depth" name="height" type="number" min={3} max={50} disabled={place.shape === "round"} value={place.height} onChange={(event) => change(picked!, { height: within(Number(event.target.value), 3, 50) })} />
-          <Field label="Turned by degrees" name="turn" type="number" min={0} max={345} step={15} value={place.turn} onChange={(event) => change(picked!, { turn: within(Number(event.target.value), 0, 359) })} />
+          <Field label={t("Width")} name="width" type="number" min={3} max={50} value={place.width} onChange={(event) => change(picked!, { width: within(Number(event.target.value), 3, 50) })} />
+          <Field label={t("Depth")} name="height" type="number" min={3} max={50} disabled={place.shape === "round"} value={place.height} onChange={(event) => change(picked!, { height: within(Number(event.target.value), 3, 50) })} />
+          <Field label={t("Turned by degrees")} name="turn" type="number" min={0} max={345} step={15} value={place.turn} onChange={(event) => change(picked!, { turn: within(Number(event.target.value), 0, 359) })} />
           <div>
-            <Field label="Colour" name="colour" type="color" value={place.colour || "#8a8a8a"} onChange={(event) => change(picked!, { colour: event.target.value })} />
+            <Field label={t("Colour")} name="colour" type="color" value={place.colour || "#8a8a8a"} onChange={(event) => change(picked!, { colour: event.target.value })} />
             {place.colour && (
               <button type="button" className="min-h-11 text-quiet underline" onClick={() => change(picked!, { colour: "" })}>
-                No colour
+                {t("No colour")}
               </button>
             )}
           </div>
@@ -233,7 +234,7 @@ function Drawing({ section, plan, alone, tables, onSaved }: { section: string; p
                 setPicked(null);
               }}
             >
-              Take it off the plan
+              {t("Take it off the plan")}
             </Button>
           </div>
         </fieldset>
@@ -243,37 +244,37 @@ function Drawing({ section, plan, alone, tables, onSaved }: { section: string; p
         {plan ? (
           <>
             <Button kind="main" disabled={!changed || save.isPending} onClick={() => save.mutate()}>
-              Save
+              {t("Save")}
             </Button>
-            <Button onClick={() => setNaming(true)}>Save as a new plan</Button>
+            <Button onClick={() => setNaming(true)}>{t("Save as a new plan")}</Button>
             {!plan.is_current && (
               <Button disabled={use.isPending || changed} onClick={() => use.mutate()}>
-                Use this plan
+                {t("Use this plan")}
               </Button>
             )}
             {(!plan.is_current || alone) && (
               <Button kind="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                Delete this plan
+                {t("Delete this plan")}
               </Button>
             )}
           </>
         ) : (
           <Button kind="main" disabled={!drawn.length} onClick={() => setNaming(true)}>
-            Save this plan
+            {t("Save this plan")}
           </Button>
         )}
-        {changed && <span className="self-center text-quiet">Not saved yet</span>}
+        {changed && <span className="self-center text-quiet">{t("Not saved yet")}</span>}
       </div>
       {naming && (
-        <Dialog title="Save this plan" onClose={() => setNaming(false)}>
+        <Dialog title={t("Save this plan")} onClose={() => setNaming(false)}>
           <Form className="grid gap-4" onSubmit={({ name, use_now }) => add.mutate({ name: name!.trim(), use_now: Boolean(use_now) })}>
-            <Field label="Name" name="name" maxLength={60} autoComplete="off" error={add.error} hint="For example: Every day, or Wedding party." />
-            {plan && <Check label="Use it from now on" name="use_now" />}
+            <Field label={t("Name")} name="name" maxLength={60} autoComplete="off" error={add.error} hint={t("For example: Every day, or Wedding party.")} />
+            {plan && <Check label={t("Use it from now on")} name="use_now" />}
             <Problem error={add.error} />
             <div className="flex justify-end gap-2">
-              <Button onClick={() => setNaming(false)}>Close</Button>
+              <Button onClick={() => setNaming(false)}>{t("Close")}</Button>
               <Button type="submit" kind="main" disabled={add.isPending}>
-                Save
+                {t("Save")}
               </Button>
             </div>
           </Form>
@@ -292,3 +293,4 @@ function free(places: Places): Place {
   }
   return NEW;
 }
+

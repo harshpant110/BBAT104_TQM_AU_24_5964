@@ -8,6 +8,7 @@ import { Button, Check, clock, dayName, Dialog, Loading, PageHead, post, Problem
 import type { Spent } from "./Expenses";
 import { NowList, type Now as StaffNow } from "./StaffTimes";
 import { Bars, Collected, Revenue } from "./Reports";
+import { said, t } from "../words";
 
 type Now = {
   orders: Record<"open" | "takeaway" | "closed" | "cancelled", number>;
@@ -27,17 +28,17 @@ type Home = {
 };
 
 const NAMES: Record<string, string> = {
-  waiting: "Decisions that wait",
-  unusual: "What stands out",
-  service: "The running service",
-  staff: "Who is here",
-  stock: "Stock",
-  target: "Sales target",
-  trends: "Compared with before",
-  chart: "Revenue over time",
-  revenue: "Revenue today",
-  received: "Money received today",
-  expenses: "Expenses",
+  waiting: t("Decisions that wait"),
+  unusual: t("What stands out"),
+  service: t("The running service"),
+  staff: t("Who is here"),
+  stock: t("Stock"),
+  target: t("Sales target"),
+  trends: t("Compared with before"),
+  chart: t("Revenue over time"),
+  revenue: t("Revenue today"),
+  received: t("Money received today"),
+  expenses: t("Expenses"),
 };
 const HALF = ["revenue", "received", "expenses"];
 
@@ -67,9 +68,9 @@ export function TodayScreen() {
   const possible = mine.cards.filter((card) => (card === "unusual" ? unusual : card === "target" ? target : ["trends", "chart", "revenue", "received", "expenses"].includes(card) ? trends : card === "waiting" || cards[card]));
   return (
     <>
-      <PageHead title="Today">
+      <PageHead title={t("Today")}>
         <p className="text-quiet">{dayName(day!, { weekday: "long", day: "numeric", month: "long" })}</p>
-        <Button onClick={() => setOpen(true)}>Arrange</Button>
+        <Button onClick={() => setOpen(true)}>{t("Arrange")}</Button>
       </PageHead>
       <div className="grid items-start gap-x-12 gap-y-10 md:grid-cols-2">
         {mine.cards
@@ -95,17 +96,17 @@ function Arrange({ mine, possible, onClose }: { mine: Mine; possible: string[]; 
     setCards(next);
   };
   return (
-    <Dialog title="Arrange this page" onClose={onClose}>
-      <p className="mb-4 text-quiet">Only you see it this way.</p>
+    <Dialog title={t("Arrange this page")} onClose={onClose}>
+      <p className="mb-4 text-quiet">{t("Only you see it this way.")}</p>
       <ul className="mb-5 divide-y divide-line rounded-lg border border-line">
         {cards.map((card, i) => (
           <li key={card} className="flex items-center justify-between gap-3 px-3 py-1.5">
             <Check label={NAMES[card]} checked={!hidden.includes(card)} onChange={(event) => setHidden(event.target.checked ? hidden.filter((one) => one !== card) : [...hidden, card])} />
             <span className="flex gap-1">
-              <Button disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move up: ${NAMES[card]}`}>
+              <Button disabled={i === 0} onClick={() => move(i, -1)} aria-label={t("Move up: {NAMES}", { NAMES: NAMES[card] })}>
                 ↑
               </Button>
-              <Button disabled={i === cards.length - 1} onClick={() => move(i, 1)} aria-label={`Move down: ${NAMES[card]}`}>
+              <Button disabled={i === cards.length - 1} onClick={() => move(i, 1)} aria-label={t("Move down: {NAMES}", { NAMES: NAMES[card] })}>
                 ↓
               </Button>
             </span>
@@ -114,9 +115,9 @@ function Arrange({ mine, possible, onClose }: { mine: Mine; possible: string[]; 
       </ul>
       <Problem error={save.error} />
       <div className="flex flex-wrap justify-end gap-2">
-        <Button onClick={() => save.mutate({ cards: [], hidden: [], span: "month" })}>Back to the standard</Button>
+        <Button onClick={() => save.mutate({ cards: [], hidden: [], span: "month" })}>{t("Back to the standard")}</Button>
         <Button kind="main" disabled={save.isPending} onClick={() => save.mutate({ ...mine, cards, hidden })}>
-          Save
+          {t("Save")}
         </Button>
       </div>
     </Dialog>
@@ -127,15 +128,15 @@ function WaitingCard() {
   const waiting = useAlerts().filter((alert) => alert.kind === "approval");
   if (!waiting.length) return null;
   return (
-    <section aria-label="Waiting for you" className="rounded-lg border border-accent bg-panel p-4">
+    <section aria-label={t("Waiting for you")} className="rounded-lg border border-accent bg-panel p-4">
       <h2 className="mb-2">
-        {waiting.length} {waiting.length === 1 ? "decision waits" : "decisions wait"} for you
+        {t("{waiting} {decisions} for you", { waiting: waiting.length, decisions: waiting.length === 1 ? t("decision waits") : t("decisions wait") })}
       </h2>
       <ul className="grid gap-1">
         {waiting.map((alert) => (
           <li key={alert.key}>
             <Link to={alert.to} className="text-accent underline">
-              {alert.text}
+              {said(alert.text)}
             </Link>
           </li>
         ))}
@@ -147,11 +148,11 @@ function WaitingCard() {
 function UnusualCard({ rows }: { rows: NonNullable<Home["unusual"]> }) {
   const seen = useAct((keys: string[]) => post("unusual/seen", { keys }));
   return (
-    <section aria-label="What stands out" className="rounded-lg border border-line bg-panel p-4">
+    <section aria-label={t("What stands out")} className="rounded-lg border border-line bg-panel p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-        <h2>What stands out</h2>
+        <h2>{t("What stands out")}</h2>
         <Button disabled={seen.isPending} onClick={() => seen.mutate(rows.map((row) => row.key))}>
-          I have seen this
+          {t("I have seen this")}
         </Button>
       </div>
       <ul className="grid gap-1.5">
@@ -159,7 +160,7 @@ function UnusualCard({ rows }: { rows: NonNullable<Home["unusual"]> }) {
           <li key={row.key}>
             <span className="text-quiet">{dayName(row.day, { day: "numeric", month: "short" })}</span>{" "}
             <Link to={row.to} className="underline decoration-line underline-offset-4 hover:decoration-current">
-              {row.text}
+              {said(row.text)}
             </Link>
           </li>
         ))}
@@ -175,18 +176,17 @@ function ServiceCard() {
   if (!data) return null;
   return (
     <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 xl:grid-cols-4">
-      <Board title="Tables" to="/tables" big={`${data.tables.busy} of ${data.tables.all} busy`}>
-        {data.tables.free} free{data.tables.blocked > 0 && `, ${data.tables.blocked} blocked`}
+      <Board title={t("Tables")} to="/tables" big={t("{busy} of {all} busy", { busy: data.tables.busy, all: data.tables.all })}>
+        {t("{free} free{blocked}", { free: data.tables.free, blocked: data.tables.blocked > 0 && t(", {blocked} blocked", { blocked: data.tables.blocked }) })}
       </Board>
-      <Board title="Orders" to="/orders" big={`${data.orders.open} open`}>
-        {data.orders.takeaway > 0 && `${data.orders.takeaway} takeaway, `}
-        {data.orders.closed} completed, {data.orders.cancelled} cancelled today
+      <Board title={t("Orders")} to="/orders" big={t("{open} open", { open: data.orders.open })}>
+        {t("{takeaway}{closed} completed, {cancelled} cancelled today", { takeaway: data.orders.takeaway > 0 && t("{takeaway} takeaway, ", { takeaway: data.orders.takeaway }), closed: data.orders.closed, cancelled: data.orders.cancelled })}
       </Board>
-      <Board title="Kitchen" big={`${data.kitchen.plates} to make`} alarm={data.kitchen.late > 0 && `${data.kitchen.late} late`}>
-        {data.kitchen.new} new, {data.kitchen.cooking} cooking, {data.kitchen.ready} ready
+      <Board title={t("Kitchen")} big={t("{plates} to make", { plates: data.kitchen.plates })} alarm={data.kitchen.late > 0 && t("{late} late", { late: data.kitchen.late })}>
+        {t("{new} new, {cooking} cooking, {ready} ready", { new: data.kitchen.new, cooking: data.kitchen.cooking, ready: data.kitchen.ready })}
       </Board>
-      <Board title="Bookings" to={can.includes("manage_bookings") ? "/bookings" : undefined} big={`${data.booked.guests} to come`} alarm={data.booked.to_answer > 0 && `${data.booked.to_answer} to answer`}>
-        {data.booked.count ? `${data.booked.count} today, the next at ${clock(data.booked.next!)}` : "No more bookings today"}
+      <Board title={t("Bookings")} to={can.includes("manage_bookings") ? "/bookings" : undefined} big={t("{guests} to come", { guests: data.booked.guests })} alarm={data.booked.to_answer > 0 && t("{to_answer} to answer", { to_answer: data.booked.to_answer })}>
+        {data.booked.count ? t("{count} today, the next at {next}", { count: data.booked.count, next: clock(data.booked.next!) }) : t("No more bookings today")}
       </Board>
     </div>
   );
@@ -196,7 +196,7 @@ function StaffCard() {
   const { data } = useLive<StaffNow>("staff-now");
   if (!data || (!data.in.length && !data.missing.length)) return null;
   return (
-    <Section title="Here now" side={<Link to="/staff-times" className="underline decoration-line underline-offset-4">Working times</Link>}>
+    <Section title={t("Here now")} side={<Link to="/staff-times" className="underline decoration-line underline-offset-4">{t("Working times")}</Link>}>
       <NowList now={data} />
     </Section>
   );
@@ -208,11 +208,11 @@ function StockCard() {
   return (
     <p className="flex flex-wrap gap-x-6 gap-y-1">
       <Link to="/stock" className={data.low ? "text-accent underline" : "underline decoration-line underline-offset-4"}>
-        {data.low ? `${data.low} stock ${data.low === 1 ? "item runs" : "items run"} low` : "No stock runs low"}
+        {data.low ? t("{low} stock {items} low", { low: data.low, items: data.low === 1 ? t("item runs") : t("items run") }) : t("No stock runs low")}
       </Link>
       {data.expiring > 0 && (
         <Link to="/stock/expiring" className="text-accent underline">
-          {data.expiring} {data.expiring === 1 ? "batch" : "batches"} to use soon
+          {t("{expiring} {batches} to use soon", { expiring: data.expiring, batches: data.expiring === 1 ? t("batch") : t("batches") })}
         </Link>
       )}
     </p>
@@ -222,11 +222,11 @@ function StockCard() {
 function TargetCard({ target, sold }: { target: number; sold: number }) {
   const part = Math.max(0, Math.min(1, sold / target));
   return (
-    <section aria-label="Sales target">
-      <h2>Sales target</h2>
+    <section aria-label={t("Sales target")}>
+      <h2>{t("Sales target")}</h2>
       <p className="mb-2">
-        {rupees(sold)} of {rupees(target)}
-        {sold >= target ? <span className="text-good">, reached</span> : `, ${rupees(target - sold)} to go`}
+        {t("{sold} of {target}", { sold: rupees(sold), target: rupees(target) })}
+        {sold >= target ? <span className="text-good">{t(", reached")}</span> : t(", {target} to go", { target: rupees(target - sold) })}
       </p>
       <div className="h-3 overflow-hidden rounded bg-raised">
         <div className={`h-full rounded-r ${sold >= target ? "bg-good" : "bg-bar"}`} style={{ width: `${part * 100}%` }} />
@@ -237,20 +237,21 @@ function TargetCard({ target, sold }: { target: number; sold: number }) {
 
 function TrendsCard({ rows }: { rows: NonNullable<Home["trends"]> }) {
   return (
-    <section aria-label="Compared with before">
-      <h2 className="mb-1">Compared with before</h2>
-      <p className="mb-3 text-quiet">Revenue so far, next to the same days and hours of the time before.</p>
+    <section aria-label={t("Compared with before")}>
+      <h2 className="mb-1">{t("Compared with before")}</h2>
+      <p className="mb-3 text-quiet">{t("Revenue so far, next to the same days and hours of the time before.")}</p>
       <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 xl:grid-cols-4">
         {rows.map((row) => {
           const change = row.change === null ? null : Number(row.change);
+          const than = row.than === "yesterday" ? t("yesterday") : said(row.than);
           return (
             <div key={row.name} className="bg-panel p-4">
-              <span className="block font-medium text-quiet">{row.name}</span>
+              <span className="block font-medium text-quiet">{said(row.name)}</span>
               <span className="block text-3xl font-semibold tabular-nums">{rupees(row.value)}</span>
               <span className="block text-quiet">
-                {change === null ? (row.before === 0 ? `Nothing ${row.than}` : "") : (
+                {change === null ? (row.before === 0 ? t("Nothing {than}", { than }) : "") : (
                   <>
-                    <span className={change < 0 ? "text-bad" : "text-good"}>{change < 0 ? `▼ ${-change}%` : `▲ ${change}%`}</span> {row.than}: {rupees(row.before)}
+                    <span className={change < 0 ? "text-bad" : "text-good"}>{change < 0 ? `▼ ${-change}%` : `▲ ${change}%`}</span> {than}: {rupees(row.before)}
                   </>
                 )}
               </span>
@@ -267,22 +268,22 @@ function ChartCard({ chart, mine }: { chart: NonNullable<Home["chart"]>; mine: M
   const name = (from: string) => dayName(from, chart.step === "month" ? { month: "short", year: "2-digit" } : { day: "numeric", month: "short" });
   return (
     <Section
-      title="Revenue over time"
+      title={t("Revenue over time")}
       side={
         <Segments
-          label="How far back"
+          label={t("How far back")}
           value={mine.span}
           onChange={(span) => save.mutate(span)}
           options={[
-            { value: "week", name: "7 days" },
-            { value: "month", name: "30 days" },
-            { value: "quarter", name: "3 months" },
-            { value: "year", name: "12 months" },
+            { value: "week", name: t("7 days") },
+            { value: "month", name: t("30 days") },
+            { value: "quarter", name: t("3 months") },
+            { value: "year", name: t("12 months") },
           ]}
         />
       }
     >
-      <Bars note="The figures are under Reports." rows={chart.rows.map((row) => ({ name: name(row.from), value: row.revenue, more: `${row.bills} ${row.bills === 1 ? "bill" : "bills"}, ${rupees(row.collected)} received` }))} />
+      <Bars note={t("The figures are under Reports.")} rows={chart.rows.map((row) => ({ name: name(row.from), value: row.revenue, more: t("{bills} {bills2}, {collected} received", { bills: row.bills, bills2: row.bills === 1 ? t("bill") : t("bills"), collected: rupees(row.collected) }) }))} />
     </Section>
   );
 }
@@ -290,16 +291,15 @@ function ChartCard({ chart, mine }: { chart: NonNullable<Home["chart"]>; mine: M
 function ExpensesCard({ expenses }: { expenses: NonNullable<Home["expenses"]> }) {
   const { month } = expenses;
   return (
-    <section aria-label="Expenses">
+    <section aria-label={t("Expenses")}>
       <h2>
         <Link to="/expenses" className="underline decoration-line underline-offset-4">
-          Expenses
+          {t("Expenses")}
         </Link>
       </h2>
       <p className="mb-1 text-4xl font-semibold">{rupees(expenses.today)}</p>
       <p className="mb-4 text-quiet">
-        Today. {rupees(expenses.yesterday)} yesterday, {rupees(month.total)} this month
-        {month.waiting > 0 && `, and ${rupees(month.waiting)} waits for approval`}.
+        {t("Today. {yesterday} yesterday, {total} this month{waiting}.", { yesterday: rupees(expenses.yesterday), total: rupees(month.total), waiting: month.waiting > 0 && t(", and {waiting} waits for approval", { waiting: rupees(month.waiting) }) })}
       </p>
       <Ranked rows={month.categories.slice(0, 5).map((row) => ({ name: row.name, value: row.amount }))} />
     </section>
@@ -324,3 +324,4 @@ function Board({ title, to, big, alarm, children }: { title: string; to?: string
     <div className="bg-panel p-4">{content}</div>
   );
 }
+

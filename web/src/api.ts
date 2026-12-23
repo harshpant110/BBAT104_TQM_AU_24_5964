@@ -1,9 +1,13 @@
+import { said } from "./words";
+
 export type Me = {
   id: number;
   username: string;
   full_name: string;
   phone: string;
   email: string;
+  /** Empty until they choose one: then the device decides. */
+  language: string;
   role: string;
   role_name: string;
   must_change_password: boolean;
@@ -21,6 +25,8 @@ export type Session = {
   idle_seconds: number;
   /** The restaurant's time zone. Every time on the screens is shown in it. */
   zone: string;
+  /** The hour a working day starts at. */
+  day_starts_at: number;
   me: Me | null;
   /** Set on the sign-in page of a device that several people use: who can come in with a PIN. */
   shared_device: { name: string; people: { id: number; name: string; role_name: string }[] } | null;
@@ -87,7 +93,7 @@ export type AuditPage = {
 
 export type Person = { id: number; name: string };
 export type FoodType = "veg" | "egg" | "non_veg";
-export type Option = { id: number; name: string; price: number; allergens: string[] };
+export type Option = { id: number; name: string; price: number; allergens: string[]; may_contain: string[] };
 export type OptionGroup = { id: number; name: string; pick_min: number; pick_max: number; is_shared: boolean; options: Option[] };
 export type Dish = {
   id: number;
@@ -111,10 +117,11 @@ export type Dish = {
   is_meal: boolean;
   picks_min: number | null;
   picks_max: number | null;
-  parts: { dish_id: number; name: string; food_type: FoodType; quantity: number; is_available: boolean; allergens: string[] }[];
+  parts: { dish_id: number; name: string; food_type: FoodType; quantity: number; is_available: boolean; allergens: string[]; may_contain: string[] }[];
   /** 0 says nothing, 3 is very hot. */
   spice: number;
   allergens: string[];
+  may_contain: string[];
   option_groups: OptionGroup[];
   gst_rate?: string | null;
   served_from?: string | null;
@@ -188,7 +195,9 @@ export type OrderRow = {
   id: number;
   kind: "dine_in" | "takeaway";
   way: "" | "phone" | "car";
-  source: "staff" | "website";
+  source: "staff" | "website" | "kiosk" | "software" | "platform";
+  /** The delivery app or the software that sent it. */
+  came_from: string;
   status: "open" | "closed" | "cancelled";
   place: string;
   table_id: number | null;
@@ -239,6 +248,7 @@ export type Order = OrderRow & {
 
 export type KitchenTicket = {
   id: number;
+  table_id: number | null;
   number: number;
   place: string;
   sent_at: string;
@@ -262,6 +272,7 @@ export type Kitchen = {
   booked: Booked;
   tickets: KitchenTicket[];
   performance: { all: Took | null; stations: (Took & { name: string; target_minutes: number })[] };
+  buzzers: { id: number; table_id: number; state: "ready" | "ringing" | "lost"; ticket_id: number | null }[];
 };
 
 export type Method = "cash" | "upi" | "card" | "bank" | "wallet" | "other" | "online" | "points" | "gift" | "credit" | "deposit";
@@ -476,11 +487,12 @@ export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: s
   try {
     response = await fetch(`/api/${path}`, { method, headers, body: method === "GET" ? undefined : file ? body : JSON.stringify(body ?? {}) });
   } catch {
-    throw new ApiError("offline", "Cannot reach the server. Check the connection and try again.");
+    throw new ApiError("offline", said("Cannot reach the server. Check the connection and try again."));
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new ApiError(data?.code ?? "server", data?.message ?? "Something went wrong on the server. Try again.", data?.fields);
+    const fields = Object.fromEntries(Object.entries<string>(data?.fields ?? {}).map(([name, wrong]) => [name, said(wrong)]));
+    throw new ApiError(data?.code ?? "server", said(data?.message ?? "Something went wrong on the server. Try again."), fields);
   }
   if (data?.csrf) csrf = data.csrf;
   return data as T;

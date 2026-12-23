@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { call } from "./api";
 import { useAct } from "./live";
 import { Button, Check, Field, Mark, Problem, Rows, type Tone } from "./ui";
+import { t } from "./words";
 
 /* Spreadsheets: links to download one, and a form that shows what an uploaded one would change. */
 
@@ -12,7 +13,7 @@ export function SheetLinks({ all, query = "", empty }: { all: string; query?: st
   return (
     <div className="flex flex-wrap gap-2 print:hidden">
       {[
-        ["xlsx", "Excel"],
+        ["xlsx", t("Excel")],
         ["csv", "CSV"],
       ].map(([kind, name]) => (
         <a key={kind} href={`/api/${all}.${kind}${query && `?${query}`}`} className={linkLook}>
@@ -21,7 +22,7 @@ export function SheetLinks({ all, query = "", empty }: { all: string; query?: st
       ))}
       {empty && (
         <a href={`/api/${empty}`} className={linkLook}>
-          Empty file with an example
+          {t("Empty file with an example")}
         </a>
       )}
     </div>
@@ -36,7 +37,7 @@ export type Reading = {
   problems: number;
   saved: boolean;
 };
-const WHAT: Record<Reading["rows"][number]["what"], [string, Tone]> = { new: ["New", "good"], change: ["Changes", "accent"], same: ["As it is", "quiet"], problem: ["Problem", "bad"] };
+const WHAT: Record<Reading["rows"][number]["what"], [string, Tone]> = { new: [t("New"), "good"], change: [t("Changes"), "accent"], same: [t("As it is"), "quiet"], problem: [t("Problem"), "bad"] };
 
 export function SheetUpload<R extends Reading>({ path, thing, label, more, children }: { path: string; thing: string; label: string; more?: (seen: R) => ReactNode; children?: ReactNode }) {
   const [file, setFile] = useState<File | null>(null);
@@ -52,29 +53,29 @@ export function SheetUpload<R extends Reading>({ path, thing, label, more, child
   return (
     <>
       <div className="mb-5 grid max-w-2xl gap-4 sm:grid-cols-2">
-        <Field label="File" name="file" type="file" accept=".xlsx,.csv" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+        <Field label={t("File")} name="file" type="file" accept=".xlsx,.csv" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
         {children}
       </div>
       <Problem error={send.error} />
       {seen?.saved && (
         <p role="status" className="text-good">
-          Done: {seen.new} new, {seen.changed} changed.{more?.(seen)}
+          {t("Done: {new} new, {changed} changed.", { new: seen.new, changed: seen.changed })}{more?.(seen)}
         </p>
       )}
       {seen && !seen.saved && (
         <>
           <p className="mb-3">
-            {seen.new} new, {seen.changed} changed, {seen.same} as they are{seen.problems > 0 && <span className="font-semibold text-bad">, {seen.problems} with a problem</span>}.{more?.(seen)}
+            {t("{new} new, {changed} changed, {same} as they are", { new: seen.new, changed: seen.changed, same: seen.same })}{seen.problems > 0 && <span className="font-semibold text-bad">{t(", {problems} with a problem", { problems: seen.problems })}</span>}.{more?.(seen)}
           </p>
           <Rows
-            head={["Line", thing, "", "What"]}
-            empty="The file has no lines."
+            head={[t("Line"), thing, "", t("What")]}
+            empty={t("The file has no lines.")}
             rows={seen.rows
               .filter((row) => row.what !== "same")
               .toSorted((a, b) => Number(b.what === "problem") - Number(a.what === "problem"))
               .map((row) => [row.line, row.name, <Mark key="what" tone={WHAT[row.what][1]}>{WHAT[row.what][0]}</Mark>, row.text])}
           />
-          {seen.problems > 0 && <Check label="Leave out the lines with a problem" checked={skip} onChange={(event) => setSkip(event.target.checked)} />}
+          {seen.problems > 0 && <Check label={t("Leave out the lines with a problem")} checked={skip} onChange={(event) => setSkip(event.target.checked)} />}
           <Button kind="main" className="mt-4" disabled={!ready || send.isPending} onClick={() => send.mutate(true)}>
             {label}
           </Button>
@@ -83,3 +84,4 @@ export function SheetUpload<R extends Reading>({ path, thing, label, more, child
     </>
   );
 }
+

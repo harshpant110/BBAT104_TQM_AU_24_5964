@@ -203,6 +203,8 @@ WAYS = {"": "Takeaway at the counter", "phone": "Takeaway by phone", "car": "Tak
 @report("ways", "Sales", "Dine-in and takeaway", "How guests ordered, and what each way brings in.")
 def ways(since, until):
     def group(row):
+        if row["order__source"] == "kiosk":
+            return "Eat here from the kiosk" if row["order__kind"] == "dine_in" else "Takeaway from the kiosk"
         return "At the table" if row["order__kind"] == "dine_in" else "Takeaway from the website" if row["order__source"] == "website" else WAYS[row["order__way"]]
 
     parts, found = ("order__kind", "order__source", "order__way"), defaultdict(lambda: [0, 0, 0])
@@ -220,7 +222,7 @@ def ways(since, until):
 
 @report("tables", "Sales", "Use of the tables", "How often each table is used, for how long, and what it brings in.")
 def tables(since, until):
-    visits = Order.objects.filter(kind="dine_in", status="closed", split_from=None, **between(since, until)).order_by()
+    visits = Order.objects.filter(kind="dine_in", status="closed", split_from=None, table__isnull=False, **between(since, until)).order_by()
     found = visits.values("table", "table__name", "table__seats").annotate(n=Count("id"), guests=Sum("guests"), took=Avg(F("closed_at") - F("opened_at")))
     sold = dict(Bill.objects.filter(status="issued", order__kind="dine_in", **between(since, until)).values_list("order__table").order_by().annotate(sum=Sum("taxable")))
     minutes = lambda took: round(took.total_seconds() / 60) if took is not None else None  # noqa: E731

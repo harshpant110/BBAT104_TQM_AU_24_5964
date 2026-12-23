@@ -5,6 +5,7 @@ import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { amount, cost, type Line, Lines, newLine, sent, type Stock, useStock } from "../stock";
 import { Button, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, rupees, Section, Segments } from "../ui";
+import { t } from "../words";
 
 type Way = "" | "none" | "recipe" | "item";
 type Row = { kind: "dish" | "option" | "item"; id: number; name: string; category: string; way: Way; is_meal?: boolean; per_kilo?: boolean; unit?: string; price?: number; cost?: string | number | null; share?: string | null; margin?: number | null };
@@ -21,7 +22,7 @@ type Recipe = {
   cost: string | null;
   lines: { item_id: number; item: string; amount: string; unit: string; in_stock_unit: string; stock_unit: string; cost?: number | null }[];
 };
-const WAYS: Record<Way, string> = { "": "Nothing chosen yet", none: "Not tracked", recipe: "Recipe", item: "One stock item" };
+const WAYS: Record<Way, string> = { "": t("Nothing chosen yet"), none: t("Not tracked"), recipe: t("Recipe"), item: t("One stock item") };
 
 export function RecipesScreen() {
   const manages = useMe().permissions.includes("manage_stock");
@@ -36,42 +37,42 @@ export function RecipesScreen() {
   const groups = [...new Set(rows.map((row) => row.category))];
   return (
     <>
-      <PageHead title="Recipes">
+      <PageHead title={t("Recipes")}>
         <Segments
-          label="Recipes of"
+          label={t("Recipes of")}
           value={show}
           onChange={setShow}
           options={[
-            { value: "dishes", name: "Dishes" },
-            { value: "options", name: "Options" },
-            { value: "made", name: "Made here" },
+            { value: "dishes", name: t("Dishes") },
+            { value: "options", name: t("Options") },
+            { value: "made", name: t("Made here") },
           ]}
         />
       </PageHead>
       <p className="mb-4 max-w-3xl text-quiet">
-        {show === "made" ? "What the kitchen makes and keeps, such as gravy. Mark an item as made here under Stock." : "What one whole portion takes. It leaves the stock when the bill is paid."}
+        {show === "made" ? t("What the kitchen makes and keeps, such as gravy. Mark an item as made here under Stock.") : t("What one whole portion takes. It leaves the stock when the bill is paid.")}
       </p>
       {missing.length > 0 && show !== "made" && (
         <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-accent bg-panel px-4 py-3">
           <p className="flex-1">
-            {missing.length} {show === "dishes" ? (missing.length === 1 ? "dish has" : "dishes have") : missing.length === 1 ? "option has" : "options have"} nothing chosen yet, so {missing.length === 1 ? "it does" : "they do"} not touch the stock.
+            {t("{missing} {dishes} nothing chosen yet, so {they} not touch the stock.", { missing: missing.length, dishes: show === "dishes" ? (missing.length === 1 ? t("dish has") : t("dishes have")) : missing.length === 1 ? t("option has") : t("options have"), they: missing.length === 1 ? t("it does") : t("they do") })}
           </p>
           <Button aria-pressed={open} onClick={() => setOpen(!open)}>
-            {open ? "Show all" : "Show them"}
+            {open ? t("Show all") : t("Show them")}
           </Button>
           {manages && (
             <Button disabled={leave.isPending} onClick={() => leave.mutate(missing)}>
-              Leave all of these out
+              {t("Leave all of these out")}
             </Button>
           )}
         </div>
       )}
       <Problem error={leave.error} />
-      {!data[show].length && <p className="text-quiet">Nothing here yet.</p>}
+      {!data[show].length && <p className="text-quiet">{t("Nothing here yet.")}</p>}
       {groups.map((group) => (
         <Section key={group} title={group}>
           <Rows
-            head={["Name", "How", ...(withCosts ? (show === "dishes" ? ["Price", "Ingredients", "Share", "Left over"] : [show === "made" ? "Cost of one" : "Ingredients"]) : [])]}
+            head={[t("Name"), t("How"), ...(withCosts ? (show === "dishes" ? [t("Price"), t("Ingredients"), t("Share"), t("Left over")] : [show === "made" ? t("Cost of one") : t("Ingredients")]) : [])]}
             right={[2, 3, 4, 5]}
             rows={rows
               .filter((row) => row.category === group)
@@ -79,13 +80,13 @@ export function RecipesScreen() {
                 <Link key="name" to={`/recipes/${row.kind}/${row.id}`} className="font-medium underline decoration-line underline-offset-4">
                   {row.name}
                 </Link>,
-                row.is_meal && !row.way ? "What its dishes take" : row.way ? WAYS[row.way] : <Mark key="way" tone="accent">Nothing chosen</Mark>,
+                row.is_meal && !row.way ? t("What its dishes take") : row.way ? WAYS[row.way] : <Mark key="way" tone="accent">{t("Nothing chosen")}</Mark>,
                 ...(!withCosts
                   ? []
                   : show === "dishes"
-                    ? [rupees(row.price!) + (row.per_kilo ? " a kg" : ""), row.cost == null ? "" : rupees(Number(row.cost)), row.share == null ? "" : `${Number(row.share)}%`, row.margin == null ? "" : rupees(row.margin)]
+                    ? [rupees(row.price!) + (row.per_kilo ? t(" a kg") : ""), row.cost == null ? "" : rupees(Number(row.cost)), row.share == null ? "" : `${Number(row.share)}%`, row.margin == null ? "" : rupees(row.margin)]
                     : show === "made"
-                      ? [row.cost == null ? "Not known" : `${cost(row.cost)} a ${row.unit}`]
+                      ? [row.cost == null ? t("Not known") : t("{cost} a {unit}", { cost: cost(row.cost), unit: row.unit })]
                       : [row.cost == null ? "" : rupees(Number(row.cost))]),
               ])}
           />
@@ -106,34 +107,34 @@ export function RecipeScreen() {
   const withCosts = recipe.lines.some((line) => "cost" in line);
   return (
     <>
-      <PageHead title={recipe.name}>{manages && <Button onClick={() => setEditing(true)}>Change</Button>}</PageHead>
+      <PageHead title={recipe.name}>{manages && <Button onClick={() => setEditing(true)}>{t("Change")}</Button>}</PageHead>
       <p className="mb-5 text-quiet">
         {recipe.way === "none"
-          ? "It does not touch the stock."
+          ? t("It does not touch the stock.")
           : recipe.kind === "item"
-            ? `This makes ${amount(recipe.makes, recipe.unit)}.`
+            ? t("This makes {makes}.", { makes: amount(recipe.makes, recipe.unit) })
             : recipe.kind === "option"
-              ? "What it takes each time a guest chooses it."
-              : "What one whole portion takes."}
+              ? t("What it takes each time a guest chooses it.")
+              : t("What one whole portion takes.")}
       </p>
       {recipe.lines.length > 0 && (
         <div className="max-w-2xl">
           <Rows
-            head={["Item", "Amount", ...(withCosts ? ["Cost"] : [])]}
+            head={[t("Item"), t("Amount"), ...(withCosts ? [t("Cost")] : [])]}
             right={[1, 2]}
             rows={recipe.lines.map((line) => [
               <Link key="item" to={`/stock/${line.item_id}`} className="underline decoration-line underline-offset-4">
                 {line.item}
               </Link>,
               amount(line.amount, line.unit),
-              ...(withCosts ? [line.cost == null ? "Not known" : rupees(line.cost)] : []),
+              ...(withCosts ? [line.cost == null ? t("Not known") : rupees(line.cost)] : []),
             ])}
           />
           {recipe.cost !== null && (
             <p className="mt-3 text-lg">
-              {recipe.kind === "item" ? `One ${recipe.unit} costs ` : "It costs "}
+              {recipe.kind === "item" ? t("One {unit} costs ", { unit: recipe.unit }) : t("It costs ")}
               <strong>{cost(recipe.cost)}</strong>
-              {recipe.kind === "dish" && Boolean(recipe.price) && `, ${((100 * Number(recipe.cost)) / recipe.price!).toFixed(1)}% of its price of ${rupees(recipe.price!)}`}.
+              {recipe.kind === "dish" && Boolean(recipe.price) && t(", {cost}% of its price of {price}", { cost: ((100 * Number(recipe.cost)) / recipe.price!).toFixed(1), price: rupees(recipe.price!) })}.
             </p>
           )}
         </div>
@@ -163,42 +164,43 @@ function RecipeForm({ recipe, stock, onDone }: { recipe: Recipe; stock: Stock; o
       <Form className="grid max-w-3xl gap-5" onSubmit={(values) => save.mutate(values)}>
         {recipe.kind !== "item" && (
           <Segments
-            label="How the stock goes down"
+            label={t("How the stock goes down")}
             value={way}
             onChange={setWay}
             options={[
-              { value: "recipe", name: "By recipe" },
-              { value: "item", name: "One stock item" },
-              { value: "none", name: "Not tracked" },
+              { value: "recipe", name: t("By recipe") },
+              { value: "item", name: t("One stock item") },
+              { value: "none", name: t("Not tracked") },
             ]}
           />
         )}
-        {recipe.kind === "item" && <Field label={`How much this makes, ${recipe.unit}`} name="makes" inputMode="decimal" defaultValue={String(Number(recipe.makes))} error={save.error} />}
+        {recipe.kind === "item" && <Field label={t("How much this makes, {unit}", { unit: recipe.unit })} name="makes" inputMode="decimal" defaultValue={String(Number(recipe.makes))} error={save.error} />}
         {way === "none" ? (
-          <p className="text-quiet">Nothing leaves the stock when this is sold.</p>
+          <p className="text-quiet">{t("Nothing leaves the stock when this is sold.")}</p>
         ) : (
           <>
-            {way === "item" && <p className="text-quiet">Such as a bottle that is sold as it is. Choose the item, and how much of it is sold at once.</p>}
-            <Lines lines={lines} items={way === "recipe" || !lines.length ? items : []} onChange={setLines} label={way === "item" ? "Which item" : "Add an ingredient"} />
-            {!stock.items.length && <p className="text-quiet">Nothing is in stock yet. Add the items under Stock first.</p>}
+            {way === "item" && <p className="text-quiet">{t("Such as a bottle that is sold as it is. Choose the item, and how much of it is sold at once.")}</p>}
+            <Lines lines={lines} items={way === "recipe" || !lines.length ? items : []} onChange={setLines} label={way === "item" ? t("Which item") : t("Add an ingredient")} />
+            {!stock.items.length && <p className="text-quiet">{t("Nothing is in stock yet. Add the items under Stock first.")}</p>}
             {save.error?.fields.lines && <p className="text-bad">{save.error.fields.lines}</p>}
           </>
         )}
         <div>
           <label htmlFor="recipe-note" className="mb-1 block font-medium">
-            How it is made (optional)
+            {t("How it is made (optional)")}
           </label>
           <textarea id="recipe-note" name="note" rows={5} maxLength={4000} defaultValue={recipe.note} className="control" />
         </div>
         <Problem error={save.error} />
         <div className="flex gap-2">
           <Button type="submit" kind="main" disabled={save.isPending}>
-            Save
+            {t("Save")}
           </Button>
-          <Button onClick={() => (recipe.way ? onDone() : go(-1))}>Back</Button>
+          <Button onClick={() => (recipe.way ? onDone() : go(-1))}>{t("Back")}</Button>
         </div>
-        <p className="text-quiet">A change counts from now on. What was sold before stays as it was.</p>
+        <p className="text-quiet">{t("A change counts from now on. What was sold before stays as it was.")}</p>
       </Form>
     </>
   );
 }
+

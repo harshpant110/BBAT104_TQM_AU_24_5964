@@ -338,7 +338,7 @@ class DeliveryIn(Schema):
 @router.post("/stock/deliveries", auth=RUN)
 def receive_goods(request, data: DeliveryIn):
     delivery = buying.receive(
-        request, data.key, purchase_id=data.purchase_id, supplier_id=data.supplier_id, day=data.day or timezone.localdate(), note=data.note,
+        request, data.key, purchase_id=data.purchase_id, supplier_id=data.supplier_id, day=data.day or Restaurant.current().day_of(), note=data.note,
         lines=typed(data.lines), invoice_id=data.invoice_id, invoice=data.invoice.dict() if data.invoice else None,
     )  # fmt: skip
     return read_delivery(request, delivery.id)
@@ -445,7 +445,7 @@ class PayIn(Schema):
 
 @router.post("/stock/invoices/{int:invoice_id}/pay", auth=RUN)
 def pay_invoice(request, invoice_id: int, data: PayIn):
-    day = data.day or timezone.localdate()
+    day = data.day or Restaurant.current().day_of()
     buying.pay_invoice(request, invoice_id, key=data.key, amount=data.amount, way=data.way, day=day, reference=data.reference)
     return read_invoice(request, invoice_id)
 

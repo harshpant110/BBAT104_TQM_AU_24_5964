@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Dish, type Menu, type Named, newKey } from "./api";
 import { Button, Check, Choice, Dialog, Field, FoodMark, MoneyField, paise, rupees, Segments, Stepper } from "./ui";
-import { t } from "./words";
+import { ours, t } from "./words";
 
 export function CategoryBar({ categories }: { categories: Menu["categories"] }) {
   const [current, setCurrent] = useState(categories[0]?.id);
@@ -21,7 +21,7 @@ export function CategoryBar({ categories }: { categories: Menu["categories"] }) 
   }, [categories]);
   useEffect(() => {
     const chip = bar.current?.querySelector<HTMLElement>("[aria-current]");
-    if (chip && bar.current) bar.current.scrollTo({ left: chip.offsetLeft - 60, behavior: "smooth" });
+    if (chip && bar.current) bar.current.scrollTo({ left: document.dir === "rtl" ? chip.offsetLeft + chip.offsetWidth + 60 - bar.current.clientWidth : chip.offsetLeft - 60, behavior: "smooth" });
   }, [current]);
   return (
     <div ref={bar} role="navigation" aria-label={t("Categories")} className="relative mt-2 flex gap-1 overflow-x-auto">
@@ -67,21 +67,33 @@ export const ALLERGENS: Record<string, [name: string, who: string]> = {
   sulphites: ["Sulphites", "for people with asthma or a sulphite intolerance"],
 };
 
+/** One the restaurant added itself has its name as the code. */
+export const allergenName = (code: string) => t(ALLERGENS[code]?.[0] ?? code);
+type Said = { allergens: string[]; may_contain: string[] };
+
 /** The allergens of a dish together with those of the chosen options. Nothing declared shows nothing. */
-function Contains({ codes }: { codes: string[] }) {
-  const known = [...new Set(codes)].filter((code) => ALLERGENS[code]);
-  if (!known.length) return null;
+function Contains({ from }: { from: Said[] }) {
+  const contains = [...new Set(from.flatMap((one) => one.allergens))];
+  const may = [...new Set(from.flatMap((one) => one.may_contain))].filter((code) => !contains.includes(code));
+  const list = (title: string, codes: string[]) =>
+    codes.length > 0 && (
+      <section aria-label={title}>
+        <h3 className="mb-1 font-semibold">{title}</h3>
+        <ul className="grid gap-1">
+          {codes.map((code) => (
+            <li key={code}>
+              {allergenName(code)} {ALLERGENS[code] && <span className="text-quiet">{t(ALLERGENS[code][1])}</span>}
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  if (!contains.length && !may.length) return null;
   return (
-    <section aria-label={t("Contains")} className="rounded-md border border-line p-3">
-      <h3 className="mb-1 font-semibold">{t("Contains")}</h3>
-      <ul className="grid gap-1">
-        {known.map((code) => (
-          <li key={code}>
-            {t(ALLERGENS[code]![0])} <span className="text-quiet">{t(ALLERGENS[code]![1])}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <div className="grid gap-3 rounded-md border border-line p-3">
+      {list(t("Contains"), contains)}
+      {list(t("May contain"), may)}
+    </div>
   );
 }
 
@@ -202,16 +214,16 @@ export function DishDialog({ dish, note: noteLabel = t("Note for the kitchen (op
     byWeight && netGrams(chosen) <= 0
       ? t("Enter the weight")
       : portion === "own" && (!chosen.portion_name || !chosen.portion_price)
-        ? "Name the portion and its price"
+        ? ours("Name the portion and its price")
         : group
           ? t("Choose {what}", { what: group.name })
           : picks.length < (dish.picks_min ?? 0)
             ? t("Choose {n} more", { n: dish.picks_min! - picks.length })
             : "";
-  const allergens = [
-    ...dish.allergens,
-    ...(onAdd ? optionsOf(dish, chosen) : dish.option_groups.flatMap((one) => one.options)).flatMap((option) => option.allergens),
-    ...dish.parts.filter((part) => dish.picks_max === null || !onAdd || picks.includes(part.dish_id)).flatMap((part) => part.allergens),
+  const said: Said[] = [
+    dish,
+    ...(onAdd ? optionsOf(dish, chosen) : dish.option_groups.flatMap((one) => one.options)),
+    ...dish.parts.filter((part) => dish.picks_max === null || !onAdd || picks.includes(part.dish_id)),
   ];
   return (
     <Dialog title={dish.name} onClose={onClose}>
@@ -222,21 +234,21 @@ export function DishDialog({ dish, note: noteLabel = t("Note for the kitchen (op
           <span className="tabular-nums">{priceTag(dish)}</span>
           <DishFacts dish={dish} />
         </p>
-        {dish.description && <p className="text-quiet">{dish.description}</p>}
+        {dish.description && <p className="text-quiet"><bdi>{dish.description}</bdi></p>}
         {dish.per_kilo && !staff && <p>{t("Sold by weight. Please order it with our staff.")}</p>}
         {onAdd && !dish.per_kilo && (dish.half_price !== null || staff) && (
           <Portions dish={dish} own={Boolean(staff)} value={portion} onChange={setPortion} />
         )}
         {portion === "own" && (
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Name of the portion" name="portion_name" value={portionName} maxLength={40} autoComplete="off" onChange={(event) => setPortionName(event.target.value)} />
-            <MoneyField label="Its price" name="portion_price" value={portionPrice} onChange={(event) => setPortionPrice(event.target.value)} />
+            <Field label={ours("Name of the portion")} name="portion_name" value={portionName} maxLength={40} autoComplete="off" onChange={(event) => setPortionName(event.target.value)} />
+            <MoneyField label={ours("Its price")} name="portion_price" value={portionPrice} onChange={(event) => setPortionPrice(event.target.value)} />
           </div>
         )}
         {byWeight && (
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Weight in grams" name="gross_grams" inputMode="numeric" value={gross} autoComplete="off" onChange={(event) => setGross(event.target.value.replace(/\D/g, ""))} />
-            <Field label="Container in grams" name="tare_grams" inputMode="numeric" value={tare} autoComplete="off" placeholder="0" onChange={(event) => setTare(event.target.value.replace(/\D/g, ""))} />
+            <Field label={ours("Weight in grams")} name="gross_grams" inputMode="numeric" value={gross} autoComplete="off" onChange={(event) => setGross(event.target.value.replace(/\D/g, ""))} />
+            <Field label={ours("Container in grams")} name="tare_grams" inputMode="numeric" value={tare} autoComplete="off" placeholder="0" onChange={(event) => setTare(event.target.value.replace(/\D/g, ""))} />
           </div>
         )}
         {dish.is_meal && <MealParts dish={dish} picks={picks} onChange={onAdd && dish.picks_max !== null ? setPicks : undefined} />}
@@ -277,16 +289,16 @@ export function DishDialog({ dish, note: noteLabel = t("Note for the kitchen (op
             </fieldset>
           );
         })}
-        <Contains codes={allergens} />
+        <Contains from={said} />
         {onAdd ? (
           <>
             <Field label={noteLabel} name="note" value={note} maxLength={200} autoComplete="off" onChange={(event) => setNote(event.target.value)} />
             {staff && (staff.courses.length > 0 || staff.seats) && (
               <div className="grid grid-cols-2 gap-4">
                 {staff.courses.length > 0 && !dish.is_meal && (
-                  <Choice label="Course" name="course_id" value={course} onChange={(event) => setCourse(event.target.value)}>
-                    <option value="">{staff.courses.find((one) => one.id === dish.course_id)?.name ?? "At once"} (usual)</option>
-                    {dish.course_id != null && <option value="0">At once</option>}
+                  <Choice label={ours("Course")} name="course_id" value={course} onChange={(event) => setCourse(event.target.value)}>
+                    <option value="">{ours("{course} (usual)", { course: staff.courses.find((one) => one.id === dish.course_id)?.name ?? ours("At once") })}</option>
+                    {dish.course_id != null && <option value="0">{ours("At once")}</option>}
                     {staff.courses
                       .filter((one) => one.id !== dish.course_id)
                       .map((one) => (
@@ -296,7 +308,7 @@ export function DishDialog({ dish, note: noteLabel = t("Note for the kitchen (op
                       ))}
                   </Choice>
                 )}
-                {staff.seats && <Field label="Seat (optional)" name="seat" type="number" min={1} max={99} inputMode="numeric" value={seat} onChange={(event) => setSeat(event.target.value)} />}
+                {staff.seats && <Field label={ours("Seat (optional)")} name="seat" type="number" min={1} max={99} inputMode="numeric" value={seat} onChange={(event) => setSeat(event.target.value)} />}
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -323,7 +335,7 @@ function Portions({ dish, own, value, onChange }: { dish: Dish; own: boolean; va
   const choices = [
     { value: "" as const, name: `${t("Whole")}, ${rupees(dish.price)}` },
     ...(dish.half_price !== null ? [{ value: "half" as const, name: `${t("Half")}, ${rupees(dish.half_price)}` }] : []),
-    ...(own ? [{ value: "own" as const, name: "Other size" }] : []),
+    ...(own ? [{ value: "own" as const, name: ours("Other size") }] : []),
   ];
   return <Segments label={t("Portion")} value={value} onChange={onChange} options={choices} />;
 }

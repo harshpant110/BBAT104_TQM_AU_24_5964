@@ -1,7 +1,7 @@
 import { useParams } from "react-router";
 import type { Upi } from "../api";
 import { Loading, rupees, UpiCode } from "../ui";
-import { t } from "../words";
+import { said, t } from "../words";
 import { type Sums, useGet } from "./data";
 import { PayButtons } from "./Order";
 import { Page } from "./SiteApp";
@@ -28,7 +28,7 @@ export function BillPage() {
   return (
     <Page title={bill.status === "cancelled" ? t("This bill was cancelled") : bill.due ? t("{amount} to pay", { amount: rupees(bill.due) }) : t("Paid. Thank you")}>
       <p className="-mt-4 mb-6 text-quiet">
-        {bill.place}, {bill.number}
+        {said(bill.place)}, {bill.number}
       </p>
       {bill.can_pay && (
         <div className="mb-6 grid gap-3">

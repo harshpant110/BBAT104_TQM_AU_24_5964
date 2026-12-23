@@ -2,6 +2,7 @@ import { type ReactNode, useId, useState } from "react";
 import { newKey } from "./api";
 import { useLive } from "./live";
 import { Button } from "./ui";
+import { t } from "./words";
 
 /* What every stock screen shares: amounts, the list of items, and rows of items with an amount. Amounts travel as text, so no digit is lost. */
 
@@ -38,13 +39,13 @@ export const num = (value: string | number | null | undefined) => (value == null
 export const amount = (value: string | number | null | undefined, unit: string) => (value == null ? "–" : `${num(value)} ${unit}`);
 /** What one unit costs. A gram can cost less than a paisa, so small prices show more digits. */
 export const cost = (paise: string | number | null | undefined) =>
-  paise == null ? "Not known" : `₹${(Number(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: Number(paise) < 100 ? 4 : 2 })}`;
+  paise == null ? t("Not known") : `₹${(Number(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: Number(paise) < 100 ? 4 : 2 })}`;
 
 export type Line = { key: string; item: StockItem; amount: string; unit: string } & Record<string, unknown>;
 export const newLine = (item: StockItem, more: Record<string, unknown> = {}): Line => ({ key: newKey(), item, amount: "", unit: item.unit, ...more });
 
 /** Finds an item by typing a part of its name or code. Enter takes the first. */
-export function AddItem({ items, label = "Add an item", onPick }: { items: StockItem[]; label?: string; onPick: (item: StockItem) => void }) {
+export function AddItem({ items, label = t("Add an item"), onPick }: { items: StockItem[]; label?: string; onPick: (item: StockItem) => void }) {
   const [text, setText] = useState("");
   const id = useId();
   const wanted = text.trim().toLowerCase();
@@ -63,7 +64,7 @@ export function AddItem({ items, label = "Add an item", onPick }: { items: Stock
         id={id}
         type="search"
         className="control max-w-md"
-        placeholder="Type a part of its name"
+        placeholder={t("Type a part of its name")}
         autoComplete="off"
         value={text}
         onChange={(event) => setText(event.target.value)}
@@ -74,13 +75,13 @@ export function AddItem({ items, label = "Add an item", onPick }: { items: Stock
         }}
       />
       {wanted && (
-        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Found items">
+        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t("Found items")}>
           {shown.map((item) => (
             <Button key={item.id} onClick={() => pick(item)}>
               {item.name}
             </Button>
           ))}
-          {!shown.length && <p className="text-quiet">No item has this in its name.</p>}
+          {!shown.length && <p className="text-quiet">{t("No item has this in its name.")}</p>}
         </div>
       )}
     </div>
@@ -92,9 +93,9 @@ export function Lines({
   lines,
   items,
   onChange,
-  label = "Add an item",
+  label = t("Add an item"),
   start = {},
-  amountName = "Amount",
+  amountName = t("Amount"),
   more,
   note,
 }: {
@@ -119,7 +120,7 @@ export function Lines({
                 <Small label={amountName}>
                   <input className="control !w-28" inputMode="decimal" autoComplete="off" value={line.amount} onChange={(event) => change(line.key, { amount: event.target.value })} />
                 </Small>
-                <Small label="Unit">
+                <Small label={t("Unit")}>
                   <select className="control !w-auto min-w-24" value={line.unit} onChange={(event) => change(line.key, { unit: event.target.value })}>
                     {line.item.units.map((unit) => (
                       <option key={unit.name}>{unit.name}</option>
@@ -127,7 +128,7 @@ export function Lines({
                   </select>
                 </Small>
                 {more?.(line, (part) => change(line.key, part))}
-                <Button className="!px-3" aria-label={`Remove ${line.item.name}`} onClick={() => onChange(lines.filter((one) => one !== line))}>
+                <Button className="!px-3" aria-label={t("Remove {name}", { name: line.item.name })} onClick={() => onChange(lines.filter((one) => one !== line))}>
                   ×
                 </Button>
               </div>
@@ -151,7 +152,7 @@ export function Small({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-export function PlacePick({ label, places, value, onChange, none = "No place" }: { label: string; places: Named[]; value: number | null; onChange: (id: number | null) => void; none?: string }) {
+export function PlacePick({ label, places, value, onChange, none = t("No place") }: { label: string; places: Named[]; value: number | null; onChange: (id: number | null) => void; none?: string }) {
   return (
     <Small label={label}>
       <select className="control !w-auto min-w-32" value={value ?? ""} onChange={(event) => onChange(event.target.value ? Number(event.target.value) : null)}>
@@ -168,3 +169,4 @@ export function PlacePick({ label, places, value, onChange, none = "No place" }:
 
 /** What a row holds, the way the server wants it. */
 export const sent = (line: Line) => ({ item_id: line.item.id, amount: line.amount.trim() || "0", unit: line.unit });
+

@@ -5,6 +5,7 @@ import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { Actions, Button, Check, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, rupees, Section, Segments, type Tone, when } from "../ui";
 import { Pages } from "./Orders";
+import { said, t } from "../words";
 
 type Status = "open" | "paid" | "closed" | "odd" | "returned";
 type Payment = {
@@ -47,41 +48,41 @@ export function OnlinePaymentsScreen() {
       <div className="min-w-0">
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <strong className="text-lg tabular-nums">{rupees(payment.amount)}</strong>
-          <Mark tone={TONES[payment.status]}>{payment.status_name}</Mark>
-          {!payment.is_live && <span className="text-quiet">Test, no real money</span>}
+          <Mark tone={TONES[payment.status]}>{said(payment.status_name)}</Mark>
+          {!payment.is_live && <span className="text-quiet">{t("Test, no real money")}</span>}
         </p>
         <p className="text-quiet">
-          {payment.method} with {payment.provider}, {when(payment.made_at)},{" "}
+          {t("{method} with {provider}, {made_at}, ", { method: payment.method, provider: payment.provider, made_at: when(payment.made_at) })}
           {payment.bill_id ? (
             <Link to={`/bills/${payment.bill_id}`} className="text-accent underline">
               {payment.bill}
             </Link>
           ) : (
-            `${payment.place}, order #${payment.order_id}`
+            t("{place}, order #{order_id}", { place: said(payment.place), order_id: payment.order_id })
           )}
-          {payment.paid_ref && <span className="block break-all">Reference {payment.paid_ref}</span>}
+          {payment.paid_ref && <span className="block break-all">{t("Reference {paid_ref}", { paid_ref: payment.paid_ref })}</span>}
         </p>
-        {payment.problem && <p className={payment.status === "odd" && !payment.solved_by ? "text-bad" : ""}>{payment.problem}</p>}
+        {payment.problem && <p className={payment.status === "odd" && !payment.solved_by ? "text-bad" : ""}>{said(payment.problem)}</p>}
         {payment.solved_by && (
           <p className="text-quiet">
-            Settled by {payment.solved_by}: {payment.solved_note}
+            {t("Settled by {solved_by}: {solved_note}", { solved_by: payment.solved_by, solved_note: payment.solved_note })}
           </p>
         )}
         {payment.refunds.map((refund) => (
           <p key={refund.id}>
-            Back to the guest: {rupees(refund.amount)}, {refund.status_name.toLowerCase()} {refund.problem && <span className="text-bad">{refund.problem}</span>}
+            {t("Back to the guest: {amount}, {status_name}", { amount: rupees(refund.amount), status_name: said(refund.status_name).toLowerCase() })} {refund.problem && <span className="text-bad">{said(refund.problem)}</span>}
           </p>
         ))}
       </div>
       <div className="flex items-center gap-2">
         {payment.status === "open" && may("take_payments") && (
           <Button disabled={ask.isPending} onClick={() => ask.mutate(payment.id)}>
-            Did it arrive?
+            {t("Did it arrive?")}
           </Button>
         )}
         {payment.status === "odd" && !payment.solved_by && may("give_refunds") && (
           <Button kind="main" onClick={() => setSolving(payment)}>
-            Settle
+            {t("Settle")}
           </Button>
         )}
       </div>
@@ -90,32 +91,32 @@ export function OnlinePaymentsScreen() {
   const list = "divide-y divide-line rounded-lg border bg-panel";
   return (
     <>
-      <PageHead title="Online payments" />
+      <PageHead title={t("Online payments")} />
       <Problem error={ask.error} />
       {data.odd.length > 0 && (
-        <Section title="Needs a look">
+        <Section title={t("Needs a look")}>
           <ul className={`${list} border-bad`}>{data.odd.map(row)}</ul>
         </Section>
       )}
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <Segments
-          label="Which payments"
+          label={t("Which payments")}
           value={status}
           onChange={(value) => {
             setStatus(value);
             setPage(1);
           }}
           options={[
-            { value: "", name: "All" },
-            { value: "paid", name: "Paid" },
-            { value: "open", name: "Open" },
-            { value: "closed", name: "Not paid" },
-            { value: "returned", name: "Given back" },
+            { value: "", name: t("All") },
+            { value: "paid", name: t("Paid") },
+            { value: "open", name: t("Open") },
+            { value: "closed", name: t("Not paid") },
+            { value: "returned", name: t("Given back") },
           ]}
         />
         <div className="min-w-48 flex-1">
           <Field
-            label="Reference, bill or order number"
+            label={t("Reference, bill or order number")}
             name="text"
             type="search"
             value={text}
@@ -126,7 +127,7 @@ export function OnlinePaymentsScreen() {
           />
         </div>
       </div>
-      {data.payments.length ? <ul className={`${list} border-line`}>{data.payments.map(row)}</ul> : <p className="text-quiet">No online payments found.</p>}
+      {data.payments.length ? <ul className={`${list} border-line`}>{data.payments.map(row)}</ul> : <p className="text-quiet">{t("No online payments found.")}</p>}
       {(page > 1 || data.more) && <Pages page={page} more={data.more} onChange={setPage} />}
       {solving && <Settle payment={solving} onClose={() => setSolving(null)} />}
     </>
@@ -136,16 +137,16 @@ export function OnlinePaymentsScreen() {
 function Settle({ payment, onClose }: { payment: Payment; onClose: () => void }) {
   const solve = useAct((values: Record<string, string>) => post(`online-payments/${payment.id}/solve`, { give_back: values.what === "back", note: values.note }), onClose);
   return (
-    <Dialog title={`${rupees(payment.paid_amount ?? payment.amount)} that does not fit`} onClose={onClose}>
+    <Dialog title={t("{paid_amount} that does not fit", { paid_amount: rupees(payment.paid_amount ?? payment.amount) })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => solve.mutate(values)}>
-        <p>{payment.problem}</p>
+        <p>{said(payment.problem)}</p>
         <div>
-          <Check type="radio" name="what" value="back" defaultChecked label="Give it back to the guest" hint="It goes back the way it came. Banks take a few days." />
-          <Check type="radio" name="what" value="keep" label="It is settled another way" hint="Nothing moves. This only closes the question." />
+          <Check type="radio" name="what" value="back" defaultChecked label={t("Give it back to the guest")} hint={t("It goes back the way it came. Banks take a few days.")} />
+          <Check type="radio" name="what" value="keep" label={t("It is settled another way")} hint={t("Nothing moves. This only closes the question.")} />
         </div>
-        <Field label="Note" name="note" autoComplete="off" maxLength={300} error={solve.error} />
+        <Field label={t("Note")} name="note" autoComplete="off" maxLength={300} error={solve.error} />
         <Problem error={solve.error} />
-        <Actions onClose={onClose} busy={solve.isPending} label="Settle" />
+        <Actions onClose={onClose} busy={solve.isPending} label={t("Settle")} />
       </Form>
     </Dialog>
   );
@@ -167,47 +168,46 @@ export function PaymentProviderScreen() {
   const now = data.providers.find((provider) => provider.code === data.provider);
   return (
     <>
-      <PageHead title="Payment provider">
-        {!now ? <Mark tone="quiet">Off</Mark> : data.is_live ? <Mark tone="good">Real payments</Mark> : <Mark tone="accent">Test payments</Mark>}
+      <PageHead title={t("Payment provider")}>
+        {!now ? <Mark tone="quiet">{t("Off")}</Mark> : data.is_live ? <Mark tone="good">{t("Real payments")}</Mark> : <Mark tone="accent">{t("Test payments")}</Mark>}
       </PageHead>
       <p className="mb-6 max-w-2xl text-quiet">
-        Guests pay by UPI or card on the provider’s own page, and the money goes straight to your account with them. Card numbers never reach this system. An order counts as paid only after the
-        provider confirms it.
+        {t("Guests pay by UPI or card on the provider’s own page, and the money goes straight to your account with them. Card numbers never reach this system. An order counts as paid only after the provider confirms it.")}
       </p>
       <Problem error={going ? null : choose.error} />
       <div className="grid gap-4 md:grid-cols-2">
         {data.providers.map((provider) => (
-          <section key={provider.code} aria-label={provider.name} className={`grid content-start gap-3 rounded-lg border bg-panel p-4 ${provider.code === data.provider ? "border-accent" : "border-line"}`}>
-            <h2>{provider.name}</h2>
-            {provider.fields.length === 0 && <p className="text-quiet">For trying things out on this demo server. No money moves.</p>}
+          <section key={provider.code} aria-label={said(provider.name)} className={`grid content-start gap-3 rounded-lg border bg-panel p-4 ${provider.code === data.provider ? "border-accent" : "border-line"}`}>
+            <h2>{said(provider.name)}</h2>
+            {provider.fields.length === 0 && <p className="text-quiet">{t("For trying things out on this demo server. No money moves.")}</p>}
             {provider.fields.length > 0 &&
               ([false, true] as const).map((live) => {
                 const side = provider[live ? "live" : "test"];
                 return (
                   <p key={String(live)} className="flex items-center justify-between gap-3">
                     <span>
-                      {live ? "Live keys" : "Test keys"}
-                      <span className="block text-base text-quiet">{side.saved ? `Saved${side.checked_at ? `, accepted ${when(side.checked_at)}` : ""}` : "Not saved yet"}</span>
+                      {live ? t("Live keys") : t("Test keys")}
+                      <span className="block text-base text-quiet">{side.saved ? t("Saved{checked_at}", { checked_at: side.checked_at ? t(", accepted {checked_at}", { checked_at: when(side.checked_at) }) : "" }) : t("Not saved yet")}</span>
                     </span>
-                    <Button onClick={() => setKeys({ provider, is_live: live })} aria-label={`${side.saved ? "Replace" : "Enter"} the ${live ? "live" : "test"} keys of ${provider.name}`}>
-                      {side.saved ? "Replace" : "Enter"}
+                    <Button onClick={() => setKeys({ provider, is_live: live })} aria-label={t("{enter} the {test} keys of {name}", { enter: side.saved ? t("Replace") : t("Enter"), test: live ? t("live") : t("test"), name: provider.name })}>
+                      {side.saved ? t("Replace") : t("Enter")}
                     </Button>
                   </p>
                 );
               })}
             {provider.code !== data.provider && (provider.fields.length === 0 || provider.test.saved) && (
               <Button kind="main" disabled={choose.isPending} onClick={() => choose.mutate({ provider: provider.code })}>
-                Use it with test payments
+                {t("Use it with test payments")}
               </Button>
             )}
             {provider.code === data.provider && !data.is_live && provider.live.saved && (
               <Button kind="main" onClick={() => setGoing(true)}>
-                Take real payments
+                {t("Take real payments")}
               </Button>
             )}
             {provider.code === data.provider && data.is_live && provider.test.saved && (
               <Button disabled={choose.isPending} onClick={() => choose.mutate({ provider: provider.code })}>
-                Back to test payments
+                {t("Back to test payments")}
               </Button>
             )}
           </section>
@@ -217,22 +217,22 @@ export function PaymentProviderScreen() {
         <div className="mt-6 grid max-w-2xl gap-4">
           {now.fields.length > 0 && (
             <p>
-              Give this address to {now.name} for its messages (webhooks), so payments show at once: <code className="break-all">{data.address + now.code}</code>
+              {t("Give this address to {name} for its messages (webhooks), so payments show at once:", { name: now.name })} <code className="break-all">{data.address + now.code}</code>
             </p>
           )}
           <Button className="justify-self-start" disabled={choose.isPending} onClick={() => choose.mutate({ provider: "" })}>
-            Switch online payments off
+            {t("Switch online payments off")}
           </Button>
         </div>
       )}
       {keys && <Keys {...keys} onClose={() => setKeys(null)} />}
       {going && now && (
-        <Dialog title="Take real payments?" onClose={() => setGoing(false)}>
+        <Dialog title={t("Take real payments?")} onClose={() => setGoing(false)}>
           <Form className="grid gap-4" onSubmit={({ confirm }) => choose.mutate({ provider: now.code, is_live: true, confirm })}>
-            <p>From now on guests pay with their own money, through your {now.name} account.</p>
-            <Field label="Type GO LIVE" name="confirm" autoComplete="off" error={choose.error} />
+            <p>{t("From now on guests pay with their own money, through your {name} account.", { name: now.name })}</p>
+            <Field label={t("Type GO LIVE")} name="confirm" autoComplete="off" error={choose.error} />
             <Problem error={choose.error} />
-            <Actions onClose={() => setGoing(false)} busy={choose.isPending} label="Take real payments" />
+            <Actions onClose={() => setGoing(false)} busy={choose.isPending} label={t("Take real payments")} />
           </Form>
         </Dialog>
       )}
@@ -243,15 +243,16 @@ export function PaymentProviderScreen() {
 function Keys({ provider, is_live, onClose }: { provider: Provider; is_live: boolean; onClose: () => void }) {
   const save = useAct((keys: Record<string, string>) => call("PUT", "payment-provider/keys", { provider: provider.code, is_live, keys }), onClose);
   return (
-    <Dialog title={`${is_live ? "Live" : "Test"} keys of ${provider.name}`} onClose={onClose}>
+    <Dialog title={t("{test} keys of {name}", { test: is_live ? t("Live") : t("Test"), name: provider.name })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <p className="text-quiet">You find them in your {provider.name} account. They are stored encrypted and never shown again. We ask {provider.name} whether they work before saving.</p>
+        <p className="text-quiet">{t("You find them in your {name} account. They are stored encrypted and never shown again. We ask {name} whether they work before saving.", { name: provider.name })}</p>
         {provider.fields.map((field) => (
           <Field key={field.code} label={field.name} name={field.code} type="password" autoComplete="off" maxLength={300} error={save.error} />
         ))}
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Check and save" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Check and save")} />
       </Form>
     </Dialog>
   );
 }
+

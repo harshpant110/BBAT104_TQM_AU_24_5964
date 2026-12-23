@@ -6,6 +6,7 @@ import { useMe } from "../session";
 import { SheetLinks } from "../sheet";
 import { amount, num } from "../stock";
 import { dayName, Loading, Mark, PageHead, Ranked, Rows, rupees, Section, Segments } from "../ui";
+import { t } from "../words";
 
 type Part = "stock" | "waste" | "food" | "production";
 /** Without a right to see costs, value, total and the lists by reason and person are left out. */
@@ -28,17 +29,17 @@ export function StockReportsScreen() {
   const [period, setPeriod] = useState<Period>(thisMonth);
   const query = `since=${period.since}&until=${period.until}`;
   const parts: { value: Part; name: string }[] = [
-    { value: "stock", name: "Stock" },
-    { value: "waste", name: "Waste" },
-    ...(may.includes("manage_stock") || may.includes("see_sales") ? [{ value: "food" as const, name: "Food cost" }] : []),
-    { value: "production", name: "Production" },
+    { value: "stock", name: t("Stock") },
+    { value: "waste", name: t("Waste") },
+    ...(may.includes("manage_stock") || may.includes("see_sales") ? [{ value: "food" as const, name: t("Food cost") }] : []),
+    { value: "production", name: t("Production") },
   ];
   return (
     <>
-      <PageHead title="Stock reports">{may.includes("manage_stock") && (part === "stock" || part === "waste") && <SheetLinks all={`stock/files/${part === "stock" ? "report" : "waste"}`} query={query} />}</PageHead>
+      <PageHead title={t("Stock reports")}>{may.includes("manage_stock") && (part === "stock" || part === "waste") && <SheetLinks all={`stock/files/${part === "stock" ? "report" : "waste"}`} query={query} />}</PageHead>
       <PeriodPicker value={period} onChange={setPeriod} />
       <div className="mb-8">
-        <Segments label="Which report" value={part} onChange={setPart} options={parts} />
+        <Segments label={t("Which report")} value={part} onChange={setPart} options={parts} />
       </div>
       {part === "food" ? <Food query={query} /> : part === "production" ? <Made query={query} /> : <Flow query={query} waste={part === "waste"} />}
     </>
@@ -52,29 +53,29 @@ function Flow({ query, waste }: { query: string; waste: boolean }) {
     const { items, reasons, people, total } = data.waste;
     return (
       <>
-        {total !== undefined && <p className="mb-6 text-4xl font-semibold">{rupees(total)} thrown away</p>}
+        {total !== undefined && <p className="mb-6 text-4xl font-semibold">{t("{total} thrown away", { total: rupees(total) })}</p>}
         {items.length > 0 && reasons && people && (
           <div className="mb-10 grid gap-8 md:grid-cols-2">
-            <section aria-label="By reason">
-              <h2 className="mb-3">By reason</h2>
+            <section aria-label={t("By reason")}>
+              <h2 className="mb-3">{t("By reason")}</h2>
               <Ranked rows={reasons.map((row) => ({ name: row.name, value: row.cost }))} />
             </section>
-            <section aria-label="By who wrote it down">
-              <h2 className="mb-3">By who wrote it down</h2>
+            <section aria-label={t("By who wrote it down")}>
+              <h2 className="mb-3">{t("By who wrote it down")}</h2>
               <Ranked rows={people.map((row) => ({ name: row.name, value: row.cost }))} />
             </section>
           </div>
         )}
         <Rows
-          head={["Item", "Amount", ...(total === undefined ? [] : ["Cost"])]}
+          head={[t("Item"), t("Amount"), ...(total === undefined ? [] : [t("Cost")])]}
           right={[1, 2]}
-          empty="Nothing was thrown away in this time."
+          empty={t("Nothing was thrown away in this time.")}
           rows={items.map((row) => [
             <Link key="item" to={`/stock/${row.item_id}`} className="font-medium underline decoration-line underline-offset-4">
               {row.item}
             </Link>,
             amount(row.amount, row.unit),
-            ...(row.cost === undefined ? [] : [row.is_known ? rupees(row.cost) : `${rupees(row.cost)}, a part is not known`]),
+            ...(row.cost === undefined ? [] : [row.is_known ? rupees(row.cost) : t("{cost}, a part is not known", { cost: rupees(row.cost) })]),
           ])}
         />
       </>
@@ -84,9 +85,9 @@ function Flow({ query, waste }: { query: string; waste: boolean }) {
   const cell = (value: string) => (Number(value) ? num(value) : "");
   return (
     <Rows
-      head={["Item", "At the start", "Received", "Made", "Used", "Sold", "Wasted", "Corrected", "At the end", ...(withValue ? ["Worth"] : [])]}
+      head={[t("Item"), t("At the start"), t("Received"), t("Made"), t("Used"), t("Sold"), t("Wasted"), t("Corrected"), t("At the end"), ...(withValue ? [t("Worth")] : [])]}
       right={[1, 2, 3, 4, 5, 6, 7, 8, 9]}
-      empty="No stock items yet."
+      empty={t("No stock items yet.")}
       rows={data.rows.map((row) => [
         <Link key="item" to={`/stock/${row.item_id}`} className="font-medium underline decoration-line underline-offset-4">
           {row.item}
@@ -110,15 +111,15 @@ function Food({ query }: { query: string }) {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <p className="text-4xl font-semibold">{data.share === null ? "No sales yet" : `${num(data.share)}% food cost`}</p>
+      <p className="text-4xl font-semibold">{data.share === null ? t("No sales yet") : t("{share}% food cost", { share: num(data.share) })}</p>
       <p className="mb-6 text-quiet">
-        {rupees(data.cost)} of ingredients for {rupees(data.revenue)} of revenue. {data.waste > 0 && `Another ${rupees(data.waste)} was thrown away.`}
+        {t("{cost} of ingredients for {revenue} of revenue. {waste}", { cost: rupees(data.cost), revenue: rupees(data.revenue), waste: data.waste > 0 && t("Another {waste} was thrown away.", { waste: rupees(data.waste) }) })}
       </p>
-      {data.unknown.length > 0 && <p className="mb-6 rounded-lg border border-accent bg-panel px-4 py-3">Not counted, because a recipe or a cost is missing: {data.unknown.join(", ")}.</p>}
+      {data.unknown.length > 0 && <p className="mb-6 rounded-lg border border-accent bg-panel px-4 py-3">{t("Not counted, because a recipe or a cost is missing: {unknown}.", { unknown: data.unknown.join(", ") })}</p>}
       <Rows
-        head={["Dish", "Sold", "At menu price", "Ingredients", "Share", "Left over"]}
+        head={[t("Dish"), t("Sold"), t("At menu price"), t("Ingredients"), t("Share"), t("Left over")]}
         right={[1, 2, 3, 4, 5]}
-        empty="No dish with a recipe was sold in this time."
+        empty={t("No dish with a recipe was sold in this time.")}
         rows={data.dishes.map((row) => [row.dish, row.sold, rupees(row.sales), rupees(row.cost), row.share === null ? "" : `${num(row.share)}%`, rupees(row.margin)])}
       />
     </>
@@ -128,46 +129,47 @@ function Food({ query }: { query: string }) {
 function Made({ query }: { query: string }) {
   const { data, error } = useLive<Production>(`stock/production?${query}`, { keep: true });
   if (!data) return <Loading error={error} />;
-  if (!data.entries) return <p className="text-quiet">Nothing was made in this time.</p>;
+  if (!data.entries) return <p className="text-quiet">{t("Nothing was made in this time.")}</p>;
   return (
     <>
-      <Section title="Products">
+      <Section title={t("Products")}>
         <Rows
-          head={["Product", "Planned", "Good", "Rejected", "Yield", "Quality"]}
+          head={[t("Product"), t("Planned"), t("Good"), t("Rejected"), t("Yield"), t("Quality")]}
           right={[1, 2, 3, 4]}
           rows={data.products.map((row) => [
             row.item,
-            row.planned === null ? "No plan" : amount(row.planned, row.unit),
+            row.planned === null ? t("No plan") : amount(row.planned, row.unit),
             amount(row.good, row.unit),
             Number(row.rejected) ? amount(row.rejected, row.unit) : "",
             row.yield === null ? "" : `${num(row.yield)}%`,
             <span key="quality" className="flex flex-wrap gap-1">
-              {row.failed > 0 && <Mark tone="bad">{row.failed} failed</Mark>}
-              {row.unchecked > 0 && <Mark tone="quiet">{row.unchecked} not checked</Mark>}
+              {row.failed > 0 && <Mark tone="bad">{t("{failed} failed", { failed: row.failed })}</Mark>}
+              {row.unchecked > 0 && <Mark tone="quiet">{t("{unchecked} not checked", { unchecked: row.unchecked })}</Mark>}
             </span>,
           ])}
         />
       </Section>
-      <Section title="Ingredients">
+      <Section title={t("Ingredients")}>
         <Rows
-          head={["Ingredient", "By the recipes", "Used", "Difference"]}
+          head={[t("Ingredient"), t("By the recipes"), t("Used"), t("Difference")]}
           right={[1, 2, 3]}
           rows={data.ingredients.map((row) => {
             const more = row.expected === null ? null : Number(row.used) - Number(row.expected);
-            return [row.item, row.expected === null ? "Not known" : amount(row.expected, row.unit), amount(row.used, row.unit), more === null ? "" : `${more > 0 ? "+" : ""}${num(more)}`];
+            return [row.item, row.expected === null ? t("Not known") : amount(row.expected, row.unit), amount(row.used, row.unit), more === null ? "" : `${more > 0 ? "+" : ""}${num(more)}`];
           })}
         />
       </Section>
       {data.products
         .filter((row) => row.per_100.length > 0)
         .map((row) => (
-          <Section key={row.item_id} title={`For 100 ${row.unit} of good ${row.item}`}>
-            <Rows head={["Ingredient", "By the recipe", "Used"]} right={[1, 2]} rows={row.per_100.map((one) => [one.item, amount(one.recipe, one.unit), amount(one.used, one.unit)])} />
+          <Section key={row.item_id} title={t("For 100 {unit} of good {item}", { unit: row.unit, item: row.item })}>
+            <Rows head={[t("Ingredient"), t("By the recipe"), t("Used")]} right={[1, 2]} rows={row.per_100.map((one) => [one.item, amount(one.recipe, one.unit), amount(one.used, one.unit)])} />
           </Section>
         ))}
-      <Section title="Day by day">
-        <Rows head={["Day", "Product", "Good", "Rejected"]} right={[2, 3]} rows={data.days.map((row) => [dayName(row.day), row.item, amount(row.good, row.unit), Number(row.rejected) ? amount(row.rejected, row.unit) : ""])} />
+      <Section title={t("Day by day")}>
+        <Rows head={[t("Day"), t("Product"), t("Good"), t("Rejected")]} right={[2, 3]} rows={data.days.map((row) => [dayName(row.day), row.item, amount(row.good, row.unit), Number(row.rejected) ? amount(row.rejected, row.unit) : ""])} />
       </Section>
     </>
   );
 }
+

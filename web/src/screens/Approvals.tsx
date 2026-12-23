@@ -5,8 +5,9 @@ import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { Actions, Button, Dialog, Field, Form, Loading, Mark, MoneyField, PageHead, paise, post, Problem, rupees, Segments, type Tone, when } from "../ui";
 import { Pages } from "./Orders";
+import { said, t } from "../words";
 
-const ANSWERS: Record<Approval["status"], [string, Tone]> = { waiting: ["Waiting", "accent"], approved: ["Approved", "good"], rejected: ["Rejected", "bad"], withdrawn: ["Withdrawn", "quiet"] };
+const ANSWERS: Record<Approval["status"], [string, Tone]> = { waiting: [t("Waiting"), "accent"], approved: [t("Approved"), "good"], rejected: [t("Rejected"), "bad"], withdrawn: [t("Withdrawn"), "quiet"] };
 
 /** Requests of others that this person may decide, and what was decided before. */
 export function ApprovalsScreen() {
@@ -20,17 +21,17 @@ export function ApprovalsScreen() {
   const limit = useLive<{ refund_limit: number }>("refund-limit", { on: me.role === "manager" });
   return (
     <>
-      <PageHead title="Approvals">
+      <PageHead title={t("Approvals")}>
         <Segments
-          label="Which requests"
+          label={t("Which requests")}
           value={which}
           onChange={(value) => {
             setWhich(value);
             setPage(1);
           }}
           options={[
-            { value: "waiting", name: "Waiting" },
-            { value: "decided", name: "Decided" },
+            { value: "waiting", name: t("Waiting") },
+            { value: "decided", name: t("Decided") },
           ]}
         />
       </PageHead>
@@ -45,38 +46,38 @@ export function ApprovalsScreen() {
               {approval.status === "waiting" ? (
                 approval.can_decide ? (
                   <div className="flex gap-2">
-                    <Button onClick={() => setRefusing(approval)} aria-label={`Reject: ${approval.summary}`}>
-                      Reject
+                    <Button onClick={() => setRefusing(approval)} aria-label={t("Reject: {summary}", { summary: said(approval.summary) })}>
+                      {t("Reject")}
                     </Button>
-                    <Button kind="main" disabled={approve.isPending} onClick={() => approve.mutate(approval.id)} aria-label={`Approve: ${approval.summary}`}>
-                      Approve
+                    <Button kind="main" disabled={approve.isPending} onClick={() => approve.mutate(approval.id)} aria-label={t("Approve: {summary}", { summary: said(approval.summary) })}>
+                      {t("Approve")}
                     </Button>
                   </div>
                 ) : (
-                  <p className="text-quiet">{approval.asked_by.id === me.id ? "Your own request. Someone else decides." : "Only the Owner can decide this."}</p>
+                  <p className="text-quiet">{approval.asked_by.id === me.id ? t("Your own request. Someone else decides.") : t("Only the Owner can decide this.")}</p>
                 )
               ) : (
                 <Answer approval={approval} />
               )}
             </li>
           ))}
-          {data.approvals.length === 0 && <li className="text-quiet">{which === "waiting" ? "Nothing is waiting for you." : "Nothing was decided yet."}</li>}
+          {data.approvals.length === 0 && <li className="text-quiet">{which === "waiting" ? t("Nothing is waiting for you.") : t("Nothing was decided yet.")}</li>}
         </ul>
       )}
       {data && (page > 1 || data.more) && <Pages page={page} more={data.more} onChange={setPage} />}
       <p className="mt-10 text-quiet">
         {limit.data && (
           <>
-            Cashiers may refund up to {rupees(limit.data.refund_limit)} on a bill without asking.{" "}
+            {t("Cashiers may refund up to {refund_limit} on a bill without asking. ", { refund_limit: rupees(limit.data.refund_limit) })}
             <button type="button" className="text-accent underline" onClick={() => setAsking(true)}>
-              Ask the Owner to change this
+              {t("Ask the Owner to change this")}
             </button>
             .{" "}
           </>
         )}
-        {me.has_pin ? "With your PIN you can also approve on a cashier’s or waiter’s screen." : "Choose a PIN to approve on a cashier’s or waiter’s screen."}{" "}
+        {me.has_pin ? t("With your PIN you can also approve on a cashier’s or waiter’s screen.") : t("Choose a PIN to approve on a cashier’s or waiter’s screen.")}{" "}
         <Link to="/me" className="text-accent underline">
-          {me.has_pin ? "Change your PIN" : "Choose a PIN"}
+          {me.has_pin ? t("Change your PIN") : t("Choose a PIN")}
         </Link>
         .
       </p>
@@ -89,11 +90,11 @@ export function ApprovalsScreen() {
 function What({ approval }: { approval: Approval }) {
   return (
     <div>
-      <p className="font-semibold">{approval.summary}</p>
+      <p className="font-semibold">{said(approval.summary)}</p>
       <p>“{approval.reason}”</p>
       <p className="text-base text-quiet">
-        {approval.kind_name} · {approval.asked_by.name} · {when(approval.asked_at)}
-        {approval.needs_owner && " · needs the Owner"}
+        {said(approval.kind_name)} · {approval.asked_by.name} · {when(approval.asked_at)}
+        {approval.needs_owner && t(" · needs the Owner")}
       </p>
     </div>
   );
@@ -117,12 +118,12 @@ function Answer({ approval }: { approval: Approval }) {
 function Refuse({ approval, onClose }: { approval: Approval; onClose: () => void }) {
   const refuse = useAct((values: Record<string, string>) => post(`approvals/${approval.id}/decide`, { approve: false, note: values.note }), onClose);
   return (
-    <Dialog title="Reject this request" onClose={onClose}>
+    <Dialog title={t("Reject this request")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => refuse.mutate(values)}>
-        <p>{approval.summary}</p>
-        <Field label="Why" name="note" autoComplete="off" error={refuse.error} hint={`${approval.asked_by.name} sees this.`} />
+        <p>{said(approval.summary)}</p>
+        <Field label={t("Why")} name="note" autoComplete="off" error={refuse.error} hint={t("{name} sees this.", { name: approval.asked_by.name })} />
         <Problem error={refuse.error} />
-        <Actions onClose={onClose} busy={refuse.isPending} label="Reject" kind="danger" />
+        <Actions onClose={onClose} busy={refuse.isPending} label={t("Reject")} kind="danger" />
       </Form>
     </Dialog>
   );
@@ -131,12 +132,12 @@ function Refuse({ approval, onClose }: { approval: Approval; onClose: () => void
 function AskLimit({ now, onClose }: { now: number; onClose: () => void }) {
   const ask = useAct((values: Record<string, string>) => post("refund-limit/ask", { amount: paise(values.amount), reason: values.reason }), onClose);
   return (
-    <Dialog title="Ask for another refund limit" onClose={onClose}>
+    <Dialog title={t("Ask for another refund limit")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => ask.mutate(values)}>
-        <MoneyField label="New limit per bill" name="amount" defaultValue={now / 100} error={ask.error} />
-        <Field label="Reason" name="reason" autoComplete="off" error={ask.error} />
+        <MoneyField label={t("New limit per bill")} name="amount" defaultValue={now / 100} error={ask.error} />
+        <Field label={t("Reason")} name="reason" autoComplete="off" error={ask.error} />
         <Problem error={ask.error} />
-        <Actions onClose={onClose} busy={ask.isPending} label="Ask the Owner" />
+        <Actions onClose={onClose} busy={ask.isPending} label={t("Ask the Owner")} />
       </Form>
     </Dialog>
   );
@@ -148,12 +149,12 @@ export function Asked({ approval }: { approval: Approval }) {
   const withdraw = useAct(() => post(`approvals/${approval.id}/withdraw`));
   return (
     <div className="mb-6 rounded-lg border border-accent p-4">
-      <p className="font-semibold">Waiting for {approval.needs_owner ? "the Owner" : "a Manager"}</p>
-      <p>{approval.summary}</p>
+      <p className="font-semibold">{t("Waiting for {a}", { a: approval.needs_owner ? t("the Owner") : t("a Manager") })}</p>
+      <p>{said(approval.summary)}</p>
       <Problem error={withdraw.error} />
       {approval.asked_by.id === me.id && (
         <Button className="mt-3" disabled={withdraw.isPending} onClick={() => withdraw.mutate()}>
-          Withdraw
+          {t("Withdraw")}
         </Button>
       )}
     </div>
@@ -166,7 +167,7 @@ export function RequestsScreen() {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <PageHead title="My requests" />
+      <PageHead title={t("My requests")} />
       <Problem error={withdraw.error} />
       <ul className="grid gap-3">
         {data.approvals.map((approval) => (
@@ -175,15 +176,16 @@ export function RequestsScreen() {
             <div className="flex items-center gap-3 md:justify-end">
               <Answer approval={approval} />
               {approval.status === "waiting" && (
-                <Button disabled={withdraw.isPending} onClick={() => withdraw.mutate(approval.id)} aria-label={`Withdraw: ${approval.summary}`}>
-                  Withdraw
+                <Button disabled={withdraw.isPending} onClick={() => withdraw.mutate(approval.id)} aria-label={t("Withdraw: {summary}", { summary: said(approval.summary) })}>
+                  {t("Withdraw")}
                 </Button>
               )}
             </div>
           </li>
         ))}
-        {data.approvals.length === 0 && <li className="text-quiet">You have not asked for anything yet. Discounts, refunds and cancellations above your limit show up here.</li>}
+        {data.approvals.length === 0 && <li className="text-quiet">{t("You have not asked for anything yet. Discounts, refunds and cancellations above your limit show up here.")}</li>}
       </ul>
     </>
   );
 }
+

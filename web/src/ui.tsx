@@ -1,6 +1,6 @@
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from "react";
 import { type ApiError, type FoodType, type Method, type Upi, call } from "./api";
-import { locale, t, zone } from "./words";
+import { locale, ours, t, zone } from "./words";
 
 export function Button({ kind = "plain", className = "", ...props }: ComponentProps<"button"> & { kind?: "main" | "plain" | "danger" }) {
   const look = {
@@ -254,12 +254,12 @@ export function FoodMark({ type }: { type: FoodType }) {
 }
 
 /** Rows of figures. Columns listed in `right` hold numbers. On a phone the table scrolls sideways inside its own box. */
-export function Rows({ head, rows, right = [], empty = "Nothing here yet.", foot }: { head: ReactNode[]; rows: ReactNode[][]; right?: number[]; empty?: string; foot?: ReactNode[] }) {
+export function Rows({ head, rows, right = [], empty = ours("Nothing here yet."), foot }: { head: ReactNode[]; rows: ReactNode[][]; right?: number[]; empty?: string; foot?: ReactNode[] }) {
   if (!rows.length) return <p className="text-quiet">{empty}</p>;
-  const cell = (index: number) => `px-2 py-2.5 first:pl-4 first:whitespace-nowrap last:pr-4 md:px-3 ${right.includes(index) ? "text-right tabular-nums whitespace-nowrap" : ""}`;
+  const cell = (index: number) => `px-2 py-2.5 first:ps-4 first:whitespace-nowrap last:pe-4 md:px-3 ${right.includes(index) ? "text-end tabular-nums whitespace-nowrap" : "text-start"}`;
   return (
     <div className="overflow-x-auto rounded-lg border border-line bg-panel">
-      <table className="w-full text-left">
+      <table className="w-full">
         <thead className="text-base text-quiet">
           <tr>
             {head.map((name, i) => (
@@ -307,7 +307,7 @@ export function Ranked({ rows }: { rows: { name: string; value: number }[] }) {
             <span>{row.name}</span>
             <span className="tabular-nums">{rupees(row.value)}</span>
           </span>
-          <span className="mt-1 block h-2 rounded-r bg-bar" style={{ width: `${Math.max((Math.max(row.value, 0) / top) * 100, 0.5)}%` }} />
+          <span className="mt-1 block h-2 rounded-e bg-bar" style={{ width: `${Math.max((Math.max(row.value, 0) / top) * 100, 0.5)}%` }} />
         </li>
       ))}
     </ul>
@@ -323,14 +323,14 @@ export function Sum({ parts, total }: { parts: ([string, ReactNode] | false | nu
           part && (
             <div key={part[0]} className="flex justify-between gap-6">
               <dt className="text-quiet">{part[0]}</dt>
-              <dd className="text-right tabular-nums">{part[1]}</dd>
+              <dd className="text-end tabular-nums">{part[1]}</dd>
             </div>
           ),
       )}
       {total && (
         <div className="mt-1 flex justify-between gap-6 border-t border-line pt-2 text-lg font-semibold">
           <dt>{total[0]}</dt>
-          <dd className="text-right tabular-nums">{total[1]}</dd>
+          <dd className="text-end tabular-nums">{total[1]}</dd>
         </div>
       )}
     </dl>

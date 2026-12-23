@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { clock, dayName } from "../ui";
-import { t } from "../words";
+import { locale, t } from "../words";
 import type { Hours, Site } from "./data";
 import { Page } from "./SiteApp";
 
@@ -9,7 +9,7 @@ export const mainLink = `${main} bg-accent text-on-accent hover:brightness-110`;
 export const plainLink = `${main} border border-line hover:bg-raised`;
 
 /** 18:30 as people say it. */
-const spoken = (time: string) => new Date(`2000-01-01T${time}`).toLocaleTimeString("en-IN", { timeStyle: "short" });
+const spoken = (time: string) => new Date(`2000-01-01T${time}`).toLocaleTimeString(locale, { timeStyle: "short" });
 export const hoursText = (hours: Hours) => (hours.length ? hours.map(([from, to]) => t("{from} to {to}", { from: spoken(from), to: spoken(to) })).join(", ") : t("Closed"));
 
 /** One line that answers "can I come now?" */
@@ -28,7 +28,7 @@ export function OpenNow({ site }: { site: Site }) {
           {later && <> {t("opens at {time}", { time: spoken(later[0]) })}</>}
         </>
       )}
-      {site.today.note && <span className="text-quiet"> {site.today.note}</span>}
+      {site.today.note && <span className="text-quiet"> <bdi>{site.today.note}</bdi></span>}
     </p>
   );
 }
@@ -43,7 +43,7 @@ export function HomePage({ site, name }: { site: Site; name: string }) {
       <section className="mx-auto grid max-w-6xl gap-8 px-4 pt-10 md:pt-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-end">
         <div className="grid justify-items-start gap-5 lg:pb-6">
           <h1 className="text-6xl leading-[0.95] font-bold tracking-tight md:text-8xl">{name}</h1>
-          {site.tagline && <p className="max-w-[32ch] text-2xl leading-snug text-quiet">{site.tagline}</p>}
+          {site.tagline && <p className="max-w-[32ch] text-2xl leading-snug text-quiet"><bdi>{site.tagline}</bdi></p>}
           <OpenNow site={site} />
           <div className="flex flex-wrap gap-3">
             <Link to="/menu" className={mainLink}>
@@ -68,7 +68,7 @@ export function HomePage({ site, name }: { site: Site; name: string }) {
       {site.story && (
         <section className="mx-auto mt-16 max-w-6xl px-4 [&>*]:max-w-2xl">
           <h2 className="mb-3 text-3xl">{t("About us")}</h2>
-          <p className="line-clamp-6 whitespace-pre-line">{site.story}</p>
+          <p className="line-clamp-6 whitespace-pre-line"><bdi>{site.story}</bdi></p>
           <Link to="/about" className="mt-3 inline-block text-accent underline">
             {t("Read more")}
           </Link>
@@ -92,7 +92,7 @@ function Photos({ title, photos }: { title: string; photos: Site["photos"] }) {
           <li key={photo.id}>
             <figure>
               <img src={photo.url} alt={photo.description || photo.caption} loading="lazy" className="aspect-[4/3] w-full rounded-md object-cover" />
-              {photo.caption && <figcaption className="mt-1 text-quiet">{photo.caption}</figcaption>}
+              {photo.caption && <figcaption className="mt-1 text-quiet"><bdi>{photo.caption}</bdi></figcaption>}
             </figure>
           </li>
         ))}
@@ -105,8 +105,8 @@ function Where({ site }: { site: Site }) {
   return (
     <div className="grid content-start gap-3">
       <h2 className="text-3xl">{t("Find us")}</h2>
-      <p>{site.address || t("The address will follow.")}</p>
-      {site.directions && <p className="whitespace-pre-line text-quiet">{site.directions}</p>}
+      <p>{site.address ? <bdi>{site.address}</bdi> : t("The address will follow.")}</p>
+      {site.directions && <p className="whitespace-pre-line text-quiet"><bdi>{site.directions}</bdi></p>}
       <p className="flex flex-wrap gap-x-5 gap-y-2">
         {site.map_link && (
           <a href={site.map_link} rel="noreferrer" className="text-accent underline">
@@ -147,17 +147,17 @@ function Week({ site }: { site: Site }) {
         <p className="text-quiet">{t("The opening hours will follow.")}</p>
       )}
       {(site.special_days.length > 0 || site.closures.length > 0) && (
-        <ul className="mt-2 grid gap-1.5 border-l-2 border-accent pl-3">
+        <ul className="mt-2 grid gap-1.5 border-s-2 border-accent ps-3">
           {site.closures.map((closure) => (
             <li key={closure.first}>
               <strong>{closure.first === closure.last ? dayName(closure.first) : t("{from} to {to}", { from: dayName(closure.first), to: dayName(closure.last) })}</strong>: {t("Closed")}
-              {closure.note && <span className="text-quiet"> {closure.note}</span>}
+              {closure.note && <span className="text-quiet"> <bdi>{closure.note}</bdi></span>}
             </li>
           ))}
           {site.special_days.map((day) => (
             <li key={day.day}>
               <strong>{dayName(day.day)}</strong>: {hoursText(day.hours)}
-              {day.note && <span className="text-quiet"> {day.note}</span>}
+              {day.note && <span className="text-quiet"> <bdi>{day.note}</bdi></span>}
             </li>
           ))}
         </ul>
@@ -201,7 +201,7 @@ export function TermsPage({ site, name }: { site: Site; name: string }) {
   const part = "mt-8 mb-2";
   return (
     <Page title={t("Terms and privacy")}>
-      <div className="[&_li]:mb-1.5 [&_ul]:list-disc [&_ul]:pl-5">
+      <div className="[&_li]:mb-1.5 [&_ul]:list-disc [&_ul]:ps-5">
         <h2 className={part}>{t("Bookings and orders")}</h2>
         <ul>
           <li>{t("You can cancel a booking on this website until you arrive.")}</li>

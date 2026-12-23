@@ -4,7 +4,7 @@ import { call, newKey, type Order } from "../api";
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
 import { Actions, Button, Choice, clock, dayName, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Section, Segments, type Tone } from "../ui";
-import { dateOf, timeOf } from "../words";
+import { dateOf, said, t, timeOf } from "../words";
 import { type Deposit, DepositPart, depositText } from "./Deposit";
 
 type Status = "asked" | "confirmed" | "seated" | "completed" | "no_show" | "cancelled" | "declined";
@@ -44,48 +44,47 @@ export function BookingsScreen() {
   const oneDay = which === "day" && !text;
   return (
     <>
-      <PageHead title="Bookings">
+      <PageHead title={t("Bookings")}>
         {data.can_change && (
           <Button kind="main" onClick={() => setOpen("new")}>
-            New booking
+            {t("New booking")}
           </Button>
         )}
       </PageHead>
       {data.money_left.length > 0 && (
-        <Section title="Deposits still here for bookings that are over">
+        <Section title={t("Deposits still here for bookings that are over")}>
           <Slots bookings={data.money_left} withDay onOpen={setOpen} />
         </Section>
       )}
       <div className="mb-6 flex flex-wrap items-end gap-3">
         <Segments
-          label="Which bookings"
+          label={t("Which bookings")}
           value={which}
           onChange={setWhich}
           options={[
-            { value: "day", name: "One day" },
-            { value: "asked", name: "To answer", count: data.asked },
+            { value: "day", name: t("One day") },
+            { value: "asked", name: t("To answer"), count: data.asked },
           ]}
         />
         {which === "day" && (
           <div className="flex items-end gap-2">
-            <Field label="Day" name="day" type="date" value={day} onChange={(event) => setDay(event.target.value)} />
-            {day !== today && <Button onClick={() => setDay(today)}>Today</Button>}
+            <Field label={t("Day")} name="day" type="date" value={day} onChange={(event) => setDay(event.target.value)} />
+            {day !== today && <Button onClick={() => setDay(today)}>{t("Today")}</Button>}
           </div>
         )}
         <div className="min-w-48 flex-1">
-          <Field label="Name, phone or table" name="text" type="search" value={text} onChange={(event) => setText(event.target.value.trimStart())} />
+          <Field label={t("Name, phone or table")} name="text" type="search" value={text} onChange={(event) => setText(event.target.value.trimStart())} />
         </div>
       </div>
       {oneDay && (
         <p className="mb-4 text-lg">
-          {dayName(day || today, { weekday: "long", day: "numeric", month: "long" })}: <strong>{coming.reduce((sum, booking) => sum + booking.guests, 0)}</strong> guests in {coming.length}{" "}
-          {coming.length === 1 ? "booking" : "bookings"} still to come
+          {dayName(day || today, { weekday: "long", day: "numeric", month: "long" })}: <strong>{coming.reduce((sum, booking) => sum + booking.guests, 0)}</strong> {t("guests in {coming} {bookings} still to come", { coming: coming.length, bookings: coming.length === 1 ? t("booking") : t("bookings") })}
         </p>
       )}
-      <Slots bookings={coming} withDay={!oneDay} onOpen={setOpen} empty={which === "asked" ? "Nobody waits for an answer." : oneDay ? "" : "No bookings found."} />
+      <Slots bookings={coming} withDay={!oneDay} onOpen={setOpen} empty={which === "asked" ? t("Nobody waits for an answer.") : oneDay ? "" : t("No bookings found.")} />
       {rest.length > 0 && (
         <div className="mt-8">
-          <Section title="Seated, done or cancelled">
+          <Section title={t("Seated, done or cancelled")}>
             <Slots bookings={rest} withDay={!oneDay} onOpen={setOpen} />
           </Section>
         </div>
@@ -107,14 +106,12 @@ function Slots({ bookings, withDay, empty, onOpen }: { bookings: Booking[]; with
               {withDay && <span className="block text-base text-quiet">{dayName(dateOf(booking.starts_at), { weekday: "short", day: "numeric", month: "short" })}</span>}
             </span>
             <span className="min-w-0">
-              <span className="block truncate font-medium">{booking.name || "Guest"}</span>
+              <span className="block truncate font-medium">{booking.name || t("Guest")}</span>
               <span className="block truncate text-base text-quiet">
-                Table {booking.table.name}, {booking.guests} {booking.guests === 1 ? "guest" : "guests"}
-                {booking.deposit && ` · ${depositText(booking.deposit)}`}
-                {booking.note && ` · “${booking.note}”`}
+                {t("Table {name}, {guests} {guests2}{deposit}{note}", { name: booking.table.name, guests: booking.guests, guests2: booking.guests === 1 ? t("guest") : t("guests"), deposit: booking.deposit && ` · ${depositText(booking.deposit)}`, note: booking.note && ` · “${booking.note}”` })}
               </span>
             </span>
-            <Mark tone={TONES[booking.status]}>{booking.status_name}</Mark>
+            <Mark tone={TONES[booking.status]}>{said(booking.status_name)}</Mark>
           </button>
         </li>
       ))}
@@ -137,14 +134,14 @@ function BookingDialog({ booking, mayChange, onClose }: { booking: Booking; mayC
   const holds = HOLDS.includes(booking.status);
   const started = Date.parse(booking.starts_at) <= Date.now();
   if (doing) {
-    const words = { decline: ["Decline this request?", "Decline"], cancelled: ["Cancel this booking?", "Cancel the booking"], no_show: ["The guests did not come?", "They did not come"] }[doing];
+    const words = { decline: [t("Decline this request?"), t("Decline")], cancelled: [t("Cancel this booking?"), t("Cancel the booking")], no_show: [t("The guests did not come?"), t("They did not come")] }[doing];
     return (
       <Dialog key={doing} title={words[0]!} onClose={onClose}>
         <Form className="grid gap-4" onSubmit={(values) => end.mutate(values)}>
           <p>
-            {booking.name || "Guest"}, {clock(booking.starts_at)}, table {booking.table.name}. The table is free again.
+            {t("{name}, {starts_at}, table {name2}. The table is free again.", { name: booking.name || t("Guest"), starts_at: clock(booking.starts_at), name2: booking.table.name })}
           </p>
-          {doing !== "no_show" && <Field label="Reason (optional)" name="reason" maxLength={200} autoComplete="off" hint="The guest reads it on the booking page." error={end.error} />}
+          {doing !== "no_show" && <Field label={t("Reason (optional)")} name="reason" maxLength={200} autoComplete="off" hint={t("The guest reads it on the booking page.")} error={end.error} />}
           <Problem error={end.error} />
           <Actions onClose={onClose} busy={end.isPending} label={words[1]!} kind="danger" />
         </Form>
@@ -152,14 +149,14 @@ function BookingDialog({ booking, mayChange, onClose }: { booking: Booking; mayC
     );
   }
   return (
-    <Dialog title={booking.name || "Booking"} onClose={onClose}>
+    <Dialog title={booking.name || t("Booking")} onClose={onClose}>
       <p className="text-3xl font-semibold">{clock(booking.starts_at)}</p>
       <p className="mb-4">
-        {dayName(dateOf(booking.starts_at), { weekday: "long", day: "numeric", month: "long" })}, table {booking.table.name}, {booking.guests} {booking.guests === 1 ? "guest" : "guests"}
+        {t("{starts_at}, table {name}, {guests} {guests2}", { starts_at: dayName(dateOf(booking.starts_at), { weekday: "long", day: "numeric", month: "long" }), name: booking.table.name, guests: booking.guests, guests2: booking.guests === 1 ? t("guest") : t("guests") })}
       </p>
       <div className="mb-5 grid gap-1">
         <p>
-          <Mark tone={TONES[booking.status]}>{booking.status_name}</Mark>
+          <Mark tone={TONES[booking.status]}>{said(booking.status_name)}</Mark>
         </p>
         {booking.phone && (
           <a href={`tel:${booking.phone.replace(/[^+\d]/g, "")}`} className="text-accent underline">
@@ -172,36 +169,36 @@ function BookingDialog({ booking, mayChange, onClose }: { booking: Booking; mayC
           </a>
         )}
         {booking.note && <p>“{booking.note}”</p>}
-        <p className="text-quiet">Booked by: {booking.made_by}</p>
-        {booking.end_reason && <p className="text-quiet">Reason: {booking.end_reason}</p>}
-        {booking.ended_by_guest && <p className="text-quiet">Cancelled by the guest.</p>}
+        <p className="text-quiet">{t("Booked by: {made_by}", { made_by: booking.made_by })}</p>
+        {booking.end_reason && <p className="text-quiet">{t("Reason: {end_reason}", { end_reason: booking.end_reason })}</p>}
+        {booking.ended_by_guest && <p className="text-quiet">{t("Cancelled by the guest.")}</p>}
       </div>
       {mayChange && <DepositPart booking={booking} />}
       <Problem error={accept.error ?? seat.error} />
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Button className="mr-auto" onClick={onClose}>
-          Close
+          {t("Close")}
         </Button>
         {holds && mayChange && (
           <>
-            {booking.status === "asked" ? <Button onClick={() => setDoing("decline")}>Decline</Button> : <Button onClick={() => setDoing("cancelled")}>Cancel</Button>}
-            {started && booking.status === "confirmed" && <Button onClick={() => setDoing("no_show")}>Did not come</Button>}
-            <Button onClick={() => setDoing("change")}>Change</Button>
+            {booking.status === "asked" ? <Button onClick={() => setDoing("decline")}>{t("Decline")}</Button> : <Button onClick={() => setDoing("cancelled")}>{t("Cancel")}</Button>}
+            {started && booking.status === "confirmed" && <Button onClick={() => setDoing("no_show")}>{t("Did not come")}</Button>}
+            <Button onClick={() => setDoing("change")}>{t("Change")}</Button>
             {booking.status === "asked" && (
               <Button kind="main" disabled={accept.isPending} onClick={() => accept.mutate()}>
-                Accept
+                {t("Accept")}
               </Button>
             )}
           </>
         )}
         {booking.status === "confirmed" && booking.is_held && me.permissions.includes("take_orders") && (
           <Button kind="main" disabled={seat.isPending} onClick={() => seat.mutate()}>
-            They are here
+            {t("They are here")}
           </Button>
         )}
         {booking.order_id && (
           <Button kind="main" onClick={() => go(`/orders/${booking.order_id}`)}>
-            Open the order
+            {t("Open the order")}
           </Button>
         )}
       </div>
@@ -225,44 +222,44 @@ function BookingForm({ booking, day: firstDay, onClose }: { booking?: Booking; d
   const { error } = save;
   const tables = (starts_at && free.data?.tables) || [];
   return (
-    <Dialog key="form" title={booking ? "Change the booking" : "New booking"} onClose={onClose} wide>
+    <Dialog key="form" title={booking ? t("Change the booking") : t("New booking")} onClose={onClose} wide>
       <Form className="grid gap-4 sm:grid-cols-3" onSubmit={(values) => save.mutate(values)}>
-        <Field label="Day" name="day" type="date" value={day} onChange={(event) => setDay(event.target.value)} error={error} />
-        <Field label="Time" name="starts_at" type="time" step={900} value={time} onChange={(event) => setTime(event.target.value)} error={error} />
-        <Field label="Guests" name="guests" type="number" min={1} max={500} value={guests} onChange={(event) => setGuests(event.target.value)} error={error} />
+        <Field label={t("Day")} name="day" type="date" value={day} onChange={(event) => setDay(event.target.value)} error={error} />
+        <Field label={t("Time")} name="starts_at" type="time" step={900} value={time} onChange={(event) => setTime(event.target.value)} error={error} />
+        <Field label={t("Guests")} name="guests" type="number" min={1} max={500} value={guests} onChange={(event) => setGuests(event.target.value)} error={error} />
         <div className="sm:col-span-3">
           <Choice
             key={String(tables.length > 0)}
-            label="Table"
+            label={t("Table")}
             name="table_id"
             defaultValue={booking?.table.id ?? ""}
             error={error}
-            hint={!starts_at ? "Choose a day and a time to see which tables are free." : tables.length ? "Free for the visit, with an hour before and after it." : "No table is free at this time."}
+            hint={!starts_at ? t("Choose a day and a time to see which tables are free.") : tables.length ? t("Free for the visit, with an hour before and after it.") : t("No table is free at this time.")}
           >
-            <option value="">The smallest that fits</option>
+            <option value="">{t("The smallest that fits")}</option>
             {tables.map((table) => (
               <option key={table.id} value={table.id}>
-                {table.name}, {table.seats} seats{table.section && `, ${table.section}`}
-                {table.seats < Number(guests) && " (too small)"}
+                {t("{name}, {seats} seats{section}{seats2}", { name: table.name, seats: table.seats, section: table.section && `, ${table.section}`, seats2: table.seats < Number(guests) && t(" (too small)") })}
               </option>
             ))}
           </Choice>
         </div>
         <div className="sm:col-span-2">
-          <Field label="Name" name="name" defaultValue={booking?.name} autoComplete="off" maxLength={120} error={error} />
+          <Field label={t("Name")} name="name" defaultValue={booking?.name} autoComplete="off" maxLength={120} error={error} />
         </div>
-        <Field label="Phone (optional)" name="phone" type="tel" defaultValue={booking?.phone} autoComplete="off" error={error} />
+        <Field label={t("Phone (optional)")} name="phone" type="tel" defaultValue={booking?.phone} autoComplete="off" error={error} />
         <div className="sm:col-span-3">
-          <Field label="Email (optional)" name="email" type="email" defaultValue={booking?.email} autoComplete="off" error={error} />
+          <Field label={t("Email (optional)")} name="email" type="email" defaultValue={booking?.email} autoComplete="off" error={error} />
         </div>
         <div className="sm:col-span-3">
-          <Field label="Note (optional)" name="note" defaultValue={booking?.note} autoComplete="off" maxLength={300} error={error} hint="For example: high chair, or birthday." />
+          <Field label={t("Note (optional)")} name="note" defaultValue={booking?.note} autoComplete="off" maxLength={300} error={error} hint={t("For example: high chair, or birthday.")} />
         </div>
         <div className="grid gap-4 sm:col-span-3">
           <Problem error={error} />
-          <Actions onClose={onClose} busy={save.isPending} label={booking ? "Save" : "Book"} />
+          <Actions onClose={onClose} busy={save.isPending} label={booking ? t("Save") : t("Book")} />
         </div>
       </Form>
     </Dialog>
   );
 }
+

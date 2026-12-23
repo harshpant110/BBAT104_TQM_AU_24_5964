@@ -8,7 +8,7 @@ from money.tests.base import MoneyTestCase
 from restaurant.hours import at
 from restaurant.models import Restaurant
 
-ALWAYS = [[["00:00", "23:59"]]] * 7
+ALWAYS = [[["00:00", "00:00"]]] * 7  # the whole day: a test must not fail in the last minute before midnight
 
 
 def key():

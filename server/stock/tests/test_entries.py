@@ -26,6 +26,16 @@ class WasteTests(StockTestCase):
         self.assertEqual((entry["status"], entry["number"], entry["shift"], entry["look"]), ("posted", 1, "Evening", ""))
         self.assertNotIn("cost", entry)
 
+    def test_the_kitchen_sees_what_is_low_and_what_was_thrown_away(self):
+        Item.objects.filter(pk=self.cream.pk).update(lowest=9)
+        self.entry("waste", [(self.cream, 1.5)], client=self.chef, why="spoiled")
+        gone = self.entry("waste", [(self.rice, 1)], client=self.chef, why="mistake")
+        self.ok(self.manager, "post", f"stock/entries/{gone['id']}/undo", {"reason": "Nothing was thrown away"})
+        home = self.ok(self.chef, "get", "kitchen/home")
+        self.assertEqual({row["name"] for row in home["items"] if row["is_low"]}, {"Cream"})
+        self.assertEqual([(row["item"], float(row["amount"]), row["why"]) for row in home["waste"]], [("Cream", 1.5, "Spoiled")])
+        self.assertNotIn("cost", str(home))
+
     def test_a_large_amount_waits_for_the_manager_who_can_refuse_it(self):
         big = self.entry("waste", [(self.cream, 3)], client=self.chef, why="spoiled")
         self.assertEqual((big["look"], self.on_hand(self.cream)), ("waiting", 7))  # it is gone already

@@ -47,6 +47,7 @@ def order_row(order, user):
         "kind": order.kind,
         "way": order.way,
         "source": order.source,
+        "came_from": order.came_from,
         "status": order.status,
         "place": order.place,
         "table_id": order.table_id,
@@ -375,7 +376,7 @@ def tickets_with(*statuses):
 
 
 def place_of(order):
-    return order.place if order.table_id else f"Takeaway {order.id}"
+    return order.place if order.table_id else f"{order.place} {order.id}"
 
 
 def ticket_dict(ticket):
@@ -383,6 +384,8 @@ def ticket_dict(ticket):
     lines = [line for line in ticket.lines.all() if not line.is_meal]
     return {
         "id": ticket.id,
+        "order_id": ticket.order_id,
+        "table_id": ticket.order.table_id,
         "number": ticket.number,
         # Usually one place. Dishes that were moved to another table's bill go to that table.
         "place": " and ".join(dict.fromkeys(place_of(line.order) for line in lines)) or place_of(ticket.order),
@@ -409,6 +412,8 @@ TICKETS = Ticket.objects.select_related("order__table", "station").prefetch_rela
 
 @router.get("/kitchen", auth=needs("work_kitchen"))
 def read_kitchen(request):
+    from devices.buzzers import on_tables
+
     active = OrderLine.objects.filter(status__in=kitchen.STEPS).values("ticket")
     return {
         "now": timezone.now(),
@@ -417,6 +422,7 @@ def read_kitchen(request):
         "booked": booked_today(),
         "tickets": [ticket_dict(ticket) for ticket in TICKETS.filter(id__in=active)],
         "performance": kitchen.performance(Restaurant.current().day_of()),
+        "buzzers": on_tables(),
     }
 
 

@@ -6,13 +6,14 @@ import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
 import { Actions, Button, Choice, clock, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Segments, Stepper } from "../ui";
 import { PlanView } from "./FloorPlan";
+import { t } from "../words";
 
 export type Waiters = { waiters: (Person & { role: string })[] };
 
 const minutes = (since: string) => Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 60_000));
 export const forHowLong = (since: string) => {
   const m = minutes(since);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+  return m < 60 ? t("{m} min", { m }) : t("{m} h {m2} min", { m: Math.floor(m / 60), m2: m % 60 });
 };
 
 const ordersOf = (table: Table) => (table.order ? [table.order, ...table.more_orders] : []);
@@ -38,7 +39,7 @@ export function TablesScreen() {
   const urgent = onPlan ? [] : shown.filter(urgency).toSorted((a, b) => urgency(b) - urgency(a));
   const rest = shown.filter((table) => !urgent.includes(table));
   const groups = [
-    ...(urgent.length ? [{ name: "Needs attention", tables: urgent }] : []),
+    ...(urgent.length ? [{ name: t("Needs attention"), tables: urgent }] : []),
     ...[...new Set(rest.map((table) => table.section))].map((name) => ({ name, tables: rest.filter((table) => table.section === name) })),
   ];
   const look = (to: "list" | "plan") => {
@@ -47,21 +48,21 @@ export function TablesScreen() {
   };
   return (
     <>
-      <PageHead title="Tables">
+      <PageHead title={t("Tables")}>
         <div className="flex flex-wrap gap-2">
           {can("manage_tables") && (
             <Link to="setup" className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
-              Set up tables
+              {t("Set up tables")}
             </Link>
           )}
           {(can("take_orders") || can("manage_bookings")) && (
             <Link to="waiting" className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
-              Waiting list{data.waiting > 0 && ` (${data.waiting})`}
+              {t("Waiting list{waiting}", { waiting: data.waiting > 0 && ` (${data.waiting})` })}
             </Link>
           )}
           {can("take_orders") && (
             <Button kind="main" onClick={() => setOpen("takeaway")}>
-              New takeaway
+              {t("New takeaway")}
             </Button>
           )}
         </div>
@@ -70,35 +71,35 @@ export function TablesScreen() {
       <div className="mb-5 flex flex-wrap gap-3 empty:hidden">
         {showSwitch && (
           <Segments
-            label="Which tables"
+            label={t("Which tables")}
             value={which ?? "mine"}
             onChange={setWhich}
             options={[
-              { value: "mine", name: "My tables", count: mine.length },
-              { value: "all", name: "All tables", count: data.tables.length },
+              { value: "mine", name: t("My tables"), count: mine.length },
+              { value: "all", name: t("All tables"), count: data.tables.length },
             ]}
           />
         )}
         {hasPlan && (
           <Segments
-            label="How to show them"
+            label={t("How to show them")}
             value={view}
             onChange={look}
             options={[
-              { value: "list", name: "List" },
-              { value: "plan", name: "Floor plan" },
+              { value: "list", name: t("List") },
+              { value: "plan", name: t("Floor plan") },
             ]}
           />
         )}
       </div>
-      {data.tables.length === 0 && <p className="text-quiet">There are no tables yet. {can("manage_tables") ? "Add them under “Set up tables”." : "A Manager adds them."}</p>}
+      {data.tables.length === 0 && <p className="text-quiet">{t("There are no tables yet. {a}", { a: can("manage_tables") ? t("Add them under “Set up tables”.") : t("A Manager adds them.") })}</p>}
       {groups.map((group) => {
         const plan = onPlan ? data.plans[group.name]?.places : undefined;
         const at = new Map(group.tables.map((table) => [String(table.id), table]));
         const places = plan && Object.fromEntries(Object.entries(plan).filter(([id]) => at.has(id)));
         const loose = places ? group.tables.filter((table) => !places[table.id]) : group.tables;
         return (
-          <section key={group.name} aria-label={group.name || "Tables"} className="mb-7">
+          <section key={group.name} aria-label={group.name || t("Tables")} className="mb-7">
             {group.name && <h2 className="mb-3">{group.name}</h2>}
             {places && (
               <PlanView places={places} look={(id) => (urgency(at.get(id)!) ? "border-accent bg-raised" : LOOK[at.get(id)!.state])} tile={(id) => <Tile table={at.get(id)!} small onOpen={() => setOpen(at.get(id)!)} />} />
@@ -123,7 +124,7 @@ function MyDay() {
   if (!data?.orders) return null;
   return (
     <p className="mb-4 text-quiet">
-      Your day: {data.orders} {data.orders === 1 ? "order" : "orders"}, ₹{Math.round(data.sales / 100).toLocaleString("en-IN")} of food and drinks.
+      {t("Your day: {orders} {orders2}, ₹{sales} of food and drinks.", { orders: data.orders, orders2: data.orders === 1 ? t("order") : t("orders"), sales: Math.round(data.sales / 100).toLocaleString("en-IN") })}
     </p>
   );
 }
@@ -136,7 +137,7 @@ const LOOK: Record<Table["state"], string> = {
   reserved: "border-accent border-dashed bg-panel",
   booked: "border-accent border-dashed bg-panel",
 };
-const HOLD = { cleaning: "Needs cleaning", reserved: "Kept", blocked: "Blocked" };
+const HOLD = { cleaning: t("Needs cleaning"), reserved: t("Kept"), blocked: t("Blocked") };
 const isHeld = (state: Table["state"]): state is keyof typeof HOLD => state in HOLD;
 
 function Tile({ table, small = false, onOpen }: { table: Table; small?: boolean; onOpen: () => void }) {
@@ -146,17 +147,17 @@ function Tile({ table, small = false, onOpen }: { table: Table; small?: boolean;
     <>
       <span className={`flex items-baseline gap-2 ${small ? "justify-center" : "justify-between"}`}>
         <span className={`truncate font-semibold ${small ? "text-lg" : "text-2xl"}`}>{table.name}</span>
-        <span className="text-base whitespace-nowrap text-quiet">{small ? table.seats : `${table.seats} seats`}</span>
+        <span className="text-base whitespace-nowrap text-quiet">{small ? table.seats : t("{seats} seats", { seats: table.seats })}</span>
       </span>
       <span className={small ? "block [&>span]:justify-center" : "mt-auto block"}>
         {table.state === "free" && (
           <span className="text-good">
-            Free {table.since && <span className="text-base text-quiet">{forHowLong(table.since)}</span>}
+            {t("Free")} {table.since && <span className="text-base text-quiet">{forHowLong(table.since)}</span>}
           </span>
         )}
         {table.booking && table.state !== "blocked" && (
           <span className={`block ${table.state === "booked" ? "font-semibold" : "text-base text-quiet"}`}>
-            Booked {clock(table.booking.starts_at)}, {table.booking.guests}
+            {t("Booked {starts_at}, {guests}", { starts_at: clock(table.booking.starts_at), guests: table.booking.guests })}
           </span>
         )}
         {isHeld(table.state) && (
@@ -165,10 +166,10 @@ function Tile({ table, small = false, onOpen }: { table: Table; small?: boolean;
             {table.hold_note && `: ${table.hold_note}`} {table.since && <span className="text-base text-quiet">{forHowLong(table.since)}</span>}
           </span>
         )}
-        {table.state === "busy" && !first && <span>Busy</span>}
+        {table.state === "busy" && !first && <span>{t("Busy")}</span>}
         {first && <OrderStage order={first} />}
-        {orders.length > 1 && <span className="block text-base">{orders.length} bills</span>}
-        {!small && <span className="block truncate text-base text-quiet">{table.waiter ? (table.is_mine ? "Yours" : table.waiter.name) : "No waiter"}</span>}
+        {orders.length > 1 && <span className="block text-base">{t("{orders} bills", { orders: orders.length })}</span>}
+        {!small && <span className="block truncate text-base text-quiet">{table.waiter ? (table.is_mine ? t("Yours") : table.waiter.name) : t("No waiter")}</span>}
       </span>
     </>
   );
@@ -192,23 +193,23 @@ function OrderStage({ order }: { order: NonNullable<Table["order"]> }) {
   return (
     <span className="flex flex-wrap items-center gap-x-2">
       {order.called_at ? (
-        <Mark tone="accent">Asks for you</Mark>
+        <Mark tone="accent">{t("Asks for you")}</Mark>
       ) : waiting > 0 ? (
-        <Mark tone="accent">Guests ordered</Mark>
+        <Mark tone="accent">{t("Guests ordered")}</Mark>
       ) : ready > 0 ? (
-        <Mark tone="accent">{ready} ready to serve</Mark>
+        <Mark tone="accent">{t("{ready} ready to serve", { ready })}</Mark>
       ) : order.is_billed ? (
-        <span>Billed</span>
+        <span>{t("Billed")}</span>
       ) : order.bill_asked ? (
-        <span>Waiting for the bill</span>
+        <span>{t("Waiting for the bill")}</span>
       ) : kitchen > 0 ? (
-        <span>{kitchen} in the kitchen</span>
+        <span>{t("{kitchen} in the kitchen", { kitchen })}</span>
       ) : later > 0 ? (
-        <span>{later} for later</span>
+        <span>{t("{later} for later", { later })}</span>
       ) : served > 0 ? (
-        <span>All served</span>
+        <span>{t("All served")}</span>
       ) : (
-        <span>Nothing ordered</span>
+        <span>{t("Nothing ordered")}</span>
       )}
       <span className="text-base text-quiet">{forHowLong(order.opened_at)}</span>
     </span>
@@ -243,7 +244,7 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
   const hold = useAct((body: { hold: string; note?: string }) => post(`tables/${table!.id}/hold`, body), onClose);
   const seat = useAct(() => post<Order>(`bookings/${table!.booking!.id}/seat`, { key }), (order) => go(`/orders/${order.id}`));
 
-  const title = table ? `Table ${table.name}` : "New takeaway";
+  const title = table ? t("Table {name}", { name: table.name }) : t("New takeaway");
   const orders = table ? ordersOf(table) : [];
   const about = table?.notes && <p className="mb-4 text-quiet">{table.notes}</p>;
   if (table && orders.length > 1) {
@@ -255,7 +256,7 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
             <li key={order.id}>
               <Link to={`/orders/${order.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-raised">
                 <span className="font-semibold">
-                  Bill {i + 1} <span className="font-normal text-quiet">#{order.id}</span>
+                  {t("Bill {i}", { i: i + 1 })} <span className="font-normal text-quiet">#{order.id}</span>
                 </span>
                 <OrderStage order={order} />
               </Link>
@@ -263,7 +264,7 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
           ))}
         </ul>
         <div className="flex justify-end">
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>{t("Close")}</Button>
         </div>
       </Dialog>
     );
@@ -273,16 +274,15 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
       <Dialog title={title} onClose={onClose}>
         <p className="mb-1 text-3xl font-semibold">{clock(table.booking.starts_at)}</p>
         <p className="mb-4">
-          Booked for {table.booking.guests}. The table is kept free from an hour before.
-          {table.booking.status === "asked" && " This request still needs an answer."}
+          {t("Booked for {guests}. The table is kept free from an hour before.{status}", { guests: table.booking.guests, status: table.booking.status === "asked" && t(" This request still needs an answer.") })}
         </p>
         <Problem error={seat.error} />
         <div className="mt-2 flex flex-wrap justify-end gap-2">
-          <Button onClick={onClose}>Close</Button>
-          <Button onClick={() => go("/bookings")}>Bookings</Button>
+          <Button onClick={onClose}>{t("Close")}</Button>
+          <Button onClick={() => go("/bookings")}>{t("Bookings")}</Button>
           {table.booking.status === "confirmed" && can("take_orders") && (
             <Button kind="main" disabled={seat.isPending} onClick={() => seat.mutate()}>
-              They are here
+              {t("They are here")}
             </Button>
           )}
         </div>
@@ -296,15 +296,15 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
         <p className="mb-4">
           {HOLD[table.state]}
           {table.hold_note && `: ${table.hold_note}`}
-          {table.since && <span className="text-quiet">, since {forHowLong(table.since)}</span>}
+          {table.since && <span className="text-quiet">{t(", since {since}", { since: forHowLong(table.since) })}</span>}
         </p>
         {about}
         <Problem error={hold.error} />
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>{t("Close")}</Button>
           {mayFree && (
             <Button kind="main" disabled={hold.isPending} onClick={() => hold.mutate({ hold: "" })}>
-              {table.state === "cleaning" ? "It is clean" : "Free this table"}
+              {table.state === "cleaning" ? t("It is clean") : t("Free this table")}
             </Button>
           )}
         </div>
@@ -314,24 +314,24 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
   if (table?.state === "busy") {
     return (
       <Dialog title={title} onClose={onClose}>
-        <p className="mb-4">This table has an open order. Only its waiter and the Managers can see it.</p>
+        <p className="mb-4">{t("This table has an open order. Only its waiter and the Managers can see it.")}</p>
         <div className="flex justify-end">
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>{t("Close")}</Button>
         </div>
       </Dialog>
     );
   }
   if (holding && table) {
     const [name, hint, label] = {
-      cleaning: ["Needs cleaning", "", "Set to cleaning"],
-      reserved: ["Keep", "For example: kept for a regular guest at eight.", "Keep the table"],
-      blocked: ["Block", "For example: broken chair.", "Block the table"],
+      cleaning: [t("Needs cleaning"), "", t("Set to cleaning")],
+      reserved: [t("Keep"), t("For example: kept for a regular guest at eight."), t("Keep the table")],
+      blocked: [t("Block"), t("For example: broken chair."), t("Block the table")],
     }[holding] as [string, string, string];
     return (
-      <Dialog key="hold" title={`${name} table ${table.name}`} onClose={onClose}>
+      <Dialog key="hold" title={t("{name} table {name2}", { name, name2: table.name })} onClose={onClose}>
         <Form className="grid gap-4" onSubmit={(values) => hold.mutate({ hold: holding, note: values.note })}>
-          <Field label={holding === "blocked" ? "Reason" : "Note (optional)"} name="note" autoComplete="off" maxLength={300} error={hold.error} hint={hint} />
-          <p className="text-quiet">It stays like this until someone frees the table.</p>
+          <Field label={holding === "blocked" ? t("Reason") : t("Note (optional)")} name="note" autoComplete="off" maxLength={300} error={hold.error} hint={hint} />
+          <p className="text-quiet">{t("It stays like this until someone frees the table.")}</p>
           <Problem error={hold.error} />
           <Actions onClose={onClose} busy={hold.isPending} label={label} />
         </Form>
@@ -342,12 +342,12 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
   const byHand = table && (can("manage_tables") || can("take_orders")) && (
     <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-line pt-4">
       <Button disabled={hold.isPending} onClick={() => hold.mutate({ hold: "cleaning" })}>
-        Needs cleaning
+        {t("Needs cleaning")}
       </Button>
       {can("manage_tables") && (
         <>
-          <Button onClick={() => setHolding("reserved")}>Keep</Button>
-          <Button onClick={() => setHolding("blocked")}>Block</Button>
+          <Button onClick={() => setHolding("reserved")}>{t("Keep")}</Button>
+          <Button onClick={() => setHolding("blocked")}>{t("Block")}</Button>
         </>
       )}
       <Problem error={hold.error} />
@@ -358,33 +358,33 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
       {about}
       {notMine ? (
         <>
-          <p className="mb-4">This table is looked after by {table.waiter!.name}.</p>
+          <p className="mb-4">{t("This table is looked after by {name}.", { name: table.waiter!.name })}</p>
           <div className="flex justify-end">
-            <Button onClick={onClose}>Close</Button>
+            <Button onClick={onClose}>{t("Close")}</Button>
           </div>
         </>
       ) : can("take_orders") ? (
         <Form className="grid gap-4" onSubmit={(values) => open.mutate(values)}>
           {table ? (
             <div>
-              <p className="mb-1 font-medium">Guests</p>
-              <Stepper label="guests" value={guests} max={200} onChange={setGuests} />
-              {guests > table.seats && <p className="mt-1 text-base text-quiet">This table has {table.seats} seats.</p>}
+              <p className="mb-1 font-medium">{t("Guests")}</p>
+              <Stepper label={t("guests")} value={guests} max={200} onChange={setGuests} />
+              {guests > table.seats && <p className="mt-1 text-base text-quiet">{t("This table has {seats} seats.", { seats: table.seats })}</p>}
             </div>
           ) : (
             <>
               <Segments
-                label="How the guest orders"
+                label={t("How the guest orders")}
                 value={way}
                 onChange={setWay}
                 options={[
-                  { value: "", name: "At the counter" },
-                  { value: "phone", name: "By phone" },
-                  { value: "car", name: "Car outside" },
+                  { value: "", name: t("At the counter") },
+                  { value: "phone", name: t("By phone") },
+                  { value: "car", name: t("Car outside") },
                 ]}
               />
               <NameAndPhone
-                labels={[way === "car" ? "Name, or the car (optional)" : "Guest’s name (optional)", way === "phone" ? "Phone" : "Phone (optional)"]}
+                labels={[way === "car" ? t("Name, or the car (optional)") : t("Guest’s name (optional)"), way === "phone" ? t("Phone") : t("Phone (optional)")]}
                 looks={can("see_customers")}
                 error={open.error}
                 onPick={setCustomer}
@@ -392,7 +392,7 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
             </>
           )}
           {waiters.data && (
-            <Choice label="Waiter" name="waiter_id" key={waiters.data.waiters.length} defaultValue={table?.waiter?.id ?? me.id} error={open.error}>
+            <Choice label={t("Waiter")} name="waiter_id" key={waiters.data.waiters.length} defaultValue={table?.waiter?.id ?? me.id} error={open.error}>
               {waiters.data.waiters.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.name}
@@ -401,15 +401,15 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
             </Choice>
           )}
           <Problem error={open.error} />
-          <Actions onClose={onClose} busy={open.isPending} label={table ? "Seat guests and order" : "Choose dishes"} />
+          <Actions onClose={onClose} busy={open.isPending} label={table ? t("Seat guests and order") : t("Choose dishes")} />
         </Form>
       ) : (
         <>
           <p className="mb-4 text-quiet">
-            Free. {table?.waiter ? `Looked after by ${table.waiter.name}.` : "No waiter yet."}
+            {t("Free. {no}", { no: table?.waiter ? t("Looked after by {name}.", { name: table.waiter.name }) : t("No waiter yet.") })}
           </p>
           <div className="flex justify-end">
-            <Button onClick={onClose}>Close</Button>
+            <Button onClick={onClose}>{t("Close")}</Button>
           </div>
         </>
       )}
@@ -417,3 +417,4 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
     </Dialog>
   );
 }
+

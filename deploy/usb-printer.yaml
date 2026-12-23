@@ -1,0 +1,7 @@
+# For a receipt printer on a USB port of the server (Linux only).
+# In .env: COMPOSE_FILE=compose.yaml:deploy/usb-printer.yaml
+# The group is the one that `ls -ln /dev/usb/lp0` shows; 7 is "lp" on Debian and Ubuntu.
+services:
+  printing:
+    devices: ["/dev/usb/lp0:/dev/usb/lp0"]
+    group_add: ["7"]

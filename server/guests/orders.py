@@ -11,7 +11,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from money.bills import work_out_lines
+from money.bills import happy_now, work_out_lines, work_out_with
 from money.online import close_page, is_ready
 from people import limits
 from people.access import Problem
@@ -71,6 +71,8 @@ def join(table, device, name, *, code="", key=""):
 
 @transaction.atomic
 def let_in(table, device, name, code, key):
+    from . import tags
+
     if not Restaurant.current().table_ordering:
         raise Problem(409, "no_table_ordering", "Please order with your waiter.")
     order = open_order(table)
@@ -83,8 +85,12 @@ def let_in(table, device, name, code, key):
     visit, seats = visit_of(order), order.seats.count()
     if seats >= MOST_PHONES:
         raise Problem(409, "table_full", "Too many phones have joined this table. Please ask your waiter.")
+    tap = tags.tap_of(device, table)
     if key and any(constant_time_compare(key, screen_key(order, ago)) for ago in (0, 1)):
         way = Seat.Way.SCREEN
+    elif tap:
+        way = Seat.Way.TAG
+        tap.delete()
     elif not seats and not code:
         way = Seat.Way.FIRST
     elif not code:
@@ -155,8 +161,12 @@ def takeaway_state(restaurant):
 
 
 @transaction.atomic
-def quote(items):
-    """What a takeaway basket comes to, with GST: the lines and the sum, worked out exactly like the bill later."""
+def quote(items, here=False):
+    """What a basket comes to, with GST: the lines and the sum, worked out exactly like the bill later.
+    Whoever orders in the restaurant pays the prices of the menu, less a happy hour. Website takeaway has its own prices."""
+    if here:
+        lines = priced_lines(items, by_guest=True)
+        return lines, work_out_with(lines, happy_now())[1]
     lines = priced_lines(items, by_guest=True, price=Restaurant.current().online_price)
     return lines, work_out_lines(lines)
 
@@ -292,7 +302,7 @@ def answer_ticket(request, ticket_id, say_yes, reason, skip_payment=False):
             close_page(page)
         if order.is_paid or order.online_payments.filter(status__in=["paid", "odd"]).exists():
             raise Problem(409, "already_paid", "This order is paid. Give the money back first.")
-        if order.source == Order.Source.WEBSITE:
+        if order.source != Order.Source.STAFF:
             end_order(order, Order.Ended.DECLINED, reason, actor=request.user)
         else:
             ticket.lines.filter(status=S.WAITING).update(status=S.CANCELLED, cancelled_by=request.user, cancel_reason=reason)

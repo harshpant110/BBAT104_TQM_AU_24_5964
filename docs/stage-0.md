@@ -30,5 +30,5 @@
 
 - **Emergency access for the Owner** moves to stage 2. It lends operational permissions, and none exist yet.
 - **The restaurant website** is one plain page until stage 3.
-- **Other staff languages** come in stage 4.
+- **Another staff language**, Hindi, came in stage 5.
 - Someone with access to the database server itself can still remove the protection on the audit log. Keep that access to the Owner.

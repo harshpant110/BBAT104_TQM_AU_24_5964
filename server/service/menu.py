@@ -1,4 +1,4 @@
-"""The menu: categories, dishes, prices, options, set meals, courses, stations, photos and allergens."""
+"""The menu: categories, dishes, prices, options, set meals, courses, stations and photos."""
 
 import hashlib
 import io
@@ -25,7 +25,7 @@ from people.permissions import Role
 from restaurant.models import Restaurant
 from restaurant.words import rupees
 
-from .models import ALLERGENS, Category, Course, Dish, FoodType, MealPart, Option, OptionGroup, Photo, Station, Supply
+from .models import Category, Course, Dish, FoodType, MealPart, Option, OptionGroup, Photo, Station
 
 router = Router()
 
@@ -37,7 +37,7 @@ def rate(value):
 def group_dict(group):
     return {
         "id": group.id, "name": group.name, "pick_min": group.pick_min, "pick_max": group.pick_max, "is_shared": group.dish_id is None,
-        "options": [{"id": o.id, "name": o.name, "price": o.price, "allergens": o.allergens} for o in group.options.all()],
+        "options": [{"id": o.id, "name": o.name, "price": o.price, "allergens": o.allergens, "may_contain": o.may_contain} for o in group.options.all()],
     }  # fmt: skip
 
 
@@ -67,6 +67,7 @@ SHOWN = (
     "picks_min",
     "picks_max",
     "allergens",
+    "may_contain",
 )
 FOR_STAFF = ("course_id", "code", "barcode", "is_active")
 TO_EDIT = ("served_from", "served_until", "season_from", "season_until", "station_id", "prep_minutes", "cost_price", "hsn", "supply")
@@ -83,7 +84,7 @@ def dish_dict(dish, *, staff=False, full=False):
         "parts": [
             {
                 "dish_id": part.dish_id, "name": part.dish.name, "food_type": part.dish.food_type, "quantity": part.quantity,
-                "is_available": part.dish.is_available, "allergens": part.dish.allergens,
+                "is_available": part.dish.is_available, "allergens": part.dish.allergens, "may_contain": part.dish.may_contain,
             }
             for part in dish.parts.all()
         ],
@@ -267,7 +268,7 @@ class DishIn(Schema):
     per_kilo: bool = False
     food_type: FoodType
     gst_rate: GstRate | None = None
-    supply: Supply = Supply.TAXABLE
+    supply: Literal["taxable", "nil", "exempt", "outside"] = "taxable"
     hsn: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^([0-9]{4}|[0-9]{6}|[0-9]{8})?$")] = ""
     option_groups: list[OptionGroupIn] = Field(default=[], max_length=10)
     shared_group_ids: list[int] | None = Field(default=None, max_length=20)  # not sent: they stay as they are
@@ -737,52 +738,3 @@ def mark_availability(request, dish_id: int, data: AvailabilityIn):
         dish.save(update_fields=["is_available", "returns_at", "paused_by"])
         record(request, "dish_available" if data.is_available else "dish_sold_out", subject=dish, **({"minutes": data.minutes} if returns_at else {}))
     return {"id": dish.id, "is_available": dish.is_available, "returns_at": dish.returns_at}
-
-
-class AllergensIn(Schema):
-    dish: list[Literal[tuple(ALLERGENS)]]
-    options: dict[int, list[Literal[tuple(ALLERGENS)]]] = {}
-
-
-@router.get("/allergens", auth=needs("declare_allergens"))
-def list_allergens(request):
-    """Every dish with what the kitchen has declared about it and about its options."""
-    dishes = Dish.objects.filter(is_active=True, category__is_active=True).order_by("category__position", "category_id", "position", "id")
-    return {
-        "allergens": [{"code": code, "name": name} for code, name in ALLERGENS.items()],
-        "dishes": [
-            {
-                "id": d.id, "name": d.name, "category": d.category.name, "food_type": d.food_type, "allergens": d.allergens,
-                "options": [
-                    {"id": o.id, "name": o.name, "group": g.name, "allergens": o.allergens} for g in d.groups for o in g.options.all()
-                ],
-            }
-            for d in dishes.select_related("category").prefetch_related(*PARTS)
-        ],
-    }  # fmt: skip
-
-
-@router.put("/allergens/{int:dish_id}", auth=needs("declare_allergens"))
-@transaction.atomic
-def declare_allergens(request, dish_id: int, data: AllergensIn):
-    dish = dish_to_change(dish_id)
-    options = {o.id: o for o in Option.objects.select_for_update(of=("self",)).filter(Q(group__dish=dish) | Q(group__dishes=dish))}
-    if not set(data.options) <= set(options):
-        raise Problem(409, "menu_changed", "Someone else changed the menu. Look again and retry.")
-    before = [dish.allergens, *(options[i].allergens for i in data.options)]
-    dish.allergens = sorted(set(data.dish))
-    dish.save(update_fields=["allergens"])
-    for option_id, codes in data.options.items():
-        options[option_id].allergens = sorted(set(codes))
-        options[option_id].save(update_fields=["allergens"])
-    after = [dish.allergens, *(options[i].allergens for i in data.options)]
-    if before != after:
-        named = {options[i].name: ", ".join(options[i].allergens) or "nothing declared" for i in data.options}
-        record(
-            request,
-            "allergens_declared",
-            subject=dish,
-            contains=", ".join(dish.allergens) or "nothing declared",
-            **({"options": named} if named else {}),
-        )
-    return {"saved": True}

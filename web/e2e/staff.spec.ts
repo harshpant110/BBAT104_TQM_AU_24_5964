@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { go, look, signIn, visit } from "./people";
 
 const day = (back: number) => {
-  const date = new Date(Date.now() - back * 86_400_000);
+  const date = new Date(Date.now() - back * 86_400_000 - 4 * 3_600_000); // a working day begins at four in the morning
   return date.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 };
 
@@ -118,16 +118,16 @@ test("staff: the plan, the clock, leave, wages, and the rights of one person", a
   });
 
   await test.step("one waiter gets a right the others do not have", async () => {
-    await expect(w.getByRole("link", { name: "Website orders" })).toHaveCount(0);
+    await expect(w.getByRole("link", { name: "Guest orders" })).toHaveCount(0);
     await go(o, "Team");
     await o.getByRole("button", { name: /^Rights of Ravi/ }).click();
-    await o.getByLabel("Handle website orders", { exact: true }).selectOption("true");
-    await o.getByLabel("Handle website orders, last day").fill(day(-7));
+    await o.getByLabel("Handle guest orders", { exact: true }).selectOption("true");
+    await o.getByLabel("Handle guest orders, last day").fill(day(-7));
     await o.screenshot({ path: "shots/staff-rights.png" });
     await o.getByRole("button", { name: "Save" }).click();
     await expect(o.getByRole("dialog")).toHaveCount(0);
     await w.goto("/staff/guest-orders");
-    await expect(w.getByRole("heading", { level: 1, name: "Website orders" })).toBeVisible();
+    await expect(w.getByRole("heading", { level: 1, name: "Guest orders" })).toBeVisible();
     await w.goto("/staff/my-work");
     await w.getByRole("button", { name: "Clock out" }).click();
     await expect(w.getByText("You are not clocked in")).toBeVisible();

@@ -57,12 +57,32 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await ask(m, "POST", "tables/assign", { table_ids: [1, 2, 3], waiter_id: waiters.find((one) => one.name === "Ravi Kumar")!.id });
 
     await go(c, "Allergens");
+    await expect(c.getByText("A Manager chooses it.")).toBeVisible();
+    await go(m, "Allergens");
+    await m.getByRole("button", { name: "Choose the allergens" }).click();
+    await dialog(m).getByLabel("Lupin").uncheck();
+    await dialog(m).getByLabel("Another one (optional)").fill("Kiwi");
+    await dialog(m).getByRole("button", { name: "Add" }).click();
+    await dialog(m).getByLabel("Where does this list come from?").fill("Food labelling rules of FSSAI");
+    await look(m, "allergens-list");
+    await dialog(m).getByRole("button", { name: "Save" }).click();
     await c.getByRole("button", { name: /Paneer tikka/ }).click();
-    await dialog(c).getByRole("group", { name: "In every plate" }).getByLabel("Milk").check();
-    await dialog(c).getByText("Only with “Full”").click();
+    await dialog(c).getByRole("button", { name: "Say what is in it" }).click();
+    await dialog(c).getByRole("combobox", { name: "Milk" }).selectOption("Contains");
+    await dialog(c).getByRole("combobox", { name: "Mustard" }).selectOption("May contain");
+    await dialog(c).getByRole("combobox", { name: "Gluten" }).selectOption("Does not contain");
+    await dialog(c).getByLabel("Where can it be read? (optional)").fill("Label of lot 44");
     await look(c, "allergens-form");
     await dialog(c).getByRole("button", { name: "Save" }).click();
-    await expect(c.getByRole("button", { name: /Paneer tikka/ })).toContainText("Milk");
+    await expect(dialog(c).getByText("To confirm")).toBeVisible();
+    await dialog(c).getByRole("button", { name: "Close" }).click();
+    await m.getByRole("button", { name: /Paneer tikka/ }).click();
+    await dialog(m).getByLabel(/^I looked at where this comes from/).check();
+    await look(m, "allergens-confirm");
+    await dialog(m).getByRole("button", { name: "Confirm" }).click();
+    await expect(dialog(m).getByText("Confirmed", { exact: true })).toBeVisible();
+    await dialog(m).getByRole("button", { name: "Close" }).click();
+    await expect(c.getByRole("button", { name: /Paneer tikka/ })).toContainText("Contains Milk");
     await look(c, "allergens");
   });
 
@@ -171,7 +191,7 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await a.getByRole("button", { name: "Order for ₹578" }).click();
     await expect(a.getByRole("heading", { name: "Waiting for the restaurant to accept" })).toBeVisible();
 
-    await go(k, "Website orders");
+    await go(k, "Guest orders");
     await expect(k.getByRole("listitem").filter({ hasText: "Paneer tikka" }).first()).toContainText("Accept or decline");
     await look(k, "guest-orders");
     await k.getByRole("button", { name: "Accept" }).click();

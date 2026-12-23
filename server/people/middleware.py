@@ -10,11 +10,13 @@ from .models import SharedDevice
 class StrictCsrfMiddleware(CsrfViewMiddleware):
     """Checks every form post and API write. Ignores the 'exempt' mark that Django Ninja puts on its views.
 
-    One address is left out: payment providers cannot know our token. Their messages are signed, and only make us ask them back.
+    These addresses are left out, because they never look at who is signed in. Payment providers sign their messages, which only make us
+    ask them back. Delivery apps sign their orders. The program that prints on a Windows computer, the buzzers and other software show
+    their own secret.
     """
 
     def process_view(self, request, callback, callback_args, callback_kwargs):
-        if request.path.startswith("/api/pay/message/"):
+        if request.path.startswith(("/api/pay/message/", "/api/print-helper/", "/api/buzzer/", "/api/connect/", "/api/orders-from/")):
             return None
         return super().process_view(request, lambda r: None, callback_args, callback_kwargs)
 

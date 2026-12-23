@@ -4,6 +4,7 @@ import { type ApiError, call, type Member, type Named, type NewPassword, type Te
 import { useAct, useLive } from "../live";
 import { queries, useMe } from "../session";
 import { Actions, Button, Choice, Dialog, Field, Form, Loading, Mark, PageHead, Problem, when } from "../ui";
+import { said, t } from "../words";
 
 type Open = { what: "add" | "departments" | "devices" } | { what: "edit" | "password" | "switch" | "rights"; member: Member } | { what: "slip"; slip: NewPassword } | null;
 
@@ -18,13 +19,13 @@ export function TeamScreen() {
   const canAdd = roles.length > 0;
   return (
     <>
-      <PageHead title="Team">
+      <PageHead title={t("Team")}>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setOpen({ what: "devices" })}>Shared devices</Button>
-          <Button onClick={() => setOpen({ what: "departments" })}>Departments</Button>
+          <Button onClick={() => setOpen({ what: "devices" })}>{t("Shared devices")}</Button>
+          <Button onClick={() => setOpen({ what: "departments" })}>{t("Departments")}</Button>
           {canAdd && (
             <Button kind="main" onClick={() => setOpen({ what: "add" })}>
-              {roles.length === 1 ? `Add a ${roles[0]!.name}` : "Add a person"}
+              {roles.length === 1 ? t("Add a {name}", { name: said(roles[0]!.name) }) : t("Add a person")}
             </Button>
           )}
         </div>
@@ -35,7 +36,7 @@ export function TeamScreen() {
             <div className="min-w-0">
               <p className={`font-semibold ${member.is_active ? "" : "text-quiet line-through"}`}>{member.full_name}</p>
               <p className="text-base text-quiet">
-                {member.role_name}
+                {said(member.role_name)}
                 {member.department && `, ${departments.find((one) => one.id === member.department)?.name}`}
                 {member.username && ` · ${member.username}`}
                 {member.phone && ` · ${member.phone}`}
@@ -44,22 +45,22 @@ export function TeamScreen() {
             <p className="text-base text-quiet">{status(member)}</p>
             <div className="flex flex-wrap gap-2 lg:justify-end">
               {setsRights && member.role !== "owner" && (
-                <Button onClick={() => setOpen({ what: "rights", member })} aria-label={`Rights of ${member.full_name}`}>
-                  Rights
+                <Button onClick={() => setOpen({ what: "rights", member })} aria-label={t("Rights of {full_name}", { full_name: member.full_name })}>
+                  {t("Rights")}
                 </Button>
               )}
               {member.can_edit && (
                 <>
-                  <Button onClick={() => setOpen({ what: "edit", member })} aria-label={`Edit ${member.full_name}`}>
-                    Edit
+                  <Button onClick={() => setOpen({ what: "edit", member })} aria-label={t("Edit {full_name}", { full_name: member.full_name })}>
+                    {t("Edit")}
                   </Button>
                   {member.is_active && (
-                    <Button onClick={() => setOpen({ what: "password", member })} aria-label={`New password for ${member.full_name}`}>
-                      New password
+                    <Button onClick={() => setOpen({ what: "password", member })} aria-label={t("New password for {full_name}", { full_name: member.full_name })}>
+                      {t("New password")}
                     </Button>
                   )}
-                  <Button onClick={() => setOpen({ what: "switch", member })} aria-label={`Switch ${member.is_active ? "off" : "on"} ${member.full_name}`}>
-                    {member.is_active ? "Switch off" : "Switch on"}
+                  <Button onClick={() => setOpen({ what: "switch", member })} aria-label={t("Switch {on} {full_name}", { on: member.is_active ? t("off") : t("on"), full_name: member.full_name })}>
+                    {member.is_active ? t("Switch off") : t("Switch on")}
                   </Button>
                 </>
               )}
@@ -83,9 +84,9 @@ export function TeamScreen() {
 }
 
 function status(member: Member) {
-  if (!member.is_active) return "Switched off";
-  if (member.waiting_for_password) return "Has a temporary password";
-  return member.last_sign_in ? `Last in ${when(member.last_sign_in)}` : "Never signed in";
+  if (!member.is_active) return t("Switched off");
+  if (member.waiting_for_password) return t("Has a temporary password");
+  return member.last_sign_in ? t("Last in {last_sign_in}", { last_sign_in: when(member.last_sign_in) }) : t("Never signed in");
 }
 
 type Device = { id: number; name: string; by: string; at: string; used_at: string | null; is_this: boolean };
@@ -95,9 +96,9 @@ function Devices({ onClose }: { onClose: () => void }) {
   const { data, error } = useLive<{ devices: Device[] }>("shared-devices");
   const change = useAct((run: () => Promise<unknown>) => run());
   return (
-    <Dialog title="Shared devices" onClose={onClose}>
+    <Dialog title={t("Shared devices")} onClose={onClose}>
       <div className="grid gap-4">
-        <p className="text-quiet">On a shared device people tap their name and type their PIN. Everyone chooses their PIN under their own name in the menu. The Owner, and people with a code app, always use their password.</p>
+        <p className="text-quiet">{t("On a shared device people tap their name and type their PIN. Everyone chooses their PIN under their own name in the menu. The Owner, and people with a code app, always use their password.")}</p>
         {!data ? (
           <Loading error={error} />
         ) : (
@@ -106,22 +107,22 @@ function Devices({ onClose }: { onClose: () => void }) {
               {data.devices.map((device) => (
                 <li key={device.id} className="flex items-center justify-between gap-4 py-2">
                   <span>
-                    <span className="font-medium">{device.name}</span> {device.is_this && <Mark tone="good">This device</Mark>}
+                    <span className="font-medium">{device.name}</span> {device.is_this && <Mark tone="good">{t("This device")}</Mark>}
                     <span className="block text-base text-quiet">
-                      Since {when(device.at)}, by {device.by}. {device.used_at ? `Last used ${when(device.used_at)}.` : "Not used yet."}
+                      {t("Since {at}, by {by}. {not}", { at: when(device.at), by: device.by, not: device.used_at ? t("Last used {used_at}.", { used_at: when(device.used_at) }) : t("Not used yet.") })}
                     </span>
                   </span>
-                  <Button disabled={change.isPending} onClick={() => change.mutate(() => call("POST", `shared-devices/${device.id}/stop`))} aria-label={`Stop sharing ${device.name}`}>
-                    Stop
+                  <Button disabled={change.isPending} onClick={() => change.mutate(() => call("POST", `shared-devices/${device.id}/stop`))} aria-label={t("Stop sharing {name}", { name: device.name })}>
+                    {t("Stop")}
                   </Button>
                 </li>
               ))}
             </ul>
             {!data.devices.some((device) => device.is_this) && (
               <Form className="grid gap-4" onSubmit={(values) => change.mutate(() => call("POST", "shared-devices", values))}>
-                <Field label="Name for this device" name="name" maxLength={60} autoComplete="off" error={change.error} hint="Such as Tablet at the bar. It is only for the device you are using now." />
+                <Field label={t("Name for this device")} name="name" maxLength={60} autoComplete="off" error={change.error} hint={t("Such as Tablet at the bar. It is only for the device you are using now.")} />
                 <Button type="submit" kind="main" className="justify-self-start" disabled={change.isPending}>
-                  Share this device
+                  {t("Share this device")}
                 </Button>
               </Form>
             )}
@@ -129,7 +130,7 @@ function Devices({ onClose }: { onClose: () => void }) {
           </>
         )}
         <Button className="justify-self-end" onClick={onClose}>
-          Close
+          {t("Close")}
         </Button>
       </div>
     </Dialog>
@@ -148,22 +149,22 @@ function DepartmentsForm({ departments, onClose }: { departments: Named[]; onClo
     },
   });
   return (
-    <Dialog title="Departments" onClose={onClose}>
+    <Dialog title={t("Departments")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={() => save.mutate()}>
-        <p className="text-quiet">Such as Floor, Kitchen or Bar. Put people in them with Edit.</p>
+        <p className="text-quiet">{t("Such as Floor, Kitchen or Bar. Put people in them with Edit.")}</p>
         {rows.map((row, i) => (
           <div key={row.key} className="flex gap-2">
-            <input className="control" aria-label={`Department ${i + 1}`} value={row.name} onChange={(event) => setRows(rows.map((one) => (one === row ? { ...row, name: event.target.value } : one)))} />
-            <Button onClick={() => setRows(rows.filter((one) => one !== row))} aria-label={`Remove ${row.name || "this one"}`}>
-              Remove
+            <input className="control" aria-label={t("Department {i}", { i: i + 1 })} value={row.name} onChange={(event) => setRows(rows.map((one) => (one === row ? { ...row, name: event.target.value } : one)))} />
+            <Button onClick={() => setRows(rows.filter((one) => one !== row))} aria-label={t("Remove {name}", { name: row.name || t("this one") })}>
+              {t("Remove")}
             </Button>
           </div>
         ))}
         <Button className="justify-self-start" onClick={() => setRows([...rows, { key: -Date.now(), name: "" }])}>
-          Add a department
+          {t("Add a department")}
         </Button>
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Save" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
       </Form>
     </Dialog>
   );
@@ -185,34 +186,34 @@ function RightsForm({ member, onClose }: { member: Member; onClose: () => void }
     },
   });
   return (
-    <Dialog title={`Rights of ${member.full_name}`} onClose={onClose} wide>
+    <Dialog title={t("Rights of {full_name}", { full_name: member.full_name })} onClose={onClose} wide>
       {!rights ? (
         <Loading error={error} />
       ) : (
         <Form className="grid gap-4" onSubmit={() => save.mutate()}>
-          <p className="text-quiet">Everything here comes from the role {member.role_name}. Change a line only when this one person should differ.</p>
+          <p className="text-quiet">{t("Everything here comes from the role {role_name}. Change a line only when this one person should differ.", { role_name: said(member.role_name) })}</p>
           <ul className="divide-y divide-line">
             {rights.map((right) => (
               <li key={right.code} className="grid items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[1fr_12rem]">
                 <span>
-                  <span className="block font-medium">{right.label}</span>
-                  <span className="block text-base text-quiet">{right.help}</span>
+                  <span className="block font-medium">{said(right.label)}</span>
+                  <span className="block text-base text-quiet">{said(right.help)}</span>
                 </span>
                 <span className="grid gap-2">
                   <select
                     className="control"
-                    aria-label={right.label}
+                    aria-label={said(right.label)}
                     value={right.own === null ? "" : String(right.own)}
                     onChange={(event) => setChanged({ ...changed, [right.code]: { own: event.target.value === "" ? null : event.target.value === "true", until: right.until } })}
                   >
-                    <option value="">{right.by_role ? "Yes, by role" : "No, by role"}</option>
-                    {right.by_role ? <option value="false">No, only this person</option> : <option value="true">Yes, only this person</option>}
-                    {right.own === right.by_role && <option value={String(right.own)}>{right.own ? "Yes" : "No"}, always</option>}
+                    <option value="">{right.by_role ? t("Yes, by role") : t("No, by role")}</option>
+                    {right.by_role ? <option value="false">{t("No, only this person")}</option> : <option value="true">{t("Yes, only this person")}</option>}
+                    {right.own === right.by_role && <option value={String(right.own)}>{t("{no}, always", { no: right.own ? t("Yes") : t("No") })}</option>}
                   </select>
                   {right.own !== null && (
                     <label className="flex items-center gap-2 text-base text-quiet">
-                      Until
-                      <input type="date" className="control" aria-label={`${right.label}, last day`} value={right.until ?? ""} onChange={(event) => setChanged({ ...changed, [right.code]: { own: right.own, until: event.target.value } })} />
+                      {t("Until")}
+                      <input type="date" className="control" aria-label={t("{label}, last day", { label: said(right.label) })} value={right.until ?? ""} onChange={(event) => setChanged({ ...changed, [right.code]: { own: right.own, until: event.target.value } })} />
                     </label>
                   )}
                 </span>
@@ -220,7 +221,7 @@ function RightsForm({ member, onClose }: { member: Member; onClose: () => void }
             ))}
           </ul>
           <Problem error={save.error} />
-          <Actions onClose={onClose} busy={save.isPending} label="Save" />
+          <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
         </Form>
       )}
     </Dialog>
@@ -252,22 +253,22 @@ function PersonForm({
     },
   });
   return (
-    <Dialog title={member ? `Edit ${member.full_name}` : "Add a person"} onClose={onClose}>
+    <Dialog title={member ? t("Edit {full_name}", { full_name: member.full_name }) : t("Add a person")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <Field label="Full name" name="full_name" defaultValue={member?.full_name} autoComplete="off" error={save.error} />
+        <Field label={t("Full name")} name="full_name" defaultValue={member?.full_name} autoComplete="off" error={save.error} />
         {!member && (
-          <Field label="Username" name="username" autoComplete="off" autoCapitalize="none" error={save.error} hint="They sign in with this. It cannot change later." />
+          <Field label={t("Username")} name="username" autoComplete="off" autoCapitalize="none" error={save.error} hint={t("They sign in with this. It cannot change later.")} />
         )}
-        <Choice label="Role" name="role" defaultValue={member?.role ?? roles[0]?.code} error={save.error}>
+        <Choice label={t("Role")} name="role" defaultValue={member?.role ?? roles[0]?.code} error={save.error}>
           {roles.map((role) => (
             <option key={role.code} value={role.code}>
-              {role.name}
+              {said(role.name)}
             </option>
           ))}
         </Choice>
         {departments.length > 0 && (
-          <Choice label="Department" name="department" defaultValue={member?.department ?? ""} error={save.error}>
-            <option value="">None</option>
+          <Choice label={t("Department")} name="department" defaultValue={member?.department ?? ""} error={save.error}>
+            <option value="">{t("None")}</option>
             {departments.map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
@@ -275,10 +276,10 @@ function PersonForm({
             ))}
           </Choice>
         )}
-        <Field label="Phone (optional)" name="phone" type="tel" defaultValue={member?.phone ?? ""} autoComplete="off" error={save.error} />
-        <Field label="Email (optional)" name="email" type="email" defaultValue={member?.email ?? ""} autoComplete="off" error={save.error} />
+        <Field label={t("Phone (optional)")} name="phone" type="tel" defaultValue={member?.phone ?? ""} autoComplete="off" error={save.error} />
+        <Field label={t("Email (optional)")} name="email" type="email" defaultValue={member?.email ?? ""} autoComplete="off" error={save.error} />
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label={member ? "Save" : "Add and show password"} />
+        <Actions onClose={onClose} busy={save.isPending} label={member ? t("Save") : t("Add and show password")} />
       </Form>
     </Dialog>
   );
@@ -300,19 +301,19 @@ function NewPasswordForm({ member, onClose, onSlip }: { member: Member; onClose:
     },
   });
   return (
-    <Dialog title={`New password for ${member.full_name}?`} onClose={onClose}>
+    <Dialog title={t("New password for {full_name}?", { full_name: member.full_name })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={() => give.mutate()}>
-        <p className="text-quiet">Their old password and PIN stop working and they are signed out everywhere.</p>
+        <p className="text-quiet">{t("Their old password and PIN stop working and they are signed out everywhere.")}</p>
         {member.two_step && (
           <p>
-            They also need the code from their app.{" "}
+            {t("They also need the code from their app. ")}
             <button type="button" className="min-h-11 text-accent underline" disabled={reset.isPending} onClick={() => reset.mutate()}>
-              Their phone is lost: switch the code app off
+              {t("Their phone is lost: switch the code app off")}
             </button>
           </p>
         )}
         <Problem error={give.error ?? reset.error} />
-        <Actions onClose={onClose} busy={give.isPending} label="Make a new password" />
+        <Actions onClose={onClose} busy={give.isPending} label={t("Make a new password")} />
       </Form>
     </Dialog>
   );
@@ -328,14 +329,14 @@ function SwitchForm({ member, onClose }: { member: Member; onClose: () => void }
     },
   });
   return (
-    <Dialog title={`Switch ${off ? "off" : "on"} ${member.full_name}?`} onClose={onClose}>
+    <Dialog title={t("Switch {on} {full_name}?", { on: off ? t("off") : t("on"), full_name: member.full_name })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => change.mutate(values)}>
         <p className="text-quiet">
-          {off ? "They are signed out at once and cannot sign in. Their past work stays in the records." : "They can sign in again with their old password."}
+          {off ? t("They are signed out at once and cannot sign in. Their past work stays in the records.") : t("They can sign in again with their old password.")}
         </p>
-        <Field label="Reason" name="reason" autoComplete="off" error={change.error} hint="This goes in the audit log." />
+        <Field label={t("Reason")} name="reason" autoComplete="off" error={change.error} hint={t("This goes in the audit log.")} />
         <Problem error={change.error} />
-        <Actions onClose={onClose} busy={change.isPending} label={off ? "Switch off" : "Switch on"} kind={off ? "danger" : "main"} />
+        <Actions onClose={onClose} busy={change.isPending} label={off ? t("Switch off") : t("Switch on")} kind={off ? "danger" : "main"} />
       </Form>
     </Dialog>
   );
@@ -343,19 +344,20 @@ function SwitchForm({ member, onClose }: { member: Member; onClose: () => void }
 
 function Slip({ slip, onClose }: { slip: NewPassword; onClose: () => void }) {
   return (
-    <Dialog title={`Give this to ${slip.member.full_name}`} onClose={onClose}>
+    <Dialog title={t("Give this to {full_name}", { full_name: slip.member.full_name })} onClose={onClose}>
       <dl className="ticket mb-4">
-        <dt>Username</dt>
+        <dt>{t("Username")}</dt>
         <dd className="mb-3 text-xl font-semibold">{slip.member.username}</dd>
-        <dt>Temporary password</dt>
+        <dt>{t("Temporary password")}</dt>
         <dd className="text-xl font-semibold break-all select-all">{slip.temporary_password}</dd>
       </dl>
-      <p className="mb-4 text-quiet">You will not see it again. They choose their own password when they first sign in.</p>
+      <p className="mb-4 text-quiet">{t("You will not see it again. They choose their own password when they first sign in.")}</p>
       <div className="flex justify-end">
         <Button kind="main" onClick={onClose}>
-          Done
+          {t("Done")}
         </Button>
       </div>
     </Dialog>
   );
 }
+

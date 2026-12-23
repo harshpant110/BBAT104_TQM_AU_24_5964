@@ -50,6 +50,22 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Sends kitchen tickets and bills to the receipt printers. For one on a USB port of this computer, see deploy/usb-printer.yaml.
+  printing:
+    build: .
+    command: ["python", "manage.py", "printing"]
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: restroflow
+      POSTGRES_USER: restroflow
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
   # Copies of the database in ./backups, each one restored into a spare database and compared to prove that it works.
   backup:
     image: postgres:18

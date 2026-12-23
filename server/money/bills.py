@@ -60,8 +60,14 @@ def order_lines(order):
     return list(order.lines.filter(part_of=None).exclude(status=OrderLine.Status.CANCELLED).select_related("dish__category"))
 
 
+def supply_of(line, restaurant):
+    """How GST looks at this line. The app pays it on restaurant service it sold; goods with a code of their own, such as a bottle, stay ours."""
+    by_app = line.order_id and line.order.gst_by_app and restaurant.charges_gst and line.dish.supply == Supply.TAXABLE
+    return Supply.APP if by_app and (line.dish.hsn or "99").startswith("99") else line.dish.supply
+
+
 def rate_of(line, restaurant):
-    if not restaurant.charges_gst or line.dish.supply != Supply.TAXABLE:
+    if not restaurant.charges_gst or supply_of(line, restaurant) != Supply.TAXABLE:
         return Decimal(0)
     for rate in (line.dish.gst_rate, line.dish.category.gst_rate):
         if rate is not None:
@@ -125,8 +131,8 @@ def runs(hour, moment):
 
 
 def happy_now(order=None):
-    """The happy hours that are on, as discounts that are not saved. Takeaway from the website keeps the price the guest agreed to."""
-    if order and order.kind == Order.Kind.TAKEAWAY and order.source == Order.Source.WEBSITE:
+    """The happy hours that are on, as discounts that are not saved. Takeaway from outside keeps the price the guest agreed to."""
+    if order and order.source in (Order.Source.WEBSITE, Order.Source.SOFTWARE, Order.Source.PLATFORM):
         return []
     now = timezone.localtime()
     return [Discount(happy_hour=h, percent=h.percent, amount=h.amount, reason=h.name) for h in HappyHour.objects.filter(is_on=True) if runs(h, now)]
@@ -358,7 +364,7 @@ def make_issued(request, bill, expected_total, person):
     BillLine.objects.bulk_create(
         BillLine(
             bill=bill, dish=line.dish, name=line.name, options=line.options, quantity=line.quantity, unit_price=line.unit_price, amount=item.amount,
-            discount=item.discount, taxable=item.taxable, gst_rate=item.rate, hsn=line.dish.hsn or restaurant.hsn, supply=line.dish.supply,
+            discount=item.discount, taxable=item.taxable, gst_rate=item.rate, hsn=line.dish.hsn or restaurant.hsn, supply=supply_of(line, restaurant),
         )
         for line, item in zip(lines, result.items, strict=True)
     )  # fmt: skip

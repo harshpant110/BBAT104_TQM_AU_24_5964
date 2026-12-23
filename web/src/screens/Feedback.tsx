@@ -4,6 +4,7 @@ import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { Actions, Button, Choice, Dialog, Field, Form, Loading, PageHead, post, Problem, Segments, when } from "../ui";
 import { Pages } from "./Orders";
+import { said, t } from "../words";
 
 type Average = { count: number; average: number | null };
 type Ratings = { all: Average; recent: Average; spread: { stars: number; count: number }[]; ratings: { id: number; order_id: number; place: string; stars: number; text: string; at: string }[]; more: boolean };
@@ -27,18 +28,18 @@ export function FeedbackScreen() {
   const [noting, setNoting] = useState(false);
   return (
     <>
-      <PageHead title="Feedback">
-        <Button onClick={() => setNoting(true)}>Note a complaint</Button>
+      <PageHead title={t("Feedback")}>
+        <Button onClick={() => setNoting(true)}>{t("Note a complaint")}</Button>
       </PageHead>
       <div className="mb-6 max-w-md">
         <Segments
-          label="Which feedback"
+          label={t("Which feedback")}
           value={which}
           onChange={setWhich}
           options={[
-            { value: "open", name: "Complaints" },
-            { value: "solved", name: "Solved" },
-            { value: "ratings", name: "Ratings" },
+            { value: "open", name: t("Complaints") },
+            { value: "solved", name: t("Solved") },
+            { value: "ratings", name: t("Ratings") },
           ]}
         />
       </div>
@@ -57,17 +58,17 @@ function Issues({ solved }: { solved: boolean }) {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      {data.issues.length === 0 && <p className="text-quiet">{solved ? "Nothing was solved yet." : "No open complaints."}</p>}
+      {data.issues.length === 0 && <p className="text-quiet">{solved ? t("Nothing was solved yet.") : t("No open complaints.")}</p>}
       <ul className="grid gap-4">
         {data.issues.map((issue) => (
           <li key={issue.id} className="rounded-lg border border-line bg-panel p-4">
             <p className="text-quiet">
-              {issue.kind_name}, {when(issue.at)}, from {[issue.name, issue.contact].filter(Boolean).join(", ") || issue.from}
+              {t("{kind_name}, {at}, from {from}", { kind_name: said(issue.kind_name), at: when(issue.at), from: [issue.name, issue.contact].filter(Boolean).join(", ") || issue.from })}
               {issue.order_id && (
                 <>
                   ,{" "}
                   <Link to={`/orders/${issue.order_id}`} className="text-accent underline">
-                    order #{issue.order_id}
+                    {t("order #{order_id}", { order_id: issue.order_id })}
                   </Link>
                 </>
               )}
@@ -79,7 +80,7 @@ function Issues({ solved }: { solved: boolean }) {
               </p>
             ) : (
               <Button className="mt-3" onClick={() => setSolving(issue)}>
-                Solved
+                {t("Solved")}
               </Button>
             )}
           </li>
@@ -87,11 +88,11 @@ function Issues({ solved }: { solved: boolean }) {
       </ul>
       {(page > 1 || data.more) && <Pages page={page} more={data.more} onChange={setPage} />}
       {solving && (
-        <Dialog title="What did you do?" onClose={close}>
+        <Dialog title={t("What did you do?")} onClose={close}>
           <Form className="grid gap-4" onSubmit={(values) => solve.mutate(values)}>
-            <Field label="Answer" name="answer" maxLength={300} autoComplete="off" error={solve.error} hint="The guest reads it on the website." />
+            <Field label={t("Answer")} name="answer" maxLength={300} autoComplete="off" error={solve.error} hint={t("The guest reads it on the website.")} />
             <Problem error={solve.error} />
-            <Actions onClose={close} busy={solve.isPending} label="Solved" />
+            <Actions onClose={close} busy={solve.isPending} label={t("Solved")} />
           </Form>
         </Dialog>
       )}
@@ -103,20 +104,20 @@ function Issues({ solved }: { solved: boolean }) {
 export function NoteIssue({ orderId, onClose }: { orderId?: number; onClose: () => void }) {
   const save = useAct((values: Record<string, string>) => post("issues", { ...values, order_id: orderId ?? null }), onClose);
   return (
-    <Dialog title="Note a complaint" onClose={onClose}>
+    <Dialog title={t("Note a complaint")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <Choice label="About" name="kind" error={save.error}>
-          <option value="food">Food or drink</option>
-          <option value="service">Service</option>
-          <option value="bill">Bill or payment</option>
-          <option value="booking">Booking</option>
-          <option value="other">Something else</option>
+        <Choice label={t("About")} name="kind" error={save.error}>
+          <option value="food">{t("Food or drink")}</option>
+          <option value="service">{t("Service")}</option>
+          <option value="bill">{t("Bill or payment")}</option>
+          <option value="booking">{t("Booking")}</option>
+          <option value="other">{t("Something else")}</option>
         </Choice>
-        <Field label="What happened" name="text" maxLength={1000} autoComplete="off" error={save.error} />
-        <Field label="Guest’s name (optional)" name="name" maxLength={120} autoComplete="off" error={save.error} />
-        <Field label="Phone or email (optional)" name="contact" autoComplete="off" error={save.error} />
+        <Field label={t("What happened")} name="text" maxLength={1000} autoComplete="off" error={save.error} />
+        <Field label={t("Guest’s name (optional)")} name="name" maxLength={120} autoComplete="off" error={save.error} />
+        <Field label={t("Phone or email (optional)")} name="contact" autoComplete="off" error={save.error} />
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Save" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
       </Form>
     </Dialog>
   );
@@ -134,9 +135,9 @@ function RatingList() {
         <p>
           <span className="block text-5xl font-semibold tabular-nums">{data.all.average ?? "–"}</span>
           <span className="block text-quiet">
-            of 5, from {data.all.count} {data.all.count === 1 ? "rating" : "ratings"}
+            {t("of 5, from {count} {ratings}", { count: data.all.count, ratings: data.all.count === 1 ? t("rating") : t("ratings") })}
           </span>
-          {data.recent.average !== null && <span className="block text-quiet">{data.recent.average} in the last 30 days</span>}
+          {data.recent.average !== null && <span className="block text-quiet">{t("{average} in the last 30 days", { average: data.recent.average })}</span>}
         </p>
         <ul className="grid max-w-md gap-1">
           {data.spread.map((row) => (
@@ -151,7 +152,7 @@ function RatingList() {
                 className="grid min-h-9 w-full grid-cols-[4.5rem_1fr_3rem] items-center gap-3 rounded px-2 text-left hover:bg-raised aria-pressed:text-accent"
               >
                 <span>
-                  {row.stars} {row.stars === 1 ? "star" : "stars"}
+                  {row.stars} {row.stars === 1 ? t("star") : t("stars")}
                 </span>
                 <span className="h-2 rounded-full bg-raised">
                   <span className="block h-2 rounded-full bg-accent" style={{ width: `${(row.count / most) * 100}%` }} />
@@ -162,12 +163,12 @@ function RatingList() {
           ))}
         </ul>
       </div>
-      {data.ratings.length === 0 && <p className="text-quiet">No ratings yet. Guests can give one after they paid.</p>}
+      {data.ratings.length === 0 && <p className="text-quiet">{t("No ratings yet. Guests can give one after they paid.")}</p>}
       <ul className="divide-y divide-line">
         {data.ratings.map((rating) => (
           <li key={rating.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-3">
             <span>
-              <strong>{rating.stars} of 5</strong> {rating.text && <span className="ml-1">“{rating.text}”</span>}
+              <strong>{t("{stars} of 5", { stars: rating.stars })}</strong> {rating.text && <span className="ml-1">“{rating.text}”</span>}
             </span>
             <Rated rating={rating} />
           </li>
@@ -180,7 +181,7 @@ function RatingList() {
 
 function Rated({ rating }: { rating: Ratings["ratings"][number] }) {
   const me = useMe();
-  const text = `${rating.place}, ${when(rating.at)}`;
+  const text = `${said(rating.place)}, ${when(rating.at)}`;
   return me.permissions.includes("watch_service") ? (
     <Link to={`/orders/${rating.order_id}`} className="text-quiet underline">
       {text}
@@ -189,3 +190,4 @@ function Rated({ rating }: { rating: Ratings["ratings"][number] }) {
     <span className="text-quiet">{text}</span>
   );
 }
+

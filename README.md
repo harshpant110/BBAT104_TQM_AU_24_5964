@@ -4,7 +4,7 @@ A system for running one restaurant: staff, menu, tables, orders, kitchen, billi
 
 This branch is a new program written from an empty folder. It shares no code or history with the other branches of this repository, and it must never be merged with them. Read [how it was made](docs/how-it-was-made.md) before you work on it.
 
-**Ready now:** staff accounts, roles and audit log ([stage 0](docs/stage-0.md)); menu, tables, orders, kitchen and the QR menu ([stage 1](docs/stage-1.md)); GST bills, payments, discounts, refunds, till, day closing, reports and backups ([stage 2](docs/stage-2.md)); the restaurant's website, bookings, takeaway, table ordering and online payment ([stage 3](docs/stage-3.md)); set meals, courses, kitchen stations, split bills, floor plans, a waiting list, stock, recipes, buying, expenses, reports, working times, wages, and customers with points, vouchers and gift cards ([stage 4](docs/stage-4.md)). Backups to storage outside, a code app and PINs for sign-in, booking deposits, UPI codes and a customer screen ([stage 5](docs/stage-5.md)). **Next:** direct printing, a kiosk, languages and more. The rules behind it all are in [docs/rules.md](docs/rules.md).
+**Ready now:** staff accounts, roles and audit log ([stage 0](docs/stage-0.md)); menu, tables, orders, kitchen and the QR menu ([stage 1](docs/stage-1.md)); GST bills, payments, discounts, refunds, till, day closing, reports and backups ([stage 2](docs/stage-2.md)); the restaurant's website, bookings, takeaway, table ordering and online payment ([stage 3](docs/stage-3.md)); set meals, courses, kitchen stations, split bills, floor plans, a waiting list, stock, recipes, buying, expenses, reports, working times, wages, and customers with points, vouchers and gift cards ([stage 4](docs/stage-4.md)). Backups to storage outside, a code app and PINs for sign-in, booking deposits, UPI codes, a customer screen, receipt printers, a kiosk, scanning, table buzzers, allergen versions, equipment, documents, notes, table tags, connections for other software and delivery apps, 20 languages for guests, and English and Hindi for the staff ([stage 5](docs/stage-5.md)). **Next:** a phone app and selling offline. The rules behind it all are in [docs/rules.md](docs/rules.md).
 
 ## Run it
 
@@ -45,6 +45,27 @@ Point your domain at the server, set `PUBLIC_URL=https://your-domain` in `.env` 
 
 The container `clock` does what has to happen by itself every minute: it asks the payment provider about open payments, sends booking emails, ends unpaid online orders and brings back dishes that were sold out for a while. If it stops, nothing is lost, but these things wait until it runs again.
 
+### Printers
+
+A Manager adds receipt printers under **Settings, Printers**: on the network, by USB on the server, on a Windows computer, or by Bluetooth from a phone. The container `printing` sends the paper. Without a printer everything opens as a PDF.
+
+- **On the network** is the simplest and the one to buy. The printer needs an address that stays the same.
+- **By USB on the server** works on Linux: add `COMPOSE_FILE=compose.yaml:deploy/usb-printer.yaml` to `.env`.
+- **On a Windows computer** needs a small program that is downloaded from that page and runs there. Set `PUBLIC_URL` to an address that computer can open.
+- **From a phone** needs Chrome on Android and an `https` address.
+
+### Kiosk, scanner and table buzzers
+
+- **Kiosk.** The Owner switches it on under **Menu and guests, Kiosk** and opens the address shown there on a tablet or a touch screen.
+- **Scanner.** Any scanner that types like a keyboard and ends with Enter works as it is. Type the code of a dish into its form once.
+- **Buzzers.** A Manager adds one for a table under **Settings, Buzzers**. An old phone or tablet opens the address shown there.
+
+**Tags on tables.** A Manager adds one for a table under **Menu and guests, Table tags** and writes the address and the keys shown there on an NTAG 424 DNA tag, with an app such as NXP TagWriter. Change all three keys, or anybody can rewrite the tag. A simple tag without keys can carry the link of the QR code instead, and is then worth as much as that code.
+
+A device of your own sends `POST /api/buzzer/ask` with the header `X-Buzzer: its code`, waits the seconds in `ask_again`, and asks again. It rings while `ring` is true. When its button is pressed it sends `POST /api/buzzer/pressed`.
+
+A base station gets `POST /ring` from the server with `{"buzzer", "table", "ring", "call", "seconds"}`. The header `X-Signature` is the HMAC-SHA256, in hexadecimal, of the header `X-Time`, a full stop and the body, with the code as the key. Any answer from 200 to 299 counts as received.
+
 ### Backup
 
 Every day a copy of the database is put in the folder `backups`, restored into a spare database and compared with the original. Under **Settings, Backups** the Owner chooses when and how many, makes one now, downloads one, puts one back, and sends every new copy to storage outside this computer (Amazon S3, Cloudflare R2, Backblaze B2 and others that speak the S3 language). Do set that up, and keep `.env` somewhere safe too.
@@ -56,7 +77,7 @@ The same without the screens:
 ```sh
 docker compose exec backup bash /backup.sh once      # make a copy now
 ls backups
-docker compose stop app clock backup
+docker compose stop app clock printing backup
 docker compose run --rm --no-deps --entrypoint bash backup /backup.sh restore THE_FILE.dump
 docker compose up --detach --wait
 ```
@@ -86,8 +107,11 @@ Never run `docker compose down --volumes`: it deletes the database.
 | `server/reports` | Every report with its files and emails, the first page, and what the Owner is told about |
 | `server/stock` | Stock items, recipes, waste, production, suppliers and buying |
 | `server/guests` | Website, guest orders, bookings by guests, accounts, feedback, emails, and the clock |
+| `server/devices` | Customer screens, printers and table buzzers |
+| `server/office` | Equipment, documents and everybody's notes |
+| `server/connections` | Keys for other software, messages to other systems, orders from delivery apps |
 | `web/src` | The staff app (React), and the website in `web/src/site` |
-| `deploy` | Backup and restore |
+| `deploy` | Backup and restore, and a printer by USB |
 | `docs` | Rules, stages, how it was made |
 
 You need Python 3.13, Node 22 and PostgreSQL 18. `SECRET_KEY` and `POSTGRES_PASSWORD` must be set in the environment.

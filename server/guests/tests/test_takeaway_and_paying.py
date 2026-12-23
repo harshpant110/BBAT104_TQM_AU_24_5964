@@ -151,7 +151,7 @@ class TakeawayTests(PayingCase):
         self.assertEqual((first["id"], Order.objects.count()), (second["id"], 1))
         self.assertEqual(self.takeaway(key=once, client=Client()).json()["code"], "try_again")
         self.no("not_found", Client(), "get", f"site/orders/{first['id']}")
-        self.assertEqual(self.ok(Client(), "get", "site/orders"), {"orders": []})
+        self.assertEqual(self.ok(Client(), "get", "site/orders"), {"orders": [], "tapped": None})
         self.assertEqual(len(self.ok(self.guest, "get", "site/orders")["orders"]), 1)
         self.assertEqual(self.call(self.owner, "get", "guest-orders").status_code, 403)
         self.assertEqual(self.ok(self.owner, "get", f"orders/{first['id']}")["guest_name"], "")

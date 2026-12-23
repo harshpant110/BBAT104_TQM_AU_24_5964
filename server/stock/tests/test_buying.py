@@ -1,11 +1,14 @@
 import io
 import uuid
+from datetime import timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from money.tests.base import RaceCase
+from people.permissions import Role
 from stock.models import InvoicePayment, Item, Purchase, Supplier
 
 from .base import StockTestCase
@@ -204,6 +207,14 @@ class FigureTests(BuyingTests):
         rows = self.ok(self.manager, "get", "stock/price-check")["rows"]
         self.assertEqual([(r["paid"], r["rise"], r["stands_out"]) for r in rows], [("116.00", "11.5", True), ("104.00", "4.0", False), ("100.00", None, False)])
         self.assertEqual([r["stands_out"] for r in self.ok(self.manager, "get", "stock/price-check?percent=3")["rows"]], [True, True, False])
+
+    def test_goods_after_midnight_belong_to_the_evening_before(self):
+        night = (timezone.localtime() + timedelta(days=2)).replace(hour=1, minute=30)
+        with mock.patch("django.utils.timezone.now", return_value=night):
+            self.manager = self.client_for(Role.MANAGER)
+            goods = self.goods(self.line(price=100))
+            self.assertEqual(goods["day"], str(night.date() - timedelta(days=1)))
+            self.assertEqual(len(self.ok(self.manager, "get", "stock/price-check")["rows"]), 1)
 
     def test_the_shopping_list(self):
         self.goods(self.line(amount=6, price=100), self.line(self.cream, 9, 400), self.line(self.cola, 100, 20))

@@ -100,8 +100,8 @@ class RoleTests(ApiTestCase):
         self.assertEqual(self.call(manager, "get", "audit").status_code, 200)
         self.assertEqual(self.call(manager, "get", "team").status_code, 403)
         entry = AuditEntry.objects.get(action="role_changed")
-        self.assertEqual(entry.details["added"], ["view_audit_log"])
-        self.assertIn("manage_team", entry.details["removed"])
+        self.assertEqual(entry.details["added"], ["Read the audit log"])
+        self.assertIn("Manage staff accounts", entry.details["removed"])
 
     def test_some_permissions_can_never_be_given_or_taken(self):
         owner, before = self.client_for(Role.OWNER), RoleGrant.objects.count()

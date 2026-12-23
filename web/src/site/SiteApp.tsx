@@ -1,22 +1,27 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router";
 import { Loading } from "../ui";
-import { setZone, t } from "../words";
+import { said, setZone, t } from "../words";
 import { AccountPage, ForgotPage, NoMorePage, ResetPage } from "./Account";
 import { BillPage } from "./BillPage";
 import { BookingPage, BookPage } from "./Book";
+import { BuzzerPage } from "./Buzzer";
 import { CustomerScreenPage } from "./CustomerScreen";
 import { type Site, useSite, useTableOrder } from "./data";
 import { AboutPage, ContactPage, HomePage, TermsPage } from "./Home";
 import { IssuePage } from "./Issue";
+import { KioskPage } from "./Kiosk";
+import { useLanguage } from "./language";
+import { LanguageChoice } from "./device";
 import { MenuPage } from "./Menu";
 import { OrderPage, OrdersPage } from "./Order";
 import { PracticePage } from "./Practice";
-import { JoinPage } from "./Table";
+import { JoinPage, TagPage } from "./Table";
 import { TakeawayPage } from "./Takeaway";
 
 export function SiteApp() {
   const site = useSite();
+  useLanguage();
   if (!site.data) {
     return (
       <main className="p-6">
@@ -39,6 +44,8 @@ export function SiteApp() {
   return (
     <Routes>
       <Route path="screen/:code" element={<CustomerScreenPage />} />
+      <Route path="buzzer/:code" element={<BuzzerPage />} />
+      <Route path="kiosk/:code" element={<KioskPage site={site.data} />} />
       <Route path="*" element={<Rooms site={site.data} name={site.data.name} />} />
     </Routes>
   );
@@ -52,13 +59,13 @@ function Rooms({ site, name }: { site: Site; name: string }) {
   }, [pathname]);
   return (
     <div className="flex min-h-dvh flex-col">
-      <a href="#main" className="absolute -top-20 left-2 z-30 rounded-md bg-accent px-4 py-2 text-on-accent focus:top-2">
+      <a href="#main" className="absolute -top-20 start-2 z-30 rounded-md bg-accent px-4 py-2 text-on-accent focus:top-2">
         {t("Skip to the page")}
       </a>
       <Head site={site} name={name} />
       {table && !pathname.startsWith(`/orders/${table.id}`) && (
         <Link to={`/orders/${table.id}`} className="block border-b border-line bg-raised px-4 py-2.5 text-center font-medium hover:text-accent">
-          {t("{place}: your order and bill", { place: table.place })}
+          {t("{place}: your order and bill", { place: said(table.place) })}
         </Link>
       )}
       <main id="main" className="flex-1">
@@ -69,6 +76,7 @@ function Rooms({ site, name }: { site: Site; name: string }) {
           <Route path="booking/:code" element={<BookingPage site={site} />} />
           <Route path="takeaway" element={<TakeawayPage site={site} />} />
           <Route path="t/:code" element={<JoinPage />} />
+          <Route path="tag/:code" element={<TagPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="orders/:id" element={<OrderPage site={site} />} />
           <Route path="bill/:token" element={<BillPage />} />
@@ -107,10 +115,11 @@ function Head({ site, name }: { site: Site; name: string }) {
   return (
     <header className="border-b border-line bg-panel">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 px-4 py-2">
-        <Link to="/" className="mr-auto flex min-h-11 items-center gap-3 text-xl font-semibold tracking-tight">
+        <Link to="/" className="me-auto flex min-h-11 items-center gap-3 text-xl font-semibold tracking-tight">
           {site.logo && <img src={site.logo} alt="" className="h-10 w-auto max-w-32 object-contain" />}
           <span className={site.logo ? "max-sm:sr-only" : ""}>{name}</span>
         </Link>
+        <LanguageChoice />
         <button type="button" aria-expanded={isOpen} aria-controls="pages" onClick={() => setOpen(isOpen ? "" : pathname)} className={`${link} border border-line lg:hidden`}>
           {isOpen ? t("Close") : t("Pages")}
         </button>
@@ -120,7 +129,7 @@ function Head({ site, name }: { site: Site; name: string }) {
               {text}
             </NavLink>
           ))}
-          <span className="max-lg:my-1 max-lg:border-t max-lg:border-line lg:mx-1 lg:h-6 lg:border-l lg:border-line" />
+          <span className="max-lg:my-1 max-lg:border-t max-lg:border-line lg:mx-1 lg:h-6 lg:border-s lg:border-line" />
           <NavLink to="/account" className={link}>
             {account}
           </NavLink>
@@ -141,10 +150,10 @@ function Foot({ site, name }: { site: Site; name: string }) {
       <div className="mx-auto grid max-w-6xl gap-x-10 gap-y-6 px-4 py-8 sm:grid-cols-[1fr_auto] ">
         <address className="grid content-start gap-1 not-italic">
           <span className="font-semibold">{name}</span>
-          {site.address && <span className="text-quiet">{site.address}</span>}
+          {site.address && <span className="text-quiet"><bdi>{site.address}</bdi></span>}
           {site.phone && (
             <a href={`tel:${site.phone.replace(/[^+\d]/g, "")}`} className="text-accent underline">
-              {site.phone}
+              <bdi dir="ltr">{site.phone}</bdi>
             </a>
           )}
         </address>

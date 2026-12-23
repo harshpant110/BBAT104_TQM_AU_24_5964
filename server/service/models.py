@@ -80,7 +80,7 @@ class FoodType(models.TextChoices):
     NON_VEG = "non_veg", "Non-veg"
 
 
-# What a guest may need to avoid. The kitchen declares it; nothing is ever guessed.
+# What a guest may need to avoid: the list a restaurant starts from. It can add its own, whose code is their name.
 ALLERGENS = {
     "gluten": "Gluten", "milk": "Milk", "eggs": "Eggs", "nuts": "Tree nuts", "peanuts": "Peanuts", "soy": "Soy", "sesame": "Sesame",
     "mustard": "Mustard", "fish": "Fish", "shellfish": "Shellfish", "molluscs": "Molluscs", "celery": "Celery", "lupin": "Lupin",
@@ -95,6 +95,7 @@ class Supply(models.TextChoices):
     NIL = "nil", "Nil rated"
     EXEMPT = "exempt", "Exempt"
     OUTSIDE = "outside", "Outside GST"
+    APP = "app", "Restaurant service through a delivery app, which pays the GST"  # never of a dish, only of what was sold
 
 
 class Dish(models.Model):
@@ -110,7 +111,8 @@ class Dish(models.Model):
     photo = models.ForeignKey(Photo, null=True, on_delete=models.SET_NULL)
     is_vegan = models.BooleanField(default=False)
     spice = models.PositiveSmallIntegerField(default=0)  # 0 says nothing, 3 is very hot
-    allergens = models.JSONField(default=list)  # codes from ALLERGENS; empty means "nothing declared"
+    allergens = models.JSONField(default=list)  # what it contains and may contain, written by stock/allergens.py; empty says nothing
+    may_contain = models.JSONField(default=list)
     # When guests can have it. Empty means always. Staff can order it at any time.
     served_from = models.TimeField(null=True)
     served_until = models.TimeField(null=True)
@@ -191,6 +193,7 @@ class Option(models.Model):
     name = models.CharField(max_length=60)
     price = models.PositiveIntegerField(default=0)  # paise added to the dish
     allergens = models.JSONField(default=list)
+    may_contain = models.JSONField(default=list)
     position = models.PositiveIntegerField(default=0)
 
     class Meta:
@@ -266,6 +269,9 @@ class Order(models.Model):
     class Source(models.TextChoices):
         STAFF = "staff", "Staff"
         WEBSITE = "website", "Website"
+        KIOSK = "kiosk", "Kiosk"
+        SOFTWARE = "software", "Other software"
+        PLATFORM = "platform", "Delivery app"
 
     class Way(models.TextChoices):
         """How a takeaway order reached us."""
@@ -289,7 +295,7 @@ class Order(models.Model):
     way = models.CharField(max_length=10, choices=Way, blank=True)
     status = models.CharField(max_length=10, choices=Status, default=Status.OPEN)
     table = models.ForeignKey(Table, null=True, on_delete=models.PROTECT, related_name="orders")
-    # Who answers for it. A guest's order from the website belongs to nobody: everyone who handles those may work on it.
+    # Who answers for it. A guest's order from the website or the kiosk belongs to nobody: everyone who handles those may work on it.
     waiter = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="orders")
     opened_by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")
     customer = models.ForeignKey("guests.Customer", null=True, on_delete=models.SET_NULL, related_name="orders")
@@ -299,6 +305,9 @@ class Order(models.Model):
     guest_name = models.CharField(max_length=120, blank=True)
     guest_phone = models.CharField(max_length=20, blank=True)
     note = models.CharField(max_length=200, blank=True)
+    came_from = models.CharField(max_length=40, blank=True)  # the delivery app or the software that sent it
+    their_number = models.CharField(max_length=40, blank=True)
+    gst_by_app = models.BooleanField(default=False)  # the app pays the GST on restaurant service, section 9(5) of the CGST Act
     allergies = models.JSONField(default=dict)  # {"": for everybody at the table, "3": for seat 3}
     split_from = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="splits")  # a second bill for one table
     joined_into = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="+")
@@ -317,7 +326,8 @@ class Order(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["table"], condition=Q(status="open", split_from=None), name="one_open_order_per_table"),
             models.CheckConstraint(
-                condition=Q(kind="dine_in", table__isnull=False) | Q(kind="takeaway", table__isnull=True), name="order_table_fits_kind"
+                condition=Q(kind="dine_in", table__isnull=False) | Q(kind="takeaway", table__isnull=True) | Q(kind="dine_in", source="kiosk"),
+                name="order_table_fits_kind",
             ),
             models.CheckConstraint(condition=~Q(source="staff") | Q(waiter__isnull=False), name="staff_order_has_waiter"),
         ]
@@ -328,11 +338,13 @@ class Order(models.Model):
     @property
     def answerer(self):
         """The name of whoever answers for it."""
-        return self.waiter.full_name if self.waiter_id else self.get_source_display()
+        return self.waiter.full_name if self.waiter_id else self.came_from or self.get_source_display()
 
     @property
     def place(self):
-        return f"Table {self.table.name}" if self.table_id else "Takeaway"
+        if self.source == self.Source.PLATFORM:
+            return f"{self.came_from} {self.their_number}"  # what the rider will ask for
+        return f"Table {self.table.name}" if self.table_id else "Takeaway" if self.kind == self.Kind.TAKEAWAY else "Eat here"
 
 
 class Ticket(models.Model):

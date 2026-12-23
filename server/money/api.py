@@ -372,18 +372,18 @@ def read_bill(request, bill_id: int):
 @router.get("/bills/{int:bill_id}/invoice.pdf", auth=SEES_BILLS)
 def read_invoice(request, bill_id: int, download: bool = False):
     bill = get_object_or_404(Bill.objects.exclude(status="draft"), pk=bill_id)
-    return pdf.invoice(bill, hide_customer=request.user.role == Role.OWNER, download=download)
+    return pdf.answer(pdf.invoice(bill, hide_customer=request.user.role == Role.OWNER), download)
 
 
 @router.get("/refunds/{int:refund_id}/credit-note.pdf", auth=SEES_BILLS)
 def read_credit_note(request, refund_id: int, download: bool = False):
     refund = get_object_or_404(Refund, pk=refund_id, lowers_bill=True)
-    return pdf.credit_note(refund, hide_customer=request.user.role == Role.OWNER, download=download)
+    return pdf.answer(pdf.credit_note(refund, hide_customer=request.user.role == Role.OWNER), download)
 
 
 @router.get("/kitchen/tickets/{int:ticket_id}/slip.pdf", auth=needs("work_kitchen", "manage_orders"))
 def read_slip(request, ticket_id: int):
-    return pdf.kitchen_ticket(ticket_dict(get_object_or_404(Ticket, pk=ticket_id)))
+    return pdf.answer(pdf.kitchen_ticket(ticket_dict(get_object_or_404(Ticket, pk=ticket_id))))
 
 
 @router.post("/bills/{int:bill_id}/take-over", auth=needs("take_payments"))
@@ -878,7 +878,7 @@ def readable_till(user, shift_id):
 
 @router.get("/tills/{int:shift_id}/report.pdf", auth=READS_TILL)
 def read_till_report(request, shift_id: int, download: bool = False):
-    return pdf.till_report(till.shift_row(readable_till(request.user, shift_id)), Restaurant.current().name, download=download)
+    return pdf.answer(pdf.till_report(till.shift_row(readable_till(request.user, shift_id)), Restaurant.current().name), download)
 
 
 @router.get("/tills/{int:shift_id}/settlement.{kind}", auth=READS_TILL)
@@ -1082,8 +1082,21 @@ def change_refund_limit(request, approval):
 
 @router.get("/alerts", auth=SignedIn())
 def read_alerts(request):
+    from office.notes import note_down, unread
+
+    found = alerts_for(request.user)
+    note_down(request.user, found)
+    return {"alerts": found, "unread": unread(request.user)}
+
+
+def alerts_for(user):
     """What this person should act on now. Each has a key, so a screen can tell new ones from old."""
-    user, found, now = request.user, [], timezone.now()
+    from connections.messages import in_trouble
+    from connections.platforms import not_taken
+    from devices.printing import printing_alerts
+    from office.papers import office_alerts
+
+    found, now = [], timezone.now()
     called = Order.objects.filter(status="open", waiter_called_at__isnull=False).select_related("table")
 
     def add(key, kind, text, to):
@@ -1104,7 +1117,15 @@ def read_alerts(request):
     if not user.can("handle_guest_orders") and not user.can("manage_orders"):
         waiting = waiting.filter(order__waiter=user) if user.can("take_orders") else waiting.none()
     for ticket in waiting:
-        add(f"guest-{ticket.id}", "guest", f"New order from {ticket.order.place}", "/guest-orders" if ticket.order.source == "website" else f"/orders/{ticket.order_id}")
+        staff = ticket.order.source == "staff"  # a phone at a table that staff opened
+        where = ticket.order.place if staff else ticket.order.came_from or f"the {ticket.order.get_source_display().lower()}"
+        add(f"guest-{ticket.id}", "guest", f"New order from {where}", f"/orders/{ticket.order_id}" if staff else "/guest-orders")
+    if user.can("handle_guest_orders"):
+        for row in not_taken():
+            add(f"not-taken-{row['id']}-{row['at']:%H%M%S}", "guest", f"Order {row['number']} from {row['platform']} was not taken: {row['why']}", "/guest-orders")
+    if user.can("edit_restaurant"):
+        for address in in_trouble():
+            add(f"messages-{address.id}", "unusual", f"{address.name} does not get our messages", "/connections")
     if user.can("manage_bookings") or user.can("take_orders"):
         for b in seen_by(user).filter(status__in=HOLDS, starts_at__range=(now - timedelta(minutes=30), now + timedelta(minutes=30))).select_related("table"):
             add(f"booking-{b.id}-{b.starts_at:%d%H%M}", "booking", f"{b.table}: booked for {timezone.localtime(b.starts_at):%I:%M %p}, {b.guests} guests", "/bookings")
@@ -1128,6 +1149,9 @@ def read_alerts(request):
         gone = Ticket.objects.filter(lines__refused=True, lines__cancelled_by__isnull=False, sent_at__gt=now - timedelta(hours=3))
         for t in (gone if user.can("manage_orders") else gone.filter(order__waiter=user)).distinct().select_related("order__table"):
             add(f"refused-{t.id}", "question", f"The kitchen cannot make KOT {t.number}, {t.order.place}", f"/orders/{t.order_id}")
+        planned = Ticket.objects.filter(due_at__isnull=False, waits_for="", sent_at__gt=now - timedelta(minutes=15), order__status="open").select_related("order__table")
+        for t in planned if user.can("manage_orders") else planned.filter(order__waiter=user):
+            add(f"planned-{t.id}", "planned", f"The planned order of {t.order.place} is with the kitchen now", f"/orders/{t.order_id}")
     if user.can("work_kitchen"):
         for t in talks.filter(kind="change", answered_at=None):
             add(f"change-{t.id}", "question", f"KOT {t.ticket.number}, {t.ticket.order.place}: {t.text}", "/kitchen")
@@ -1147,7 +1171,7 @@ def read_alerts(request):
             add(f"approval-{a.id}", "approval", f"{a.asked_by}: {a.summary}", "/approvals")
         for s in Shift.objects.filter(status="counted").exclude(cashier=user).select_related("cashier"):
             add(f"count-{s.id}-{s.counts.count()}", "approval", f"{s} is counted", "/tills")
-    found += stock_alerts(user) + staff_alerts(user)
+    found += stock_alerts(user) + staff_alerts(user) + printing_alerts(user) + office_alerts(user)
     if user.can("edit_money_rules"):
         for row in news():
             add(row["key"], "unusual", f"{row['kind']}: {row['text']}", "/today")
@@ -1160,4 +1184,4 @@ def read_alerts(request):
     if mine and mine.status == Shift.Status.RECOUNT:
         last = mine.counts.last()
         add(f"recount-{last.id}", "till", f"Count your till again: {last.review_note}", "/till")
-    return {"alerts": found}
+    return found

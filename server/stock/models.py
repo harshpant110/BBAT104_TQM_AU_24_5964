@@ -525,3 +525,48 @@ class Move(models.Model):
     class Meta:
         ordering = ["-id"]
         indexes = [models.Index(fields=["item", "day"]), models.Index(fields=["day", "kind"])]
+
+
+# ---------------------------------------------------------------- allergens
+
+
+class Statement(models.Model):
+    """What a person said about the allergens in one thing. The newest counts, the older ones stay."""
+
+    class Source(models.TextChoices):
+        LABEL = "label", "On the label"
+        SUPPLIER = "supplier", "From the supplier"
+        CHECK = "check", "Checked by us"
+
+    item = models.ForeignKey(Item, null=True, on_delete=models.PROTECT, related_name="statements")
+    dish = models.ForeignKey(Dish, null=True, on_delete=models.PROTECT, related_name="statements")
+    option = models.ForeignKey(Option, null=True, on_delete=models.SET_NULL, related_name="statements")  # options can be deleted, what was said cannot
+    name = models.CharField(max_length=180)  # as it was called then
+    says = models.JSONField()  # {allergen: "contains", "may" or "no"}; what is not in it is unknown
+    source = models.CharField(max_length=10, choices=Source)
+    proof = models.CharField(max_length=200, blank=True)
+    holds_until = models.DateField(null=True)
+    basis = models.JSONField(default=dict)  # what it was about, see allergens.Known.basis
+    by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")  # empty: from before versions were kept
+    at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(item__isnull=False, dish=None, option=None) | Q(item=None, dish__isnull=False, option=None) | Q(item=None, dish=None),
+                name="statement_is_about_one_thing",
+            )
+        ]
+
+
+class Confirmation(models.Model):
+    """Somebody looked at where a statement comes from and found it right."""
+
+    statement = models.ForeignKey(Statement, on_delete=models.PROTECT, related_name="confirmations")
+    basis = models.JSONField()
+    look_again = models.DateField(null=True)
+    by = models.ForeignKey(Staff, on_delete=models.PROTECT, related_name="+")
+    at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        ordering = ["-id"]

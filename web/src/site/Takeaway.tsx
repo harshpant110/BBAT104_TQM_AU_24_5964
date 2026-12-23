@@ -41,7 +41,7 @@ export function TakeawayPage({ site }: { site: Site }) {
     return (
       <Page title={title}>
         <p className="mb-5 text-lg">{t("Choose your dishes on the menu first. Then you see the total with GST here.")}</p>
-        {site.takeaway_note && <p className="mb-5 text-quiet">{site.takeaway_note}</p>}
+        {site.takeaway_note && <p className="mb-5 text-quiet"><bdi>{site.takeaway_note}</bdi></p>}
         <Link to="/menu" className={plainLink}>
           {t("See the menu")}
         </Link>

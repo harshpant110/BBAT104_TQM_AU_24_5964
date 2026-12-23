@@ -180,6 +180,7 @@ class StaffBookingTests(GuestTestCase):
 
     def test_who_sees_the_guests(self):
         self.soon(self.t1), self.soon(self.t2)
+        Booking.objects.update(starts_at=timezone.localtime().replace(hour=23, minute=59, second=59))  # today, also when it is almost midnight
         seen = lambda client: self.ok(client, "get", "bookings")["bookings"]  # noqa: E731
         self.assertEqual(len(seen(self.cashier)), 2)
         self.assertEqual([b["table"]["name"] for b in seen(self.waiter)], ["1"])  # their own tables only

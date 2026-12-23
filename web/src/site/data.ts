@@ -124,22 +124,32 @@ export function useGet<T>(path: string | null, every?: number) {
 }
 export const useSite = () => useGet<Site>("", 60);
 
-/** Something the guest does. Whatever is on the page loads again afterwards. */
+/** Something the guest does. Whatever is on the page loads again afterwards, also when it was refused: a price or a dish may have changed. */
 export function useAct<V = void, T = unknown>(run: (values: V) => Promise<T>, done?: (result: T) => void) {
   return useMutation<T, ApiError, V>({
     mutationFn: run,
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       done?.(result);
+      await queries.cancelQueries({ queryKey: ["get"] }); // a first answer still on its way was asked before this and would count as new
       return queries.invalidateQueries({ queryKey: ["get"] });
     },
+    onError: () => void queries.invalidateQueries({ queryKey: ["get"] }),
   });
 }
 export const post = <T,>(path: string, body?: unknown) => call<T>("POST", `site${path}`, body);
 
+type Mine = { orders: ShortOrder[]; tapped: { code: string; place: string } | null };
 /** The table this phone has joined, if it is still open: null when there is none, undefined until we know. */
 export function useTableOrder() {
-  const { data } = useGet<{ orders: ShortOrder[] }>("/orders", 30);
+  const { data } = useGet<Mine>("/orders", 30);
   return data && (data.orders.find((order) => order.kind === "dine_in" && !OVER.includes(order.stage)) ?? null);
+}
+/** The same, or the table whose tag this phone was held to: `tap` is its code, and the first order opens it. */
+export function useMyTable(): { id: string; place: string; tap?: string } | null | undefined {
+  const order = useTableOrder();
+  const tapped = useGet<Mine>("/orders", 30).data?.tapped;
+  if (order) return { id: String(order.id), place: order.place };
+  return tapped ? { id: `tap-${tapped.code}`, place: tapped.place, tap: tapped.code } : order;
 }
 
 // ---------------------------------------------------------------- the basket

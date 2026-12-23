@@ -3,6 +3,7 @@ import { call } from "../api";
 import { useAct, useLive } from "../live";
 import { setSession } from "../session";
 import { Button, Check, Choice, Field, Form, Loading, PageHead, post, Problem, when } from "../ui";
+import { said, t } from "../words";
 
 type State = {
   can_borrow: { code: string; label: string; help: string }[];
@@ -22,45 +23,45 @@ export function EmergencyScreen() {
   const { active } = data;
   return (
     <>
-      <PageHead title="Emergency access" />
+      <PageHead title={t("Emergency access")} />
       {active ? (
         <div className="grid max-w-xl gap-4 rounded-lg border border-accent bg-panel p-5">
           <p className="text-lg">
-            On until <strong>{when(active.ends_at)}</strong>, then it ends by itself.
+            {t("On until")} <strong>{when(active.ends_at)}</strong>{t(", then it ends by itself.")}
           </p>
           <ul className="list-disc pl-5">
             {data.can_borrow.filter((p) => active.permissions.includes(p.code)).map((p) => (
-              <li key={p.code}>{p.label}</li>
+              <li key={p.code}>{said(p.label)}</li>
             ))}
           </ul>
           <p className="text-quiet">“{active.reason}”</p>
           <Problem error={end.error} />
           <div>
             <Button kind="main" disabled={end.isPending} onClick={() => end.mutate()}>
-              End it now
+              {t("End it now")}
             </Button>
           </div>
         </div>
       ) : (
         <Form className="grid max-w-xl gap-4" onSubmit={(values) => start.mutate(values)}>
-          <p className="text-quiet">If no Manager is there, you can do their work for a while. Everything you do is in the audit log. Discounts, refunds and roles cannot be borrowed.</p>
+          <p className="text-quiet">{t("If no Manager is there, you can do their work for a while. Everything you do is in the audit log. Discounts, refunds and roles cannot be borrowed.")}</p>
           <fieldset>
-            <legend className="mb-1 font-medium">What you need</legend>
+            <legend className="mb-1 font-medium">{t("What you need")}</legend>
             {data.can_borrow.map((p) => (
-              <Check key={p.code} name={p.code} label={p.label} hint={p.help} />
+              <Check key={p.code} name={p.code} label={said(p.label)} hint={said(p.help)} />
             ))}
           </fieldset>
-          <Choice label="For how long" name="minutes" defaultValue="60" error={start.error}>
-            <option value="30">30 minutes</option>
-            <option value="60">1 hour</option>
-            <option value="120">2 hours</option>
-            <option value="240">4 hours</option>
+          <Choice label={t("For how long")} name="minutes" defaultValue="60" error={start.error}>
+            <option value="30">{t("30 minutes")}</option>
+            <option value="60">{t("1 hour")}</option>
+            <option value="120">{t("2 hours")}</option>
+            <option value="240">{t("4 hours")}</option>
           </Choice>
-          <Field label="Reason" name="reason" autoComplete="off" error={start.error} />
+          <Field label={t("Reason")} name="reason" autoComplete="off" error={start.error} />
           <Problem error={start.error} />
           <div>
             <Button type="submit" kind="main" disabled={start.isPending}>
-              Start emergency access
+              {t("Start emergency access")}
             </Button>
           </div>
         </Form>
@@ -68,3 +69,4 @@ export function EmergencyScreen() {
     </>
   );
 }
+

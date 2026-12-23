@@ -65,6 +65,10 @@ class Restaurant(models.Model):
     price_rise_percent = models.DecimalField(max_digits=5, decimal_places=2, default=5)  # a delivery that costs more than this stands out
     batch_costs = models.BooleanField(default=False)  # on: labour, gas and packing count in what a batch costs
 
+    # The allergens this restaurant looks at, and where that list comes from. Empty: nothing about allergens anywhere.
+    allergens = models.JSONField(default=list)
+    allergen_source = models.CharField(max_length=200, blank=True)
+
     # What guests can do by themselves, set by the Owner
     online_bookings = models.BooleanField(default=False)
     bookings_wait = models.BooleanField(default=False)  # on: staff confirm each booking
@@ -73,6 +77,8 @@ class Restaurant(models.Model):
     reminder_hours = models.PositiveSmallIntegerField(default=24)
     table_ordering = models.BooleanField(default=False)
     first_table_order_waits = models.BooleanField(default=False)
+    tag_ordering = models.BooleanField(default=False)  # a tap on the tag of a table is as good as its code; set by the Manager
+    tags_open_tables = models.BooleanField(default=False)  # and the first order after a tap opens the table
     online_takeaway = models.BooleanField(default=False)
     takeaway_waits = models.BooleanField(default=True)  # on: staff accept each order
     smallest_takeaway = models.PositiveIntegerField(default=0)
@@ -88,6 +94,10 @@ class Restaurant(models.Model):
     # Customer screens at the tills
     screen_idle_seconds = models.PositiveSmallIntegerField(default=45)  # then the adverts begin
     screen_thanks_seconds = models.PositiveSmallIntegerField(default=8)
+
+    # Kiosk, set by the Owner: what guests can order there, and the secret in its address
+    kiosk_ways = models.CharField(max_length=10, blank=True, choices=[("", "Off"), ("dine_in", "Eat here"), ("takeaway", "Take away"), ("both", "Both")])
+    kiosk_code = models.CharField(max_length=32, blank=True)
 
     # Online payments, set by the Owner
     payment_provider = models.CharField(max_length=20, blank=True)

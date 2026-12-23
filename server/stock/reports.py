@@ -7,10 +7,13 @@ from math import ceil
 
 from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 from money.reports import figures
 from restaurant.models import Restaurant
-from service.models import Booking, Dish, Option, OrderLine
+from service.api import place_of
+from service.kitchen import STEPS
+from service.models import Booking, Dish, Option, OrderLine, Station
 
 from .entries import seen_entries
 from .models import Batch, Entry, EntryLine, Item, Move, Recipe, Sold
@@ -68,6 +71,38 @@ def waste(since, until):
         "total": round(sum(row["cost"] for row in items)), "items": [{**row, "cost": round(row["cost"])} for row in items],
         "reasons": ranked(by_why), "people": ranked(by_person),
     }  # fmt: skip
+
+
+def kitchen_home(with_stock):
+    """The kitchen at a glance: work at each station, food that waits to be picked up, and what is low or was thrown away. No prices."""
+    now, restaurant, State = timezone.now(), Restaurant.current(), OrderLine.Status
+    lines = OrderLine.objects.filter(status__in=STEPS, is_meal=False, ticket__number__isnull=False).select_related("ticket__station", "order__table").order_by("id")
+    names = [*Station.objects.filter(is_active=True), None]
+    stations = {station and station.id: {"name": station.name if station else "Other", "new": 0, "cooking": 0, "ready": 0, "late": set()} for station in names}
+    waiting = {}
+    for line in lines:
+        station = line.ticket.station
+        row = stations.setdefault(station and station.id, {"name": station.name if station else "Other", "new": 0, "cooking": 0, "ready": 0, "late": set()})
+        row["new" if line.status == State.NEW else "ready" if line.status == State.READY else "cooking"] += line.quantity
+        if line.status == State.READY:
+            place = waiting.setdefault(line.order_id, {"order_id": line.order_id, "place": place_of(line.order), "dishes": [], "since": line.ready_at or now})
+            place["dishes"].append(f"{line.quantity} × {line.name}")
+            place["since"] = min(place["since"], line.ready_at or now)
+        elif line.ticket.sent_at < now - timedelta(minutes=(station and station.target_minutes) or restaurant.kitchen_target_minutes):
+            row["late"].add(line.ticket_id)
+    whole = [{**row, "late": len(row["late"])} for key, row in stations.items() if key or row["new"] or row["cooking"] or row["ready"] or len(stations) == 1]
+    found = {"now": now, "stations": whole, "waiting": sorted(waiting.values(), key=lambda row: row["since"]), "items": None, "waste": None}
+    if with_stock:
+        today = restaurant.day_of()
+        found["items"] = [
+            {"id": i.id, "name": i.name, "unit": i.unit, "on_hand": i.on_hand, "lowest": i.lowest, "is_low": i.low_since is not None} for i in Item.objects.filter(is_active=True)
+        ]
+        moves = Move.objects.filter(kind=Kind.WASTE, day=today, entry__status=Entry.Status.POSTED).select_related("item", "entry__made_by", "entry__dish")
+        found["waste"] = [
+            {"entry_id": m.entry_id, "item": m.item.name, "amount": -m.amount, "unit": m.item.unit, "why": m.entry.get_why_display(), "by": m.entry.made_by.full_name, "at": m.at}
+            for m in moves
+        ]
+    return found
 
 
 def food_cost(since, until):

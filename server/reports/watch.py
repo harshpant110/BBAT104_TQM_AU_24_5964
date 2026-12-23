@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from books.models import Expense
 from books.reports import month_of
+from guests.kiosk import MANY, bursts
 from money.models import Bill, Refund, Shift
 from money.reports import figures
 from people.models import Staff
@@ -53,6 +54,8 @@ def unusual(since, until):
             last = max(shift.counts.all(), key=lambda count: count.id)
             if last.difference and abs(last.difference) >= rules.watch_till_difference:
                 add(f"till-{last.id}", shift.day, "Till", f"{shift}: {rupees(abs(last.difference))} {'missing' if last.difference < 0 else 'too much'}", "/tills")
+    for day, at in bursts(since, until):
+        add(f"kiosk-{at:%Y%m%d%H%M%S}", day, "Kiosk", f"{MANY} orders from the kiosk within 5 minutes, at {timezone.localtime(at):%I:%M %p}. Is its address still secret?", "/kiosk")
     if rules.watch_expense_rise is not None:
         found += risen(until, rules.watch_expense_rise)
     if rules.sales_target:

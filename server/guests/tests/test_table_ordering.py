@@ -113,7 +113,7 @@ class TableOrderTests(GuestTestCase):
         ]:  # fmt: skip
             self.no("not_found", stranger, method, f"site/orders/{order['id']}{path}", body)
         table = self.ok(stranger, "get", f"site/tables/{self.t1.code}")
-        self.assertEqual(set(table), {"table", "state", "needs_code", "order_id"})
+        self.assertEqual(set(table), {"table", "state", "needs_code", "opens", "order_id"})
         # A phone from the visit before does not see the next one.
         bill = self.issue(self.ok(self.cashier, "post", f"orders/{order['id']}/bill"))
         self.kitchen("ready")
@@ -194,10 +194,12 @@ class TableOrderTests(GuestTestCase):
         self.assertFalse(self.ok(self.guest, "get", f"site/orders/{order['id']}")["waiter_called"])
 
     def test_allergens_reach_the_guest_and_only_the_kitchen_declares_them(self):
-        body = {"dish": ["milk"], "options": {str(self.large.id): ["nuts"]}}
-        self.no("not_allowed", self.waiter, "put", f"allergens/{self.lassi.id}", body)
-        self.assertEqual(self.call(self.chef, "put", f"allergens/{self.lassi.id}", {"dish": ["kryptonite"]}).status_code, 422)
-        self.ok(self.chef, "put", f"allergens/{self.lassi.id}", body)
+        self.ok(self.manager, "put", "allergens/list", {"allergens": ["milk", "nuts"], "source": "Our own list"})
+        milk = {"after": None, "says": {"milk": "contains"}, "source": "check"}
+        self.no("not_allowed", self.waiter, "post", f"allergens/dish/{self.lassi.id}", milk)
+        self.no("list_changed", self.chef, "post", f"allergens/dish/{self.lassi.id}", {**milk, "says": {"kryptonite": "contains"}})
+        self.ok(self.chef, "post", f"allergens/dish/{self.lassi.id}", milk)
+        self.ok(self.chef, "post", f"allergens/option/{self.large.id}", {**milk, "says": {"nuts": "contains"}})
         dishes = {d["name"]: d for c in self.ok(self.guest, "get", "site/menu")["categories"] for d in c["dishes"]}
         self.assertEqual((dishes["Lassi"]["allergens"], dishes["Dal"]["allergens"]), (["milk"], []))
         # Changing the price of an option keeps what the kitchen said about it.

@@ -37,7 +37,7 @@ from service.api import ItemIn
 from service.menu import GUEST_PARTS, dish_dict
 from service.models import Booking, Category, Order, OrderLine
 
-from . import mail, orders
+from . import mail, orders, tags
 from .models import Customer, Issue, Rating, SitePhoto
 from .visitors import Guest, device_of, hashed, sign_in, sign_out, slow_down, tidy_phone
 
@@ -62,6 +62,7 @@ def read_site(request):
     today = timezone.localdate()
     book = hours.Hours(today, today + timedelta(days=60))
     running = book.open_period(timezone.now())
+    largest = largest_party() if r.online_bookings else 0  # without a table nobody can book one
     photos = list(SitePhoto.objects.filter(is_shown=True))
     one = {p.place: photo_url(p) for p in photos if p.place in ("logo", "opening")}
     return {
@@ -83,7 +84,7 @@ def read_site(request):
             for c in Closure.objects.filter(last__gte=today, first__lte=today + timedelta(days=60))
         ],
         "has_hours": hours.has_any(),
-        "bookings": r.online_bookings, "largest_party": largest_party() if r.online_bookings else 0, "days_ahead": AHEAD,
+        "bookings": largest > 0, "largest_party": largest, "days_ahead": AHEAD,
         "takeaway": orders.takeaway_state(r), "smallest_takeaway": r.smallest_takeaway, "pay_online": online.is_ready(),
         "other_prices": r.online_takeaway and bool(r.online_price_percent or r.online_price_amount),
         "tax": {
@@ -148,9 +149,13 @@ def sums_dict(sums):
     }  # fmt: skip
 
 
+class QuoteIn(BasketIn):
+    here: bool = False  # at a table or at the kiosk
+
+
 @router.post("/site/quote", auth=guest)
-def quote_basket(request, data: BasketIn):
-    return sums_dict(orders.quote(few_enough(data.items))[1])
+def quote_basket(request, data: QuoteIn):
+    return sums_dict(orders.quote(few_enough(data.items), data.here)[1])
 
 
 # ---------------------------------------------------------------- bookings
@@ -223,7 +228,8 @@ def read_table(request, code: str):
     return {
         "table": table.name,
         "state": "off" if not Restaurant.current().table_ordering else "joined" if joined else "open" if order else "closed",
-        "needs_code": bool(order and not joined and order.seats.exists()),
+        "needs_code": bool(order and not joined and order.seats.exists() and not tags.tap_of(request.device, table)),
+        "opens": not order and tags.table_to_open(request.device) == table,  # this phone tapped the table: its first order opens it
         "order_id": order.id if joined else None,
     }
 
@@ -263,7 +269,7 @@ def guest_order(request, order):
         sums = sums_dict(bills.work_out_draft(draft)[1]) if live else None
         paid, due = 0, sums["total"] if sums else 0
     stage, is_open = orders.stage(order), order.status == Order.Status.OPEN
-    table = order.kind == Order.Kind.DINE_IN
+    table = bool(order.table_id)
     odd = any(p.status == "odd" and not p.solved_by_id for p in order.online_payments.all())
     started = any(line.status not in (S.WAITING, S.NEW, S.CANCELLED) for line in lines)
     accepted = stage not in ("waiting", "declined")
@@ -306,9 +312,10 @@ def guest_order(request, order):
 def list_guest_orders(request):
     """The orders of this phone that still matter: for the way back after closing the page."""
     if not request.device:
-        return {"orders": []}
+        return {"orders": [], "tapped": None}
+    table = tags.table_to_open(request.device)
     recent = Order.objects.filter(seats__device=request.device).filter(Q(status="open") | Q(closed_at__gt=timezone.now() - timedelta(hours=12)))
-    return {"orders": [short_order(o) for o in with_lines(recent)[:10]]}
+    return {"orders": [short_order(o) for o in with_lines(recent)[:10]], "tapped": table and {"code": table.code, "place": f"Table {table.name}"}}
 
 
 def with_lines(found):
@@ -364,6 +371,17 @@ def send_more(request, order_id: int, data: SendIn):
     return guest_order(request, orders.order_for(request, order_id))
 
 
+class OpenIn(SendIn):
+    name: Limited(60, 1)
+
+
+@router.post("/site/tables/{code}/order", auth=guest)
+def open_with_order(request, code: str, data: OpenIn):
+    slow_down(request, "send", 200)
+    order = tags.order_by_tap(request, code, name=data.name, key=data.key, items=few_enough(data.items))
+    return guest_order(request, order)
+
+
 class WhyIn(Schema):
     reason: Limited(200) = ""
 
@@ -415,7 +433,7 @@ def rate_order(request, order_id: int, data: RatingIn):
 @router.get("/site/orders/{int:order_id}/invoice.pdf", auth=guest)
 def read_guest_invoice(request, order_id: int):
     order = orders.order_for(request, order_id)
-    return pdf.invoice(get_object_or_404(Bill, order=order, status="issued"), download=True)
+    return pdf.answer(pdf.invoice(get_object_or_404(Bill, order=order, status="issued")), download=True)
 
 
 # ---------------------------------------------------------------- one bill, from the code on a staff screen or a printed bill

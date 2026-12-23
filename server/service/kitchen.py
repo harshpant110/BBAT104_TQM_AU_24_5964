@@ -57,6 +57,8 @@ def course_reached(order):
 
 def let_through(ticket):
     """A ticket goes to the kitchen: now it gets its number, and its time starts."""
+    from devices.printing import ticket_is_in
+
     order, was = ticket.order, ticket.waits_for
     counter = Restaurant.current().no_kitchen
     lines = list(ticket.lines.filter(status=S.WAITING, is_meal=False).select_related("course", "dish"))
@@ -79,9 +81,11 @@ def let_through(ticket):
         one.day, one.number, one.waits_for, one.sent_at, one.station_id = day, next_number(f"ticket {day}"), "", now, station
         one.save()
         done = {"status": S.NEW}
-        if counter:  # nobody cooks it on a screen. What a guest ordered online still has to be handed over.
-            done = {"status": S.READY} if order.source == Order.Source.WEBSITE else {"status": S.SERVED, "served_at": now}
+        if counter:  # nobody cooks it on a screen. What a guest ordered alone still has to be handed over.
+            done = {"status": S.READY} if order.source != Order.Source.STAFF else {"status": S.SERVED, "served_at": now}
         OrderLine.objects.filter(id__in=[line.id for line in its_lines]).update(ticket=one, **done)
+        if not counter:
+            ticket_is_in(one)
     for meal in ticket.lines.filter(is_meal=True).prefetch_related("parts"):
         if meal.parts.all():
             meal.ticket_id = meal.parts.all()[0].ticket_id

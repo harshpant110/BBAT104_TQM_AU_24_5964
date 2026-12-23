@@ -27,7 +27,7 @@ from .access import Problem, SignedIn, needs
 from .audit import record
 from .fields import Day, Email, Limited, Name, Password, Phone, Reason, Text, TypedUsername, Username
 from .middleware import start_session_clock
-from .models import AuditEntry, Department, EmergencyAccess, PersonGrant, RoleGrant, Staff
+from .models import AuditEntry, Department, EmergencyAccess, Language, PersonGrant, RoleGrant, Staff
 from .permissions import LENDABLE, PERMISSIONS, ROLE_SUMMARY, Role
 from .setup import is_set_up, setup_code
 from .shared import door
@@ -47,6 +47,7 @@ def session_state(request):
         "email_reset": bool(settings.EMAIL_HOST),
         "idle_seconds": settings.SESSION_IDLE_SECONDS,
         "zone": settings.TIME_ZONE,
+        "day_starts_at": restaurant.day_starts_at if restaurant else 0,
         "me": None,
         "shared_device": None,
     }
@@ -59,6 +60,7 @@ def session_state(request):
             "full_name": user.full_name,
             "phone": user.phone,
             "email": user.email,
+            "language": user.language,
             "role": user.role,
             "role_name": user.get_role_display(),
             "must_change_password": user.must_change_password,
@@ -195,9 +197,13 @@ class ProfileIn(Schema):
     email: Email = ""
 
 
+class MyProfileIn(ProfileIn):
+    language: Language | None = None
+
+
 @router.put("/me", auth=SignedIn())
-def change_my_profile(request, data: ProfileIn):
-    save_with_audit(request, request.user, data.dict(), "profile_changed")
+def change_my_profile(request, data: MyProfileIn):
+    save_with_audit(request, request.user, data.dict(exclude_none=True), "profile_changed")
     return session_state(request)
 
 
@@ -494,7 +500,8 @@ def change_rights(request, member_id: int, data: RightsIn):
         raise Problem(422, "wrong_day", "A last day is in the past.")
 
     def said(rows):
-        return ", ".join(f"{'+' if gives else '-'} {PERMISSIONS[code].label}{f' until {last_day(until):%d %b %Y}' if until else ''}" for code, gives, until in rows if code in PERMISSIONS)
+        named = ((f"with: {PERMISSIONS[code].label}" if gives else f"without: {PERMISSIONS[code].label}", until) for code, gives, until in rows if code in PERMISSIONS)
+        return ", ".join(f"{right} until {last_day(until):%d %b %Y}" if until else right for right, until in named)
 
     before = said(person.own_rights.values_list("permission", "gives", "until"))
     person.own_rights.all().delete()
@@ -560,7 +567,7 @@ def change_role(request, role: Role, data: RoleIn):
     if added or removed:
         RoleGrant.objects.filter(role=role, permission__in=removed).delete()
         RoleGrant.objects.bulk_create([RoleGrant(role=role, permission=c) for c in added], ignore_conflicts=True)
-        record(request, "role_changed", subject=role.label, added=sorted(added), removed=sorted(removed))
+        record(request, "role_changed", subject=role.label, added=sorted(PERMISSIONS[c].label for c in added), removed=sorted(PERMISSIONS[c].label for c in removed))
     return roles_state()
 
 
@@ -599,7 +606,7 @@ def start_emergency(request, data: EmergencyIn):
         owner=request.user, permissions=sorted(set(data.permissions)), reason=data.reason,
         ends_at=timezone.now() + timedelta(minutes=data.minutes),
     )  # fmt: skip
-    record(request, "emergency_started", reason=data.reason, allowed=lent.permissions, minutes=data.minutes)
+    record(request, "emergency_started", reason=data.reason, allowed=[PERMISSIONS[c].label for c in lent.permissions], minutes=data.minutes)
     return emergency_state(request)
 
 

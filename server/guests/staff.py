@@ -41,8 +41,10 @@ HANDLES = needs("handle_guest_orders", "take_orders", "manage_orders")
 
 @router.get("/guest-orders", auth=needs("handle_guest_orders"))
 def list_guest_orders(request):
-    """Open orders from the website, with what waits for an answer first."""
-    found = Order.objects.filter(status="open", source="website").select_related("table", "waiter").prefetch_related("lines", "tickets")
+    """Open orders from the website, the kiosk, delivery apps and other software, with what waits for an answer first."""
+    from connections.platforms import not_taken
+
+    found = Order.objects.filter(status="open").exclude(source="staff").select_related("table", "waiter").prefetch_related("lines", "tickets")
     rows = []
     for order in found:
         waiting = next((t for t in order.tickets.all() if t.waits_for in ("staff", "payment")), None)
@@ -58,7 +60,7 @@ def list_guest_orders(request):
         )  # fmt: skip
     rank = {"staff": 0, "payment": 2, "": 1}
     rows.sort(key=lambda r: (rank[r["waits_for"]], r["opened_at"]))
-    return {"orders": rows, "is_paused": Restaurant.current().is_paused}
+    return {"orders": rows, "is_paused": Restaurant.current().is_paused, "not_taken": not_taken()}
 
 
 class AnswerIn(Schema):

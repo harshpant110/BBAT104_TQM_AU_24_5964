@@ -2,8 +2,10 @@
 
 import io
 from pathlib import Path
+from typing import NamedTuple
 
 import segno
+from django.conf import settings
 from django.http import HttpResponse
 from django.utils import timezone
 from reportlab.lib.units import mm
@@ -22,56 +24,79 @@ from .models import BY_HAND, Method
 
 # shortcut: this font has Latin letters and ₹ only, add an Indic font when dish names are written in other scripts
 for name in ("Regular", "Bold"):
-    pdfmetrics.registerFont(TTFont(name, Path(__file__).parent / "fonts" / f"AnekLatin-{name}.ttf"))
+    font = TTFont(name, Path(__file__).parent / "fonts" / f"AnekLatin-{name}.ttf")
+    font.face.name = f"AnekLatin-{name}".encode()  # both files carry the same name inside, and reportlab would take the first for both
+    pdfmetrics.registerFont(font)
 
 WIDTH, EDGE = 80 * mm, 5 * mm
-ROOM, CODE = WIDTH - 2 * EDGE, 34 * mm
+ROOM = WIDTH - 2 * EDGE
+
+
+class Code(NamedTuple):
+    """A QR code: its rows of dark and light, and how wide it is."""
+
+    rows: list
+    size: float
 
 
 class Slip:
-    """Collects lines of text, then draws them on a page exactly as tall as they need."""
+    """Collects what a slip says. It is drawn as a PDF here, and as dots for a receipt printer in devices/dots.py."""
 
-    def __init__(self):
-        self.rows = []  # (text at the left, text at the right, font, size, centred)
+    def __init__(self, title):
+        self.title = title
+        self.said = []
 
     def text(self, text, *, bold=False, size=9, centre=False):
-        font = "Bold" if bold else "Regular"
-        for line in str(text).split("\n"):
-            self.rows += [(part, "", font, size, centre) for part in simpleSplit(line, font, size, ROOM)]
+        self.said.append(("text", str(text), "", "Bold" if bold else "Regular", size, centre))
 
     def pair(self, left, right, *, bold=False, size=9):
-        font = "Bold" if bold else "Regular"
-        room = ROOM - pdfmetrics.stringWidth(right, font, size) - 3 * mm
-        first, *rest = simpleSplit(str(left), font, size, room) or [""]
-        self.rows.append((first, right, font, size, False))
-        self.rows += [(part, "", font, size, False) for part in rest]
+        self.said.append(("pair", str(left), str(right), "Bold" if bold else "Regular", size, False))
 
     def rule(self):
-        self.rows.append(None)
+        self.said.append(("rule",))
 
-    def code(self, link):
-        """A QR code, 34 mm wide in the middle."""
-        self.rows.append([bytes(row) for row in segno.make(link, error="m").matrix])
+    def code(self, link, size=34):
+        """A QR code in the middle, so many millimetres wide."""
+        self.said.append(("code", Code([bytes(row) for row in segno.make(link, error="m").matrix], size * mm)))
 
-    def pdf(self, title):
-        height = sum(3 * mm if row is None else CODE + 2 * mm if isinstance(row, list) else row[3] * 1.35 for row in self.rows) + 2 * EDGE
+    def rows(self, room):
+        """What fits side by side in so many points: (left, right, font, size, centred), a Code, or None for a line across."""
+        for kind, *what in self.said:
+            if kind == "rule":
+                yield None
+            elif kind == "code":
+                yield what[0]
+            elif kind == "text":
+                for line in what[0].split("\n"):
+                    for part in simpleSplit(line, what[2], what[3], room):
+                        yield (part, "", *what[2:])
+            else:
+                left, right, font, size, _ = what
+                first, *rest = simpleSplit(left, font, size, room - pdfmetrics.stringWidth(right, font, size) - 3 * mm) or [""]
+                yield (first, right, font, size, False)
+                for part in rest:
+                    yield (part, "", font, size, False)
+
+    def pdf(self):
+        rows = list(self.rows(ROOM))
+        height = sum(3 * mm if row is None else row.size + 2 * mm if isinstance(row, Code) else row[3] * 1.35 for row in rows) + 2 * EDGE
         out = io.BytesIO()
         canvas = Canvas(out, pagesize=(WIDTH, height))
-        canvas.setTitle(title)
+        canvas.setTitle(self.title)
         y = height - EDGE
-        for row in self.rows:
+        for row in rows:
             if row is None:
                 y -= 3 * mm
                 canvas.setLineWidth(0.5)
                 canvas.line(EDGE, y + 1.2 * mm, WIDTH - EDGE, y + 1.2 * mm)
                 continue
-            if isinstance(row, list):
-                dot = CODE / len(row)
-                for down, line in enumerate(row):
+            if isinstance(row, Code):
+                dot = row.size / len(row.rows)
+                for down, line in enumerate(row.rows):
                     for along, dark in enumerate(line):
                         if dark:
-                            canvas.rect((WIDTH - CODE) / 2 + along * dot, y - (down + 1) * dot, dot * 1.02, dot * 1.02, stroke=0, fill=1)
-                y -= CODE + 2 * mm
+                            canvas.rect((WIDTH - row.size) / 2 + along * dot, y - (down + 1) * dot, dot * 1.02, dot * 1.02, stroke=0, fill=1)
+                y -= row.size + 2 * mm
                 continue
             left, right, font, size, centre = row
             y -= size * 1.35
@@ -85,9 +110,9 @@ class Slip:
         return out.getvalue()
 
 
-def answer(slip, title, download):
-    response = HttpResponse(slip.pdf(title), content_type="application/pdf")
-    name = "".join(c if c.isalnum() or c == "-" else "-" for c in title)
+def answer(slip, download=False):
+    response = HttpResponse(slip.pdf(), content_type="application/pdf")
+    name = "".join(c if c.isalnum() or c == "-" else "-" for c in slip.title)
     response["Content-Disposition"] = f'{"attachment" if download else "inline"}; filename="{name}.pdf"'
     response["Cache-Control"] = "no-store"
     return response
@@ -141,14 +166,20 @@ def pay_code(slip, bill):
         slip.text(Restaurant.current().upi_address, size=8, centre=True)
 
 
-def invoice(bill, *, hide_customer=False, download=False):
-    slip, seller = Slip(), bill.seller
+def invoice(bill, *, hide_customer=False, copy=0):
+    seller = bill.seller
+    title = {"regular": "Tax invoice", "composition": "Bill of supply"}.get(seller["gst_status"], "Bill")
+    by_app = any(line.supply == Supply.APP for line in bill.lines.all())
+    if by_app:
+        title = "Bill"  # the invoice for the guest comes from the app
+    slip = Slip(f"{title} {bill.number}")
     if seller["gst_status"] == "composition":
         slip.text("Composition taxable person, not eligible to collect tax on supplies", size=8, centre=True)
     heading(slip, seller)
     slip.rule()
-    title = {"regular": "Tax invoice", "composition": "Bill of supply"}.get(seller["gst_status"], "Bill")
     slip.text(f"{title} (cancelled)" if bill.status == "cancelled" else title, bold=True, size=11, centre=True)
+    if copy:
+        slip.text(f"Copy {copy}", bold=True, centre=True)
     slip.pair("Number", bill.number, bold=True)
     slip.pair("Date", moment(bill.issued_at))
     slip.pair("Order", f"{bill.order_id}, {bill.order.place}")
@@ -166,7 +197,7 @@ def invoice(bill, *, hide_customer=False, download=False):
         if extras:
             slip.text(f"   {extras}", size=8)
         about = [line.hsn] if line.hsn and line.hsn != usual else []
-        about += [Supply(line.supply).label] if seller["gst_status"] == "regular" and line.supply != Supply.TAXABLE else []
+        about += [Supply(line.supply).label] if seller["gst_status"] == "regular" and line.supply not in (Supply.TAXABLE, Supply.APP) else []
         if about:
             slip.text(f"   {', '.join(about)}", size=8)
         if line.discount:
@@ -194,6 +225,8 @@ def invoice(bill, *, hide_customer=False, download=False):
             slip.pair("   Change", rupees(payment.tendered - payment.amount - payment.tip), size=8)
     for refund in bill.refunds.all():
         slip.pair(f"Given back{', credit note ' + refund.credit_note if refund.credit_note else ''}", rupees(-refund.amount))
+    if by_app:
+        slip.text(f"Sold through {bill.order.came_from}, which pays the GST on restaurant service under section 9(5) and gives the guest the invoice.", size=8)
     if taxes:
         if seller.get("state"):
             slip.text(f"Place of supply: {seller['state']}", size=8)
@@ -201,11 +234,11 @@ def invoice(bill, *, hide_customer=False, download=False):
     pay_code(slip, bill)
     if seller["footer"]:
         slip.text(seller["footer"], centre=True)
-    return answer(slip, f"{title} {bill.number}", download)
+    return slip
 
 
-def credit_note(refund, *, hide_customer=False, download=False):
-    slip, bill = Slip(), refund.bill
+def credit_note(refund, *, hide_customer=False):
+    slip, bill = Slip(f"Credit note {refund.credit_note}"), refund.bill
     heading(slip, bill.seller)
     slip.rule()
     slip.text("Credit note", bold=True, size=11, centre=True)
@@ -226,11 +259,11 @@ def credit_note(refund, *, hide_customer=False, download=False):
     slip.pair("Given back", rupees(refund.amount), bold=True, size=13)
     slip.pair("By", Method(refund.method).label)
     slip.text(f"Reason: {refund.reason}")
-    return answer(slip, f"Credit note {refund.credit_note}", download)
+    return slip
 
 
-def gift_card(card, code, download=False):
-    slip, name = Slip(), Restaurant.current().name
+def gift_card(card, code):
+    slip, name = Slip(f"Gift card {card.ending}"), Restaurant.current().name
     slip.text(name, bold=True, size=14, centre=True)
     slip.text("Gift card", bold=True, size=11, centre=True)
     slip.rule()
@@ -239,12 +272,39 @@ def gift_card(card, code, download=False):
     slip.rule()
     slip.text("Give this code when you pay. Keep it safe: whoever has it can use it.", centre=True)
     slip.text(f"Made on {moment(card.at)}", size=8, centre=True)
-    return answer(slip, f"Gift card {card.ending}", download)
+    return slip
 
 
-def kitchen_ticket(ticket):
+def order_link(order_id):
+    """In the code on a slip: scanned, it opens the order for whoever works here."""
+    return f"{settings.PUBLIC_URL}/staff/orders/{order_id}"
+
+
+def order_number(order, total):
+    """What the kiosk gives a guest: the number to pay with at the counter."""
+    slip = Slip(f"Order {order.id}")
+    slip.text(Restaurant.current().name, bold=True, size=12, centre=True)
+    slip.text(order.place, size=11, centre=True)
+    slip.text("Your order number", size=10, centre=True)
+    slip.text(order.id, bold=True, size=36, centre=True)
+    slip.rule()
+    for line in order.lines.filter(part_of=None).exclude(status="cancelled"):
+        slip.pair(f"{line.quantity} × {line.name}", rupees(line.amount))
+        if line.options:
+            slip.text("   " + ", ".join(option["name"] for option in line.options))
+    slip.rule()
+    slip.pair("To pay, with taxes", rupees(total), bold=True, size=12)
+    slip.text("Please pay at the counter. This is not a bill.", bold=True, size=10, centre=True)
+    slip.code(order_link(order.id), 22)
+    slip.text(moment(order.opened_at), centre=True)
+    return slip
+
+
+def kitchen_ticket(ticket, copy=0):
     """For the kitchen: what, how many, how, and where. No prices."""
-    slip = Slip()
+    slip = Slip(f"KOT {ticket['number']}")
+    if copy:
+        slip.text(f"COPY {copy}", bold=True, size=14, centre=True)
     slip.text(f"KOT {ticket['number']}", bold=True, size=18, centre=True)
     slip.text(ticket["place"], bold=True, size=14, centre=True)
     if ticket["is_priority"]:
@@ -269,11 +329,12 @@ def kitchen_ticket(ticket):
             slip.text(f"   Note: {line['note']}", size=10)
         if line["allergy"] and line["allergy"] != ticket["allergy"]:
             slip.text(f"   ALLERGY: {line['allergy']}", bold=True, size=11)
-    return answer(slip, f"KOT {ticket['number']}", False)
+    slip.code(order_link(ticket["order_id"]), 18)
+    return slip
 
 
-def till_report(row, restaurant_name, download=False):
-    slip = Slip()
+def till_report(row, restaurant_name):
+    slip = Slip(f"Till {row['cashier']} {row['day']}")
     slip.text(restaurant_name, bold=True, size=14, centre=True)
     slip.text("Till settlement", bold=True, size=11, centre=True)
     slip.pair("Cashier", row["cashier"])
@@ -303,4 +364,4 @@ def till_report(row, restaurant_name, download=False):
             slip.text(f"{'Approved' if count['is_approved'] else 'Rejected'} by {count['reviewed_by']}")
         if count["review_note"]:
             slip.text(f"Note: {count['review_note']}")
-    return answer(slip, f"Till {row['cashier']} {row['day']}", download)
+    return slip

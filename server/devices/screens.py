@@ -164,16 +164,16 @@ def play_clip(request, code, kind):
 
 # ---------------------------------------------------------------- setting it up
 
-EDITS = needs("edit_website")
+EDITS = needs("manage_devices")
 
 
 def screen_dict(screen, user):
     link = f"{settings.PUBLIC_URL}/screen/{screen.code}"
-    secret = {"link": link, "qr": qr_code(link)} if user.can("edit_website") else {}
+    secret = {"link": link, "qr": qr_code(link)} if user.can("manage_devices") else {}
     return {"id": screen.id, "name": screen.name, "is_on": screen.is_on, "seen_at": screen.seen_at, **secret}
 
 
-@router.get("/customer-screens", auth=needs("take_payments", "edit_website"))
+@router.get("/customer-screens", auth=needs("take_payments", "manage_devices"))
 def list_screens(request):
     return {"screens": [screen_dict(s, request.user) for s in CustomerScreen.objects.all()]}
 

@@ -9,9 +9,10 @@ import { NoteIssue } from "./Feedback";
 import { AnswerTicket, Phones } from "./GuestOrders";
 import { Allergies } from "./PickDishes";
 import { forHowLong, type Waiters } from "./Tables";
+import { said, t } from "../words";
 
 export const placeOf = (order: { place: string; id: number; guest_name?: string }) =>
-  order.place === "Takeaway" ? `Takeaway ${order.guest_name || order.id}` : order.place;
+  order.place === "Takeaway" ? t("Takeaway {guest_name}", { guest_name: order.guest_name || order.id }) : said(order.place);
 
 type Filters = { status: string; text: string; waiter: string; table: string; since: string; until: string };
 const NO_FILTERS: Filters = { status: "open", text: "", waiter: "", table: "", since: "", until: "" };
@@ -35,22 +36,22 @@ export function OrdersScreen() {
   };
   return (
     <>
-      <PageHead title="Orders" />
+      <PageHead title={t("Orders")} />
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <Segments
-          label="Which orders"
+          label={t("Which orders")}
           value={filters.status}
           onChange={(status) => change({ status })}
           options={[
-            { value: "open", name: "Open" },
-            { value: "closed", name: "Completed" },
-            { value: "cancelled", name: "Cancelled" },
-            { value: "", name: "All" },
+            { value: "open", name: t("Open") },
+            { value: "closed", name: t("Completed") },
+            { value: "cancelled", name: t("Cancelled") },
+            { value: "", name: t("All") },
           ]}
         />
         <div className="min-w-48 flex-1">
           <Field
-            label="Order number, KOT, table or guest"
+            label={t("Order number, KOT, table or guest")}
             name="text"
             type="search"
             value={filters.text}
@@ -61,33 +62,33 @@ export function OrdersScreen() {
       </div>
       {seesAll && (
         <details className="mb-5" open={Boolean(filters.waiter || filters.table || filters.since || filters.until) || undefined}>
-          <summary className="min-h-11 py-2 font-medium text-accent">Filter by waiter, table or date</summary>
+          <summary className="min-h-11 py-2 font-medium text-accent">{t("Filter by waiter, table or date")}</summary>
           <div className="mt-2 grid gap-3 sm:grid-cols-4">
-            <Choice label="Waiter" name="waiter" value={filters.waiter} onChange={(event) => change({ waiter: event.target.value })}>
-              <option value="">Everyone</option>
+            <Choice label={t("Waiter")} name="waiter" value={filters.waiter} onChange={(event) => change({ waiter: event.target.value })}>
+              <option value="">{t("Everyone")}</option>
               {waiters.data?.waiters.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.name}
                 </option>
               ))}
             </Choice>
-            <Choice label="Table" name="table" value={filters.table} onChange={(event) => change({ table: event.target.value })}>
-              <option value="">All tables</option>
+            <Choice label={t("Table")} name="table" value={filters.table} onChange={(event) => change({ table: event.target.value })}>
+              <option value="">{t("All tables")}</option>
               {tables.data?.tables.map((table) => (
                 <option key={table.id} value={table.id}>
                   {table.name}
                 </option>
               ))}
             </Choice>
-            <Field label="From" name="since" type="date" value={filters.since} onChange={(event) => change({ since: event.target.value })} />
-            <Field label="Until" name="until" type="date" value={filters.until} onChange={(event) => change({ until: event.target.value })} />
+            <Field label={t("From")} name="since" type="date" value={filters.since} onChange={(event) => change({ since: event.target.value })} />
+            <Field label={t("Until")} name="until" type="date" value={filters.until} onChange={(event) => change({ until: event.target.value })} />
           </div>
         </details>
       )}
       {!data ? (
         <Loading error={error} />
       ) : data.orders.length === 0 ? (
-        <p className="text-quiet">{filters.status === "open" ? "No open orders." : "No orders found."}</p>
+        <p className="text-quiet">{filters.status === "open" ? t("No open orders.") : t("No orders found.")}</p>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
           {data.orders.map((order) => (
@@ -96,7 +97,7 @@ export function OrdersScreen() {
                 <span className="min-w-0">
                   <span className="block truncate font-semibold">{placeOf(order)}</span>
                   <span className="block text-base text-quiet">
-                    #{order.id} · {order.waiter.name}
+                    #{order.id} · {said(order.waiter.name)}
                     {WAYS[order.way]}
                   </span>
                 </span>
@@ -119,41 +120,41 @@ export function Pages({ page, more, onChange }: { page: number; more: boolean; o
   return (
     <div className="mt-4 flex items-center justify-center gap-4">
       <Button disabled={page === 1} onClick={() => onChange(page - 1)}>
-        Newer
+        {t("Newer")}
       </Button>
-      <span className="text-quiet">Page {page}</span>
+      <span className="text-quiet">{t("Page {page}", { page })}</span>
       <Button disabled={!more} onClick={() => onChange(page + 1)}>
-        Older
+        {t("Older")}
       </Button>
     </div>
   );
 }
 
-const WAYS = { "": "", phone: " · by phone", car: " · car outside" };
+const WAYS = { "": "", phone: t(" · by phone"), car: t(" · car outside") };
 
 export function Stage({ order }: { order: OrderRow }) {
-  if (order.status === "cancelled") return <Mark tone="bad">Cancelled</Mark>;
-  if (order.status === "closed") return <Mark tone="quiet">Completed</Mark>;
+  if (order.status === "cancelled") return <Mark tone="bad">{t("Cancelled")}</Mark>;
+  if (order.status === "closed") return <Mark tone="quiet">{t("Completed")}</Mark>;
   const { waiting, later, kitchen, ready, served } = order.progress;
-  if (order.called_at) return <Mark tone="accent">Asks for a waiter</Mark>;
-  if (waiting) return <Mark tone="accent">Guests ordered {waiting}</Mark>;
-  if (ready) return <Mark tone="accent">{ready} ready to {order.kind === "takeaway" ? "hand over" : "serve"}</Mark>;
-  if (order.is_paid) return <Mark tone="good">Paid</Mark>;
-  if (order.is_billed) return <Mark>Billed</Mark>;
-  if (order.bill_asked) return <Mark tone="accent">Waiting for the bill</Mark>;
-  if (kitchen) return <Mark>{kitchen} in the kitchen</Mark>;
-  if (later) return <Mark>{later} for later</Mark>;
-  return <Mark tone="quiet">{served ? "All served" : "Nothing ordered"}</Mark>;
+  if (order.called_at) return <Mark tone="accent">{t("Asks for a waiter")}</Mark>;
+  if (waiting) return <Mark tone="accent">{t("Guests ordered {waiting}", { waiting })}</Mark>;
+  if (ready) return <Mark tone="accent">{t("{ready} ready to {serve}", { ready, serve: order.kind === "takeaway" ? t("hand over") : t("serve") })}</Mark>;
+  if (order.is_paid) return <Mark tone="good">{t("Paid")}</Mark>;
+  if (order.is_billed) return <Mark>{t("Billed")}</Mark>;
+  if (order.bill_asked) return <Mark tone="accent">{t("Waiting for the bill")}</Mark>;
+  if (kitchen) return <Mark>{t("{kitchen} in the kitchen", { kitchen })}</Mark>;
+  if (later) return <Mark>{t("{later} for later", { later })}</Mark>;
+  return <Mark tone="quiet">{served ? t("All served") : t("Nothing ordered")}</Mark>;
 }
 
 export const STEP: Record<LineStatus, { name: string; tone: Tone }> = {
-  waiting: { name: "Waiting", tone: "accent" },
-  new: { name: "Sent", tone: "quiet" },
-  accepted: { name: "Accepted", tone: "quiet" },
-  cooking: { name: "Cooking", tone: "plain" },
-  ready: { name: "Ready", tone: "accent" },
-  served: { name: "Served", tone: "good" },
-  cancelled: { name: "Cancelled", tone: "bad" },
+  waiting: { name: t("Waiting"), tone: "accent" },
+  new: { name: t("Sent"), tone: "quiet" },
+  accepted: { name: t("Accepted"), tone: "quiet" },
+  cooking: { name: t("Cooking"), tone: "plain" },
+  ready: { name: t("Ready"), tone: "accent" },
+  served: { name: t("Served"), tone: "good" },
+  cancelled: { name: t("Cancelled"), tone: "bad" },
 };
 
 type Doing = "dishes" | "order" | "waiter" | "table" | "phones" | "issue" | "allergies" | "bills" | null;
@@ -161,14 +162,14 @@ type Ticket = Order["tickets"][number];
 const HELD = ["course", "hold", "time"];
 const nameOf = (ticket: Ticket) =>
   ticket.number
-    ? `KOT ${ticket.number}${ticket.station && `, ${ticket.station}`}`
+    ? t("KOT {number}{station}", { number: ticket.number, station: ticket.station && `, ${ticket.station}` })
     : ticket.waits_for === "course"
-      ? `${ticket.course}, not sent yet`
+      ? t("{course}, not sent yet", { course: ticket.course })
       : ticket.waits_for === "hold"
-        ? "On hold"
+        ? t("On hold")
         : ticket.waits_for === "time"
-          ? `Planned for ${new Date(ticket.due_at!).toDateString() === new Date().toDateString() ? clock(ticket.due_at!) : when(ticket.due_at!)}`
-          : "New from the guests";
+          ? t("Planned for {due_at}", { due_at: new Date(ticket.due_at!).toDateString() === new Date().toDateString() ? clock(ticket.due_at!) : when(ticket.due_at!) })
+          : t("New from the guests");
 
 export function OrderScreen() {
   useTick(30_000);
@@ -177,7 +178,7 @@ export function OrderScreen() {
   const go = useNavigate();
   const { data: order, error } = useLive<Order>(`orders/${orderId}`);
   const [doing, setDoing] = useState<Doing>(null);
-  const [said, setSaid] = useState("");
+  const [notice, setNotice] = useState("");
   const [more, setMore] = useState(false);
   const serve = useAct((line_ids: number[] | null) => post(`orders/${orderId}/serve`, { line_ids }));
   const askBill = useAct(() => post(`orders/${orderId}/ask-bill`));
@@ -185,10 +186,10 @@ export function OrderScreen() {
   if (error?.code === "not_found") {
     return (
       <>
-        <PageHead title="Order not found" />
-        <p className="mb-4 text-quiet">It does not exist, or it was given to someone else.</p>
+        <PageHead title={t("Order not found")} />
+        <p className="mb-4 text-quiet">{t("It does not exist, or it was given to someone else.")}</p>
         <Link to="/orders" className="text-accent underline">
-          Your orders
+          {t("Your orders")}
         </Link>
       </>
     );
@@ -200,7 +201,7 @@ export function OrderScreen() {
   const live = order.tickets.flatMap((ticket) => ticket.lines).filter((line) => line.status !== "cancelled" && !line.part_of);
   const changing = order.can_change && order.status === "open";
   const close = () => setDoing(null);
-  const asked = () => setSaid("A Manager is asked. You see the answer here as soon as they decide.");
+  const asked = () => setNotice(t("A Manager is asked. You see the answer here as soon as they decide."));
   const allergies = Object.entries(order.allergies);
   return (
     <>
@@ -208,10 +209,7 @@ export function OrderScreen() {
         <Stage order={order} />
       </PageHead>
       <p className="mb-6 text-quiet">
-        Order #{order.id} · {order.waiter.name}
-        {WAYS[order.way]}
-        {order.guests && ` · ${order.guests} ${order.guests === 1 ? "guest" : "guests"}`}
-        {order.guest_phone && ` · ${order.guest_phone}`}
+        {t("Order #{id} · {name}{WAYS}{guests}{guest_phone}", { id: order.id, name: said(order.waiter.name), WAYS: WAYS[order.way], guests: order.guests && ` · ${order.guests} ${order.guests === 1 ? t("guest") : t("guests")}`, guest_phone: order.guest_phone && ` · ${order.guest_phone}` })}
         {order.customer && (
           <>
             {" · "}
@@ -221,29 +219,29 @@ export function OrderScreen() {
           </>
         )}
         {" · "}
-        {order.status === "open" ? `${forHowLong(order.opened_at)} ago` : when(order.opened_at)}
+        {order.status === "open" ? t("{opened_at} ago", { opened_at: forHowLong(order.opened_at) }) : when(order.opened_at)}
       </p>
       {order.joined_into ? (
         <p className="mb-6">
-          Joined with{" "}
+          {t("Joined with ")}
           <Link to={`/orders/${order.joined_into}`} className="text-accent underline">
-            order #{order.joined_into}
+            {t("order #{joined_into}", { joined_into: order.joined_into })}
           </Link>
           .
         </p>
       ) : (
-        order.cancel_reason && <p className="mb-6">Cancelled: {order.cancel_reason}</p>
+        order.cancel_reason && <p className="mb-6">{t("Cancelled: {cancel_reason}", { cancel_reason: order.cancel_reason })}</p>
       )}
       {order.related.length > 0 && (
         <p className="mb-6">
-          Other bills of these guests:{" "}
+          {t("Other bills of these guests: ")}
           {order.related.map((other, i) => (
             <span key={other.id}>
               {i > 0 && ", "}
               <Link to={`/orders/${other.id}`} className="text-accent underline">
                 #{other.id}
               </Link>{" "}
-              <span className="text-quiet">{other.is_paid ? "paid" : other.status}</span>
+              <span className="text-quiet">{other.is_paid ? t("paid") : other.status}</span>
             </span>
           ))}
         </p>
@@ -251,10 +249,10 @@ export function OrderScreen() {
       {order.note && <p className="mb-6">“{order.note}”</p>}
       {allergies.length > 0 && (
         <div className="mb-6 rounded-lg border border-bad bg-panel p-4">
-          <h2 className="text-bad">Allergies</h2>
+          <h2 className="text-bad">{t("Allergies")}</h2>
           {allergies.map(([seat, note]) => (
             <p key={seat}>
-              {seat && <span className="font-semibold">Seat {seat}: </span>}
+              {seat && <span className="font-semibold">{t("Seat {seat}:", { seat })} </span>}
               {note}
             </p>
           ))}
@@ -262,34 +260,34 @@ export function OrderScreen() {
       )}
       {order.called_at && order.status === "open" && (
         <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent bg-panel p-4">
-          <p className="text-lg font-medium">The guests ask for a waiter, {forHowLong(order.called_at)} ago</p>
+          <p className="text-lg font-medium">{t("The guests ask for a waiter, {called_at} ago", { called_at: forHowLong(order.called_at) })}</p>
           {changing && (
             <Button kind="main" disabled={called.isPending} onClick={() => called.mutate()}>
-              I am on my way
+              {t("I am on my way")}
             </Button>
           )}
         </div>
       )}
-      {said && (
+      {notice && (
         <p role="status" className="mb-6 text-good">
-          {said}
+          {notice}
         </p>
       )}
       <Problem error={serve.error ?? askBill.error ?? called.error} />
 
-      {order.tickets.length === 0 && order.status === "open" && <p className="mb-6">Nothing is sent to the kitchen yet.</p>}
+      {order.tickets.length === 0 && order.status === "open" && <p className="mb-6">{t("Nothing is sent to the kitchen yet.")}</p>}
       {order.tickets.map((ticket) => (
         <section key={ticket.id} aria-label={nameOf(ticket)} className="mb-6">
           <div className="mb-2 flex flex-wrap items-center gap-x-3">
             <h2>{nameOf(ticket)}</h2>
             <span className="text-quiet">
               {clock(ticket.sent_at)}
-              {ticket.by_guest && (ticket.number ? ", ordered by the guests" : !HELD.includes(ticket.waits_for) && ", not in the kitchen yet")}
+              {ticket.by_guest && (ticket.number ? t(", ordered by the guests") : !HELD.includes(ticket.waits_for) && t(", not in the kitchen yet"))}
             </span>
-            {ticket.is_priority && <Mark tone="accent">Priority</Mark>}
+            {ticket.is_priority && <Mark tone="accent">{t("Priority")}</Mark>}
             {manages && ticket.number && (
               <a href={`/api/kitchen/tickets/${ticket.id}/slip.pdf`} target="_blank" rel="noreferrer" className="ml-auto text-accent underline">
-                Print
+                {t("Print")}
               </a>
             )}
           </div>
@@ -299,11 +297,11 @@ export function OrderScreen() {
                 <LineText line={line} />
                 <span className="flex items-center gap-3">
                   {line.status === "ready" && changing ? (
-                    <Button kind="main" disabled={serve.isPending} onClick={() => serve.mutate([line.id])} aria-label={`${line.name} served`}>
-                      Served
+                    <Button kind="main" disabled={serve.isPending} onClick={() => serve.mutate([line.id])} aria-label={t("{name} served", { name: line.name })}>
+                      {t("Served")}
                     </Button>
                   ) : (
-                    <Mark tone={STEP[line.status].tone}>{HELD.includes(ticket.waits_for) && line.status === "waiting" ? "Later" : STEP[line.status].name}</Mark>
+                    <Mark tone={STEP[line.status].tone}>{HELD.includes(ticket.waits_for) && line.status === "waiting" ? t("Later") : STEP[line.status].name}</Mark>
                   )}
                 </span>
               </li>
@@ -321,7 +319,7 @@ export function OrderScreen() {
       ))}
       {live.length > 0 && (
         <p className="mb-6 flex justify-between border-t border-line pt-3 text-lg font-semibold">
-          <span>Dishes, before GST</span>
+          <span>{t("Dishes, before GST")}</span>
           <span className="tabular-nums">{rupees(order.total)}</span>
         </p>
       )}
@@ -330,33 +328,33 @@ export function OrderScreen() {
         <div className="sticky bottom-0 -mx-4 flex flex-wrap gap-2 border-t border-line bg-ground px-4 py-3 max-md:bottom-16 md:mx-0 md:px-0">
           {!order.is_billed && (
             <Button kind="main" onClick={() => go("add")}>
-              Add dishes
+              {t("Add dishes")}
             </Button>
           )}
           {order.progress.ready > 1 && (
             <Button disabled={serve.isPending} onClick={() => serve.mutate(null)}>
-              All {order.progress.ready} {order.kind === "takeaway" ? "handed over" : "served"}
+              {t("All {ready} {served}", { ready: order.progress.ready, served: order.kind === "takeaway" ? t("handed over") : t("served") })}
             </Button>
           )}
           {live.length > 0 && !order.is_billed && !order.bill_asked && (
             <Button disabled={askBill.isPending} onClick={() => askBill.mutate()}>
-              Ask for the bill
+              {t("Ask for the bill")}
             </Button>
           )}
           <Button aria-expanded={more} onClick={() => setMore(!more)}>
-            Change the order
+            {t("Change the order")}
           </Button>
           {more && (
             <div className="flex basis-full flex-wrap gap-2">
-              {!order.is_billed && <Button onClick={() => setDoing("allergies")}>Allergies</Button>}
-              {order.guests_can_join && <Button onClick={() => setDoing("phones")}>Guests’ phones</Button>}
-              {!order.is_billed && live.length > 0 && <Button onClick={() => setDoing("bills")}>Split or join bills</Button>}
-              {order.kind === "dine_in" && <Button onClick={() => setDoing("table")}>Move table</Button>}
-              <Button onClick={() => setDoing("waiter")}>Change waiter</Button>
-              {!order.is_billed && live.length > 0 && <Button onClick={() => setDoing("dishes")}>Cancel dishes</Button>}
+              {!order.is_billed && <Button onClick={() => setDoing("allergies")}>{t("Allergies")}</Button>}
+              {order.guests_can_join && <Button onClick={() => setDoing("phones")}>{t("Guests’ phones")}</Button>}
+              {!order.is_billed && live.length > 0 && <Button onClick={() => setDoing("bills")}>{t("Split or join bills")}</Button>}
+              {order.kind === "dine_in" && <Button onClick={() => setDoing("table")}>{t("Move table")}</Button>}
+              <Button onClick={() => setDoing("waiter")}>{t("Change waiter")}</Button>
+              {!order.is_billed && live.length > 0 && <Button onClick={() => setDoing("dishes")}>{t("Cancel dishes")}</Button>}
               {!order.is_billed && (manages || live.length === 0) && (
                 <Button kind="danger" onClick={() => setDoing("order")}>
-                  Cancel order
+                  {t("Cancel order")}
                 </Button>
               )}
             </div>
@@ -364,7 +362,7 @@ export function OrderScreen() {
         </div>
       )}
       <button type="button" className="mt-4 min-h-11 text-quiet underline" onClick={() => setDoing("issue")}>
-        Note a complaint about this order
+        {t("Note a complaint about this order")}
       </button>
       {doing === "phones" && <Phones orderId={order.id} onClose={close} />}
       {doing === "issue" && <NoteIssue orderId={order.id} onClose={close} />}
@@ -398,8 +396,8 @@ export function Talks({ talks, mine, kitchen = false }: { talks: Talk[]; mine: b
             <p>
               <span className="text-quiet">
                 {talk.by}, {clock(talk.at)}
-                {talk.kind === "delay" && ", takes longer"}
-                {talk.kind === "change" && ", asks for a change"}:
+                {talk.kind === "delay" && t(", takes longer")}
+                {talk.kind === "change" && t(", asks for a change")}:
               </span>{" "}
               {talk.text}
             </p>
@@ -411,18 +409,18 @@ export function Talks({ talks, mine, kitchen = false }: { talks: Talk[]; mine: b
             {waits &&
               (open === talk.id ? (
                 <Form className="mt-2 grid gap-2" onSubmit={({ text }) => answer.mutate({ id: talk.id, text: text ?? "" })}>
-                  <Field label="Your answer" name="text" maxLength={300} autoComplete="off" autoFocus error={answer.error} />
+                  <Field label={t("Your answer")} name="text" maxLength={300} autoComplete="off" autoFocus error={answer.error} />
                   <Problem error={answer.error} />
-                  <Actions onClose={() => setOpen(null)} busy={answer.isPending} label="Answer" />
+                  <Actions onClose={() => setOpen(null)} busy={answer.isPending} label={t("Answer")} />
                 </Form>
               ) : (
                 <span className="mt-2 flex flex-wrap gap-2">
                   {kitchen && (
-                    <Button disabled={answer.isPending} onClick={() => answer.mutate({ id: talk.id, text: "Done" })}>
-                      Done
+                    <Button disabled={answer.isPending} onClick={() => answer.mutate({ id: talk.id, text: t("Done") })}>
+                      {t("Done")}
                     </Button>
                   )}
-                  <Button onClick={() => setOpen(talk.id)}>Answer</Button>
+                  <Button onClick={() => setOpen(talk.id)}>{t("Answer")}</Button>
                 </span>
               ))}
           </li>
@@ -440,7 +438,7 @@ export function SayDialog({ ticketId, kind, title, label, hint, onClose }: { tic
       <Form className="grid gap-4" onSubmit={(values) => say.mutate(values)}>
         <Field label={label} name="text" maxLength={300} autoComplete="off" hint={hint} error={say.error} />
         <Problem error={say.error} />
-        <Actions onClose={onClose} busy={say.isPending} label="Send" />
+        <Actions onClose={onClose} busy={say.isPending} label={t("Send")} />
       </Form>
     </Dialog>
   );
@@ -451,10 +449,10 @@ function AskForChange({ ticket }: { ticket: Ticket }) {
   return (
     <>
       <button type="button" className="mt-1 min-h-11 text-quiet underline" onClick={() => setOpen(true)}>
-        Ask the kitchen for a change
+        {t("Ask the kitchen for a change")}
       </button>
       {open && (
-        <SayDialog ticketId={ticket.id} kind="change" title={`KOT ${ticket.number}`} label="What should be different?" hint="For example: no onions on the paneer tikka, if it is not too late." onClose={() => setOpen(false)} />
+        <SayDialog ticketId={ticket.id} kind="change" title={t("KOT {number}", { number: ticket.number })} label={t("What should be different?")} hint={t("For example: no onions on the paneer tikka, if it is not too late.")} onClose={() => setOpen(false)} />
       )}
     </>
   );
@@ -468,21 +466,21 @@ function SendLater({ ticket }: { ticket: Ticket }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button kind="main" disabled={release.isPending} onClick={() => release.mutate()}>
-        Send to the kitchen now
+        {t("Send to the kitchen now")}
       </Button>
-      <Button onClick={() => setPlanning(true)}>{ticket.waits_for === "time" ? "Change the time" : "Send at a time"}</Button>
+      <Button onClick={() => setPlanning(true)}>{ticket.waits_for === "time" ? t("Change the time") : t("Send at a time")}</Button>
       <Problem error={release.error} />
       {planning && (
-        <Dialog title="When does it go to the kitchen?" onClose={() => setPlanning(false)}>
+        <Dialog title={t("When does it go to the kitchen?")} onClose={() => setPlanning(false)}>
           <Form className="grid gap-4" onSubmit={({ due_at }) => plan.mutate(due_at || "?")}>
-            <Field label="Goes to the kitchen at" name="due_at" type="datetime-local" error={plan.error} />
+            <Field label={t("Goes to the kitchen at")} name="due_at" type="datetime-local" error={plan.error} />
             <Problem error={plan.error} />
             {ticket.waits_for === "time" && (
               <Button disabled={plan.isPending} onClick={() => plan.mutate(null)}>
-                No time, I send it myself
+                {t("No time, I send it myself")}
               </Button>
             )}
-            <Actions onClose={() => setPlanning(false)} busy={plan.isPending} label="Save" />
+            <Actions onClose={() => setPlanning(false)} busy={plan.isPending} label={t("Save")} />
           </Form>
         </Dialog>
       )}
@@ -495,12 +493,12 @@ function ChangeAllergies({ order, onClose }: { order: Order; onClose: () => void
   const [seat, setSeat] = useState("");
   const save = useAct(() => call("PUT", `orders/${order.id}/allergies`, { allergies: notes }), onClose);
   return (
-    <Dialog title="Allergies" onClose={onClose}>
+    <Dialog title={t("Allergies")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={() => save.mutate()}>
-        <p className="text-quiet">The kitchen sees this at once, also for dishes it already has.</p>
+        <p className="text-quiet">{t("The kitchen sees this at once, also for dishes it already has.")}</p>
         <Allergies notes={notes} seats={order.tickets.flatMap((ticket) => ticket.lines.flatMap((line) => line.seat ?? []))} onChange={setNotes} />
         <div className="flex items-end gap-2">
-          <Field label="One seat only" name="seat" type="number" min={1} max={99} inputMode="numeric" value={seat} onChange={(event) => setSeat(event.target.value)} />
+          <Field label={t("One seat only")} name="seat" type="number" min={1} max={99} inputMode="numeric" value={seat} onChange={(event) => setSeat(event.target.value)} />
           <Button
             disabled={!/^[1-9]\d?$/.test(seat) || seat in notes}
             onClick={() => {
@@ -508,11 +506,11 @@ function ChangeAllergies({ order, onClose }: { order: Order; onClose: () => void
               setSeat("");
             }}
           >
-            Add seat
+            {t("Add seat")}
           </Button>
         </div>
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Save" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
       </Form>
     </Dialog>
   );
@@ -537,24 +535,24 @@ export function BillsDialog({ order, onClose, to = (id) => `/orders/${id}` }: { 
     },
   );
   return (
-    <Dialog title="Split or join bills" onClose={onClose}>
+    <Dialog title={t("Split or join bills")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={() => act.mutate()}>
         <Segments
-          label="What to do"
+          label={t("What to do")}
           value={how}
           onChange={setHow}
           options={[
-            { value: "split", name: "New bill" },
-            { value: "move", name: "Move dishes" },
-            { value: "join", name: "Join orders" },
+            { value: "split", name: t("New bill") },
+            { value: "move", name: t("Move dishes") },
+            { value: "join", name: t("Join orders") },
           ]}
         />
         {how !== "split" &&
           (data && !others.length ? (
-            <p className="text-quiet">There is no other open order without a bill.</p>
+            <p className="text-quiet">{t("There is no other open order without a bill.")}</p>
           ) : (
-            <Choice label={how === "join" ? "Join with" : "To which order"} name="to" value={other} onChange={(event) => setOther(event.target.value)}>
-              <option value="">Choose an order</option>
+            <Choice label={how === "join" ? t("Join with") : t("To which order")} name="to" value={other} onChange={(event) => setOther(event.target.value)}>
+              <option value="">{t("Choose an order")}</option>
               {others.map((one) => (
                 <option key={one.id} value={one.id}>
                   {placeOf(one)}, #{one.id}, {rupees(one.total)}
@@ -563,22 +561,22 @@ export function BillsDialog({ order, onClose, to = (id) => `/orders/${id}` }: { 
             </Choice>
           ))}
         {how === "join" ? (
-          <p className="text-quiet">Everything ordered goes on one bill, and the kitchen keeps cooking.</p>
+          <p className="text-quiet">{t("Everything ordered goes on one bill, and the kitchen keeps cooking.")}</p>
         ) : (
           <>
-            <p className="text-quiet">Choose what goes {how === "split" ? "on the new bill" : "to the other order"}.</p>
+            <p className="text-quiet">{t("Choose what goes {to}.", { to: how === "split" ? t("on the new bill") : t("to the other order") })}</p>
             <ul className="divide-y divide-line">
               {lines.map((line) => (
                 <li key={line.id} className="flex items-center justify-between gap-3 py-2">
                   <LineText line={line} />
-                  <Stepper label={`${line.name} to move`} min={0} max={line.quantity} value={counts[line.id] ?? 0} onChange={(n) => setCounts({ ...counts, [line.id]: n })} />
+                  <Stepper label={t("{name} to move", { name: line.name })} min={0} max={line.quantity} value={counts[line.id] ?? 0} onChange={(n) => setCounts({ ...counts, [line.id]: n })} />
                 </li>
               ))}
             </ul>
           </>
         )}
         <Problem error={act.error} />
-        <Actions onClose={onClose} busy={act.isPending || (how !== "join" && !items.length) || (how !== "split" && !other)} label={{ split: "Make a new bill", move: "Move dishes", join: "Join orders" }[how]} />
+        <Actions onClose={onClose} busy={act.isPending || (how !== "join" && !items.length) || (how !== "split" && !other)} label={{ split: t("Make a new bill"), move: t("Move dishes"), join: t("Join orders") }[how]} />
       </Form>
     </Dialog>
   );
@@ -600,11 +598,11 @@ export function LineText({ line, children }: { line: Pick<OrderLine, "quantity" 
         </span>
       </span>
       {line.options.length > 0 && <span className="block text-base text-quiet">{line.options.map((option) => option.name).join(", ")}</span>}
-      {line.seat && <span className="block text-base text-quiet">Seat {line.seat}</span>}
+      {line.seat && <span className="block text-base text-quiet">{t("Seat {seat}", { seat: line.seat })}</span>}
       {line.note && <span className="block text-base">“{line.note}”</span>}
       {line.cancel_reason && (
         <span className="block text-base text-quiet">
-          {line.refused && "The kitchen cannot make it: "}
+          {line.refused && t("The kitchen cannot make it: ")}
           {line.cancel_reason}
         </span>
       )}
@@ -625,20 +623,20 @@ function CancelDishes({ order, lines, direct, onClose, onAsked }: { order: Order
     },
   );
   return (
-    <Dialog title="Cancel dishes" onClose={onClose}>
+    <Dialog title={t("Cancel dishes")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => cancel.mutate(values)}>
         <ul className="divide-y divide-line">
           {lines.map((line) => (
             <li key={line.id} className="flex items-center justify-between gap-3 py-2">
               <LineText line={line} />
-              <Stepper label={`${line.name} to cancel`} min={0} max={line.quantity} value={counts[line.id] ?? 0} onChange={(n) => setCounts({ ...counts, [line.id]: n })} />
+              <Stepper label={t("{name} to cancel", { name: line.name })} min={0} max={line.quantity} value={counts[line.id] ?? 0} onChange={(n) => setCounts({ ...counts, [line.id]: n })} />
             </li>
           ))}
         </ul>
-        <Field label="Reason" name="reason" autoComplete="off" error={cancel.error} />
+        <Field label={t("Reason")} name="reason" autoComplete="off" error={cancel.error} />
         {!direct && <OnTheSpot error={cancel.error} />}
         <Problem error={cancel.error} />
-        <Actions onClose={onClose} busy={cancel.isPending || !items.length} label={direct ? "Cancel these dishes" : "Ask to cancel"} kind="danger" />
+        <Actions onClose={onClose} busy={cancel.isPending || !items.length} label={direct ? t("Cancel these dishes") : t("Ask to cancel")} kind="danger" />
       </Form>
     </Dialog>
   );
@@ -647,12 +645,12 @@ function CancelDishes({ order, lines, direct, onClose, onAsked }: { order: Order
 function CancelOrder({ order, needsReason, onClose }: { order: Order; needsReason: boolean; onClose: () => void }) {
   const cancel = useAct((values: Record<string, string>) => post(`orders/${order.id}/cancel`, { reason: values.reason ?? "" }), onClose);
   return (
-    <Dialog title={`Cancel the order of ${placeOf(order)}?`} onClose={onClose}>
+    <Dialog title={t("Cancel the order of {order}?", { order: placeOf(order) })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => cancel.mutate(values)}>
-        <p className="text-quiet">{needsReason ? "The kitchen stops cooking it and the table is free again." : "Nothing was sent to the kitchen, so nothing is lost."}</p>
-        {needsReason && <Field label="Reason" name="reason" autoComplete="off" error={cancel.error} />}
+        <p className="text-quiet">{needsReason ? t("The kitchen stops cooking it and the table is free again.") : t("Nothing was sent to the kitchen, so nothing is lost.")}</p>
+        {needsReason && <Field label={t("Reason")} name="reason" autoComplete="off" error={cancel.error} />}
         <Problem error={cancel.error} />
-        <Actions onClose={onClose} busy={cancel.isPending} label="Cancel the order" kind="danger" />
+        <Actions onClose={onClose} busy={cancel.isPending} label={t("Cancel the order")} kind="danger" />
       </Form>
     </Dialog>
   );
@@ -672,7 +670,7 @@ function useAsking({ order, direct, onClose, onAsked }: AskProps, path: string, 
 }
 const Asking = ({ error }: { error: ApiError | null }) => (
   <>
-    <Field label="Reason" name="reason" autoComplete="off" error={error} hint="A Manager decides." />
+    <Field label={t("Reason")} name="reason" autoComplete="off" error={error} hint={t("A Manager decides.")} />
     <OnTheSpot error={error} />
   </>
 );
@@ -682,9 +680,9 @@ function GiveAway(props: AskProps) {
   const { data } = useLive<Waiters>("waiters");
   const give = useAsking(props, "waiter", "ask-to-hand-over");
   return (
-    <Dialog title="Change waiter" onClose={onClose}>
+    <Dialog title={t("Change waiter")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(body) => give.mutate({ id: { waiter_id: Number(body.waiter_id) }, body })}>
-        <Choice label="New waiter" name="waiter_id" error={give.error} hint={direct ? `${order.waiter.name} stops seeing this order at once.` : undefined}>
+        <Choice label={t("New waiter")} name="waiter_id" error={give.error} hint={direct ? t("{name} stops seeing this order at once.", { name: order.waiter.name }) : undefined}>
           {data?.waiters
             .filter((person) => person.id !== order.waiter.id)
             .map((person) => (
@@ -695,7 +693,7 @@ function GiveAway(props: AskProps) {
         </Choice>
         {!direct && <Asking error={give.error} />}
         <Problem error={give.error} />
-        <Actions onClose={onClose} busy={give.isPending} label={direct ? "Change waiter" : "Ask to change"} />
+        <Actions onClose={onClose} busy={give.isPending} label={direct ? t("Change waiter") : t("Ask to change")} />
       </Form>
     </Dialog>
   );
@@ -707,19 +705,20 @@ function MoveTable(props: AskProps) {
   const free = data?.tables.filter((table) => table.state === "free") ?? [];
   const move = useAsking(props, "table", "ask-to-move");
   return (
-    <Dialog title={`Move the guests of ${placeOf(order)}`} onClose={onClose}>
+    <Dialog title={t("Move the guests of {order}", { order: placeOf(order) })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(body) => move.mutate({ id: { table_id: Number(body.table_id) }, body })}>
-        <Choice label="To table" name="table_id" error={move.error} hint={data && !free.length ? "No table is free." : undefined}>
+        <Choice label={t("To table")} name="table_id" error={move.error} hint={data && !free.length ? t("No table is free.") : undefined}>
           {free.map((table) => (
             <option key={table.id} value={table.id}>
-              {table.name} ({table.seats} seats)
+              {t("{name} ({seats} seats)", { name: table.name, seats: table.seats })}
             </option>
           ))}
         </Choice>
         {!direct && <Asking error={move.error} />}
         <Problem error={move.error} />
-        <Actions onClose={onClose} busy={move.isPending || !free.length} label={direct ? "Move" : "Ask to move"} />
+        <Actions onClose={onClose} busy={move.isPending || !free.length} label={direct ? t("Move") : t("Ask to move")} />
       </Form>
     </Dialog>
   );
 }
+

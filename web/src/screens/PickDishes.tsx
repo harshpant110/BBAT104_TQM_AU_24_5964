@@ -3,8 +3,10 @@ import { useNavigate, useParams } from "react-router";
 import { type ApiError, type Dish, type Menu, newKey, type Order } from "../api";
 import { CategoryBar, choicesOf, type Chosen, DishDialog, DishPhoto, hasChoices, priceOf, priceTag, put } from "../dishes";
 import { useAct, useLive } from "../live";
+import { useScanner } from "../scanner";
 import { Button, Check, Dialog, Field, FoodMark, Loading, PageHead, post, Problem, rupees, Segments, Stepper } from "../ui";
 import { placeOf } from "./Orders";
+import { t } from "../words";
 
 export type Item = Chosen & { id: string; dish_id: number };
 /* `unsure`: the connection broke while sending, so the kitchen may already have it. Until we know, nothing may change. */
@@ -55,38 +57,38 @@ export function PickDishes() {
       cart={cart}
       setCart={setCart}
       title={placeOf(order.data)}
-      next="Check and send"
+      next={t("Check and send")}
       seats={order.data.kind === "dine_in"}
       head={
-        <PageHead title={`Add to ${placeOf(order.data)}`}>
-          <Button onClick={() => go(`/orders/${orderId}`)}>Back to the order</Button>
+        <PageHead title={t("Add to {data}", { data: placeOf(order.data) })}>
+          <Button onClick={() => go(`/orders/${orderId}`)}>{t("Back to the order")}</Button>
         </PageHead>
       }
       foot={({ count }) => (
         <>
           <details open={cart.when !== "now" || cart.allergies !== null || undefined}>
-            <summary className="min-h-11 py-2 font-medium text-accent">Allergies, or send it later</summary>
+            <summary className="min-h-11 py-2 font-medium text-accent">{t("Allergies, or send it later")}</summary>
             <fieldset disabled={cart.unsure} className="grid gap-4 pt-2 pb-3">
               <Allergies notes={cart.allergies ?? order.data!.allergies} seats={cart.items.flatMap((item) => item.seat ?? [])} onChange={(allergies) => setCart({ ...cart, allergies })} />
               <Segments
-                label="When it goes to the kitchen"
+                label={t("When it goes to the kitchen")}
                 value={cart.when}
                 onChange={(when) => setCart({ ...cart, when })}
                 options={[
-                  { value: "now", name: "Now" },
-                  { value: "hold", name: "Hold" },
-                  { value: "time", name: "At a time" },
+                  { value: "now", name: t("Now") },
+                  { value: "hold", name: t("Hold") },
+                  { value: "time", name: t("At a time") },
                 ]}
               />
-              {cart.when === "hold" && <p className="text-base text-quiet">The kitchen gets it when you send it on from the order.</p>}
+              {cart.when === "hold" && <p className="text-base text-quiet">{t("The kitchen gets it when you send it on from the order.")}</p>}
               {cart.when === "time" && (
-                <Field label="Goes to the kitchen at" name="due_at" type="datetime-local" value={cart.due_at} error={send.error} onChange={(event) => setCart({ ...cart, due_at: event.target.value })} />
+                <Field label={t("Goes to the kitchen at")} name="due_at" type="datetime-local" value={cart.due_at} error={send.error} onChange={(event) => setCart({ ...cart, due_at: event.target.value })} />
               )}
             </fieldset>
           </details>
           <SendProblem cart={cart} error={send.error} />
           <Button kind="main" className="text-lg" disabled={send.isPending} onClick={() => send.mutate(undefined, { onError: (error) => setCart(unsure(cart, error)) })}>
-            {send.isPending ? "Sending…" : cart.when === "now" ? `Send ${count} to the kitchen` : `Order ${count} for later`}
+            {send.isPending ? t("Sending…") : cart.when === "now" ? t("Send {count} to the kitchen", { count }) : t("Order {count} for later", { count })}
           </Button>
         </>
       )}
@@ -100,12 +102,12 @@ export function Allergies({ notes, seats, onChange }: { notes: Record<string, st
   return ["", ...[...known].toSorted((a, b) => a - b).map(String)].map((seat) => (
     <Field
       key={seat}
-      label={seat ? `Allergies at seat ${seat}` : "Allergies, for everybody"}
+      label={seat ? t("Allergies at seat {seat}", { seat }) : t("Allergies, for everybody")}
       name={`allergy_${seat}`}
       autoComplete="off"
       maxLength={500}
       value={notes[seat] ?? ""}
-      hint={seat ? undefined : "The kitchen sees it highlighted on every dish."}
+      hint={seat ? undefined : t("The kitchen sees it highlighted on every dish.")}
       onChange={(event) => onChange({ ...notes, [seat]: event.target.value })}
     />
   ));
@@ -120,7 +122,7 @@ export function SendProblem({ cart, error }: { cart: Cart; error: ApiError | nul
   if (!cart.unsure) return <Problem error={error} />;
   return (
     <p role="alert" className="rounded-md border border-bad px-3 py-2 text-bad">
-      The connection broke while sending. Send again: the kitchen never gets it twice.
+      {t("The connection broke while sending. Send again: the kitchen never gets it twice.")}
     </p>
   );
 }
@@ -142,9 +144,10 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
   const [text, setText] = useState("");
   const [choosing, setChoosing] = useState<Dish | null>(null);
   const [reviewing, setReviewing] = useState(false);
+  const dishes = new Map((menu.data?.categories ?? []).flatMap((category) => category.dishes).map((dish) => [dish.id, dish]));
+  useScanner((code) => !choosing && addByCode(code));
   if (!menu.data) return <Loading error={menu.error} />;
 
-  const dishes = new Map(menu.data.categories.flatMap((category) => category.dishes).map((dish) => [dish.id, dish]));
   const total = cart.items.reduce((sum, item) => sum + priceOf(dishes.get(item.dish_id), item), 0);
   const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -159,19 +162,20 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
     .map((category) => ({ ...category, dishes: category.dishes.filter((dish) => `${dish.name} ${dish.code}`.toLowerCase().includes(looked)) }))
     .filter((category) => category.dishes.length);
 
-  /** A barcode scanner types the code and presses Enter. */
-  function scan() {
-    const found = [...dishes.values()].find((dish) => looked && [dish.barcode, dish.code].some((code) => code?.toLowerCase() === looked));
-    if (!found?.is_available || cart.unsure) return;
-    setText("");
+  /** Scanned with a barcode scanner, or typed and Enter pressed. */
+  function addByCode(typed: string) {
+    const code = typed.trim().toLowerCase();
+    const found = [...dishes.values()].find((dish) => code && [dish.barcode, dish.code].some((own) => own?.toLowerCase() === code));
+    if (!found?.is_available || cart.unsure) return false;
     tap(found);
+    return true;
   }
   const about = (dish: Dish | undefined, item: Item) =>
-    [choicesOf(dish, item), item.seat && `seat ${item.seat}`, item.course_id !== undefined && (courses.find((one) => one.id === item.course_id)?.name ?? "at once")].filter(Boolean).join(", ");
+    [choicesOf(dish, item), item.seat && t("seat {seat}", { seat: item.seat }), item.course_id !== undefined && (courses.find((one) => one.id === item.course_id)?.name ?? t("at once"))].filter(Boolean).join(", ");
 
   const slip = (
     <div className="grid gap-3">
-      {cart.items.length === 0 && <p className="text-quiet">Tap a dish to add it.</p>}
+      {cart.items.length === 0 && <p className="text-quiet">{t("Tap a dish to add it.")}</p>}
       <ul className="divide-y divide-line">
         {cart.items.map((item) => {
           const dish = dishes.get(item.dish_id);
@@ -179,14 +183,14 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
           return (
             <li key={item.id} className="flex items-center justify-between gap-3 py-2">
               <span className="min-w-0">
-                <span className="block font-medium">{dish?.name ?? "No longer on the menu"}</span>
-                {gone && <span className="block text-base text-bad">{dish ? "Sold out" : "Remove it"}</span>}
+                <span className="block font-medium">{dish?.name ?? t("No longer on the menu")}</span>
+                {gone && <span className="block text-base text-bad">{dish ? t("Sold out") : t("Remove it")}</span>}
                 <span className="block text-base text-quiet">{about(dish, item)}</span>
                 {item.note && <span className="block text-base">“{item.note}”</span>}
                 <span className="block text-base text-quiet tabular-nums">{rupees(priceOf(dish, item))}</span>
               </span>
               <fieldset disabled={cart.unsure}>
-                <Stepper label={dish?.name ?? "dish"} min={0} max={dish?.per_kilo ? 1 : 99} value={item.quantity} onChange={(n) => setQuantity(item.id, n)} />
+                <Stepper label={dish?.name ?? t("dish")} min={0} max={dish?.per_kilo ? 1 : 99} value={item.quantity} onChange={(n) => setQuantity(item.id, n)} />
               </fieldset>
             </li>
           );
@@ -195,8 +199,8 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
       {cart.items.length > 0 && (
         <>
           <Check
-            label="Priority"
-            hint="Shown at the top of the kitchen screen."
+            label={t("Priority")}
+            hint={t("Shown at the top of the kitchen screen.")}
             disabled={cart.unsure}
             checked={cart.is_priority}
             onChange={(event) => setCart({ ...cart, is_priority: event.target.checked })}
@@ -215,15 +219,15 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
           <input
             type="search"
             className="control"
-            aria-label="Search the menu"
-            placeholder="Search the menu, or scan a barcode"
+            aria-label={t("Search the menu")}
+            placeholder={t("Search the menu, or scan a barcode")}
             value={text}
             onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && scan()}
+            onKeyDown={(event) => event.key === "Enter" && addByCode(text) && setText("")}
           />
           {!looked && <CategoryBar categories={categories} />}
         </div>
-        {categories.length === 0 && <p className="text-quiet">{looked ? `Nothing on the menu matches “${text}”.` : "The menu is empty. A Manager adds dishes."}</p>}
+        {categories.length === 0 && <p className="text-quiet">{looked ? t("Nothing on the menu matches “{text}”.", { text }) : t("The menu is empty. A Manager adds dishes.")}</p>}
         {categories.map((category) => (
           <section key={category.id} id={`category-${category.id}`} aria-label={category.name} className="mb-8 scroll-mt-32">
             <h2 className="mb-2">{category.name}</h2>
@@ -243,10 +247,10 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
         ))}
       </div>
 
-      <aside aria-label="Picked dishes" className="max-lg:hidden">
+      <aside aria-label={t("Picked dishes")} className="max-lg:hidden">
         <div className="sticky top-8 max-h-[calc(100dvh-4rem)] overflow-y-auto rounded-lg border border-line bg-panel p-4">
           <h2 className="mb-2 flex justify-between">
-            Picked <span className="tabular-nums">{rupees(total)}</span>
+            {t("Picked")} <span className="tabular-nums">{rupees(total)}</span>
           </h2>
           {slip}
         </div>
@@ -255,7 +259,7 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
         <div className="fixed inset-x-0 bottom-16 z-10 border-t border-line bg-panel p-3 lg:hidden md:bottom-0 md:left-54">
           <Button kind="main" className="flex w-full items-center justify-between text-lg" onClick={() => setReviewing(true)}>
             <span>
-              {count} {count === 1 ? "dish" : "dishes"}, {rupees(total)}
+              {count} {count === 1 ? t("dish") : t("dishes")}, {rupees(total)}
             </span>
             <span>{next}</span>
           </Button>
@@ -265,7 +269,7 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
         <Dialog title={title} onClose={() => setReviewing(false)}>
           {slip}
           <div className="mt-3 grid">
-            <Button onClick={() => setReviewing(false)}>Add more</Button>
+            <Button onClick={() => setReviewing(false)}>{t("Add more")}</Button>
           </div>
         </Dialog>
       )}
@@ -288,7 +292,7 @@ function DishRow({ dish, inCart, busy, onAdd, onOpen }: { dish: Dish; inCart: nu
   const out = !dish.is_available;
   return (
     <li className="flex items-center gap-3 py-2.5">
-      <button type="button" disabled={out || busy} onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={`${dish.name}, options and note`}>
+      <button type="button" disabled={out || busy} onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={t("{name}, options and note", { name: dish.name })}>
         <span className={`shrink-0 ${out ? "opacity-40" : ""}`}>
           <DishPhoto dish={dish} />
         </span>
@@ -300,17 +304,18 @@ function DishRow({ dish, inCart, busy, onAdd, onOpen }: { dish: Dish; inCart: nu
           {dish.description && <span className="line-clamp-1 text-base text-quiet">{dish.description}</span>}
           <span className="block tabular-nums">
             {priceTag(dish)}
-            {(dish.option_groups.length > 0 || dish.picks_max !== null) && <span className="text-quiet"> · choices</span>}
+            {(dish.option_groups.length > 0 || dish.picks_max !== null) && <span className="text-quiet"> {t("· choices")}</span>}
           </span>
         </span>
       </button>
       {out ? (
-        <span className="text-quiet">Sold out</span>
+        <span className="text-quiet">{t("Sold out")}</span>
       ) : (
-        <Button disabled={busy} onClick={onAdd} aria-label={`Add ${dish.name}`} className={inCart ? "border-accent text-accent" : ""}>
-          {inCart ? `${inCart} +` : "Add"}
+        <Button disabled={busy} onClick={onAdd} aria-label={t("Add {name}", { name: dish.name })} className={inCart ? "border-accent text-accent" : ""}>
+          {inCart ? `${inCart} +` : t("Add")}
         </Button>
       )}
     </li>
   );
 }
+

@@ -12,8 +12,8 @@ from ninja import Router
 from people.access import SignedIn
 
 router = Router()
-# A question that is sent like a change, because a basket does not fit in an address. And what a till shows its guest: no other screen needs to know.
-ONLY_ASKS = re.compile(r"^/api/(site/quote|quick-orders/sum|customer-screens/\d+/show)$")
+# A question that is sent like a change, because a basket does not fit in an address. And what a till shows its guest or a printer asks for: no other screen needs to know.
+ONLY_ASKS = re.compile(r"^/api/(site/quote|quick-orders/sum|customer-screens/\d+/show|printers/\d+/next|print-helper/next|buzzer/ask|notes/read)$")
 
 
 def bump():

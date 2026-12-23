@@ -57,7 +57,7 @@ PERMISSIONS = {
         "Change anyone's order", "Cancel, move to another table, or give to another waiter.", frozenset({MANAGER})
     ),
     "handle_guest_orders": Permission(
-        "Handle website orders", "Accept or decline them, hand them over, and pause online ordering.", frozenset({MANAGER, CASHIER, WAITER})
+        "Handle guest orders", "Accept or decline what comes from the website and the kiosk, hand it over, and pause such orders.", frozenset({MANAGER, CASHIER, WAITER})
     ),
     "see_customers": Permission(
         "Look after customers", "Names, phone numbers, visits, points and credit of regular guests. The Owner never sees them.", frozenset({MANAGER, CASHIER})
@@ -75,7 +75,10 @@ PERMISSIONS = {
         "Mark dishes sold out", "Sold-out dishes cannot be ordered until someone marks them available.", frozenset({MANAGER, CHEF, KITCHEN})
     ),
     "declare_allergens": Permission(
-        "Declare allergens", "What each dish and option contains. Guests read it on the menu.", frozenset({MANAGER, CHEF})
+        "Declare allergens", "What each ingredient, dish and option contains. Guests read it on the menu.", frozenset({MANAGER, CHEF})
+    ),
+    "confirm_allergens": Permission(
+        "Confirm allergens", "Look at where each statement comes from, and choose which allergens the restaurant looks at.", frozenset({MANAGER})
     ),
     "work_kitchen": Permission("Use the kitchen screen", "Accept tickets and mark dishes ready.", frozenset({MANAGER, CHEF, KITCHEN})),
     "edit_service_settings": Permission(
@@ -132,6 +135,8 @@ PERMISSIONS = {
     "edit_restaurant": Permission(
         "Edit restaurant details", "Name, address, logo, GST registration, invoice text, and what guests can do online.", OWNER_ONLY, OWNER_ONLY
     ),
+    "keep_papers": Permission("Look after equipment and documents", "Machines and their services, contracts, instructions and other papers.", frozenset({MANAGER})),
+    "manage_devices": Permission("Set up printers and screens", "Receipt printers, customer screens and table buzzers.", frozenset({MANAGER})),
     "edit_website": Permission(
         "Edit the website", "Words, photos, opening hours, special days and closures.", frozenset({OWNER, MANAGER}), OWNER_ONLY
     ),

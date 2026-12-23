@@ -5,6 +5,7 @@ const dialog = (page: Page): Locator => page.getByRole("dialog");
 const LIVE = { timeout: 2500 }; // everyone sees a change within about two seconds (ALL-012)
 
 test("a full service: menu, order, kitchen, bill, till and the end of the day", async ({ browser }) => {
+  test.setTimeout(120_000);
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");

@@ -2,22 +2,23 @@ import { type ReactNode, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate, useParams } from "react-router";
 import { call, newKey, type Person } from "../api";
 import { useAct, useLive } from "../live";
-import { iso, type Period, PeriodPicker, thisMonth } from "../period";
+import { type Period, PeriodPicker, thisMonth } from "../period";
 import { SheetLinks } from "../sheet";
 import { amount, cost, type Line, Lines, type Named, newLine, num, PlacePick, sent, Small, type Stock, type StockItem, useStock } from "../stock";
 import { Actions, Button, Check, Choice, dayName, Dialog, Field, Form, inRupees, Loading, Mark, MoneyField, PageHead, paise, post, Problem, Rows, rupees, Section, Segments, type Tone, when } from "../ui";
+import { said, t, workingDay } from "../words";
 import { Pages } from "./Stock";
 import type { Wanted } from "./Wanted";
 
 const underlined = "underline decoration-line underline-offset-4";
 const TABS = [
-  ["/buying", "What to buy"],
-  ["/buying/orders", "Orders"],
-  ["/buying/deliveries", "Goods in"],
-  ["/buying/invoices", "Invoices"],
-  ["/buying/offers", "Offers"],
-  ["/buying/suppliers", "Suppliers"],
-  ["/buying/prices", "Price check"],
+  ["/buying", t("What to buy")],
+  ["/buying/orders", t("Orders")],
+  ["/buying/deliveries", t("Goods in")],
+  ["/buying/invoices", t("Invoices")],
+  ["/buying/offers", t("Offers")],
+  ["/buying/suppliers", t("Suppliers")],
+  ["/buying/prices", t("Price check")],
 ];
 
 function Tabs({ title, children }: { title: string; children?: ReactNode }) {
@@ -26,7 +27,7 @@ function Tabs({ title, children }: { title: string; children?: ReactNode }) {
       <PageHead title={title}>
         <div className="flex flex-wrap gap-2 print:hidden">{children}</div>
       </PageHead>
-      <nav aria-label="Buying" className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-md border border-line bg-panel p-1 print:hidden">
+      <nav aria-label={t("Buying")} className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-md border border-line bg-panel p-1 print:hidden">
         {TABS.map(([to, name]) => (
           <NavLink key={to} to={to!} end className="grid min-h-10 flex-1 place-items-center rounded px-3 font-medium whitespace-nowrap text-quiet hover:text-ink aria-[current=page]:bg-raised aria-[current=page]:text-ink">
             {name}
@@ -54,32 +55,32 @@ export function ShoppingScreen() {
   const suppliers = [...new Set(data?.rows.map((row) => row.supplier_id))];
   return (
     <>
-      <Tabs title="What to buy">
-        <Button onClick={() => print()}>Print</Button>
+      <Tabs title={t("What to buy")}>
+        <Button onClick={() => print()}>{t("Print")}</Button>
         <SheetLinks all="stock/files/shopping" />
       </Tabs>
-      <p className="mb-6 max-w-3xl text-quiet">What is at its lowest amount, and what will be gone within 3 days at the pace of the last 30. What is already on order counts as there.</p>
+      <p className="mb-6 max-w-3xl text-quiet">{t("What is at its lowest amount, and what will be gone within 3 days at the pace of the last 30. What is already on order counts as there.")}</p>
       {!data ? (
         <Loading error={error} />
       ) : !data.rows.length ? (
-        <p>Nothing has to be bought now.</p>
+        <p>{t("Nothing has to be bought now.")}</p>
       ) : (
         suppliers.map((id) => {
           const rows = data.rows.filter((row) => row.supplier_id === id);
           return (
             <Section
               key={id}
-              title={rows[0]!.supplier || "Without a usual supplier"}
+              title={rows[0]!.supplier || t("Without a usual supplier")}
               side={
                 <span className="print:hidden">
                   <Go to="/buying/orders/new" state={{ supplier_id: id, buy: rows }}>
-                    Order these
+                    {t("Order these")}
                   </Go>
                 </span>
               }
             >
               <Rows
-                head={["Item", "Buy", "In stock", "On order", "Lasts", "Last price"]}
+                head={[t("Item"), t("Buy"), t("In stock"), t("On order"), t("Lasts"), t("Last price")]}
                 right={[1, 2, 3, 4, 5]}
                 rows={rows.map((row) => [
                   <Link key="item" to={`/stock/${row.item_id}`} className={`font-medium ${underlined}`}>
@@ -88,8 +89,8 @@ export function ShoppingScreen() {
                   <strong key="buy">{amount(row.buy, row.unit)}</strong>,
                   amount(row.on_hand, row.unit),
                   Number(row.on_order) ? amount(row.on_order, row.unit) : "",
-                  row.days_left === null ? "" : `${num(row.days_left)} days`,
-                  row.last_price === null ? "" : `${rupees(row.last_price)} a ${row.last_unit}`,
+                  row.days_left === null ? "" : t("{days_left} days", { days_left: num(row.days_left) }),
+                  row.last_price === null ? "" : t("{last_price} a {last_unit}", { last_price: rupees(row.last_price), last_unit: row.last_unit }),
                 ])}
               />
             </Section>
@@ -118,22 +119,22 @@ export function PurchasesScreen() {
   const { data, error } = useLive<{ rows: PurchaseRow[]; more: boolean }>(`stock/purchases?status=${status}&page=${page}`, { keep: true });
   return (
     <>
-      <Tabs title="Orders to suppliers">
-        <Go to="/buying/orders/new">Write an order</Go>
+      <Tabs title={t("Orders to suppliers")}>
+        <Go to="/buying/orders/new">{t("Write an order")}</Go>
       </Tabs>
       <div className="mb-5">
         <Segments
-          label="Which orders"
+          label={t("Which orders")}
           value={status}
           onChange={(value) => {
             setStatus(value);
             setPage(1);
           }}
           options={[
-            { value: "open", name: "On the way" },
-            { value: "draft", name: "Drafts" },
-            { value: "received", name: "Received" },
-            { value: "", name: "All" },
+            { value: "open", name: t("On the way") },
+            { value: "draft", name: t("Drafts") },
+            { value: "received", name: t("Received") },
+            { value: "", name: t("All") },
           ]}
         />
       </div>
@@ -141,9 +142,9 @@ export function PurchasesScreen() {
         <Loading error={error} />
       ) : (
         <Rows
-          head={["Order", "Supplier", "Written", "Expected", "Value", ""]}
+          head={[t("Order"), t("Supplier"), t("Written"), t("Expected"), t("Value"), ""]}
           right={[4]}
-          empty="No orders here."
+          empty={t("No orders here.")}
           rows={data.rows.map((row) => [
             <Link key="id" to={`/buying/orders/${row.id}`} className={`font-medium ${underlined}`}>
               {row.id}
@@ -151,11 +152,11 @@ export function PurchasesScreen() {
             row.supplier,
             when(row.made_at),
             <span key="expected" className={row.is_late ? "text-bad" : ""}>
-              {row.expected ? dayName(row.expected) : ""} {row.is_late && "late"}
+              {row.expected ? dayName(row.expected) : ""} {row.is_late && t("late")}
             </span>,
             row.value === null ? "" : rupees(row.value),
             <Mark key="status" tone={TONE[row.status]}>
-              {row.status_name}
+              {said(row.status_name)}
             </Mark>,
           ])}
         />
@@ -165,7 +166,7 @@ export function PurchasesScreen() {
   );
 }
 
-const priceField = (line: Line, change: (part: Partial<Line>) => void, label = `Price of 1 ${line.unit}`) => (
+const priceField = (line: Line, change: (part: Partial<Line>) => void, label = t("Price of 1 {unit}", { unit: line.unit })) => (
   <Small label={label}>
     <input className="control !w-28" inputMode="decimal" autoComplete="off" placeholder="₹" value={String(line.price ?? "")} onChange={(event) => change({ price: event.target.value })} />
   </Small>
@@ -203,39 +204,39 @@ function PurchaseForm({ stock, old, onDone }: { stock: Stock; old?: Purchase; on
   const usual = old?.supplier_id ?? from?.supplier_id ?? asked.find((line) => line.supplier_id)?.supplier_id ?? "";
   return (
     <>
-      <PageHead title={old ? `Order ${old.id}` : "Write an order"} />
+      <PageHead title={old ? t("Order {id}", { id: old.id }) : t("Write an order")} />
       <Form className="grid max-w-3xl gap-5" onSubmit={(values) => save.mutate(values)}>
         <SupplierPick suppliers={stock.suppliers} value={usual} error={save.error} />
         <Lines lines={lines} items={stock.items.filter((item) => !item.is_made && !lines.some((line) => line.item.id === item.id))} onChange={setLines} more={priceField} note={worth} />
         {save.error?.fields.lines && <p className="text-bad">{save.error.fields.lines}</p>}
         {totalOf(lines) > 0 && <p className="text-right text-lg font-semibold">{rupees(totalOf(lines))}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Expected on (optional)" name="expected" type="date" defaultValue={old?.expected ?? ""} error={save.error} />
-          <Field label="Note for the supplier (optional)" name="note" maxLength={500} defaultValue={old?.note} autoComplete="off" error={save.error} />
+          <Field label={t("Expected on (optional)")} name="expected" type="date" defaultValue={old?.expected ?? ""} error={save.error} />
+          <Field label={t("Note for the supplier (optional)")} name="note" maxLength={500} defaultValue={old?.note} autoComplete="off" error={save.error} />
         </div>
         <Problem error={save.error} />
         <div className="flex gap-2">
           <Button type="submit" kind="main" disabled={save.isPending || !lines.length}>
-            Save as a draft
+            {t("Save as a draft")}
           </Button>
-          <Button onClick={() => (onDone ? onDone() : go(-1))}>Back</Button>
+          <Button onClick={() => (onDone ? onDone() : go(-1))}>{t("Back")}</Button>
         </div>
       </Form>
     </>
   );
 }
 
-function SupplierPick({ suppliers, value, error, none = "Choose", onChange }: { suppliers: Named[]; value: number | string | null; error?: Parameters<typeof Choice>[0]["error"]; none?: string; onChange?: (id: number | null) => void }) {
+function SupplierPick({ suppliers, value, error, none = t("Choose"), onChange }: { suppliers: Named[]; value: number | string | null; error?: Parameters<typeof Choice>[0]["error"]; none?: string; onChange?: (id: number | null) => void }) {
   return (
     <Choice
-      label="Supplier"
+      label={t("Supplier")}
       name="supplier_id"
       {...(onChange ? { value: value ?? "", onChange: (event) => onChange(Number(event.target.value) || null) } : { defaultValue: value ?? "" })}
       error={error}
       hint={
         !suppliers.length && (
           <Link to="/buying/suppliers" className="text-accent underline">
-            Add a supplier first
+            {t("Add a supplier first")}
           </Link>
         )
       }
@@ -262,37 +263,35 @@ export function PurchaseScreen() {
   const { contact } = order;
   return (
     <>
-      <PageHead title={`Order ${order.id} to ${order.supplier}`}>
-        <Mark tone={TONE[order.status]}>{order.status_name}</Mark>
+      <PageHead title={t("Order {id} to {supplier}", { id: order.id, supplier: order.supplier })}>
+        <Mark tone={TONE[order.status]}>{said(order.status_name)}</Mark>
       </PageHead>
       <div className="mb-6 grid gap-1">
         <p className="text-quiet">
-          Written by {order.made_by.name}, {when(order.made_at)}
-          {order.sent_at && `. Sent ${when(order.sent_at)}`}
+          {t("Written by {name}, {made_at}{sent_at}", { name: order.made_by.name, made_at: when(order.made_at), sent_at: order.sent_at && t(". Sent {sent_at}", { sent_at: when(order.sent_at) }) })}
         </p>
         {order.expected && (
           <p className={order.is_late ? "text-bad" : ""}>
-            Expected on {dayName(order.expected)}
-            {order.is_late && ", so it is late"}
+            {t("Expected on {expected}{is_late}", { expected: dayName(order.expected), is_late: order.is_late && t(", so it is late") })}
           </p>
         )}
         <p>{[contact.contact, contact.phone, contact.email, contact.address].filter(Boolean).join(", ")}</p>
         {order.note && <p>“{order.note}”</p>}
       </div>
       <Rows
-        head={["Item", "Ordered", "Price", "Came in", "Value"]}
+        head={[t("Item"), t("Ordered"), t("Price"), t("Came in"), t("Value")]}
         right={[1, 2, 3, 4]}
         rows={order.lines.map((line) => [line.item, amount(line.amount, line.unit), line.price === null ? "" : rupees(line.price), Number(line.received) ? amount(line.received, line.stock_unit) : "", line.value === null ? "" : rupees(line.value)])}
-        foot={order.value === null ? undefined : ["Total", "", "", "", rupees(order.value)]}
+        foot={order.value === null ? undefined : [t("Total"), "", "", "", rupees(order.value)]}
       />
       {order.deliveries.length > 0 && (
         <p className="mt-4">
-          Came in with{" "}
+          {t("Came in with ")}
           {order.deliveries.map((delivery, i) => (
             <span key={delivery.id}>
               {i > 0 && ", "}
               <Link to={`/buying/deliveries/${delivery.id}`} className={underlined}>
-                delivery {delivery.id} on {dayName(delivery.day)}
+                {t("delivery {id} on {day}", { id: delivery.id, day: dayName(delivery.day) })}
               </Link>
             </span>
           ))}
@@ -303,29 +302,29 @@ export function PurchaseScreen() {
         {order.status === "draft" && (
           <>
             <Button kind="main" disabled={move.isPending} onClick={() => move.mutate({ to: "sent" })}>
-              Mark as sent
+              {t("Mark as sent")}
             </Button>
-            <Button onClick={() => setOpen("edit")}>Change</Button>
+            <Button onClick={() => setOpen("edit")}>{t("Change")}</Button>
             <Button kind="danger" disabled={move.isPending} onClick={() => move.mutate({ to: "cancelled" })}>
-              Drop it
+              {t("Drop it")}
             </Button>
           </>
         )}
-        {running && <Go to="/buying/deliveries/new" state={{ order }}>Goods came in</Go>}
-        <Button onClick={() => print()}>Print</Button>
+        {running && <Go to="/buying/deliveries/new" state={{ order }}>{t("Goods came in")}</Go>}
+        <Button onClick={() => print()}>{t("Print")}</Button>
         {order.status === "sent" && (
           <Button kind="danger" onClick={() => setOpen("cancelled")}>
-            Cancel the order
+            {t("Cancel the order")}
           </Button>
         )}
-        {order.status === "partly" && <Button onClick={() => setOpen("received")}>Nothing more will come</Button>}
+        {order.status === "partly" && <Button onClick={() => setOpen("received")}>{t("Nothing more will come")}</Button>}
       </div>
-      {order.status === "draft" && <p className="mt-3 text-quiet print:hidden">Print it or call them, then mark it as sent. RestroFlow does not send it by itself.</p>}
+      {order.status === "draft" && <p className="mt-3 text-quiet print:hidden">{t("Print it or call them, then mark it as sent. RestroFlow does not send it by itself.")}</p>}
       {(open === "cancelled" || open === "received") && (
-        <Dialog title={open === "cancelled" ? "Cancel this order" : "End this order"} onClose={() => setOpen(null)}>
+        <Dialog title={open === "cancelled" ? t("Cancel this order") : t("End this order")} onClose={() => setOpen(null)}>
           <Form className="grid gap-4" onSubmit={({ reason }) => move.mutate({ to: open, reason })}>
-            <Field label="Why" name="reason" maxLength={300} autoComplete="off" error={move.error} />
-            <Actions onClose={() => setOpen(null)} busy={move.isPending} kind={open === "cancelled" ? "danger" : "main"} label={open === "cancelled" ? "Cancel the order" : "End it"} />
+            <Field label={t("Why")} name="reason" maxLength={300} autoComplete="off" error={move.error} />
+            <Actions onClose={() => setOpen(null)} busy={move.isPending} kind={open === "cancelled" ? "danger" : "main"} label={open === "cancelled" ? t("Cancel the order") : t("End it")} />
           </Form>
         </Dialog>
       )}
@@ -346,22 +345,22 @@ export function DeliveriesScreen() {
   const { data, error } = useLive<{ rows: DeliveryRow[]; more: boolean }>(`stock/deliveries?page=${page}`, { keep: true });
   return (
     <>
-      <Tabs title="Goods in">
-        <Go to="/buying/deliveries/new">Goods came in</Go>
+      <Tabs title={t("Goods in")}>
+        <Go to="/buying/deliveries/new">{t("Goods came in")}</Go>
       </Tabs>
       {!data ? (
         <Loading error={error} />
       ) : (
         <Rows
-          head={["Delivery", "Day", "Supplier", "Order", "Invoice", "Value", "By"]}
+          head={[t("Delivery"), t("Day"), t("Supplier"), t("Order"), t("Invoice"), t("Value"), t("By")]}
           right={[5]}
-          empty="Nothing came in yet."
+          empty={t("Nothing came in yet.")}
           rows={data.rows.map((row) => [
             <Link key="id" to={`/buying/deliveries/${row.id}`} className={`font-medium ${underlined}`}>
               {row.id}
             </Link>,
             dayName(row.day),
-            row.supplier || "Not said",
+            row.supplier || t("Not said"),
             row.purchase_id && (
               <Link to={`/buying/orders/${row.purchase_id}`} className={underlined}>
                 {row.purchase_id}
@@ -372,7 +371,7 @@ export function DeliveriesScreen() {
                 {row.invoice}
               </Link>
             ) : (
-              <span className="text-quiet">None yet</span>
+              <span className="text-quiet">{t("None yet")}</span>
             ),
             rupees(row.value),
             row.by.name,
@@ -416,12 +415,12 @@ function DeliveryForm({ stock }: { stock: Stock }) {
     });
   }, (made) => go(`/buying/deliveries/${made.id}`, { replace: true }));
   const total = totalOf(lines);
-  const today = iso(new Date());
+  const today = workingDay();
   return (
     <>
-      <PageHead title={order ? `Goods for order ${order.id}` : "Goods came in"} />
+      <PageHead title={order ? t("Goods for order {id}", { id: order.id }) : t("Goods came in")} />
       <Form className="grid max-w-3xl gap-5" onSubmit={(values) => save.mutate(values)}>
-        {order ? <p>From {order.supplier}</p> : <SupplierPick suppliers={stock.suppliers} value={supplier} none="Not said" onChange={setSupplier} error={save.error} />}
+        {order ? <p>{t("From {supplier}", { supplier: order.supplier })}</p> : <SupplierPick suppliers={stock.suppliers} value={supplier} none={t("Not said")} onChange={setSupplier} error={save.error} />}
         <Lines
           lines={lines}
           items={stock.items.filter((item) => !item.is_made)}
@@ -434,15 +433,15 @@ function DeliveryForm({ stock }: { stock: Stock }) {
             return (
               <>
                 <div className="mt-2 flex flex-wrap items-end gap-3">
-                  <Small label="Use by">
+                  <Small label={t("Use by")}>
                     <input className="control !w-auto" type="date" value={String(line.use_by ?? "")} onChange={(event) => change({ use_by: event.target.value })} />
                   </Small>
-                  <Small label="Batch number">
+                  <Small label={t("Batch number")}>
                     <input className="control !w-32" maxLength={60} autoComplete="off" value={String(line.batch_number ?? "")} onChange={(event) => change({ batch_number: event.target.value })} />
                   </Small>
-                  {stock.places.length > 0 && <PlacePick label="Goes to" places={stock.places} value={(line.place_id as number | null) ?? null} onChange={(place_id) => change({ place_id })} />}
+                  {stock.places.length > 0 && <PlacePick label={t("Goes to")} places={stock.places} value={(line.place_id as number | null) ?? null} onChange={(place_id) => change({ place_id })} />}
                 </div>
-                {typeof line.ordered === "number" && price !== null && price > line.ordered && <p className="mt-1 text-accent">It was ordered for {rupees(line.ordered)}.</p>}
+                {typeof line.ordered === "number" && price !== null && price > line.ordered && <p className="mt-1 text-accent">{t("It was ordered for {ordered}.", { ordered: rupees(line.ordered) })}</p>}
                 {worth(line)}
               </>
             );
@@ -450,27 +449,27 @@ function DeliveryForm({ stock }: { stock: Stock }) {
         />
         {save.error?.fields.lines && <p className="text-bad">{save.error.fields.lines}</p>}
         {total > 0 && <p className="text-right text-lg font-semibold">{rupees(total)}</p>}
-        <p className="text-quiet">Type prices with GST, the way you pay them. They move the average cost of each item.</p>
+        <p className="text-quiet">{t("Type prices with GST, the way you pay them. They move the average cost of each item.")}</p>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Came in on" name="day" type="date" max={today} defaultValue={today} error={save.error} />
-          <Field label="Delivery note (optional)" name="delivery_note" maxLength={300} autoComplete="off" />
+          <Field label={t("Came in on")} name="day" type="date" max={today} defaultValue={today} error={save.error} />
+          <Field label={t("Delivery note (optional)")} name="delivery_note" maxLength={300} autoComplete="off" />
         </div>
-        <Check label="The invoice came with it" checked={withInvoice} onChange={(event) => setWithInvoice(event.target.checked)} />
+        <Check label={t("The invoice came with it")} checked={withInvoice} onChange={(event) => setWithInvoice(event.target.checked)} />
         {withInvoice && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Invoice number" name="number" maxLength={60} autoComplete="off" error={save.error} />
-            <Field label="Date of the invoice" name="invoice_day" type="date" defaultValue={today} />
-            <MoneyField label="Total with GST" name="total" key={total} defaultValue={inRupees(total || null)} error={save.error} />
-            <MoneyField label="GST in it" name="gst" error={save.error} />
-            <Field label="To pay by (optional)" name="due" type="date" error={save.error} />
+            <Field label={t("Invoice number")} name="number" maxLength={60} autoComplete="off" error={save.error} />
+            <Field label={t("Date of the invoice")} name="invoice_day" type="date" defaultValue={today} />
+            <MoneyField label={t("Total with GST")} name="total" key={total} defaultValue={inRupees(total || null)} error={save.error} />
+            <MoneyField label={t("GST in it")} name="gst" error={save.error} />
+            <Field label={t("To pay by (optional)")} name="due" type="date" error={save.error} />
           </div>
         )}
         <Problem error={save.error} />
         <div className="flex gap-2">
           <Button type="submit" kind="main" disabled={save.isPending || !lines.length}>
-            Take it into stock
+            {t("Take it into stock")}
           </Button>
-          <Button onClick={() => go(-1)}>Back</Button>
+          <Button onClick={() => go(-1)}>{t("Back")}</Button>
         </div>
       </Form>
     </>
@@ -484,36 +483,36 @@ export function DeliveryScreen() {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <PageHead title={`Delivery ${data.id}`} />
+      <PageHead title={t("Delivery {id}", { id: data.id })} />
       <div className="mb-6 grid gap-1">
         <p>
-          {data.supplier || "Supplier not said"}, {dayName(data.day)}
+          {data.supplier || t("Supplier not said")}, {dayName(data.day)}
         </p>
         <p className="text-quiet">
-          Taken in by {data.by.name}, {when(data.at)}
+          {t("Taken in by {name}, {at}", { name: data.by.name, at: when(data.at) })}
         </p>
         {data.note && <p>“{data.note}”</p>}
         <p className="flex flex-wrap gap-4">
           {data.purchase_id && (
             <Link to={`/buying/orders/${data.purchase_id}`} className="text-accent underline">
-              Order {data.purchase_id}
+              {t("Order {purchase_id}", { purchase_id: data.purchase_id })}
             </Link>
           )}
           {data.invoice_id ? (
             <Link to={`/buying/invoices/${data.invoice_id}`} className="text-accent underline">
-              Invoice {data.invoice}
+              {t("Invoice {invoice}", { invoice: data.invoice })}
             </Link>
           ) : (
             data.supplier_id && (
               <Link to="/buying/invoices/new" state={{ delivery: data }} className="text-accent underline">
-                Write down its invoice
+                {t("Write down its invoice")}
               </Link>
             )
           )}
         </p>
       </div>
       <Rows
-        head={["Item", "Amount", "Price", "Value", "Batch", "Use by", "Place", "Went back"]}
+        head={[t("Item"), t("Amount"), t("Price"), t("Value"), t("Batch"), t("Use by"), t("Place"), t("Went back")]}
         right={[1, 2, 3, 7]}
         rows={data.lines.map((line) => [
           <Link key="item" to={`/stock/${line.item_id}`} className={underlined}>
@@ -524,22 +523,22 @@ export function DeliveryScreen() {
           line.value === null ? "" : rupees(line.value),
           line.batch_number,
           line.use_by ? dayName(line.use_by) : "",
-          line.place,
+          said(line.place),
           Number(line.went_back) ? amount(line.went_back, line.stock_unit) : "",
         ])}
-        foot={["Total", "", "", rupees(data.value), "", "", "", ""]}
+        foot={[t("Total"), "", "", rupees(data.value), "", "", "", ""]}
       />
       {data.returns.map((gone) => (
         <p key={gone.id} className="mt-4">
-          {dayName(gone.day)}: {gone.lines.map((line) => `${amount(line.amount, line.unit)} ${line.item}`).join(", ")} went back, {rupees(gone.value)}. “{gone.reason}”{" "}
+          {t("{day}: {lines} went back, {value}. “{reason}” ", { day: dayName(gone.day), lines: gone.lines.map((line) => `${amount(line.amount, line.unit)} ${line.item}`).join(", "), value: rupees(gone.value), reason: gone.reason })}
           <span className="text-quiet">
-            {gone.off_invoice > 0 && `${rupees(gone.off_invoice)} came off the invoice. `}
-            {gone.value > gone.off_invoice && `${rupees(gone.value - gone.off_invoice)} is credit with the supplier.`}
+            {gone.off_invoice > 0 && t("{off_invoice} came off the invoice. ", { off_invoice: rupees(gone.off_invoice) })}
+            {gone.value > gone.off_invoice && t("{value} is credit with the supplier.", { value: rupees(gone.value - gone.off_invoice) })}
           </span>
         </p>
       ))}
       <div className="mt-6">
-        <Button onClick={() => setBack(true)}>Send something back</Button>
+        <Button onClick={() => setBack(true)}>{t("Send something back")}</Button>
       </div>
       {back && <SendBack delivery={data} onClose={() => setBack(false)} />}
     </>
@@ -554,16 +553,16 @@ function SendBack({ delivery, onClose }: { delivery: Delivery; onClose: () => vo
     onClose,
   );
   return (
-    <Dialog title="Send goods back" wide onClose={onClose}>
+    <Dialog title={t("Send goods back")} wide onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
         {delivery.lines.map((line) => {
           const left = Number(line.in_stock_unit) - Number(line.went_back);
-          return left > 0 && <Field key={line.id} label={`${line.item}, ${line.stock_unit}`} name={`line-${line.id}`} inputMode="decimal" autoComplete="off" hint={`At most ${amount(left, line.stock_unit)}`} />;
+          return left > 0 && <Field key={line.id} label={`${line.item}, ${line.stock_unit}`} name={`line-${line.id}`} inputMode="decimal" autoComplete="off" hint={t("At most {left}", { left: amount(left, line.stock_unit) })} />;
         })}
-        <Field label="Why" name="reason" maxLength={300} autoComplete="off" error={save.error} />
-        <p className="text-quiet">Their value lowers the open invoice. If that is paid already, it stays as credit with this supplier.</p>
+        <Field label={t("Why")} name="reason" maxLength={300} autoComplete="off" error={save.error} />
+        <p className="text-quiet">{t("Their value lowers the open invoice. If that is paid already, it stays as credit with this supplier.")}</p>
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Send it back" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Send it back")} />
       </Form>
     </Dialog>
   );
@@ -580,7 +579,7 @@ type Invoice = InvoiceRow & {
 };
 
 const invoiceMark = (row: InvoiceRow) =>
-  row.is_cancelled ? <Mark tone="quiet">Cancelled</Mark> : row.left <= 0 ? <Mark tone="good">Paid</Mark> : row.is_late ? <Mark tone="bad">Late</Mark> : row.paid ? <Mark tone="accent">Partly paid</Mark> : <Mark tone="accent">To pay</Mark>;
+  row.is_cancelled ? <Mark tone="quiet">{t("Cancelled")}</Mark> : row.left <= 0 ? <Mark tone="good">{t("Paid")}</Mark> : row.is_late ? <Mark tone="bad">{t("Late")}</Mark> : row.paid ? <Mark tone="accent">{t("Partly paid")}</Mark> : <Mark tone="accent">{t("To pay")}</Mark>;
 
 export function InvoicesScreen() {
   const [status, setStatus] = useState<"open" | "late" | "">("open");
@@ -588,32 +587,32 @@ export function InvoicesScreen() {
   const { data, error } = useLive<{ rows: InvoiceRow[]; more: boolean; owed: number }>(`stock/invoices?status=${status}&page=${page}`, { keep: true });
   return (
     <>
-      <Tabs title="Supplier invoices">
-        <Go to="/buying/invoices/new">Write down an invoice</Go>
+      <Tabs title={t("Supplier invoices")}>
+        <Go to="/buying/invoices/new">{t("Write down an invoice")}</Go>
       </Tabs>
       <div className="mb-5 flex flex-wrap items-center gap-4">
         <Segments
-          label="Which invoices"
+          label={t("Which invoices")}
           value={status}
           onChange={(value) => {
             setStatus(value);
             setPage(1);
           }}
           options={[
-            { value: "open", name: "To pay" },
-            { value: "late", name: "Late" },
-            { value: "", name: "All" },
+            { value: "open", name: t("To pay") },
+            { value: "late", name: t("Late") },
+            { value: "", name: t("All") },
           ]}
         />
-        {data && <p>You owe {rupees(data.owed)} altogether.</p>}
+        {data && <p>{t("You owe {owed} altogether.", { owed: rupees(data.owed) })}</p>}
       </div>
       {!data ? (
         <Loading error={error} />
       ) : (
         <Rows
-          head={["Invoice", "Supplier", "Date", "To pay by", "Total", "Left", ""]}
+          head={[t("Invoice"), t("Supplier"), t("Date"), t("To pay by"), t("Total"), t("Left"), ""]}
           right={[4, 5]}
-          empty="No invoices here."
+          empty={t("No invoices here.")}
           rows={data.rows.map((row) => [
             <Link key="number" to={`/buying/invoices/${row.id}`} className={`font-medium ${underlined}`}>
               {row.number}
@@ -658,37 +657,37 @@ export function NewInvoiceScreen() {
   if (!stock.data) return <Loading error={stock.error} />;
   return (
     <>
-      <PageHead title="Write down an invoice" />
+      <PageHead title={t("Write down an invoice")} />
       <div className="grid max-w-3xl gap-6">
         <details open={Boolean(text)}>
-          <summary className="min-h-11 py-2 font-medium">Paste the text of the invoice</summary>
+          <summary className="min-h-11 py-2 font-medium">{t("Paste the text of the invoice")}</summary>
           <label htmlFor="pasted" className="mb-1 block text-quiet">
-            Copy it from the email or PDF. The fields below are filled in for you to check.
+            {t("Copy it from the email or PDF. The fields below are filled in for you to check.")}
           </label>
           <textarea id="pasted" rows={6} className="control mb-2" value={text} onChange={(event) => setText(event.target.value)} />
           <Button disabled={!text.trim() || read.isPending} onClick={() => read.mutate()}>
-            Fill in the fields
+            {t("Fill in the fields")}
           </Button>
           <Problem error={read.error} />
         </details>
         <Form key={JSON.stringify(found)} className="grid gap-5" onSubmit={(values) => save.mutate(values)}>
-          {found && <p className="text-accent">Check every field before you save. Empty ones were not found.</p>}
+          {found && <p className="text-accent">{t("Check every field before you save. Empty ones were not found.")}</p>}
           <SupplierPick suppliers={stock.data.suppliers} value={delivery?.supplier_id ?? found?.supplier_id ?? ""} error={save.error} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Invoice number" name="number" maxLength={60} autoComplete="off" defaultValue={found?.number} error={save.error} />
-            <Field label="Date of the invoice" name="day" type="date" defaultValue={found ? (found.day ?? "") : iso(new Date())} error={save.error} />
-            <MoneyField label="Total with GST" name="total" defaultValue={inRupees(found?.total ?? delivery?.value)} error={save.error} />
-            <MoneyField label="GST in it" name="gst" defaultValue={inRupees(found?.gst)} error={save.error} />
-            <Field label="To pay by (optional)" name="due" type="date" defaultValue={found?.due ?? ""} error={save.error} />
-            <Field label="Note (optional)" name="note" maxLength={300} autoComplete="off" error={save.error} />
+            <Field label={t("Invoice number")} name="number" maxLength={60} autoComplete="off" defaultValue={found?.number} error={save.error} />
+            <Field label={t("Date of the invoice")} name="day" type="date" defaultValue={found ? (found.day ?? "") : workingDay()} error={save.error} />
+            <MoneyField label={t("Total with GST")} name="total" defaultValue={inRupees(found?.total ?? delivery?.value)} error={save.error} />
+            <MoneyField label={t("GST in it")} name="gst" defaultValue={inRupees(found?.gst)} error={save.error} />
+            <Field label={t("To pay by (optional)")} name="due" type="date" defaultValue={found?.due ?? ""} error={save.error} />
+            <Field label={t("Note (optional)")} name="note" maxLength={300} autoComplete="off" error={save.error} />
           </div>
-          {delivery && <p className="text-quiet">For delivery {delivery.id}, {rupees(delivery.value)} of goods.</p>}
+          {delivery && <p className="text-quiet">{t("For delivery {id}, {value} of goods.", { id: delivery.id, value: rupees(delivery.value) })}</p>}
           <Problem error={save.error} />
           <div className="flex gap-2">
             <Button type="submit" kind="main" disabled={save.isPending}>
-              Save
+              {t("Save")}
             </Button>
-            <Button onClick={() => go(-1)}>Back</Button>
+            <Button onClick={() => go(-1)}>{t("Back")}</Button>
           </div>
         </Form>
       </div>
@@ -703,43 +702,41 @@ export function InvoiceScreen() {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <PageHead title={`Invoice ${data.number}`}>{invoiceMark(data)}</PageHead>
+      <PageHead title={t("Invoice {number}", { number: data.number })}>{invoiceMark(data)}</PageHead>
       <p>{data.supplier}</p>
-      <p className="text-4xl font-semibold">{rupees(data.left)} left to pay</p>
+      <p className="text-4xl font-semibold">{t("{left} left to pay", { left: rupees(data.left) })}</p>
       <div className="mt-2 mb-8 grid gap-1 text-quiet">
         <p>
-          {rupees(data.total)} on {dayName(data.day)}
-          {data.gst > 0 && `, with ${rupees(data.gst)} GST`}
-          {data.due && `. To pay by ${dayName(data.due)}`}
+          {t("{total} on {day}{gst}{due}", { total: rupees(data.total), day: dayName(data.day), gst: data.gst > 0 && t(", with {gst} GST", { gst: rupees(data.gst) }), due: data.due && t(". To pay by {due}", { due: dayName(data.due) }) })}
         </p>
-        {data.went_back > 0 && <p>{rupees(data.went_back)} came off for goods that went back.</p>}
-        {data.credit > 0 && <p>{data.supplier} owes you {rupees(data.credit)} for goods that went back. You can pay with it.</p>}
+        {data.went_back > 0 && <p>{t("{went_back} came off for goods that went back.", { went_back: rupees(data.went_back) })}</p>}
+        {data.credit > 0 && <p>{t("{supplier} owes you {credit} for goods that went back. You can pay with it.", { supplier: data.supplier, credit: rupees(data.credit) })}</p>}
         {data.note && <p>“{data.note}”</p>}
-        {data.is_cancelled && <p className="text-bad">Cancelled: {data.cancel_reason}</p>}
+        {data.is_cancelled && <p className="text-bad">{t("Cancelled: {cancel_reason}", { cancel_reason: data.cancel_reason })}</p>}
         {data.deliveries.map((delivery) => (
           <p key={delivery.id}>
             <Link to={`/buying/deliveries/${delivery.id}`} className={underlined}>
-              Delivery {delivery.id}, {dayName(delivery.day)}
+              {t("Delivery {id}, {day}", { id: delivery.id, day: dayName(delivery.day) })}
             </Link>
-            , {rupees(delivery.value)} of goods
-            {data.deliveries.length === 1 && delivery.value !== data.total && <span className="text-accent"> (the invoice says {rupees(Math.abs(data.total - delivery.value))} {data.total > delivery.value ? "more" : "less"})</span>}
+            {t(", {value} of goods", { value: rupees(delivery.value) })}
+            {data.deliveries.length === 1 && delivery.value !== data.total && <span className="text-accent"> {t("(the invoice says {total} {less})", { total: rupees(Math.abs(data.total - delivery.value)), less: data.total > delivery.value ? t("more") : t("less") })}</span>}
           </p>
         ))}
       </div>
-      <Section title="Payments">
+      <Section title={t("Payments")}>
         <Rows
-          head={["Day", "How", "Amount", "Reference", "By", ""]}
+          head={[t("Day"), t("How"), t("Amount"), t("Reference"), t("By"), ""]}
           right={[2]}
-          empty="Nothing is paid yet."
+          empty={t("Nothing is paid yet.")}
           rows={data.payments.map((payment) => [
             dayName(payment.day),
-            payment.way_name,
+            said(payment.way_name),
             rupees(payment.amount),
             payment.reference,
             payment.by.name,
             !payment.is_undone && (
               <button type="button" className="text-accent underline" onClick={() => setOpen(payment.id)}>
-                Take back
+                {t("Take back")}
               </button>
             ),
           ])}
@@ -748,12 +745,12 @@ export function InvoiceScreen() {
       <div className="flex flex-wrap gap-2">
         {data.left > 0 && (
           <Button kind="main" onClick={() => setOpen("pay")}>
-            Write down a payment
+            {t("Write down a payment")}
           </Button>
         )}
         {!data.is_cancelled && !data.paid && !data.went_back && (
           <Button kind="danger" onClick={() => setOpen("cancel")}>
-            Cancel the invoice
+            {t("Cancel the invoice")}
           </Button>
         )}
       </div>
@@ -767,21 +764,21 @@ function PayInvoice({ invoice, onClose }: { invoice: Invoice; onClose: () => voi
   const [key] = useState(newKey);
   const save = useAct((values: Record<string, string>) => post(`stock/invoices/${invoice.id}/pay`, { key, amount: paise(values.amount) ?? 0, way: values.way, day: values.day || null, reference: values.reference }), onClose);
   return (
-    <Dialog title={`Pay ${invoice.supplier}`} onClose={onClose}>
+    <Dialog title={t("Pay {supplier}", { supplier: invoice.supplier })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <MoneyField label="Amount" name="amount" defaultValue={inRupees(invoice.left)} error={save.error} hint={`${rupees(invoice.left)} is left. You can pay a part.`} />
-        <Choice label="How" name="way" error={save.error}>
+        <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(invoice.left)} error={save.error} hint={t("{left} is left. You can pay a part.", { left: rupees(invoice.left) })} />
+        <Choice label={t("How")} name="way" error={save.error}>
           {invoice.ways.toSorted((a, b) => Number(b.value === "bank") - Number(a.value === "bank")).map((way) => (
             <option key={way.value} value={way.value}>
-              {way.name}
+              {said(way.name)}
             </option>
           ))}
         </Choice>
-        <Field label="Paid on" name="day" type="date" max={iso(new Date())} defaultValue={iso(new Date())} error={save.error} />
-        <Field label="Reference (optional)" name="reference" maxLength={120} autoComplete="off" error={save.error} />
-        <p className="text-quiet">This only writes it down. Pay them the way you always do.</p>
+        <Field label={t("Paid on")} name="day" type="date" max={workingDay()} defaultValue={workingDay()} error={save.error} />
+        <Field label={t("Reference (optional)")} name="reference" maxLength={120} autoComplete="off" error={save.error} />
+        <p className="text-quiet">{t("This only writes it down. Pay them the way you always do.")}</p>
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Save the payment" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Save the payment")} />
       </Form>
     </Dialog>
   );
@@ -791,11 +788,11 @@ function InvoiceWhy({ invoice, payment, onClose }: { invoice: Invoice; payment: 
   const [key] = useState(newKey);
   const save = useAct(({ reason }: Record<string, string>) => (payment ? post(`stock/invoice-payments/${payment}/take-back`, { key, reason }) : post(`stock/invoices/${invoice.id}/cancel`, { reason })), onClose);
   return (
-    <Dialog title={payment ? "Take this payment back" : "Cancel this invoice"} onClose={onClose}>
+    <Dialog title={payment ? t("Take this payment back") : t("Cancel this invoice")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <Field label="Why" name="reason" maxLength={300} autoComplete="off" error={save.error} hint={payment ? "The wrong payment stays in the list, with one below zero beside it." : undefined} />
+        <Field label={t("Why")} name="reason" maxLength={300} autoComplete="off" error={save.error} hint={payment ? t("The wrong payment stays in the list, with one below zero beside it.") : undefined} />
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} kind="danger" label={payment ? "Take it back" : "Cancel the invoice"} />
+        <Actions onClose={onClose} busy={save.isPending} kind="danger" label={payment ? t("Take it back") : t("Cancel the invoice")} />
       </Form>
     </Dialog>
   );
@@ -814,40 +811,40 @@ export function OffersScreen() {
   const items = [...new Map((data ?? []).flatMap((offer) => offer.lines.map((line) => [line.item_id, line] as const))).values()];
   return (
     <>
-      <Tabs title="Offers">
+      <Tabs title={t("Offers")}>
         <Button kind="main" onClick={() => setOpen(true)}>
-          Note an offer
+          {t("Note an offer")}
         </Button>
       </Tabs>
-      <p className="mb-6 max-w-3xl text-quiet">Note what several suppliers ask for the same things, compare, and accept one. It becomes a draft order.</p>
+      <p className="mb-6 max-w-3xl text-quiet">{t("Note what several suppliers ask for the same things, compare, and accept one. It becomes a draft order.")}</p>
       {!data ? (
         <Loading error={error} />
       ) : (
         <>
           <Problem error={accept.error ?? close.error} />
           {items.length > 0 && data.length > 1 && (
-            <Section title="Compared, for one unit">
+            <Section title={t("Compared, for one unit")}>
               <Rows
-                head={["Item", ...data.map((offer) => offer.supplier)]}
+                head={[t("Item"), ...data.map((offer) => offer.supplier)]}
                 right={data.map((_, i) => i + 1)}
                 rows={items.map((item) => {
                   const prices = data.map((offer) => (offer.is_late ? undefined : offer.lines.find((line) => line.item_id === item.item_id)?.each));
                   const best = Math.min(...prices.flatMap((price) => (price === undefined ? [] : [Number(price)])));
-                  return [`${item.item}, 1 ${item.stock_unit}`, ...prices.map((price, i) => (price === undefined ? "" : <span key={i} className={Number(price) === best ? "font-semibold text-good" : ""}>{cost(price)}{Number(price) === best && " lowest"}</span>))];
+                  return [`${item.item}, 1 ${item.stock_unit}`, ...prices.map((price, i) => (price === undefined ? "" : <span key={i} className={Number(price) === best ? "font-semibold text-good" : ""}>{cost(price)}{Number(price) === best && t(" lowest")}</span>))];
                 })}
               />
             </Section>
           )}
-          {!data.length && <p className="text-quiet">No offers are open.</p>}
+          {!data.length && <p className="text-quiet">{t("No offers are open.")}</p>}
           <ul className="grid gap-3 md:grid-cols-2">
             {data.map((offer) => (
               <li key={offer.id} className="rounded-lg border border-line bg-panel px-4 py-3">
                 <p className="font-semibold">{offer.supplier}</p>
-                <p className={offer.is_late ? "text-bad" : "text-quiet"}>{offer.holds_until ? `${offer.is_late ? "Held" : "Holds"} until ${dayName(offer.holds_until)}` : "No end date"}</p>
+                <p className={offer.is_late ? "text-bad" : "text-quiet"}>{offer.holds_until ? t("{holds} until {holds_until}", { holds: offer.is_late ? t("Held") : t("Holds"), holds_until: dayName(offer.holds_until) }) : t("No end date")}</p>
                 <ul className="my-2 list-inside list-disc">
                   {offer.lines.map((line) => (
                     <li key={line.id}>
-                      {amount(line.amount, line.unit)} {line.item} at {rupees(line.price!)} a {line.unit}
+                      {t("{amount} {item} at {price} a {unit}", { amount: amount(line.amount, line.unit), item: line.item, price: rupees(line.price!), unit: line.unit })}
                     </li>
                   ))}
                 </ul>
@@ -855,11 +852,11 @@ export function OffersScreen() {
                 <div className="mt-3 flex gap-2">
                   {!offer.is_late && (
                     <Button kind="main" disabled={accept.isPending} onClick={() => accept.mutate(offer.id)}>
-                      Accept
+                      {t("Accept")}
                     </Button>
                   )}
                   <Button disabled={close.isPending} onClick={() => close.mutate(offer.id)}>
-                    Close it
+                    {t("Close it")}
                   </Button>
                 </div>
               </li>
@@ -877,16 +874,16 @@ function OfferForm({ onClose }: { onClose: () => void }) {
   const [lines, setLines] = useState<Line[]>([]);
   const save = useAct((values: Record<string, string>) => post("stock/offers", { supplier_id: Number(values.supplier_id) || 0, holds_until: values.holds_until || null, note: values.note, lines: lines.map(priced) }), onClose);
   return (
-    <Dialog title="Note an offer" wide onClose={onClose}>
+    <Dialog title={t("Note an offer")} wide onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
         <SupplierPick key={stock.data?.suppliers.length} suppliers={stock.data?.suppliers ?? []} value="" error={save.error} />
         <Lines lines={lines} items={(stock.data?.items ?? []).filter((item) => !item.is_made && !lines.some((line) => line.item.id === item.id))} onChange={setLines} more={priceField} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Holds until (optional)" name="holds_until" type="date" error={save.error} />
-          <Field label="Note (optional)" name="note" maxLength={300} autoComplete="off" error={save.error} />
+          <Field label={t("Holds until (optional)")} name="holds_until" type="date" error={save.error} />
+          <Field label={t("Note (optional)")} name="note" maxLength={300} autoComplete="off" error={save.error} />
         </div>
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending || !lines.length} label="Save" />
+        <Actions onClose={onClose} busy={save.isPending || !lines.length} label={t("Save")} />
       </Form>
     </Dialog>
   );
@@ -901,30 +898,30 @@ export function SuppliersScreen() {
   const [open, setOpen] = useState<Supplier | "new" | null>(null);
   return (
     <>
-      <Tabs title="Suppliers">
+      <Tabs title={t("Suppliers")}>
         <Button kind="main" onClick={() => setOpen("new")}>
-          Add a supplier
+          {t("Add a supplier")}
         </Button>
       </Tabs>
       {!data ? (
         <Loading error={error} />
       ) : (
         <Rows
-          head={["Supplier", "Orders", "Bought for", "On time", "Takes", "You owe", "They owe"]}
+          head={[t("Supplier"), t("Orders"), t("Bought for"), t("On time"), t("Takes"), t("You owe"), t("They owe")]}
           right={[1, 2, 3, 4, 5, 6]}
-          empty="No suppliers yet."
+          empty={t("No suppliers yet.")}
           rows={data.map((one) => [
             <span key="name">
               <button type="button" className={`font-medium ${underlined}`} onClick={() => setOpen(one)}>
                 {one.name}
               </button>{" "}
-              {!one.is_active && <Mark tone="quiet">Switched off</Mark>}
+              {!one.is_active && <Mark tone="quiet">{t("Switched off")}</Mark>}
               <span className="block text-base text-quiet">{[one.contact, one.phone].filter(Boolean).join(", ")}</span>
             </span>,
             one.orders || "",
             one.spent ? rupees(one.spent) : "",
             one.on_time === null ? "" : `${one.on_time}%`,
-            one.days === null ? "" : `${num(one.days)} days`,
+            one.days === null ? "" : t("{days} days", { days: num(one.days) }),
             one.owed ? rupees(one.owed) : "",
             one.credit ? rupees(one.credit) : "",
           ])}
@@ -942,20 +939,20 @@ function SupplierForm({ supplier, onClose }: { supplier: Supplier | null; onClos
   }, onClose);
   const field = (name: "name" | "contact" | "phone" | "email" | "address" | "gstin" | "notes", label: string, more = {}) => <Field label={label} name={name} defaultValue={supplier?.[name]} autoComplete="off" error={save.error} {...more} />;
   return (
-    <Dialog title={supplier?.name ?? "Add a supplier"} wide onClose={onClose}>
+    <Dialog title={supplier?.name ?? t("Add a supplier")} wide onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
         <div className="grid gap-4 sm:grid-cols-2">
-          {field("name", "Name", { maxLength: 120 })}
-          {field("contact", "Person to talk to", { maxLength: 120 })}
-          {field("phone", "Phone", { type: "tel" })}
-          {field("email", "Email", { type: "email" })}
+          {field("name", t("Name"), { maxLength: 120 })}
+          {field("contact", t("Person to talk to"), { maxLength: 120 })}
+          {field("phone", t("Phone"), { type: "tel" })}
+          {field("email", t("Email"), { type: "email" })}
           {field("gstin", "GSTIN", { maxLength: 15 })}
-          {field("address", "Address", { maxLength: 300 })}
+          {field("address", t("Address"), { maxLength: 300 })}
         </div>
-        {field("notes", "Notes", { maxLength: 500 })}
-        {supplier && <Check name="is_active" label="In use" hint="Switch it off instead of deleting it. Its orders and invoices stay." defaultChecked={supplier.is_active} />}
+        {field("notes", t("Notes"), { maxLength: 500 })}
+        {supplier && <Check name="is_active" label={t("In use")} hint={t("Switch it off instead of deleting it. Its orders and invoices stay.")} defaultChecked={supplier.is_active} />}
         <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label="Save" />
+        <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
       </Form>
     </Dialog>
   );
@@ -974,18 +971,18 @@ export function PricesCheckScreen() {
   const { data, error } = useLive<PriceCheck>(`stock/price-check?since=${period.since}&until=${period.until}`, { keep: true });
   return (
     <>
-      <Tabs title="Price check" />
+      <Tabs title={t("Price check")} />
       <PeriodPicker value={period} onChange={setPeriod} error={error} />
       {!data ? (
         <Loading error={error} />
       ) : (
         <>
-          <Section title="What each delivery cost">
-            <p className="mb-3 text-quiet">For one unit. A price stands out when it rose more than {Number(data.percent)}% against the order or the time before.</p>
+          <Section title={t("What each delivery cost")}>
+            <p className="mb-3 text-quiet">{t("For one unit. A price stands out when it rose more than {percent}% against the order or the time before.", { percent: Number(data.percent) })}</p>
             <Rows
-              head={["Item", "Day", "Supplier", "Ordered", "Paid", "Time before", "Rise"]}
+              head={[t("Item"), t("Day"), t("Supplier"), t("Ordered"), t("Paid"), t("Time before"), t("Rise")]}
               right={[3, 4, 5, 6]}
-              empty="Nothing came in with a price in this time."
+              empty={t("Nothing came in with a price in this time.")}
               rows={data.rows.map((row) => [
                 <Link key="item" to={`/buying/deliveries/${row.delivery_id}`} className={`font-medium ${underlined}`}>
                   {row.item}, 1 {row.unit}
@@ -999,11 +996,11 @@ export function PricesCheckScreen() {
               ])}
             />
           </Section>
-          <Section title="Goods against their invoice">
+          <Section title={t("Goods against their invoice")}>
             <Rows
-              head={["Invoice", "Supplier", "Goods", "Invoice", "Difference"]}
+              head={[t("Invoice"), t("Supplier"), t("Goods"), t("Invoice"), t("Difference")]}
               right={[2, 3, 4]}
-              empty="No invoice of this time is linked to a delivery."
+              empty={t("No invoice of this time is linked to a delivery.")}
               rows={data.invoices.map((row) => [
                 <Link key="number" to={`/buying/invoices/${row.id}`} className={`font-medium ${underlined}`}>
                   {row.number}
@@ -1011,7 +1008,7 @@ export function PricesCheckScreen() {
                 row.supplier,
                 rupees(row.goods),
                 rupees(row.total),
-                row.difference ? <span key="more" className="text-bad">{row.difference > 0 ? "+" : ""}{rupees(row.difference)}</span> : "Same",
+                row.difference ? <span key="more" className="text-bad">{row.difference > 0 ? "+" : ""}{rupees(row.difference)}</span> : t("Same"),
               ])}
             />
           </Section>
@@ -1020,3 +1017,4 @@ export function PricesCheckScreen() {
     </>
   );
 }
+

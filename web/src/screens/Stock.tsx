@@ -8,6 +8,7 @@ import { linkLook, SheetLinks, SheetUpload } from "../sheet";
 import { amount, cost, type Named, num, type StockItem, useStock } from "../stock";
 import { Button, Check, Choice, dayName, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, rupees, Section, Segments, when } from "../ui";
 import { NameList } from "./MenuTools";
+import { said, t } from "../words";
 
 export type Move = {
   id: number;
@@ -44,18 +45,18 @@ export function StockScreen() {
   const withCosts = data.items.some((item) => "cost" in item);
   return (
     <>
-      <PageHead title="Stock">
+      <PageHead title={t("Stock")}>
         <div className="flex flex-wrap gap-2">
           <Link to="/stock/moves" className={linkLook}>
-            All moves
+            {t("All moves")}
           </Link>
           {manages && (
             <>
               <Link to="/stock/setup" className={linkLook}>
-                Places and rules
+                {t("Places and rules")}
               </Link>
               <Link to="/stock/new" className={mainLink}>
-                Add an item
+                {t("Add an item")}
               </Link>
             </>
           )}
@@ -64,30 +65,30 @@ export function StockScreen() {
       {data.expiring > 0 && (
         <p className="mb-4">
           <Link to="/stock/expiring" className="text-accent underline">
-            {data.expiring} {data.expiring === 1 ? "batch" : "batches"} to use soon, or past the use-by date
+            {t("{expiring} {batches} to use soon, or past the use-by date", { expiring: data.expiring, batches: data.expiring === 1 ? t("batch") : t("batches") })}
           </Link>
         </p>
       )}
       <div className="mb-6 flex flex-wrap items-end gap-3">
         <Segments
-          label="Which items"
+          label={t("Which items")}
           value={show}
           onChange={setShow}
-          options={[{ value: "all", name: "All" }, { value: "low", name: "Low", count: data.low }, ...(manages ? [{ value: "off" as const, name: "Switched off" }] : [])]}
+          options={[{ value: "all", name: t("All") }, { value: "low", name: t("Low"), count: data.low }, ...(manages ? [{ value: "off" as const, name: t("Switched off") }] : [])]}
         />
-        <input type="search" aria-label="Find an item" placeholder="Find an item" className="control max-w-60" value={text} onChange={(event) => setText(event.target.value)} />
-        {withCosts && show === "all" && <p className="ml-auto text-quiet">Worth {rupees(value)}</p>}
+        <input type="search" aria-label={t("Find an item")} placeholder={t("Find an item")} className="control max-w-60" value={text} onChange={(event) => setText(event.target.value)} />
+        {withCosts && show === "all" && <p className="ml-auto text-quiet">{t("Worth {value}", { value: rupees(value) })}</p>}
       </div>
       {!data.items.length && show === "all" && (
         <p className="text-quiet">
-          Nothing is in stock yet. {manages ? "Add the items one by one, or upload a file with all of them under Places and rules." : "The Manager adds the items."}
+          {t("Nothing is in stock yet. {the}", { the: manages ? t("Add the items one by one, or upload a file with all of them under Places and rules.") : t("The Manager adds the items.") })}
         </p>
       )}
-      {data.items.length > 0 && !items.length && <p className="text-quiet">{show === "low" ? "Nothing runs low." : "No item fits."}</p>}
+      {data.items.length > 0 && !items.length && <p className="text-quiet">{show === "low" ? t("Nothing runs low.") : t("No item fits.")}</p>}
       {groups.map((group) => (
-        <Section key={group} title={group || (groups.length > 1 ? "Without a group" : "Items")}>
+        <Section key={group} title={group || (groups.length > 1 ? t("Without a group") : t("Items"))}>
           <Rows
-            head={["Item", "In stock", "Lowest", ...(withCosts ? ["Cost of one", "Worth"] : [])]}
+            head={[t("Item"), t("In stock"), t("Lowest"), ...(withCosts ? [t("Cost of one"), t("Worth")] : [])]}
             right={[1, 2, 3, 4]}
             rows={items
               .filter((item) => item.group === group)
@@ -96,7 +97,7 @@ export function StockScreen() {
                   {item.name}
                 </Link>,
                 <span key="hand" className={Number(item.on_hand) < 0 ? "text-bad" : ""}>
-                  {item.is_low && <Mark tone="accent">Low</Mark>} {amount(item.on_hand, item.unit)}
+                  {item.is_low && <Mark tone="accent">{t("Low")}</Mark>} {amount(item.on_hand, item.unit)}
                 </span>,
                 item.lowest === null ? "" : num(item.lowest),
                 ...(withCosts ? [cost(item.cost), item.value == null ? "" : rupees(item.value)] : []),
@@ -118,40 +119,40 @@ export function StockItemScreen() {
   const [editing, setEditing] = useState(false);
   if (!item || !stock.data) return <Loading error={error ?? stock.error} />;
   if (editing) return <ItemForm item={item} onDone={() => setEditing(false)} />;
-  const places = item.placed.map((row) => `${stock.data.places.find((place) => place.id === row.place_id)?.name ?? "Elsewhere"} ${amount(row.amount, item.unit)}`);
+  const places = item.placed.map((row) => `${stock.data.places.find((place) => place.id === row.place_id)?.name ?? t("Elsewhere")} ${amount(row.amount, item.unit)}`);
   const loose = Number(item.on_hand) - item.placed.reduce((sum, row) => sum + Number(row.amount), 0);
   return (
     <>
-      <PageHead title={item.name}>{manages && <Button onClick={() => setEditing(true)}>Change</Button>}</PageHead>
+      <PageHead title={item.name}>{manages && <Button onClick={() => setEditing(true)}>{t("Change")}</Button>}</PageHead>
       <p className={`text-4xl font-semibold ${Number(item.on_hand) < 0 ? "text-bad" : ""}`}>
-        {amount(item.on_hand, item.unit)} {item.is_low && <Mark tone="accent">Low</Mark>} {!item.is_active && <Mark tone="quiet">Switched off</Mark>}
+        {amount(item.on_hand, item.unit)} {item.is_low && <Mark tone="accent">{t("Low")}</Mark>} {!item.is_active && <Mark tone="quiet">{t("Switched off")}</Mark>}
       </p>
-      {Number(item.on_hand) < 0 && <p className="text-bad">More was sold than was written down as received. Count it to put it right.</p>}
+      {Number(item.on_hand) < 0 && <p className="text-bad">{t("More was sold than was written down as received. Count it to put it right.")}</p>}
       <div className="mt-2 mb-8 grid gap-1 text-quiet">
-        {places.length > 0 && <p>{[...places, ...(loose > 0.0005 ? [`${amount(loose, item.unit)} without a place`] : [])].join(", ")}</p>}
+        {places.length > 0 && <p>{[...places, ...(loose > 0.0005 ? [t("{loose} without a place", { loose: amount(loose, item.unit) })] : [])].join(", ")}</p>}
         {(item.lowest !== null || item.fill_to !== null) && (
           <p>
-            {item.lowest !== null && `Lowest ${amount(item.lowest, item.unit)}. `}
-            {item.fill_to !== null && `Filled up to ${amount(item.fill_to, item.unit)}.`}
+            {item.lowest !== null && t("Lowest {lowest}. ", { lowest: amount(item.lowest, item.unit) })}
+            {item.fill_to !== null && t("Filled up to {fill_to}.", { fill_to: amount(item.fill_to, item.unit) })}
           </p>
         )}
-        {"cost" in item && <p>{item.cost == null ? "Its cost is not known yet. Receive it with a price." : `${cost(item.cost)} for one ${item.unit}, on average.`}</p>}
-        {item.used_in.length > 0 && <p>Used in {item.used_in.join(", ")}.</p>}
+        {"cost" in item && <p>{item.cost == null ? t("Its cost is not known yet. Receive it with a price.") : t("{cost} for one {unit}, on average.", { cost: cost(item.cost), unit: item.unit })}</p>}
+        {item.used_in.length > 0 && <p>{t("Used in {used_in}.", { used_in: item.used_in.join(", ") })}</p>}
       </div>
       {item.batches.length > 0 && (
-        <Section title="Batches">
+        <Section title={t("Batches")}>
           <Rows
-            head={["Batch", "Use by", "Came in", "Left"]}
+            head={[t("Batch"), t("Use by"), t("Came in"), t("Left")]}
             right={[3]}
-            rows={item.batches.map((batch) => [batch.number || "No number", batch.use_by ? dayName(batch.use_by) : "No date", dayName(batch.came_in), amount(batch.left, item.unit)])}
+            rows={item.batches.map((batch) => [batch.number || t("No number"), batch.use_by ? dayName(batch.use_by) : t("No date"), dayName(batch.came_in), amount(batch.left, item.unit)])}
           />
         </Section>
       )}
       <Section
-        title="Moves"
+        title={t("Moves")}
         side={
           <Link to={`/stock/moves?item=${item.id}`} className="text-accent underline">
-            All moves of this item
+            {t("All moves of this item")}
           </Link>
         }
       >
@@ -165,9 +166,9 @@ export function MoveTable({ moves, alone }: { moves: Move[]; alone?: boolean }) 
   const withValue = moves.some((move) => "value" in move);
   return (
     <Rows
-      head={["When", ...(alone ? [] : ["Item"]), "What", "Amount", "Afterwards", ...(withValue ? ["Value"] : []), "Why", "By"]}
+      head={[t("When"), ...(alone ? [] : [t("Item")]), t("What"), t("Amount"), t("Afterwards"), ...(withValue ? [t("Value")] : []), t("Why"), t("By")]}
       right={alone ? [2, 3, ...(withValue ? [4] : [])] : [3, 4, ...(withValue ? [5] : [])]}
-      empty="Nothing moved in this time."
+      empty={t("Nothing moved in this time.")}
       rows={moves.map((move) => [
         when(move.at),
         ...(alone
@@ -180,17 +181,17 @@ export function MoveTable({ moves, alone }: { moves: Move[]; alone?: boolean }) 
         <>
           {move.source?.to ? (
             <Link to={move.source.to} className="underline decoration-line underline-offset-4">
-              {move.kind_name}
+              {said(move.kind_name)}
             </Link>
           ) : (
-            move.kind_name
+            said(move.kind_name)
           )}
           {move.kind === "move" && <span className="block text-base text-quiet">{move.places.map((place) => `${place.name} ${Number(place.amount) > 0 ? "+" : ""}${num(place.amount)}`).join(", ")}</span>}
         </>,
         move.kind === "move" ? "" : `${Number(move.amount) > 0 ? "+" : ""}${amount(move.amount, move.unit)}`,
         amount(move.balance, move.unit),
         ...(withValue ? [move.value == null || !Number(move.value) ? "" : rupees(Math.round(Number(move.value)))] : []),
-        move.why || (move.source?.text ?? ""),
+        said(move.why) || (move.source?.text ?? ""),
         move.by,
       ])}
     />
@@ -211,7 +212,7 @@ export function MovesScreen() {
   };
   return (
     <>
-      <PageHead title="Every move">{manages && <SheetLinks all="stock/files/moves" query={query.replace("kind=", "move_kind=")} />}</PageHead>
+      <PageHead title={t("Every move")}>{manages && <SheetLinks all="stock/files/moves" query={query.replace("kind=", "move_kind=")} />}</PageHead>
       <PeriodPicker
         value={period}
         error={error}
@@ -221,24 +222,24 @@ export function MovesScreen() {
         }}
       />
       <div className="mb-6 grid max-w-3xl gap-3 sm:grid-cols-3">
-        <Choice label="Item" name="item_id" value={filters.item_id} onChange={(event) => change({ item_id: event.target.value })}>
-          <option value="">Every item</option>
+        <Choice label={t("Item")} name="item_id" value={filters.item_id} onChange={(event) => change({ item_id: event.target.value })}>
+          <option value="">{t("Every item")}</option>
           {stock.data?.items.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name}
             </option>
           ))}
         </Choice>
-        <Choice label="What" name="kind" value={filters.kind} onChange={(event) => change({ kind: event.target.value })}>
-          <option value="">Everything</option>
+        <Choice label={t("What")} name="kind" value={filters.kind} onChange={(event) => change({ kind: event.target.value })}>
+          <option value="">{t("Everything")}</option>
           {data?.kinds.map((kind) => (
             <option key={kind.value} value={kind.value}>
-              {kind.name}
+              {said(kind.name)}
             </option>
           ))}
         </Choice>
-        <Choice label="Place" name="place_id" value={filters.place_id} onChange={(event) => change({ place_id: event.target.value })}>
-          <option value="">Every place</option>
+        <Choice label={t("Place")} name="place_id" value={filters.place_id} onChange={(event) => change({ place_id: event.target.value })}>
+          <option value="">{t("Every place")}</option>
           {stock.data?.places.map((place) => (
             <option key={place.id} value={place.id}>
               {place.name}
@@ -257,10 +258,10 @@ export function Pages({ page, more, onChange }: { page: number; more?: boolean; 
   return (
     <div className="mt-4 flex gap-2">
       <Button disabled={page === 1} onClick={() => onChange(page - 1)}>
-        Newer
+        {t("Newer")}
       </Button>
       <Button disabled={!more} onClick={() => onChange(page + 1)}>
-        Older
+        {t("Older")}
       </Button>
     </div>
   );
@@ -272,25 +273,25 @@ export function ExpiringScreen() {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <PageHead title="Use soon" />
-      <p className="mb-5 text-quiet">What is past its use-by date, and what reaches it within {data.days === 1 ? "a day" : `${data.days} days`}. The batch with the earliest date is used first.</p>
+      <PageHead title={t("Use soon")} />
+      <p className="mb-5 text-quiet">{t("What is past its use-by date, and what reaches it within {a}. The batch with the earliest date is used first.", { a: data.days === 1 ? t("a day") : t("{days} days", { days: data.days }) })}</p>
       <Rows
-        head={["Item", "Batch", "Use by", "Left", ...(writes ? [""] : [])]}
+        head={[t("Item"), t("Batch"), t("Use by"), t("Left"), ...(writes ? [""] : [])]}
         right={[3]}
-        empty="Nothing has to be used soon."
+        empty={t("Nothing has to be used soon.")}
         rows={data.batches.map((batch) => [
           <Link key="item" to={`/stock/${batch.item_id}`} className="font-medium underline decoration-line underline-offset-4">
             {batch.item}
           </Link>,
-          batch.number || "No number",
+          batch.number || t("No number"),
           <span key="by" className={batch.is_past ? "text-bad" : ""}>
-            {dayName(batch.use_by)} {batch.is_past && <Mark tone="bad">Past its date</Mark>}
+            {dayName(batch.use_by)} {batch.is_past && <Mark tone="bad">{t("Past its date")}</Mark>}
           </span>,
           amount(batch.left, batch.unit),
           ...(writes
             ? [
                 <Link key="waste" to="/stock-log/new/waste" state={{ item_id: batch.item_id, batch_id: batch.id, batch: batch.number, amount: String(Number(batch.left)), why: batch.is_past ? "expired" : "spoiled" }} className="text-accent underline">
-                  Throw away
+                  {t("Throw away")}
                 </Link>,
               ]
             : []),
@@ -343,17 +344,17 @@ function ItemForm({ item, onDone }: { item?: StockItem; onDone: (item?: StockIte
   );
   return (
     <>
-      <PageHead title={item ? item.name : "Add a stock item"} />
+      <PageHead title={item ? item.name : t("Add a stock item")} />
       <Form className="grid max-w-3xl gap-5" onSubmit={(values) => save.mutate(values)}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name" name="name" defaultValue={item?.name} maxLength={120} autoComplete="off" error={save.error} autoFocus={!item} />
-          <Field label="Code (optional)" name="code" defaultValue={item?.code} maxLength={30} autoComplete="off" error={save.error} />
-          <Choice label="Kept in" name="unit" value={unit} onChange={(event) => setUnit(event.target.value)} error={save.error} hint="Every amount is added up in this unit. You can still type 250 g of something kept in kg.">
+          <Field label={t("Name")} name="name" defaultValue={item?.name} maxLength={120} autoComplete="off" error={save.error} autoFocus={!item} />
+          <Field label={t("Code (optional)")} name="code" defaultValue={item?.code} maxLength={30} autoComplete="off" error={save.error} />
+          <Choice label={t("Kept in")} name="unit" value={unit} onChange={(event) => setUnit(event.target.value)} error={save.error} hint={t("Every amount is added up in this unit. You can still type 250 g of something kept in kg.")}>
             {built_in_units.map((name) => (
               <option key={name}>{name}</option>
             ))}
           </Choice>
-          <Field label="Group (optional)" name="group" defaultValue={item?.group} maxLength={60} list="stock-groups" autoComplete="off" hint="For example: Dairy." error={save.error} />
+          <Field label={t("Group (optional)")} name="group" defaultValue={item?.group} maxLength={60} list="stock-groups" autoComplete="off" hint={t("For example: Dairy.")} error={save.error} />
           <datalist id="stock-groups">
             {[...new Set(items.map((one) => one.group))].filter(Boolean).map((group) => (
               <option key={group} value={group} />
@@ -361,56 +362,56 @@ function ItemForm({ item, onDone }: { item?: StockItem; onDone: (item?: StockIte
           </datalist>
         </div>
         <fieldset>
-          <legend className="mb-1 font-medium">Packs it comes in</legend>
+          <legend className="mb-1 font-medium">{t("Packs it comes in")}</legend>
           <div className="grid gap-2">
             {packs.map((pack, i) => {
               const change = (part: Partial<typeof pack>) => setPacks(packs.map((one) => (one.key === pack.key ? { ...one, ...part } : one)));
               return (
                 <div key={pack.key} className="flex flex-wrap items-center gap-2">
                   <span>1</span>
-                  <input className="control !w-32" aria-label={`Name of pack ${i + 1}`} placeholder="bag" maxLength={30} value={pack.name} onChange={(event) => change({ name: event.target.value })} />
-                  <span>is</span>
-                  <input className="control !w-28" aria-label={`Size of pack ${i + 1}`} placeholder="25" inputMode="decimal" value={pack.amount} onChange={(event) => change({ amount: event.target.value })} />
+                  <input className="control !w-32" aria-label={t("Name of pack {i}", { i: i + 1 })} placeholder={t("bag")} maxLength={30} value={pack.name} onChange={(event) => change({ name: event.target.value })} />
+                  <span>{t("is")}</span>
+                  <input className="control !w-28" aria-label={t("Size of pack {i}", { i: i + 1 })} placeholder="25" inputMode="decimal" value={pack.amount} onChange={(event) => change({ amount: event.target.value })} />
                   <span>{unit}</span>
-                  <Button className="!px-3" aria-label={`Remove pack ${i + 1}`} onClick={() => setPacks(packs.filter((one) => one.key !== pack.key))}>
+                  <Button className="!px-3" aria-label={t("Remove pack {i}", { i: i + 1 })} onClick={() => setPacks(packs.filter((one) => one.key !== pack.key))}>
                     ×
                   </Button>
                 </div>
               );
             })}
             <Button className="justify-self-start" onClick={() => setPacks([...packs, { key: Date.now(), name: "", amount: "" }])}>
-              Add a pack
+              {t("Add a pack")}
             </Button>
             {save.error?.fields.packs && <p className="text-bad">{save.error.fields.packs}</p>}
           </div>
         </fieldset>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={`Lowest amount, ${unit}`} name="lowest" defaultValue={item?.lowest ? num(item.lowest).replace(/,/g, "") : ""} inputMode="decimal" autoComplete="off" hint="You get a message when it falls to this." error={save.error} />
-          <Field label={`Fill up to, ${unit}`} name="fill_to" defaultValue={item?.fill_to ? num(item.fill_to).replace(/,/g, "") : ""} inputMode="decimal" autoComplete="off" hint="The shopping list buys this much." error={save.error} />
-          {pick("place_id", "Usual place", places, item?.place_id, "None")}
-          {pick("supplier_id", "Usual supplier", suppliers, item?.supplier_id, "None")}
+          <Field label={t("Lowest amount, {unit}", { unit })} name="lowest" defaultValue={item?.lowest ? num(item.lowest).replace(/,/g, "") : ""} inputMode="decimal" autoComplete="off" hint={t("You get a message when it falls to this.")} error={save.error} />
+          <Field label={t("Fill up to, {unit}", { unit })} name="fill_to" defaultValue={item?.fill_to ? num(item.fill_to).replace(/,/g, "") : ""} inputMode="decimal" autoComplete="off" hint={t("The shopping list buys this much.")} error={save.error} />
+          {pick("place_id", t("Usual place"), places, item?.place_id, t("None"))}
+          {pick("supplier_id", t("Usual supplier"), suppliers, item?.supplier_id, t("None"))}
           <Field
-            label={`Waste to look at above, ${unit}`}
+            label={t("Waste to look at above, {unit}", { unit })}
             name="look_above"
             defaultValue={item?.look_above ? num(item.look_above).replace(/,/g, "") : ""}
             inputMode="decimal"
             autoComplete="off"
-            hint="More waste than this waits for your look. Empty means never."
+            hint={t("More waste than this waits for your look. Empty means never.")}
             error={save.error}
           />
-          {made && <Field label="Keeps for how many days" name="keeps_days" type="number" min={0} max={3650} defaultValue={item?.keeps_days ?? undefined} hint="Sets the use-by date of a new batch." error={save.error} />}
+          {made && <Field label={t("Keeps for how many days")} name="keeps_days" type="number" min={0} max={3650} defaultValue={item?.keeps_days ?? undefined} hint={t("Sets the use-by date of a new batch.")} error={save.error} />}
         </div>
         <div>
-          <Check label="Made here" hint="Such as gravy or dough. It gets a recipe, and the kitchen writes down each batch." checked={made} onChange={(event) => setMade(event.target.checked)} />
+          <Check label={t("Made here")} hint={t("Such as gravy or dough. It gets a recipe, and the kitchen writes down each batch.")} checked={made} onChange={(event) => setMade(event.target.checked)} />
           {save.error?.fields.is_made && <p className="text-bad">{save.error.fields.is_made}</p>}
-          {item && <Check name="is_active" label="In use" hint="Switch it off instead of deleting it. Its history stays." defaultChecked={item.is_active} />}
+          {item && <Check name="is_active" label={t("In use")} hint={t("Switch it off instead of deleting it. Its history stays.")} defaultChecked={item.is_active} />}
         </div>
         <Problem error={save.error} />
         <div className="flex gap-2">
           <Button type="submit" kind="main" disabled={save.isPending}>
-            Save
+            {t("Save")}
           </Button>
-          <Button onClick={() => onDone()}>Back</Button>
+          <Button onClick={() => onDone()}>{t("Back")}</Button>
         </div>
       </Form>
     </>
@@ -429,47 +430,48 @@ export function StockSetupScreen() {
   if (!stock.data || !rules.data) return <Loading error={stock.error ?? rules.error} />;
   return (
     <>
-      <PageHead title="Places and rules">
+      <PageHead title={t("Places and rules")}>
         <Link to="/stock" className="text-accent underline">
-          Back to the stock
+          {t("Back to the stock")}
         </Link>
       </PageHead>
       <div className="grid max-w-3xl gap-2">
-        <Section title="Places">
-          <p className="mb-3 text-quiet">Where things are kept, such as Cold room or Bar. You can leave this empty. A place with something in it cannot be removed.</p>
+        <Section title={t("Places")}>
+          <p className="mb-3 text-quiet">{t("Where things are kept, such as Cold room or Bar. You can leave this empty. A place with something in it cannot be removed.")}</p>
           <NameList path="stock/places" rows={stock.data.places} what="place" />
         </Section>
-        <Section title="Rules">
+        <Section title={t("Rules")}>
           <Form className="grid gap-4 sm:grid-cols-2" onSubmit={(values) => save.mutate(values)}>
-            <Field label="List what to use within how many days" name="use_soon_days" type="number" min={0} max={365} defaultValue={rules.data.use_soon_days} error={save.error} />
-            <Field label="A price stands out when it rises more than, %" name="price_rise_percent" inputMode="decimal" defaultValue={rules.data.price_rise_percent} error={save.error} />
+            <Field label={t("List what to use within how many days")} name="use_soon_days" type="number" min={0} max={365} defaultValue={rules.data.use_soon_days} error={save.error} />
+            <Field label={t("A price stands out when it rises more than, %")} name="price_rise_percent" inputMode="decimal" defaultValue={rules.data.price_rise_percent} error={save.error} />
             <div className="sm:col-span-2">
               <Check
                 name="batch_costs"
-                label="Count labour, gas and packing in what a batch costs"
-                hint="A batch then needs the cost of every ingredient before it can be posted."
+                label={t("Count labour, gas and packing in what a batch costs")}
+                hint={t("A batch then needs the cost of every ingredient before it can be posted.")}
                 defaultChecked={rules.data.batch_costs}
               />
             </div>
             <Problem error={save.error} />
             <div className="flex items-center gap-3 sm:col-span-2">
               <Button type="submit" kind="main" disabled={save.isPending}>
-                Save
+                {t("Save")}
               </Button>
               {saved && !save.isPending && (
                 <span role="status" className="text-good">
-                  Saved.
+                  {t("Saved.")}
                 </span>
               )}
             </div>
           </Form>
         </Section>
-        <Section title="All items as a file">
+        <Section title={t("All items as a file")}>
           <SheetLinks all="stock/files/items" empty="stock/files/empty.xlsx" />
-          <p className="my-4 text-quiet">Upload a file to add or change many items at once. First you see what would change. An opening amount counts only for an item without a history.</p>
-          <SheetUpload path="stock/file" thing="Item" label="Save the items" />
+          <p className="my-4 text-quiet">{t("Upload a file to add or change many items at once. First you see what would change. An opening amount counts only for an item without a history.")}</p>
+          <SheetUpload path="stock/file" thing={t("Item")} label={t("Save the items")} />
         </Section>
       </div>
     </>
   );
 }
+

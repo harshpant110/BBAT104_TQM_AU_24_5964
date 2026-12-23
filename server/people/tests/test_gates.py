@@ -4,6 +4,7 @@ import re
 
 from django.test import Client
 
+from connections.keys import ByKey
 from guests.visitors import Guest
 from people.access import SignedIn
 from people.models import RoleGrant, Staff
@@ -22,7 +23,7 @@ PUBLIC = {
 }
 # What guests use without a staff account. The Guest gate lets everybody in and says whose phone and account it is.
 GUEST = """
-    GET /site, GET /site/menu, GET /site/screens/{code}, POST /site/quote, GET /site/booking-times, POST /site/bookings, GET /site/bookings/{code},
+    GET /site, GET /site/menu, GET /site/screens/{code}, GET /site/kiosk/{code}, POST /site/kiosk/{code}/orders, POST /site/tags/{code}/tap, POST /site/tables/{code}/order, POST /site/quote, GET /site/booking-times, POST /site/bookings, GET /site/bookings/{code},
     POST /site/bookings/{code}/cancel, GET /site/tables/{code}, POST /site/tables/{code}/join, GET /site/orders, POST /site/takeaway,
     GET /site/orders/{int:order_id}, POST /site/orders/{int:order_id}/send, POST /site/orders/{int:order_id}/cancel,
     POST /site/orders/{int:order_id}/call, POST /site/orders/{int:order_id}/ask-bill, POST /site/orders/{int:order_id}/pay,
@@ -35,7 +36,18 @@ CUSTOMER = "GET /site/account, PUT /site/account, POST /site/account/password, P
 GUEST, CUSTOMER = ({tuple(call.split()) for call in calls.split(",")} for calls in (GUEST, CUSTOMER))
 # The payment providers. Their message is signed, and only makes us ask them back.
 PUBLIC.add(("POST", "/pay/message/{provider}"))
-ANY_STAFF = {("POST", "/sign-out"), ("POST", "/me/password"), ("PUT", "/me"), ("GET", "/pulse"), ("GET", "/alerts")} | {
+# The program on a Windows computer that prints. It shows the secret of its printer.
+PUBLIC |= {("POST", "/print-helper/next"), ("POST", "/print-helper/done")}
+# Buzzers show their own secret too.
+PUBLIC |= {("POST", "/buzzer/ask"), ("POST", "/buzzer/pressed")}
+# Delivery apps sign their orders.
+PUBLIC.add(("POST", "/orders-from/{code}"))
+# Other software, by the right its key needs.
+KEYS = {
+    ("GET", "/connect/menu"): "menu", ("GET", "/connect/orders"): "read_orders", ("GET", "/connect/orders/{int:order_id}"): "read_orders",
+    ("POST", "/connect/orders"): "make_orders", ("GET", "/connect/booking-times"): "book", ("POST", "/connect/bookings"): "book",
+}  # fmt: skip
+ANY_STAFF = {("POST", "/sign-out"), ("POST", "/me/password"), ("PUT", "/me"), ("GET", "/pulse"), ("GET", "/alerts"), ("GET", "/notes"), ("POST", "/notes/read")} | {
     ("POST", f"/me/{path}") for path in ("pin", "two-step/start", "two-step", "two-step/off")
 }
 # Every other call, by the permission that opens it. Where several are named, any one is enough.
@@ -61,17 +73,29 @@ GUARDED = {
         "GET /wages/runs/{int:run_id}/payslips/{int:person_id}.pdf",
     ],
     "view_audit_log": ["GET /audit"],
-    "edit_restaurant": ["GET /restaurant", "PUT /restaurant", "GET /backups", "PUT /backups", "POST /backups/now", "POST /backups/link", "GET /backups/file", "POST /backups/restore", "PUT /backups/outside",
-        "GET /guest-rules", "PUT /guest-rules"],
+    "handle_guest_orders": ["GET /guest-orders", "POST /guest-orders/pause", "POST /orders-from/not-taken/{int:row_id}/seen"],
+    "edit_restaurant": ["GET /connections", "POST /connections/messages/{int:message_id}/again", "POST /connections/addresses/{int:address_id}/test",
+        *(f"{call.replace('*', kind)}" for kind, one in (("keys", "key_id"), ("addresses", "address_id"), ("platforms", "platform_id")) for call in (
+            "POST /connections/*", f"PUT /connections/*/{{int:{one}}}", f"POST /connections/*/{{int:{one}}}/new", f"DELETE /connections/*/{{int:{one}}}")),
+        "GET /kiosk", "PUT /kiosk", "POST /kiosk/new-address", "GET /restaurant", "PUT /restaurant", "GET /backups", "PUT /backups", "POST /backups/now", "POST /backups/link", "GET /backups/file", "POST /backups/restore", "PUT /backups/outside",
+        "GET /guest-rules", "PUT /guest-rules", "GET /gst-certificate", "POST /gst-certificate", "DELETE /gst-certificate", "GET /gst-certificate/file"],
     "edit_website": [
         "GET /website", "PUT /website", "GET /opening", "PUT /opening/week", "POST /opening/days", "DELETE /opening/days/{int:day_id}",
         "POST /opening/closures", "DELETE /opening/closures/{int:closure_id}", "GET /site-photos", "POST /site-photos/add/{place}",
         "PUT /site-photos/{int:photo_id}", "DELETE /site-photos/{int:photo_id}", "POST /site-photos/sort",
+    ],
+    "work_kitchen manage_orders take_orders": ["POST /buzzers/{int:buzzer_id}/stop"],
+    "manage_devices": [
+        "GET /buzzers", "POST /buzzers", "PUT /buzzers/{int:buzzer_id}", "DELETE /buzzers/{int:buzzer_id}", "POST /buzzers/{int:buzzer_id}/new-code",
+        "POST /buzzers/{int:buzzer_id}/test",
         "GET /customer-screens/setup", "PUT /customer-screens/rules", "POST /customer-screens", "PUT /customer-screens/{int:screen_id}",
         "POST /customer-screens/{int:screen_id}/new-address", "DELETE /customer-screens/{int:screen_id}", "POST /adverts/picture", "POST /adverts/video",
         "PUT /adverts/{int:advert_id}", "DELETE /adverts/{int:advert_id}", "POST /adverts/sort",
+        "GET /printers/setup", "POST /printers", "PUT /printers/{int:printer_id}", "DELETE /printers/{int:printer_id}", "POST /printers/{int:printer_id}/test",
+        "POST /printers/{int:printer_id}/new-code", "GET /printers/{int:printer_id}/program",
     ],
-    "take_payments edit_website": ["GET /customer-screens"],
+    "take_payments manage_devices": ["GET /customer-screens"],
+    "take_payments work_kitchen manage_devices": ["GET /printers", "POST /printers/{int:printer_id}/next", "POST /print-jobs/{int:job_id}/done", "POST /print-jobs/{int:job_id}/settle"],
     "read_feedback": ["GET /ratings", "GET /issues", "POST /issues/{int:issue_id}/solve"],
     "take_orders take_payments read_feedback": ["POST /issues"],
     "manage_bookings take_orders": ["GET /bookings"],
@@ -80,11 +104,18 @@ GUARDED = {
         "POST /bookings/{int:booking_id}/end", "GET /bookings/{int:booking_id}/deposit", "PUT /bookings/{int:booking_id}/deposit",
         "POST /bookings/{int:booking_id}/deposit/payments",
     ],
-    "handle_guest_orders": ["GET /guest-orders", "POST /guest-orders/pause"],
     "handle_guest_orders take_orders manage_orders": [
         "POST /tickets/{int:ticket_id}/answer", "GET /orders/{int:order_id}/phones", "POST /orders/{int:order_id}/phones/reset",
     ],
-    "declare_allergens": ["GET /allergens", "PUT /allergens/{int:dish_id}"],
+    "keep_papers": [
+        "GET /equipment", "POST /equipment", "PUT /equipment/{int:machine_id}", "POST /equipment/{int:machine_id}/services",
+        "POST /equipment/services/{int:service_id}/remove", "GET /documents", "GET /documents/{int:paper_id}", "POST /documents",
+        "PUT /documents/{int:paper_id}", "DELETE /documents/{int:paper_id}", "POST /documents/{int:paper_id}/files",
+        "DELETE /documents/files/{int:file_id}", "GET /documents/files/{int:file_id}",
+    ],
+    "declare_allergens confirm_allergens edit_restaurant": ["GET /allergens", "GET /allergens/{kind}/{int:thing_id}"],
+    "declare_allergens": ["POST /allergens/{kind}/{int:thing_id}"],
+    "confirm_allergens": ["PUT /allergens/list", "POST /allergens/statements/{int:statement_id}/confirm"],
     "edit_service_settings": ["GET /service-settings", "PUT /service-settings"],
     "manage_menu": [
         "GET /menu/edit", "POST /menu/categories", "PUT /menu/categories/{int:category_id}",
@@ -101,6 +132,7 @@ GUARDED = {
         "POST /tables", "PUT /tables/{int:table_id}", "POST /tables/{int:table_id}/remove", "POST /tables/assign",
         "POST /tables/{int:table_id}/new-code", "POST /tables/many", "PUT /tables/many", "POST /tables/many/remove", "GET /layouts", "POST /layouts",
         "PUT /layouts/{int:layout_id}", "POST /layouts/{int:layout_id}/use", "POST /layouts/{int:layout_id}/remove",
+        "GET /table-tags", "PUT /table-tags/rules", "POST /table-tags", "POST /table-tags/{int:tag_id}/keys", "DELETE /table-tags/{int:tag_id}",
     ],
     "take_orders manage_tables": ["POST /tables/{int:table_id}/hold"],
     "take_orders manage_bookings": [
@@ -125,11 +157,11 @@ GUARDED = {
         "POST /orders/{int:order_id}/cancel-dishes", "POST /orders/{int:order_id}/waiter", "POST /orders/{int:order_id}/table",
     ],
     "watch_service": ["GET /today"],
-    "work_kitchen": ["GET /kitchen", "POST /kitchen/tickets/{int:ticket_id}/move", "POST /kitchen/lines/{int:line_id}/move"],
-    "work_kitchen manage_orders": ["GET /kitchen/report", "GET /kitchen/prep-list", "POST /kitchen/tickets/{int:ticket_id}/refuse", "GET /kitchen/tickets/{int:ticket_id}", "GET /kitchen/tickets/{int:ticket_id}/slip.pdf"],
+    "work_kitchen": ["GET /kitchen/home", "GET /kitchen", "POST /kitchen/tickets/{int:ticket_id}/move", "POST /kitchen/lines/{int:line_id}/move"],
+    "work_kitchen manage_orders": ["POST /kitchen/tickets/{int:ticket_id}/call", "GET /kitchen/report", "GET /kitchen/prep-list", "POST /kitchen/tickets/{int:ticket_id}/refuse", "GET /kitchen/tickets/{int:ticket_id}", "GET /kitchen/tickets/{int:ticket_id}/slip.pdf", "POST /kitchen/tickets/{int:ticket_id}/print"],
     "take_payments": [
         "GET /billing", "POST /orders/{int:order_id}/bill", "POST /bills/{int:bill_id}/take-over", "PUT /bills/{int:bill_id}",
-        "POST /bills/{int:bill_id}/issue", "POST /bills/{int:bill_id}/payments", "GET /bills/{int:bill_id}/upi-code", "PUT /customer-screens/{int:screen_id}/show",
+        "POST /bills/{int:bill_id}/issue", "POST /bills/{int:bill_id}/payments", "GET /bills/{int:bill_id}/upi-code", "PUT /customer-screens/{int:screen_id}/show", "POST /bills/{int:bill_id}/print", "POST /bills/{int:bill_id}/paid-here",
         "GET /till", "POST /till/open", "POST /till/cash", "POST /till/count",
         "GET /bills/{int:bill_id}/guest-link", "POST /online-payments/{int:page_id}/ask", "POST /bills/{int:bill_id}/pay-later", "POST /bills/{int:bill_id}/voucher",
     ],
@@ -208,7 +240,7 @@ STARTING = {
     Role.MANAGER: "manage_team watch_service take_orders manage_orders manage_tables manage_menu mark_availability "
     "edit_service_settings give_discounts give_refunds cancel_bills approve_requests close_day see_sales "
     "handle_guest_orders manage_bookings declare_allergens edit_website read_feedback see_stock record_stock manage_stock record_expenses keep_time plan_staff "
-    "see_customers manage_offers",
+    "see_customers manage_offers manage_devices confirm_allergens keep_papers",
     Role.CASHIER: "watch_service take_orders take_payments give_discounts give_refunds handle_guest_orders manage_bookings record_expenses keep_time see_customers",
     Role.WAITER: "take_orders keep_time",
     Role.CHEF: "work_kitchen mark_availability declare_allergens see_stock record_stock keep_time",
@@ -228,10 +260,13 @@ def operations():
 class GateTests(ApiTestCase):
     def test_every_call_is_on_exactly_one_list(self):
         found = dict(operations())
-        self.assertEqual(set(found), PUBLIC | GUEST | CUSTOMER | ANY_STAFF | set(GUARDED))
+        self.assertEqual(set(found), PUBLIC | GUEST | CUSTOMER | ANY_STAFF | set(KEYS) | set(GUARDED))
         for key, gate in found.items():
             if key in PUBLIC:
                 self.assertIsNone(gate, key)
+            elif key in KEYS:
+                self.assertIsInstance(gate, ByKey, key)
+                self.assertEqual(gate.right, KEYS[key], key)
             elif key in GUEST | CUSTOMER:
                 self.assertIsInstance(gate, Guest, key)
                 self.assertEqual(gate.signed_in, key in CUSTOMER, key)

@@ -7,7 +7,7 @@ from django.db import models
 from django.db.models import Q
 
 from people.models import Staff
-from service.models import Order, Photo
+from service.models import Order, Photo, Table, new_table_code
 
 
 class Customer(models.Model):
@@ -83,6 +83,7 @@ class Seat(models.Model):
         FIRST = "first", "First at the table"
         CODE = "code", "Typed the code"
         SCREEN = "screen", "Scanned a staff screen"
+        TAG = "tag", "Tapped the table"
 
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="seats")
     device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="seats")
@@ -92,6 +93,29 @@ class Seat(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["order", "device"], name="seat_once")]
+
+
+class Tag(models.Model):
+    """A tag on a table that proves with every tap that a phone is there, see tags.py."""
+
+    table = models.ForeignKey(Table, on_delete=models.CASCADE, related_name="tags")
+    code = models.CharField(max_length=20, unique=True, default=new_table_code)  # in its address
+    keys = models.TextField()  # locked: three keys of the tag
+    number = models.CharField(max_length=14, blank=True)  # its own number, known from the first tap
+    count = models.PositiveIntegerField(default=0)  # how often it was read. A tap with this count or a smaller one was used already.
+    tapped_at = models.DateTimeField(null=True)
+    made_by = models.ForeignKey(Staff, on_delete=models.PROTECT, related_name="+")  # answers for a table without a waiter
+
+    class Meta:
+        ordering = ["table__name", "id"]
+
+
+class Tap(models.Model):
+    """A phone was held to a tag. It counts for half an hour, for one visit."""
+
+    tag = models.ForeignKey(Tag, on_delete=models.CASCADE, related_name="taps")
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="taps")
+    at = models.DateTimeField(auto_now_add=True)
 
 
 class Rating(models.Model):

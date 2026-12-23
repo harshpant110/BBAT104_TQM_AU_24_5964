@@ -6,6 +6,7 @@ import { useMe } from "../session";
 import { Button, Field, Loading, Mark, PageHead, post, Problem, rupees, Segments, type Tone, when } from "../ui";
 import { BillsDialog, LineText, Pages, placeOf, Stage, STEP } from "./Orders";
 import { forHowLong } from "./Tables";
+import { said, t } from "../words";
 
 type Row = OrderRow & { bill: { id: number; status: "draft" | "issued"; number: string; cashier: string; is_mine: boolean; due: number; total: number } | null };
 type Which = "all" | "asked" | "unbilled" | "unpaid";
@@ -29,24 +30,24 @@ export function BillingScreen() {
   const count = (value: Which) => data.orders.filter(tests[value]).length;
   return (
     <>
-      <PageHead title="Billing">{me.permissions.includes("take_orders") && <Link to="/tables" className="font-medium text-accent underline">New order</Link>}</PageHead>
+      <PageHead title={t("Billing")}>{me.permissions.includes("take_orders") && <Link to="/tables" className="font-medium text-accent underline">{t("New order")}</Link>}</PageHead>
       <div className="mb-5 flex flex-wrap items-end gap-3">
         <Segments
-          label="Which orders"
+          label={t("Which orders")}
           value={which}
           onChange={setWhich}
           options={[
-            { value: "all", name: "All open", count: count("all") },
-            { value: "asked", name: "Bill asked", count: count("asked") },
-            { value: "unbilled", name: "No bill yet", count: count("unbilled") },
-            { value: "unpaid", name: "To pay", count: count("unpaid") },
+            { value: "all", name: t("All open"), count: count("all") },
+            { value: "asked", name: t("Bill asked"), count: count("asked") },
+            { value: "unbilled", name: t("No bill yet"), count: count("unbilled") },
+            { value: "unpaid", name: t("To pay"), count: count("unpaid") },
           ]}
         />
         <div className="min-w-48 flex-1">
-          <Field label="Order number, table or waiter" name="text" type="search" value={text} onChange={(event) => setText(event.target.value)} />
+          <Field label={t("Order number, table or waiter")} name="text" type="search" value={text} onChange={(event) => setText(event.target.value)} />
         </div>
       </div>
-      {shown.length === 0 && <p className="text-quiet">{data.orders.length ? "No order fits." : "No open orders."}</p>}
+      {shown.length === 0 && <p className="text-quiet">{data.orders.length ? t("No order fits.") : t("No open orders.")}</p>}
       <ul className="divide-y divide-line rounded-lg border border-line bg-panel empty:hidden">
         {shown.map((row) => (
           <li key={row.id}>
@@ -57,13 +58,13 @@ export function BillingScreen() {
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{placeOf(row)}</span>
                 <span className="block text-base text-quiet">
-                  #{row.id} · {row.waiter.name}
+                  #{row.id} · {said(row.waiter.name)}
                 </span>
               </span>
               <span className="text-base max-sm:order-3 max-sm:col-span-2">
                 <Where row={row} />
                 <span className="ml-2 text-quiet">
-                  {row.bill ? `${row.bill.number || "not issued"} · ${row.bill.is_mine ? "you" : row.bill.cashier}` : forHowLong(row.opened_at)}
+                  {row.bill ? `${row.bill.number || t("not issued")} · ${row.bill.is_mine ? t("you") : row.bill.cashier}` : forHowLong(row.opened_at)}
                 </span>
               </span>
               <span className="text-right font-semibold tabular-nums">{rupees(row.bill?.status === "issued" ? row.bill.total : row.total)}</span>
@@ -76,8 +77,8 @@ export function BillingScreen() {
 }
 
 function Where({ row }: { row: Row }) {
-  if (row.bill?.status === "issued" && row.bill.due > 0) return <Mark tone="accent">{rupees(row.bill.due)} to pay</Mark>;
-  if (row.bill?.status === "draft") return <Mark>Bill started</Mark>;
+  if (row.bill?.status === "issued" && row.bill.due > 0) return <Mark tone="accent">{t("{due} to pay", { due: rupees(row.bill.due) })}</Mark>;
+  if (row.bill?.status === "draft") return <Mark>{t("Bill started")}</Mark>;
   return <Stage order={row} />;
 }
 
@@ -97,7 +98,7 @@ export function OrderToBill() {
         <Stage order={order} />
       </PageHead>
       <p className="mb-4 text-quiet">
-        Order #{order.id} · {order.waiter.name} · {when(order.opened_at)}
+        {t("Order #{id} · {name} · {opened_at}", { id: order.id, name: said(order.waiter.name), opened_at: when(order.opened_at) })}
       </p>
       <ul className="mb-4 divide-y divide-line rounded-lg border border-line bg-panel">
         {lines.map((line) => (
@@ -106,17 +107,17 @@ export function OrderToBill() {
             <Mark tone={STEP[line.status].tone}>{STEP[line.status].name}</Mark>
           </li>
         ))}
-        {!lines.length && <li className="px-4 py-3 text-quiet">Nothing is ordered yet.</li>}
+        {!lines.length && <li className="px-4 py-3 text-quiet">{t("Nothing is ordered yet.")}</li>}
       </ul>
-      {waiting > 0 && <p className="mb-4 text-accent">{waiting} of these are not served yet.</p>}
+      {waiting > 0 && <p className="mb-4 text-accent">{t("{waiting} of these are not served yet.", { waiting })}</p>}
       <Problem error={start.error} />
       <div className="mt-4 flex flex-wrap gap-2">
         <Button kind="main" disabled={start.isPending || !lines.length} onClick={() => start.mutate()}>
-          Make the bill
+          {t("Make the bill")}
         </Button>
-        {lines.length > 0 && <Button onClick={() => setSplitting(true)}>Split or join bills</Button>}
+        {lines.length > 0 && <Button onClick={() => setSplitting(true)}>{t("Split or join bills")}</Button>}
         <Link to={`/orders/${order.id}`} className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
-          Open the order
+          {t("Open the order")}
         </Link>
       </div>
       {splitting && <BillsDialog order={order} to={(id) => `/billing/${id}`} onClose={() => setSplitting(false)} />}
@@ -126,7 +127,7 @@ export function OrderToBill() {
 
 type State = "paid" | "part_paid" | "unpaid" | "cancelled";
 type BillRow = { id: number; number: string; order_id: number; place: string; issued_at: string; cashier: string; total: number; received: number; due: number; discount: number; refunded: number; state: State };
-const STATES: Record<State, [string, Tone]> = { paid: ["Paid", "good"], part_paid: ["Partly paid", "accent"], unpaid: ["Unpaid", "accent"], cancelled: ["Cancelled", "bad"] };
+const STATES: Record<State, [string, Tone]> = { paid: [t("Paid"), "good"], part_paid: [t("Partly paid"), "accent"], unpaid: [t("Unpaid"), "accent"], cancelled: [t("Cancelled"), "bad"] };
 
 /** Every issued bill, to look up, print again or refund. */
 export function BillsScreen() {
@@ -140,26 +141,26 @@ export function BillsScreen() {
   };
   return (
     <>
-      <PageHead title="Bills" />
+      <PageHead title={t("Bills")} />
       <div className="mb-5 grid items-end gap-3 lg:grid-cols-[auto_1fr_10rem_10rem]">
         <Segments
-          label="Which bills"
+          label={t("Which bills")}
           value={filters.status}
           onChange={(status) => change({ status })}
           options={[
-            { value: "", name: "All" },
-            { value: "unpaid", name: "To pay" },
-            { value: "part_paid", name: "Partly paid" },
-            { value: "paid", name: "Paid" },
-            { value: "discounted", name: "Discount" },
-            { value: "refunded", name: "Refund" },
-            { value: "cancelled", name: "Cancelled" },
+            { value: "", name: t("All") },
+            { value: "unpaid", name: t("To pay") },
+            { value: "part_paid", name: t("Partly paid") },
+            { value: "paid", name: t("Paid") },
+            { value: "discounted", name: t("Discount") },
+            { value: "refunded", name: t("Refund") },
+            { value: "cancelled", name: t("Cancelled") },
           ]}
         />
-        <Field label="Bill or order number, guest" name="text" type="search" value={filters.text} onChange={(event) => change({ text: event.target.value })} />
+        <Field label={t("Bill or order number, guest")} name="text" type="search" value={filters.text} onChange={(event) => change({ text: event.target.value })} />
         <div className="grid grid-cols-2 gap-3 lg:contents">
-          <Field label="From" name="since" type="date" value={filters.since} onChange={(event) => change({ since: event.target.value })} />
-          <Field label="Until" name="until" type="date" value={filters.until} onChange={(event) => change({ until: event.target.value })} />
+          <Field label={t("From")} name="since" type="date" value={filters.since} onChange={(event) => change({ since: event.target.value })} />
+          <Field label={t("Until")} name="until" type="date" value={filters.until} onChange={(event) => change({ until: event.target.value })} />
         </div>
       </div>
       {!data ? (
@@ -172,7 +173,7 @@ export function BillsScreen() {
                 <span>
                   <span className="block font-semibold">{bill.number}</span>
                   <span className="block text-base text-quiet">
-                    #{bill.order_id} · {bill.place}
+                    #{bill.order_id} · {said(bill.place)}
                   </span>
                 </span>
                 <span className="text-base max-sm:order-3 max-sm:col-span-2">
@@ -183,17 +184,18 @@ export function BillsScreen() {
                 </span>
                 <span className="text-right tabular-nums">
                   <span className="font-semibold">{rupees(bill.total)}</span>
-                  {bill.due > 0 && bill.received > 0 && <span className="block text-base text-quiet">{rupees(bill.due)} left</span>}
-                  {bill.discount > 0 && <span className="block text-base text-quiet">{rupees(bill.discount)} discount</span>}
-                  {bill.refunded > 0 && <span className="block text-base text-quiet">{rupees(bill.refunded)} given back</span>}
+                  {bill.due > 0 && bill.received > 0 && <span className="block text-base text-quiet">{t("{due} left", { due: rupees(bill.due) })}</span>}
+                  {bill.discount > 0 && <span className="block text-base text-quiet">{t("{discount} discount", { discount: rupees(bill.discount) })}</span>}
+                  {bill.refunded > 0 && <span className="block text-base text-quiet">{t("{refunded} given back", { refunded: rupees(bill.refunded) })}</span>}
                 </span>
               </Link>
             </li>
           ))}
-          {data.bills.length === 0 && <li className="px-4 py-6 text-quiet">No bills found.</li>}
+          {data.bills.length === 0 && <li className="px-4 py-6 text-quiet">{t("No bills found.")}</li>}
         </ul>
       )}
       {data && (page > 1 || data.more) && <Pages page={page} more={data.more} onChange={setPage} />}
     </>
   );
 }
+

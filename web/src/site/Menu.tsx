@@ -3,36 +3,32 @@ import { useDeferredValue, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { ApiError, Dish } from "../api";
 import { CategoryBar, choicesOf, DishDialog, DishFacts, DishPhoto, hasChoices, priceOf, priceTag } from "../dishes";
-import { Button, clock, Dialog, dayName, FoodMark, Loading, Problem, rupees, Stepper } from "../ui";
-import { many, t } from "../words";
-import { asSent, type Basket, type GuestMenu, type GuestOrder, post, type Site, type Sums, useAct, useBasket, useGet, useTableOrder } from "./data";
+import { Button, clock, Dialog, dayName, Field, FoodMark, Loading, Problem, rupees, Stepper } from "../ui";
+import { many, said, t } from "../words";
+import { asSent, type Basket, type GuestMenu, type GuestOrder, post, type Site, type Sums, useAct, useBasket, useGet, useMyTable } from "./data";
 import { Page } from "./SiteApp";
 import { SumsTable } from "./Sums";
 
 export function MenuPage({ site }: { site: Site }) {
-  const table = useTableOrder();
+  const table = useMyTable();
   const menu = useGet<GuestMenu>(table === undefined ? null : table ? "/menu?at_table=true" : "/menu", 20);
   // A phone that sits at a table orders for that table. Every other phone orders takeaway, when there is any.
-  const target = table ? String(table.id) : site.takeaway === "open" ? "takeaway" : "";
+  const target = table ? table.id : site.takeaway === "open" ? "takeaway" : "";
   const { basket, count, add, setQuantity } = useBasket(target || "nothing");
-  const [text, setText] = useState("");
-  const [only, setOnly] = useState<"" | "veg" | "vegan">("");
+  const shown = useShown(menu.data?.categories ?? []);
   const [open, setOpen] = useState<Dish | null>(null);
   const [checking, setChecking] = useState(false);
-  const wanted = useDeferredValue(text.trim().toLowerCase());
   if (!menu.data) return <Page title={t("Menu")}><Loading error={menu.error} /></Page>;
 
   const all = menu.data.categories.flatMap((category) => category.dishes);
   const dishes = new Map(all.map((dish) => [dish.id, dish]));
-  const fits = (dish: Dish) =>
-    `${dish.name} ${dish.description}`.toLowerCase().includes(wanted) && (!only || (only === "veg" ? dish.food_type === "veg" : dish.is_vegan));
-  const categories = menu.data.categories.map((category) => ({ ...category, dishes: category.dishes.filter(fits) })).filter((category) => category.dishes.length);
   const inBasket = (dish: Dish) => basket.items.filter((item) => item.dish_id === dish.id).reduce((sum, item) => sum + item.quantity, 0);
   const total = basket.items.reduce((sum, item) => sum + priceOf(dishes.get(item.dish_id), item), 0);
 
   return (
     <Page title={t("Menu")} wide>
       <TaxNote site={site} />
+      {table?.tap && <p className="mt-3 rounded-md border border-accent px-3 py-2">{t("You are at {place}. Order here, and everything comes to your table.", { place: said(table.place) })}</p>}
       {!table && site.other_prices && <p className="mt-1 text-quiet">{t("These are the prices for ordering here. In the restaurant they can be different.")}</p>}
       {!table && (site.takeaway === "paused" || site.takeaway === "closed") && (
         <p className="mt-3 rounded-md border border-line px-3 py-2">
@@ -44,21 +40,11 @@ export function MenuPage({ site }: { site: Site }) {
       ) : (
         <>
           <div className="sticky top-0 z-5 -mx-4 mt-5 mb-6 border-b border-line bg-ground px-4 py-2">
-            <div className="flex flex-wrap gap-2">
-              <input type="search" className="control min-w-48 flex-1" aria-label={t("Search the menu")} placeholder={t("Search the menu")} value={text} onChange={(event) => setText(event.target.value)} />
-              <Filter on={only === "veg"} onClick={() => setOnly(only === "veg" ? "" : "veg")}>
-                <FoodMark type="veg" /> {t("Veg only")}
-              </Filter>
-              {all.some((dish) => dish.is_vegan) && (
-                <Filter on={only === "vegan"} onClick={() => setOnly(only === "vegan" ? "" : "vegan")}>
-                  {t("Vegan")}
-                </Filter>
-              )}
-            </div>
-            {!wanted && categories.length > 1 && <CategoryBar categories={categories} />}
+            {shown.bar}
+            {!shown.isSearching && shown.categories.length > 1 && <CategoryBar categories={shown.categories} />}
           </div>
-          {categories.length === 0 && <p>{t("Nothing on the menu fits. Search for something else, or show everything.")}</p>}
-          {categories.map((category) => (
+          {shown.categories.length === 0 && <p>{t("Nothing on the menu fits. Search for something else, or show everything.")}</p>}
+          {shown.categories.map((category) => (
             <section key={category.id} id={`category-${category.id}`} aria-label={category.name} className="mb-10 scroll-mt-36">
               <h2 className="mb-2 text-2xl">{category.name}</h2>
               <ul className="grid gap-x-10 md:grid-cols-2">
@@ -104,10 +90,10 @@ export function MenuPage({ site }: { site: Site }) {
         />
       )}
       {checking && (
-        <Dialog title={table ? table.place : t("Takeaway")} onClose={() => setChecking(false)}>
+        <Dialog title={table ? said(table.place) : t("Takeaway")} onClose={() => setChecking(false)}>
           <BasketList basket={basket} dishes={dishes} setQuantity={setQuantity} />
           {count > 0 ? (
-            table ? <SendToTable orderId={table.id} onClose={() => setChecking(false)} /> : <ToCheckout />
+            table ? <SendToTable table={table} onClose={() => setChecking(false)} /> : <ToCheckout />
           ) : null}
           <div className="mt-3 grid">
             <Button onClick={() => setChecking(false)}>{t("Add more")}</Button>
@@ -116,6 +102,32 @@ export function MenuPage({ site }: { site: Site }) {
       )}
     </Page>
   );
+}
+
+/** The menu as far as the guest wants to see it, with the bar to search and choose. */
+export function useShown(whole: GuestMenu["categories"]) {
+  const [text, setText] = useState("");
+  const [only, setOnly] = useState<"" | "veg" | "vegan">("");
+  const wanted = useDeferredValue(text.trim().toLowerCase());
+  const fits = (dish: Dish) =>
+    `${dish.name} $<bdi>{dish.description}</bdi>`.toLowerCase().includes(wanted) && (!only || (only === "veg" ? dish.food_type === "veg" : dish.is_vegan));
+  return {
+    categories: whole.map((category) => ({ ...category, dishes: category.dishes.filter(fits) })).filter((category) => category.dishes.length),
+    isSearching: Boolean(wanted),
+    bar: (
+      <div className="flex flex-wrap gap-2">
+        <input type="search" className="control min-w-48 flex-1" aria-label={t("Search the menu")} placeholder={t("Search the menu")} value={text} onChange={(event) => setText(event.target.value)} />
+        <Filter on={only === "veg"} onClick={() => setOnly(only === "veg" ? "" : "veg")}>
+          <FoodMark type="veg" /> {t("Veg only")}
+        </Filter>
+        {whole.some((category) => category.dishes.some((dish) => dish.is_vegan)) && (
+          <Filter on={only === "vegan"} onClick={() => setOnly(only === "vegan" ? "" : "vegan")}>
+            {t("Vegan")}
+          </Filter>
+        )}
+      </div>
+    ),
+  };
 }
 
 function Filter({ on, ...props }: React.ComponentProps<"button"> & { on: boolean }) {
@@ -147,7 +159,7 @@ export function SoldOut({ dish }: { dish: Dish }) {
   const back = new Date(dish.returns_at);
   const soon = back.getTime() - Date.now() < 12 * 3600_000;
   return (
-    <span className="text-right text-quiet">
+    <span className="text-end text-quiet">
       {t("Back at {time}", { time: soon ? clock(dish.returns_at) : `${dayName(dish.returns_at.slice(0, 10), { day: "numeric", month: "short" })}, ${clock(dish.returns_at)}` })}
     </span>
   );
@@ -157,7 +169,7 @@ function Row({ dish, n, canAdd, onOpen, onAdd }: { dish: Dish; n: number; canAdd
   const out = !dish.is_available;
   return (
     <li className="flex items-center gap-3 border-b border-line py-3">
-      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3 text-left" aria-label={t("{dish}, more about it", { dish: dish.name })}>
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3 text-start" aria-label={t("{dish}, more about it", { dish: dish.name })}>
         <span className={`shrink-0 ${out ? "opacity-40" : ""}`}>
           <DishPhoto dish={dish} className="size-20" />
         </span>
@@ -168,7 +180,7 @@ function Row({ dish, n, canAdd, onOpen, onAdd }: { dish: Dish; n: number; canAdd
             </span>
             <span className="font-semibold">{dish.name}</span>
           </span>
-          {dish.description && <span className="line-clamp-2 text-quiet">{dish.description}</span>}
+          {dish.description && <span className="line-clamp-2 text-quiet"><bdi>{dish.description}</bdi></span>}
           <span className="block">
             <span className="tabular-nums">{priceTag(dish)}</span>
             {dish.gst_rate && <span className="text-quiet"> {t("+ {rate}% GST", { rate: Number(dish.gst_rate) })}</span>} <DishFacts dish={dish} />
@@ -213,28 +225,30 @@ export function BasketList({ basket, dishes, setQuantity }: { basket: Basket; di
   );
 }
 
-/** What the server says the basket comes to, with GST. */
-export function useQuote({ items }: Basket) {
+/** What the server says the basket comes to, with GST. `here` is for whoever orders in the restaurant: the prices of the menu, less a happy hour. */
+export function useQuote({ items }: Basket, here = false) {
   const sent = asSent(items);
-  return useQuery<Sums, ApiError>({ queryKey: ["get", "quote", sent], enabled: sent.length > 0, queryFn: () => post<Sums>("/quote", { items: sent }), retry: false });
+  return useQuery<Sums, ApiError>({ queryKey: ["get", "quote", here, sent], enabled: sent.length > 0, queryFn: () => post<Sums>("/quote", { items: sent, here }), retry: false });
 }
 
-function SendToTable({ orderId, onClose }: { orderId: number; onClose: () => void }) {
-  const { basket, count, save, clear } = useBasket(String(orderId));
+function SendToTable({ table, onClose }: { table: { id: string; tap?: string }; onClose: () => void }) {
+  const { basket, count, save, clear } = useBasket(table.id);
+  const [name, setName] = useState("");
   const go = useNavigate();
-  const quote = useQuote(basket);
+  const quote = useQuote(basket, true);
   const send = useAct(
-    () => post<GuestOrder>(`/orders/${orderId}/send`, { key: basket.key, items: asSent(basket.items) }),
-    () => {
+    () => post<GuestOrder>(table.tap ? `/tables/${table.tap}/order` : `/orders/${table.id}/send`, { key: basket.key, items: asSent(basket.items), ...(table.tap && { name }) }),
+    (order) => {
       clear();
       onClose();
-      go(`/orders/${orderId}`);
+      go(`/orders/${order.id}`);
     },
   );
   const sendNow = () => send.mutate(undefined, { onError: (error) => save({ ...basket, unsure: ["offline", "server"].includes(error.code) }) });
   return (
     <div className="mt-3 grid gap-3">
       {quote.data && <SumsTable sums={quote.data} />}
+      {table.tap && <Field label={t("Your first name")} name="name" maxLength={60} autoComplete="given-name" value={name} onChange={(event) => setName(event.target.value)} error={send.error} hint={t("So your table and your waiter know who ordered.")} />}
       {basket.unsure ? <Unsure /> : <Problem error={send.error ?? quote.error} />}
       <Button kind="main" className="text-lg" disabled={send.isPending} onClick={sendNow}>
         {send.isPending ? t("Sending…") : many(count, "Send {n} dish to the kitchen", "Send {n} dishes to the kitchen")}

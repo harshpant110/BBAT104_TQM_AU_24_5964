@@ -31,6 +31,8 @@ def orders_to_change(user, *ids):
             raise Problem(409, "has_discount", "This bill has a discount. Remove it first, and give it again afterwards.")
         if order.online_payments.filter(status__in=["open", "paid", "odd"]).exists():
             raise Problem(409, "paying_online", "The guests are paying this order on their phone.")
+    if len(found) > 1 and any(order.source == Order.Source.PLATFORM for order in found.values()):
+        raise Problem(409, "app_order", "An order from a delivery app stays on its own, because the app sold it.")
     return [found[order_id] for order_id in ids]
 
 
@@ -73,7 +75,7 @@ def split(request, order_id, *, key, wanted):
     new = Order.objects.create(
         key=key, kind=order.kind, source=order.source, way=order.way, table=order.table, waiter=order.waiter, opened_by=request.user, day=order.day,
         guest_name=order.guest_name, guest_phone=order.guest_phone, customer=order.customer, allergies=order.allergies,
-        split_from_id=order.split_from_id or order.id,
+        split_from_id=order.split_from_id or order.id, came_from=order.came_from, their_number=order.their_number, gst_by_app=order.gst_by_app,
     )  # fmt: skip
     record(request, "order_split", subject=order, to=str(new), dishes=move(order, new, wanted))
     return new

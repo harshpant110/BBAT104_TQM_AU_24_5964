@@ -8,6 +8,7 @@ import { useMe } from "../session";
 import { linkLook } from "../sheet";
 import { Actions, Button, Check, Choice, dayName, Dialog, Field, Form, inRupees, Loading, Mark, MoneyField, PageHead, paise, post, Problem, Ranked, Rows, rupees, Section, Segments, type Tone, when } from "../ui";
 import { Pages } from "./Orders";
+import { said, t } from "../words";
 
 type Status = "waiting" | "approved" | "rejected" | "void";
 type Source = "till" | "box" | "bank";
@@ -32,8 +33,8 @@ type Expense = {
 export type Spent = { total: number; categories: { id: number; name: string; amount: number; count: number }[]; sources: { name: string; amount: number }[]; waiting: number };
 type Expenses = { expenses: Expense[]; more: boolean; spent: Spent | null; categories: { id: number; name: string }[]; has_till: boolean; in_the_box: number; today: string };
 
-const STATUS: Record<Status, [string, Tone]> = { waiting: ["Waiting", "accent"], approved: ["Counts", "good"], rejected: ["Rejected", "bad"], void: ["Voided", "quiet"] };
-const FROM: Record<Source, string> = { till: "Till", box: "Petty cash", bank: "Bank or other" };
+const STATUS: Record<Status, [string, Tone]> = { waiting: [t("Waiting"), "accent"], approved: [t("Counts"), "good"], rejected: [t("Rejected"), "bad"], void: [t("Voided"), "quiet"] };
+const FROM: Record<Source, string> = { till: t("Till"), box: t("Petty cash"), bank: t("Bank or other") };
 
 export function ExpensesScreen() {
   const me = useMe();
@@ -50,16 +51,16 @@ export function ExpensesScreen() {
   const { spent } = data;
   return (
     <>
-      <PageHead title="Expenses">
+      <PageHead title={t("Expenses")}>
         <div className="flex flex-wrap gap-2">
           {decides && (
             <Link to="/expenses/setup" className={linkLook}>
-              Categories and limit
+              {t("Categories and limit")}
             </Link>
           )}
           {me.permissions.includes("record_expenses") && (
             <Button kind="main" onClick={() => setWriting(true)}>
-              Write down an expense
+              {t("Write down an expense")}
             </Button>
           )}
         </div>
@@ -74,33 +75,33 @@ export function ExpensesScreen() {
       />
       {spent && (
         <div className="mb-10 grid items-start gap-x-12 gap-y-8 md:grid-cols-2">
-          <section aria-label="Spent">
-            <h2>Spent</h2>
+          <section aria-label={t("Spent")}>
+            <h2>{t("Spent")}</h2>
             <p className="mb-1 text-4xl font-semibold">{rupees(spent.total)}</p>
-            <p className="text-quiet">Without goods for the kitchen, which come with supplier invoices.</p>
-            {spent.waiting > 0 && <p className="mt-2 text-accent">{rupees(spent.waiting)} more waits for approval.</p>}
+            <p className="text-quiet">{t("Without goods for the kitchen, which come with supplier invoices.")}</p>
+            {spent.waiting > 0 && <p className="mt-2 text-accent">{t("{waiting} more waits for approval.", { waiting: rupees(spent.waiting) })}</p>}
           </section>
           {spent.categories.length > 0 && <Ranked rows={spent.categories.map((row) => ({ name: row.name, value: row.amount }))} />}
         </div>
       )}
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <Segments
-          label="Which expenses"
+          label={t("Which expenses")}
           value={status}
           onChange={(value) => {
             setStatus(value);
             setPage(1);
           }}
           options={[
-            { value: "", name: "All" },
-            { value: "waiting", name: "Waiting" },
-            { value: "approved", name: "Counting" },
-            { value: "rejected", name: "Rejected" },
-            { value: "void", name: "Voided" },
+            { value: "", name: t("All") },
+            { value: "waiting", name: t("Waiting") },
+            { value: "approved", name: t("Counting") },
+            { value: "rejected", name: t("Rejected") },
+            { value: "void", name: t("Voided") },
           ]}
         />
         <Choice
-          label="Category"
+          label={t("Category")}
           name="category"
           value={category}
           onChange={(event) => {
@@ -108,7 +109,7 @@ export function ExpensesScreen() {
             setPage(1);
           }}
         >
-          <option value="">All</option>
+          <option value="">{t("All")}</option>
           {data.categories.map((one) => (
             <option key={one.id} value={one.id}>
               {one.name}
@@ -118,32 +119,32 @@ export function ExpensesScreen() {
       </div>
       <Problem error={withdraw.error} />
       <Rows
-        head={["Day", "For", "Paid from", "By", "", "Amount", ""]}
+        head={[t("Day"), t("For"), t("Paid from"), t("By"), "", t("Amount"), ""]}
         right={[5]}
-        empty="No expenses in these days."
+        empty={t("No expenses in these days.")}
         rows={data.expenses.map((row) => [
           dayName(row.day),
           <>
             <span className="font-medium">{row.category}</span>
-            <span className="block text-base text-quiet">{[row.note, row.payee, row.receipt && `receipt ${row.receipt}`].filter(Boolean).join(", ")}</span>
+            <span className="block text-base text-quiet">{[row.note, row.payee, row.receipt && t("receipt {receipt}", { receipt: row.receipt })].filter(Boolean).join(", ")}</span>
           </>,
           FROM[row.paid_from],
           row.by,
           <>
             <Mark tone={STATUS[row.status][1]}>{STATUS[row.status][0]}</Mark>
-            {row.status === "rejected" && <span className="block text-base text-quiet">{row.decided_by ? `${row.decided_by}: “${row.answer}”` : "Withdrawn"}</span>}
+            {row.status === "rejected" && <span className="block text-base text-quiet">{row.decided_by ? `${row.decided_by}: “${row.answer}”` : t("Withdrawn")}</span>}
             {row.status === "void" && <span className="block text-base text-quiet">{`${row.voided_by}: “${row.void_reason}”`}</span>}
           </>,
           rupees(row.amount),
           row.status === "approved" && decides ? (
-            <Button onClick={() => setVoiding(row)} aria-label={`Void ${row.category}, ${rupees(row.amount)}`}>
-              Void
+            <Button onClick={() => setVoiding(row)} aria-label={t("Void {category}, {amount}", { category: row.category, amount: rupees(row.amount) })}>
+              {t("Void")}
             </Button>
           ) : (
             row.approval_id &&
             row.is_mine && (
               <Button disabled={withdraw.isPending} onClick={() => withdraw.mutate(row.approval_id!)}>
-                Withdraw
+                {t("Withdraw")}
               </Button>
             )
           ),
@@ -153,7 +154,7 @@ export function ExpensesScreen() {
       {decides && data.expenses.some((row) => row.status === "waiting") && (
         <p className="mt-4">
           <Link to="/approvals" className="text-accent underline">
-            Decide about the waiting ones
+            {t("Decide about the waiting ones")}
           </Link>
         </p>
       )}
@@ -184,46 +185,46 @@ function Write({ data, onClose }: { data: Expenses; onClose: () => void }) {
     (result) => (result.status === "waiting" ? setSaved(result) : onClose()),
   );
   return (
-    <Dialog title="Write down an expense" onClose={onClose}>
+    <Dialog title={t("Write down an expense")} onClose={onClose}>
       {saved ? (
         <>
-          <p className="mb-4">Written down. It counts once {me.role === "manager" ? "the Owner" : "a Manager"} approves it.</p>
+          <p className="mb-4">{t("Written down. It counts once {a} approves it.", { a: me.role === "manager" ? t("the Owner") : t("a Manager") })}</p>
           <div className="flex justify-end">
             <Button kind="main" onClick={onClose}>
-              Done
+              {t("Done")}
             </Button>
           </div>
         </>
       ) : (
         <Form className="grid gap-4" onSubmit={(values) => write.mutate(values)}>
           <Segments
-            label="Paid from"
+            label={t("Paid from")}
             value={from}
             onChange={setFrom}
             options={[
-              ...(data.has_till ? [{ value: "till" as const, name: "My till" }] : []),
-              { value: "box", name: "Petty cash" },
-              { value: "bank", name: "Bank or other" },
+              ...(data.has_till ? [{ value: "till" as const, name: t("My till") }] : []),
+              { value: "box", name: t("Petty cash") },
+              { value: "bank", name: t("Bank or other") },
             ]}
           />
-          {from === "box" && <p className="text-quiet">There is {rupees(data.in_the_box)} in the box.</p>}
-          <MoneyField label="Amount" name="amount" error={write.error} />
-          <Choice label="Category" name="category_id" error={write.error}>
+          {from === "box" && <p className="text-quiet">{t("There is {in_the_box} in the box.", { in_the_box: rupees(data.in_the_box) })}</p>}
+          <MoneyField label={t("Amount")} name="amount" error={write.error} />
+          <Choice label={t("Category")} name="category_id" error={write.error}>
             {data.categories.map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
               </option>
             ))}
           </Choice>
-          <Field label="What for" name="note" maxLength={300} autoComplete="off" error={write.error} />
+          <Field label={t("What for")} name="note" maxLength={300} autoComplete="off" error={write.error} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Paid to (optional)" name="payee" maxLength={120} autoComplete="off" error={write.error} />
-            <Field label="Number on the receipt (optional)" name="receipt" maxLength={60} autoComplete="off" error={write.error} />
+            <Field label={t("Paid to (optional)")} name="payee" maxLength={120} autoComplete="off" error={write.error} />
+            <Field label={t("Number on the receipt (optional)")} name="receipt" maxLength={60} autoComplete="off" error={write.error} />
           </div>
-          {from !== "till" && <Field label="Day" name="day" type="date" max={data.today} defaultValue={data.today} error={write.error} />}
+          {from !== "till" && <Field label={t("Day")} name="day" type="date" max={data.today} defaultValue={data.today} error={write.error} />}
           <OnTheSpot error={write.error} />
           <Problem error={write.error} />
-          <Actions onClose={onClose} busy={write.isPending} label="Write it down" />
+          <Actions onClose={onClose} busy={write.isPending} label={t("Write it down")} />
         </Form>
       )}
     </Dialog>
@@ -233,15 +234,14 @@ function Write({ data, onClose }: { data: Expenses; onClose: () => void }) {
 function Void({ expense, onClose }: { expense: Expense; onClose: () => void }) {
   const go = useAct((values: Record<string, string>) => post(`expenses/${expense.id}/void`, { reason: values.reason }), onClose);
   return (
-    <Dialog title={`Void ${expense.category}, ${rupees(expense.amount)}?`} onClose={onClose}>
+    <Dialog title={t("Void {category}, {amount}?", { category: expense.category, amount: rupees(expense.amount) })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => go.mutate(values)}>
         <p className="text-quiet">
-          It stays on the list but does not count any more.
-          {expense.paid_from !== "bank" && ` The money goes back into the ${expense.paid_from === "till" ? "till" : "petty cash box"}.`}
+          {t("It stays on the list but does not count any more.{paid_from}", { paid_from: expense.paid_from !== "bank" && t(" The money goes back into the {petty}.", { petty: expense.paid_from === "till" ? t("till") : t("petty cash box") }) })}
         </p>
-        <Field label="Reason" name="reason" autoComplete="off" error={go.error} />
+        <Field label={t("Reason")} name="reason" autoComplete="off" error={go.error} />
         <Problem error={go.error} />
-        <Actions onClose={onClose} busy={go.isPending} label="Void it" kind="danger" />
+        <Actions onClose={onClose} busy={go.isPending} label={t("Void it")} kind="danger" />
       </Form>
     </Dialog>
   );
@@ -260,39 +260,39 @@ function SetupForm({ data }: { data: Setup }) {
   const change = (index: number, fields: Partial<Setup["categories"][number]>) => setRows(rows.map((row, i) => (i === index ? { ...row, ...fields } : row)));
   return (
     <>
-      <PageHead title="Expense categories and limit" />
+      <PageHead title={t("Expense categories and limit")} />
       <Form className="grid max-w-xl gap-8" onSubmit={(values) => save.mutate(values)}>
         <MoneyField
-          label="What a cashier may spend in a day without asking"
+          label={t("What a cashier may spend in a day without asking")}
           name="expense_limit"
           defaultValue={inRupees(data.expense_limit)}
           error={save.error}
-          hint={`₹0 means a Manager approves every expense.${data.owner_approves_expense === null ? "" : ` Above ${rupees(data.owner_approves_expense)} the Owner decides, whoever writes it down.`}`}
+          hint={t("₹0 means a Manager approves every expense.{owner_approves_expense}", { owner_approves_expense: data.owner_approves_expense === null ? "" : t(" Above {owner_approves_expense} the Owner decides, whoever writes it down.", { owner_approves_expense: rupees(data.owner_approves_expense) }) })}
         />
         <fieldset>
-          <legend className="mb-3 text-lg font-semibold">Categories</legend>
+          <legend className="mb-3 text-lg font-semibold">{t("Categories")}</legend>
           <ul className="grid gap-2">
             {rows.map((row, i) => (
               <li key={row.id ?? `new-${i}`} className="grid grid-cols-[1fr_auto] items-center gap-4">
-                <input className="control" aria-label={`Category ${i + 1}`} maxLength={60} value={row.name} onChange={(event) => change(i, { name: event.target.value })} />
-                <Check label="In use" aria-label={`${row.name || "New category"} in use`} checked={row.is_active} onChange={(event) => change(i, { is_active: event.target.checked })} />
+                <input className="control" aria-label={t("Category {i}", { i: i + 1 })} maxLength={60} value={row.name} onChange={(event) => change(i, { name: event.target.value })} />
+                <Check label={t("In use")} aria-label={t("{name} in use", { name: row.name || t("New category") })} checked={row.is_active} onChange={(event) => change(i, { is_active: event.target.checked })} />
               </li>
             ))}
           </ul>
           <Button className="mt-3" onClick={() => setRows([...rows, { id: null, name: "", is_active: true }])}>
-            Add a category
+            {t("Add a category")}
           </Button>
         </fieldset>
         <Problem error={save.error} />
         <div className="flex flex-wrap items-center gap-4">
           <Button kind="main" type="submit" disabled={save.isPending}>
-            Save
+            {t("Save")}
           </Button>
           <Link to="/expenses" className="text-accent underline">
-            Back to expenses
+            {t("Back to expenses")}
           </Link>
           <p role="status" className="text-good">
-            {save.isSuccess && "Saved"}
+            {save.isSuccess && t("Saved")}
           </p>
         </div>
       </Form>
@@ -311,30 +311,30 @@ export function PettyCashScreen() {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <PageHead title="Petty cash" />
-      <section aria-label="In the box" className="mb-10">
-        <h2>Should be in the box</h2>
+      <PageHead title={t("Petty cash")} />
+      <section aria-label={t("In the box")} className="mb-10">
+        <h2>{t("Should be in the box")}</h2>
         <p className="mb-4 text-4xl font-semibold">{rupees(data.amount)}</p>
         {me.permissions.includes("record_expenses") && (
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setDoing("in")}>Put money in</Button>
-            <Button onClick={() => setDoing("count")}>Count the box</Button>
+            <Button onClick={() => setDoing("in")}>{t("Put money in")}</Button>
+            <Button onClick={() => setDoing("count")}>{t("Count the box")}</Button>
             <Link to="/expenses" className={linkLook}>
-              Take money out for an expense
+              {t("Take money out for an expense")}
             </Link>
           </div>
         )}
       </section>
-      <Section title="What happened">
+      <Section title={t("What happened")}>
         <Rows
-          head={["When", "What", "By", "Amount"]}
+          head={[t("When"), t("What"), t("By"), t("Amount")]}
           right={[3]}
-          empty="Nothing yet. Put some money in to start."
+          empty={t("Nothing yet. Put some money in to start.")}
           rows={data.entries.map((row) => [
             when(row.at),
             <>
-              {row.kind_name}
-              {row.counted !== null && `: ${rupees(row.counted)}${row.amount ? "" : ", it matched"}`}
+              {said(row.kind_name)}
+              {row.counted !== null && `: ${rupees(row.counted)}${row.amount ? "" : t(", it matched")}`}
               {row.note && <span className="block text-base text-quiet">{row.note}</span>}
             </>,
             row.by,
@@ -353,12 +353,12 @@ function PutIn({ onClose }: { onClose: () => void }) {
   const [key] = useState(newKey);
   const put = useAct((values: Record<string, string>) => post("petty-cash/put-in", { key, amount: paise(values.amount), note: values.note }), onClose);
   return (
-    <Dialog title="Put money into the box" onClose={onClose}>
+    <Dialog title={t("Put money into the box")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => put.mutate(values)}>
-        <MoneyField label="Amount" name="amount" error={put.error} />
-        <Field label="Where it comes from" name="note" autoComplete="off" error={put.error} hint="For example: taken out at the bank." />
+        <MoneyField label={t("Amount")} name="amount" error={put.error} />
+        <Field label={t("Where it comes from")} name="note" autoComplete="off" error={put.error} hint={t("For example: taken out at the bank.")} />
         <Problem error={put.error} />
-        <Actions onClose={onClose} busy={put.isPending} label="Put it in" />
+        <Actions onClose={onClose} busy={put.isPending} label={t("Put it in")} />
       </Form>
     </Dialog>
   );
@@ -370,18 +370,19 @@ function CountBox({ amount, onClose }: { amount: number; onClose: () => void }) 
   const count = useAct((values: Record<string, string>) => post("petty-cash/count", { key, counted: paise(counted), note: values.note }), onClose);
   const off = (paise(counted) ?? amount) - amount;
   return (
-    <Dialog title="Count the box" onClose={onClose}>
+    <Dialog title={t("Count the box")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => count.mutate(values)}>
-        <MoneyField label="Money you counted" name="counted" value={counted} onChange={(event) => setCounted(event.target.value)} error={count.error} hint={`There should be ${rupees(amount)}.`} />
+        <MoneyField label={t("Money you counted")} name="counted" value={counted} onChange={(event) => setCounted(event.target.value)} error={count.error} hint={t("There should be {amount}.", { amount: rupees(amount) })} />
         {off !== 0 && (
           <p aria-live="polite" className="text-bad">
-            {off < 0 ? `${rupees(-off)} is missing.` : `${rupees(off)} is too much.`} It becomes a line of its own.
+            {t("{off} It becomes a line of its own.", { off: off < 0 ? t("{off} is missing.", { off: rupees(-off) }) : t("{off} is too much.", { off: rupees(off) }) })}
           </p>
         )}
-        <Field label={off ? "What you know about it" : "Note (optional)"} name="note" autoComplete="off" error={count.error} />
+        <Field label={off ? t("What you know about it") : t("Note (optional)")} name="note" autoComplete="off" error={count.error} />
         <Problem error={count.error} />
-        <Actions onClose={onClose} busy={count.isPending} label="Save the count" />
+        <Actions onClose={onClose} busy={count.isPending} label={t("Save the count")} />
       </Form>
     </Dialog>
   );
 }
+

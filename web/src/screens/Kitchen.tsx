@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
 import { call, type FoodType, type Kitchen, type KitchenTicket, type LineStatus } from "../api";
-import { isSoundOn, useAct, useLive, useTick } from "../live";
+import { useAct, useLive, useTick } from "../live";
+import { PrintTicket } from "../printing";
 import { keepSignedIn } from "../session";
 import { Actions, Button, Check, clock, Dialog, Field, FoodMark, Form, Loading, Mark, PageHead, post, Problem, Segments } from "../ui";
 import { useMe } from "../session";
+import { isSoundOn } from "../sound";
 import { SayDialog, Talks } from "./Orders";
+import { said, t } from "../words";
 
 type Step = "new" | "cooking" | "ready";
 const STEPS: { value: Step; name: string }[] = [
-  { value: "new", name: "New" },
-  { value: "cooking", name: "Cooking" },
-  { value: "ready", name: "Ready" },
+  { value: "new", name: t("New") },
+  { value: "cooking", name: t("Cooking") },
+  { value: "ready", name: t("Ready") },
 ];
 const active = (ticket: KitchenTicket) => ticket.lines.filter((line) => !["served", "cancelled"].includes(line.status));
 
@@ -44,12 +47,12 @@ export function KitchenScreen() {
   const late = tickets.filter(isLate).length;
   return (
     <>
-      <PageHead title="Kitchen">
+      <PageHead title={t("Kitchen")}>
         <p className="text-lg">
-          <span className="font-semibold tabular-nums">{plates}</span> {plates === 1 ? "plate" : "plates"} to make
+          <span className="font-semibold tabular-nums">{plates}</span> {t("{plates} to make", { plates: plates === 1 ? t("plate") : t("plates") })}
           {late > 0 && (
             <span className="ml-3 font-semibold text-bad">
-              {late} late{(here || !data.stations.some((one) => one.target_minutes)) && ` (over ${here?.target_minutes ?? data.target_minutes} min)`}
+              {t("{late} late{here}", { late, here: (here || !data.stations.some((one) => one.target_minutes)) && t(" (over {target_minutes} min)", { target_minutes: here?.target_minutes ?? data.target_minutes }) })}
             </span>
           )}
         </p>
@@ -58,29 +61,29 @@ export function KitchenScreen() {
       {data.stations.length > 0 && (
         <div className="mb-4">
           <Segments
-            label="Station"
+            label={t("Station")}
             value={here ? station : ""}
             onChange={(value) => {
               localStorage.setItem("station", value);
               setStation(value);
             }}
-            options={[{ value: "", name: "All stations" }, ...data.stations.map((one) => ({ value: String(one.id), name: one.name }))]}
+            options={[{ value: "", name: t("All stations") }, ...data.stations.map((one) => ({ value: String(one.id), name: one.name }))]}
           />
         </div>
       )}
       {took && (
         <p className="mb-4 text-quiet">
-          Today {took.tickets} {took.tickets === 1 ? "ticket" : "tickets"} ready, {took.minutes} minutes each on average, {took.late || "none"} late.
+          {t("Today {tickets} {tickets2} ready, {minutes} minutes each on average, {late} late.", { tickets: took.tickets, tickets2: took.tickets === 1 ? t("ticket") : t("tickets"), minutes: took.minutes, late: took.late || t("none") })}
         </p>
       )}
       {data.booked.count > 0 && (
         <p className="mb-4 text-quiet">
-          Still to come today: {data.booked.guests} guests in {data.booked.count} {data.booked.count === 1 ? "booking" : "bookings"}, the next at {clock(data.booked.next!)}.
+          {t("Still to come today: {guests} guests in {count} {bookings}, the next at {next}.", { guests: data.booked.guests, count: data.booked.count, bookings: data.booked.count === 1 ? t("booking") : t("bookings"), next: clock(data.booked.next!) })}
         </p>
       )}
       <Problem error={move.error} />
       <div className="mb-4 lg:hidden">
-        <Segments label="Which tickets" value={step} onChange={setStep} options={STEPS.map((s) => ({ ...s, count: inStep(s.value).length }))} />
+        <Segments label={t("Which tickets")} value={step} onChange={setStep} options={STEPS.map((s) => ({ ...s, count: inStep(s.value).length }))} />
       </div>
       <div className="grid items-start gap-6 lg:grid-cols-3">
         {STEPS.map(({ value, name }) => (
@@ -91,11 +94,11 @@ export function KitchenScreen() {
             <ul className="grid gap-4 sm:max-lg:grid-cols-2">
               {inStep(value).map((ticket) => (
                 <li key={ticket.id}>
-                  <Slip ticket={ticket} step={value} minutes={minutes(ticket)} late={isLate(ticket)} busy={move.isPending} onMove={move.mutate} />
+                  <Slip ticket={ticket} step={value} buzzer={data.buzzers.find((one) => one.table_id === ticket.table_id)} minutes={minutes(ticket)} late={isLate(ticket)} busy={move.isPending} onMove={move.mutate} />
                 </li>
               ))}
             </ul>
-            {inStep(value).length === 0 && <p className="text-quiet">{{ new: "No new tickets.", cooking: "Nothing is cooking.", ready: "Nothing is waiting to be served." }[value]}</p>}
+            {inStep(value).length === 0 && <p className="text-quiet">{{ new: t("No new tickets."), cooking: t("Nothing is cooking."), ready: t("Nothing is waiting to be served.") }[value]}</p>}
           </section>
         ))}
       </div>
@@ -103,9 +106,10 @@ export function KitchenScreen() {
   );
 }
 
+type Buzzer = Kitchen["buzzers"][number];
 type Move = { what: "tickets" | "lines"; id: number; to: LineStatus };
 
-function Slip({ ticket, step, minutes, late, busy, onMove }: { ticket: KitchenTicket; step: Step; minutes: number; late: boolean; busy: boolean; onMove: (move: Move) => void }) {
+function Slip({ ticket, step, buzzer, minutes, late, busy, onMove }: { ticket: KitchenTicket; step: Step; buzzer?: Buzzer; minutes: number; late: boolean; busy: boolean; onMove: (move: Move) => void }) {
   const lines = active(ticket);
   const all = (to: LineStatus) => onMove({ what: "tickets", id: ticket.id, to });
   const accepted = step === "cooking" && lines.every((line) => ["accepted", "ready"].includes(line.status));
@@ -116,26 +120,23 @@ function Slip({ ticket, step, minutes, late, busy, onMove }: { ticket: KitchenTi
   const manages = me.permissions.includes("manage_orders");
   const button = "min-h-12 flex-1 rounded-md px-2 whitespace-nowrap font-semibold disabled:opacity-60";
   return (
-    <article aria-label={`KOT ${ticket.number}, ${ticket.place}`} className="ticket !px-4 !pt-0">
+    <article aria-label={t("KOT {number}, {place}", { number: ticket.number, place: said(ticket.place) })} className="ticket !px-4 !pt-0">
       <header className={`-mx-4 mb-2 flex items-center justify-between gap-2 px-4 py-2 ${late ? "bg-late text-white" : ""}`}>
         <span className="min-w-0">
-          <span className="block truncate text-2xl font-semibold">{ticket.place}</span>
+          <span className="block truncate text-2xl font-semibold">{said(ticket.place)}</span>
           <span className="block text-base">
-            KOT {ticket.number}
-            {ticket.station && `, ${ticket.station}`}
-            <a href={`/api/kitchen/tickets/${ticket.id}/slip.pdf`} target="_blank" rel="noreferrer" aria-label={`Print KOT ${ticket.number}`} className="ml-3 inline-block underline">
-              Print
-            </a>
+            {t("KOT {number}{station}", { number: ticket.number, station: ticket.station && `, ${ticket.station}` })}
+            <PrintTicket id={ticket.id} number={ticket.number} />
           </span>
         </span>
         <span className="text-right">
-          <span className="block text-2xl font-semibold tabular-nums">{minutes} min</span>
-          {late && <span className="block text-base font-semibold">Late</span>}
+          <span className="block text-2xl font-semibold tabular-nums">{t("{minutes} min", { minutes })}</span>
+          {late && <span className="block text-base font-semibold">{t("Late")}</span>}
         </span>
       </header>
-      {ticket.is_priority && <p className="mb-2 rounded bg-ground px-2 py-1 font-semibold text-ink">Priority</p>}
+      {ticket.is_priority && <p className="mb-2 rounded bg-ground px-2 py-1 font-semibold text-ink">{t("Priority")}</p>}
       {ticket.note && <p className="mb-2 rounded border border-current px-2 py-1 font-semibold">{ticket.note}</p>}
-      {ticket.allergy && <p className={`mb-2 ${ALLERGY}`}>Allergy at this table: {ticket.allergy}</p>}
+      {ticket.allergy && <p className={`mb-2 ${ALLERGY}`}>{t("Allergy at this table: {allergy}", { allergy: ticket.allergy })}</p>}
       <ul className="mb-3 divide-y divide-ground/20">
         {ticket.lines.map((line) => {
           const over = ["served", "cancelled"].includes(line.status);
@@ -153,13 +154,13 @@ function Slip({ ticket, step, minutes, late, busy, onMove }: { ticket: KitchenTi
                   <span className="font-semibold">
                     {line.quantity} × {line.name}
                   </span>
-                  {(line.meal || line.seat) && <span className="block text-base">{[line.meal && `for ${line.meal}`, line.seat && `seat ${line.seat}`].filter(Boolean).join(", ")}</span>}
+                  {(line.meal || line.seat) && <span className="block text-base">{[line.meal && t("for {meal}", { meal: line.meal }), line.seat && t("seat {seat}", { seat: line.seat })].filter(Boolean).join(", ")}</span>}
                   {line.options.length > 0 && <span className="block text-base">{line.options.join(", ")}</span>}
-                  {line.allergy && line.allergy !== ticket.allergy && <span className={`mt-1 block ${ALLERGY}`}>Allergy: {line.allergy}</span>}
+                  {line.allergy && line.allergy !== ticket.allergy && <span className={`mt-1 block ${ALLERGY}`}>{t("Allergy: {allergy}", { allergy: line.allergy })}</span>}
                   {line.note && <span className="mt-1 block rounded border border-current px-2 text-base font-semibold">{line.note}</span>}
                 </span>
-                {step !== "new" && !over && <span className="mt-0.5 rounded border border-current px-1.5 text-base font-medium">{ready ? "Ready" : "Mark ready"}</span>}
-                {over && <span className="text-base">{line.status === "served" ? "Served" : "Cancelled"}</span>}
+                {step !== "new" && !over && <span className="mt-0.5 rounded border border-current px-1.5 text-base font-medium">{ready ? t("Ready") : t("Mark ready")}</span>}
+                {over && <span className="text-base">{line.status === "served" ? t("Served") : t("Cancelled")}</span>}
                 {step === "new" && !over && (
                   <span className="mt-1">
                     <FoodMark type={line.food_type} />
@@ -174,46 +175,70 @@ function Slip({ ticket, step, minutes, late, busy, onMove }: { ticket: KitchenTi
         {step === "new" && (
           <>
             <button type="button" disabled={busy} onClick={() => all("accepted")} className={`${button} border border-current`}>
-              Accept
+              {t("Accept")}
             </button>
             <button type="button" disabled={busy} onClick={() => all("cooking")} className={`${button} bg-ground text-ink`}>
-              Start cooking
+              {t("Start cooking")}
             </button>
           </>
         )}
         {step === "cooking" && (
           <button type="button" disabled={busy} onClick={() => all(accepted ? "cooking" : "ready")} className={`${button} bg-ground text-ink`}>
-            {accepted ? "Start cooking" : "All ready"}
+            {accepted ? t("Start cooking") : t("All ready")}
           </button>
         )}
         {step === "ready" && (
           <button type="button" disabled={busy} onClick={() => all("cooking")} className={`${button} border border-current`}>
-            Back to cooking
+            {t("Back to cooking")}
           </button>
         )}
+        {step === "ready" && buzzer && <CallTable ticket={ticket} buzzer={buzzer} look={button} />}
       </div>
+      {step === "ready" && buzzer?.state === "lost" && <p className="mt-2 text-base font-semibold">{t("The buzzer of this table does not answer. Call the guests yourself.")}</p>}
       <div className="[&_li]:border-current [&_.text-quiet]:text-inherit">
         <Talks talks={ticket.talks} mine kitchen />
       </div>
       <div className="mt-2 flex flex-wrap gap-x-5 text-base">
         {step !== "ready" && (
           <button type="button" className="min-h-11 underline" onClick={() => setDoing("delay")}>
-            Takes longer
+            {t("Takes longer")}
           </button>
         )}
         <button type="button" className="min-h-11 underline" onClick={() => setDoing("question")}>
-          Ask the waiter
+          {t("Ask the waiter")}
         </button>
         {(!cooking || manages) && (
           <button type="button" className="min-h-11 underline" onClick={() => setDoing("refuse")}>
-            Cannot make it
+            {t("Cannot make it")}
           </button>
         )}
       </div>
-      {doing === "question" && <SayDialog ticketId={ticket.id} kind="question" title={`KOT ${ticket.number}, ${ticket.place}`} label="Your question" hint="For example: is medium spicy fine?" onClose={close} />}
-      {doing === "delay" && <SayDialog ticketId={ticket.id} kind="delay" title={`KOT ${ticket.number}, ${ticket.place}`} label="What should the waiter know?" hint="For example: 10 minutes more, the tandoor is full." onClose={close} />}
+      {doing === "question" && <SayDialog ticketId={ticket.id} kind="question" title={t("KOT {number}, {place}", { number: ticket.number, place: said(ticket.place) })} label={t("Your question")} hint={t("For example: is medium spicy fine?")} onClose={close} />}
+      {doing === "delay" && <SayDialog ticketId={ticket.id} kind="delay" title={t("KOT {number}, {place}", { number: ticket.number, place: said(ticket.place) })} label={t("What should the waiter know?")} hint={t("For example: 10 minutes more, the tandoor is full.")} onClose={close} />}
       {doing === "refuse" && <Refuse ticket={ticket} cooking={cooking} onClose={close} />}
     </article>
+  );
+}
+
+/** Rings the buzzer on the table, until it is pressed there or stopped here. */
+function CallTable({ ticket, buzzer, look }: { ticket: KitchenTicket; buzzer: Buzzer; look: string }) {
+  const rings = buzzer.state === "ringing" && buzzer.ticket_id === ticket.id;
+  const change = useAct(() => post(rings ? `buzzers/${buzzer.id}/stop` : `kitchen/tickets/${ticket.id}/call`));
+  if (buzzer.state === "lost") return null;
+  return (
+    <>
+      <button type="button" disabled={change.isPending} onClick={() => change.mutate()} className={`${look} bg-ground text-ink`}>
+        {rings ? t("Ringing. Stop") : t("Call the table")}
+      </button>
+      {change.error && (
+        <Dialog title={said(ticket.place)} onClose={change.reset}>
+          <p className="mb-5">{change.error.message}</p>
+          <div className="grid">
+            <Button onClick={change.reset}>{t("Close")}</Button>
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }
 
@@ -223,13 +248,13 @@ function Refuse({ ticket, cooking, onClose }: { ticket: KitchenTicket; cooking: 
   const [sure, setSure] = useState(false);
   const refuse = useAct(({ reason }: Record<string, string>) => post(`kitchen/tickets/${ticket.id}/refuse`, { reason, sure }), onClose);
   return (
-    <Dialog title={`Cannot make KOT ${ticket.number}?`} onClose={onClose}>
+    <Dialog title={t("Cannot make KOT {number}?", { number: ticket.number })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => refuse.mutate(values)}>
-        <p className="text-quiet">All its dishes come off the bill, and the waiter is told.</p>
-        <Field label="Reason" name="reason" autoComplete="off" maxLength={300} error={refuse.error} hint="For example: the gas has run out." />
-        {cooking && <Check label="Cooking has begun. This food is wasted." checked={sure} onChange={(event) => setSure(event.target.checked)} />}
+        <p className="text-quiet">{t("All its dishes come off the bill, and the waiter is told.")}</p>
+        <Field label={t("Reason")} name="reason" autoComplete="off" maxLength={300} error={refuse.error} hint={t("For example: the gas has run out.")} />
+        {cooking && <Check label={t("Cooking has begun. This food is wasted.")} checked={sure} onChange={(event) => setSure(event.target.checked)} />}
         <Problem error={refuse.error} />
-        <Actions onClose={onClose} busy={refuse.isPending || (cooking && !sure)} label="Cannot make it" kind="danger" />
+        <Actions onClose={onClose} busy={refuse.isPending || (cooking && !sure)} label={t("Cannot make it")} kind="danger" />
       </Form>
     </Dialog>
   );
@@ -261,11 +286,11 @@ function SoundHint() {
     addEventListener("pointerdown", touch, { once: true });
     return () => removeEventListener("pointerdown", touch);
   }, []);
-  if (!isSoundOn()) return <p className="mb-4 text-quiet">Sound is off on this device. Switch it on under your name.</p>;
+  if (!isSoundOn()) return <p className="mb-4 text-quiet">{t("Sound is off on this device. Switch it on under your name.")}</p>;
   if (touched) return null;
   return (
     <p className="mb-4">
-      <Mark tone="accent">Touch the screen once to hear new tickets</Mark>
+      <Mark tone="accent">{t("Touch the screen once to hear new tickets")}</Mark>
     </p>
   );
 }
@@ -281,26 +306,26 @@ export function SoldOutButton({ dish }: { dish: { id: number; name: string; is_a
     <>
       <Button
         disabled={set.isPending}
-        aria-label={`${dish.name}: ${dish.is_available ? "mark sold out" : "available again"}`}
+        aria-label={`${dish.name}: ${dish.is_available ? t("mark sold out") : t("available again")}`}
         className={dish.is_available ? "" : "border-bad text-bad"}
         onClick={() => (dish.is_available ? setAsking(true) : set.mutate({ is_available: true }))}
       >
-        {dish.is_available ? "Mark sold out" : dish.returns_at ? `Sold out until ${clock(dish.returns_at)}` : "Sold out"}
+        {dish.is_available ? t("Mark sold out") : dish.returns_at ? t("Sold out until {returns_at}", { returns_at: clock(dish.returns_at) }) : t("Sold out")}
       </Button>
       {asking && (
-        <Dialog title={`${dish.name} is sold out`} onClose={close}>
+        <Dialog title={t("{name} is sold out", { name: dish.name })} onClose={close}>
           <div className="grid gap-2">
             <Button kind="main" disabled={set.isPending} onClick={() => set.mutate({ is_available: false })}>
-              Until someone changes it
+              {t("Until someone changes it")}
             </Button>
             {[30, 60, 120, 240].map((minutes) => (
               <Button key={minutes} disabled={set.isPending} onClick={() => set.mutate({ is_available: false, minutes })}>
-                For {minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${minutes / 60} hours`}
+                {t("For {minutes}", { minutes: minutes < 60 ? t("{minutes} minutes", { minutes }) : minutes === 60 ? t("1 hour") : t("{minutes} hours", { minutes: minutes / 60 }) })}
               </Button>
             ))}
             <Problem error={set.error} />
             <Button className="mt-3" onClick={close}>
-              Close
+              {t("Close")}
             </Button>
           </div>
         </Dialog>
@@ -318,10 +343,10 @@ export function SoldOutScreen() {
   const out = data.categories.flatMap((category) => category.dishes).filter((dish) => !dish.is_available).length;
   return (
     <>
-      <PageHead title="Sold out">
-        <p className="text-quiet">{out ? `${out} ${out === 1 ? "dish is" : "dishes are"} sold out` : "Everything is available"}</p>
+      <PageHead title={t("Sold out")}>
+        <p className="text-quiet">{out ? t("{out} {dishes} sold out", { out, dishes: out === 1 ? t("dish is") : t("dishes are") }) : t("Everything is available")}</p>
       </PageHead>
-      <input type="search" className="control mb-6" aria-label="Search dishes" placeholder="Search dishes" value={text} onChange={(event) => setText(event.target.value)} />
+      <input type="search" className="control mb-6" aria-label={t("Search dishes")} placeholder={t("Search dishes")} value={text} onChange={(event) => setText(event.target.value)} />
       {data.categories.map((category) => {
         const dishes = category.dishes.filter((dish) => dish.name.toLowerCase().includes(wanted));
         return (
@@ -334,7 +359,7 @@ export function SoldOutScreen() {
                     <span className="flex min-w-0 items-center gap-2">
                       <FoodMark type={dish.food_type} />
                       <span className={dish.is_available ? "" : "text-quiet line-through"}>{dish.name}</span>
-                      {!dish.is_available && dish.paused_by && <span className="text-base text-quiet">by {dish.paused_by}</span>}
+                      {!dish.is_available && dish.paused_by && <span className="text-base text-quiet">{t("by {paused_by}", { paused_by: dish.paused_by })}</span>}
                     </span>
                     <SoldOutButton dish={dish} />
                   </li>
@@ -347,3 +372,4 @@ export function SoldOutScreen() {
     </>
   );
 }
+

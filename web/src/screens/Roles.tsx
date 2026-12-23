@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ApiError, call, type RoleSettings } from "../api";
 import { queries } from "../session";
 import { Loading, PageHead, Problem } from "../ui";
+import { said, t } from "../words";
 
 export function Roles() {
   const roles = useQuery({ queryKey: ["roles"], queryFn: () => call<RoleSettings>("GET", "roles") });
@@ -13,9 +14,9 @@ export function Roles() {
 
   return (
     <>
-      <PageHead title="Roles" />
+      <PageHead title={t("Roles")} />
       <p className="mb-6 max-w-2xl text-quiet">
-        A change works at once for everyone in that role, and goes in the audit log. More permissions appear here as each stage of RestroFlow is added.
+        {t("A change works at once for everyone in that role, and goes in the audit log. More permissions appear here as each stage of RestroFlow is added.")}
       </p>
       <div className="mb-4">
         <Problem error={change.error} />
@@ -26,13 +27,13 @@ export function Roles() {
           return (
             <section key={role.code} aria-labelledby={`role-${role.code}`} className="rounded-lg border border-line bg-panel p-4">
               <div className="flex items-baseline justify-between gap-3">
-                <h2 id={`role-${role.code}`}>{role.name}</h2>
+                <h2 id={`role-${role.code}`}>{said(role.name)}</h2>
                 <p className="text-base text-quiet">
-                  {role.people} {role.people === 1 ? "person" : "people"}
+                  {role.people} {role.people === 1 ? t("person") : t("people")}
                 </p>
               </div>
-              <p className="mb-3 text-base text-quiet">{role.summary}</p>
-              {possible.length === 0 && <p className="text-base">Only their own account for now.</p>}
+              <p className="mb-3 text-base text-quiet">{said(role.summary)}</p>
+              {possible.length === 0 && <p className="text-base">{t("Only their own account for now.")}</p>}
               {possible.map((permission) => {
                 const on = role.permissions.includes(permission.code);
                 const locked = permission.locked.includes(role.code);
@@ -52,10 +53,10 @@ export function Roles() {
                     />
                     <span>
                       <span className="block font-medium">
-                        {permission.label}
-                        {locked && <span className="font-normal text-quiet"> (always on)</span>}
+                        {said(permission.label)}
+                        {locked && <span className="font-normal text-quiet"> {t("(always on)")}</span>}
                       </span>
-                      <span className="block text-base text-quiet">{permission.help}</span>
+                      <span className="block text-base text-quiet">{said(permission.help)}</span>
                     </span>
                   </label>
                 );
@@ -67,3 +68,4 @@ export function Roles() {
     </>
   );
 }
+
