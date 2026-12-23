@@ -622,6 +622,20 @@
   }
 }
 
+/* Charts: Recharts paints its own white tooltip, grey hover band and dark grey axis text; use the theme's instead. */
+.recharts-default-tooltip {
+  background: var(--popover) !important;
+  border-color: var(--border) !important;
+  border-radius: 8px;
+  color: var(--popover-foreground);
+}
+.recharts-rectangle.recharts-tooltip-cursor {
+  fill: var(--muted);
+}
+.recharts-cartesian-axis-tick-value {
+  fill: var(--muted-foreground);
+}
+
 /* The restaurant's public website and its ordering pages: the house colours (burgundy, muted gold, ivory, charcoal) on
    the same tokens the shared menu and basket components already use. Guests choose light or dark themselves (lib/themes.ts,
    SITE_THEME); the theme a staff tab picked never reaches these pages, and theirs never reaches the staff app. */
