@@ -1,6 +1,6 @@
 "use client";
 
-import type { PublicRestaurant } from "@nodedr-restaurant/types";
+import { SOCIAL_NETWORKS, type PublicRestaurant } from "@nodedr-restaurant/types";
 import { Globe, IdCard, Menu, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -37,7 +37,7 @@ const NAV = [
   { href: "/contact", label: "Contact" },
 ] as const;
 
-const SOCIAL_NAMES: Record<string, string> = {
+const SOCIAL_NAMES: Record<(typeof SOCIAL_NETWORKS)[number], string> = {
   website: "Website",
   instagram: "Instagram",
   facebook: "Facebook",
@@ -123,21 +123,21 @@ function SiteHeader({ r, path }: { r: PublicRestaurant; path: string }) {
       <div className="mx-auto flex max-w-6xl items-center gap-4 px-5 py-2.5 sm:px-8">
         <Link href="/" className="me-auto flex min-w-0 items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring">
           {r.logoUrl && <UploadImage src={r.logoUrl} width={44} height={44} alt="" className="h-11 w-11 rounded-md object-contain" />}
-          <span className="truncate font-display text-xl text-primary sm:text-2xl">{r.name}</span>
+          <span className="truncate font-display text-xl text-primary sm:text-2xl lg:text-xl xl:text-2xl">{r.name}</span>
         </Link>
-        <nav aria-label={t("site.nav.label")} className="hidden items-center gap-7 text-[0.95rem] font-medium lg:flex">
+        <nav aria-label={t("site.nav.label")} className="hidden items-center gap-5 text-[0.95rem] font-medium lg:flex xl:gap-7">
           {NAV.map((n) => (
-            <Link key={n.href} href={n.href} aria-current={current(n.href) ? "page" : undefined} className={link}>{t(n.label)}</Link>
+            <Link key={n.href} href={n.href} aria-current={current(n.href) ? "page" : undefined} className={cn(link, n.href === "/" && "max-xl:hidden")}>{t(n.label)}</Link>
           ))}
         </nav>
-        <div className="hidden items-center gap-3 lg:flex">
+        <div className="hidden items-center gap-2 lg:flex xl:gap-3">
           <SiteThemeToggle className="-me-2" />
           <LanguageSwitcher compact />
-          <Link href={customer ? "/account" : "/account/login"} className={`${link} gap-2 px-1 text-[0.95rem] font-medium`} data-testid="site-account">
-            <UserRound className="h-4 w-4" aria-hidden /> {accountLabel}
+          <Link href={customer ? "/account" : "/account/login"} className={`${link} gap-2 whitespace-nowrap px-1 text-[0.95rem] font-medium`} data-testid="site-account">
+            <UserRound className="h-4 w-4 max-xl:hidden" aria-hidden /> {accountLabel}
           </Link>
-          <Link href="/login" className={`${link} gap-2 px-1 text-[0.95rem] font-medium`} data-testid="site-staff-login">
-            <IdCard className="h-4 w-4" aria-hidden /> {t("site.staffLogin")}
+          <Link href="/login" className={`${link} gap-2 whitespace-nowrap px-1 text-[0.95rem] font-medium`} data-testid="site-staff-login">
+            <IdCard className="h-4 w-4 max-xl:hidden" aria-hidden /> {t("site.staffLogin")}
           </Link>
         </div>
         <Link href="/order-online" className={`${CTA_WINE} min-h-11 shrink-0 whitespace-nowrap px-5 text-[0.95rem] max-sm:hidden`}>{t("Order online")}</Link>
@@ -191,7 +191,7 @@ function ClosureBanner({ r }: { r: PublicRestaurant }) {
 
 function SiteFooter({ r }: { r: PublicRestaurant }) {
   const { t } = useI18n();
-  const socials = Object.entries(r.socialLinks).filter(([, url]) => !!url);
+  const socials = SOCIAL_NETWORKS.filter((n) => r.socialLinks[n]);
   const lines = addressLines(r);
   const link = "inline-flex min-h-9 items-center underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-saffron rounded-sm";
   const today = hoursToday(r, todayIn(r.timezone));
@@ -216,8 +216,8 @@ function SiteFooter({ r }: { r: PublicRestaurant }) {
           <div className="flex flex-col">
             <p className="flex min-h-9 items-center font-semibold">{t("site.follow")}</p>
             <div className="mt-2 flex flex-wrap gap-2.5">
-              {socials.map(([network, url]) => (
-                <a key={network} href={url} target="_blank" rel="noopener noreferrer" aria-label={SOCIAL_NAMES[network] ?? network} title={SOCIAL_NAMES[network] ?? network} className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-current/25 transition-colors hover:border-saffron hover:text-saffron focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-saffron">
+              {socials.map((network) => (
+                <a key={network} href={r.socialLinks[network]} target="_blank" rel="noopener noreferrer" aria-label={SOCIAL_NAMES[network]} title={SOCIAL_NAMES[network]} className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-current/25 transition-colors hover:border-saffron hover:text-saffron focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-saffron">
                   {isBrand(network) ? <BrandIcon brand={network} /> : <Globe className="h-5 w-5" strokeWidth={1.75} aria-hidden />}
                 </a>
               ))}
