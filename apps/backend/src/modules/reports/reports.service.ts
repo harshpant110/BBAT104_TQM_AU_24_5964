@@ -444,7 +444,7 @@ export class ReportsService {
           [
             'Date',
             'Orders',
-            'Sales (excl. tips)',
+            'Sales before refunds (excl. tips)',
             'Tax included',
             'Discounts',
             'Tips',
