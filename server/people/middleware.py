@@ -1,0 +1,36 @@
+import time
+
+from django.conf import settings
+from django.contrib.auth import logout
+from django.middleware.csrf import CsrfViewMiddleware
+
+
+class StrictCsrfMiddleware(CsrfViewMiddleware):
+    """Checks every form post and API write. Ignores the 'exempt' mark that Django Ninja puts on its views."""
+
+    def process_view(self, request, callback, callback_args, callback_kwargs):
+        return super().process_view(request, lambda r: None, callback_args, callback_kwargs)
+
+
+class SessionLimitMiddleware:
+    """Ends a staff session after a quiet period.
+
+    Screens that refresh themselves send 'X-Background: 1', so an unattended tablet still signs out.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.user.is_authenticated:
+            now = int(time.time())
+            seen = request.session.get("seen", 0)
+            if now - seen > settings.SESSION_IDLE_SECONDS:
+                logout(request)
+            elif now - seen >= 30 and request.headers.get("X-Background") != "1":
+                request.session["seen"] = now
+        return self.get_response(request)
+
+
+def start_session_clock(request):
+    request.session["seen"] = int(time.time())

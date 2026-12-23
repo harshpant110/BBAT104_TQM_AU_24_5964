@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@import "@fontsource-variable/anek-latin/standard.css";
+
+@theme {
+  --font-sans: "Anek Latin Variable", system-ui, sans-serif;
+  --color-*: initial;
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-bar: var(--bar);
+  --color-late: #a8321f; /* behind white text on a kitchen ticket */
+  --color-white: #fff;
+  --color-black: #000;
+}
+
+/* Dark leaf and turmeric. Dark is the default; light is the person's choice. */
+:root {
+  color-scheme: dark;
+  --ground: #101511;
+  --panel: #181f19;
+  --raised: #232c24;
+  --line: #344036;
+  --ink: #e8ede6;
+  --quiet: #9fad9f;
+  --accent: #e9b949;
+  --on-accent: #1a1606;
+  --good: #83c991;
+  --bad: #f49283;
+  --bar: #b08226;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #f2f4ec;
+  --panel: #ffffff;
+  --raised: #e8ecdf;
+  --line: #c9d1c1;
+  --ink: #182019;
+  --quiet: #55614f;
+  --accent: #7d5800;
+  --on-accent: #ffffff;
+  --good: #1f6b34;
+  --bad: #a8321f;
+  --bar: #7d5800;
+}
+
+@layer base {
+  body { @apply bg-ground text-ink font-sans text-[1.0625rem] leading-normal; }
+  h1, h2 { font-stretch: 88%; text-wrap: balance; }
+  h1 { @apply text-3xl font-semibold tracking-tight; }
+  h2 { @apply text-xl font-semibold; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button, summary, select { cursor: pointer; }
+  button:disabled { cursor: default; }
+  .grid > * { min-width: 0; } /* so a wide table scrolls inside its own box */
+}
+
+@layer components {
+  .control { @apply w-full min-h-11 rounded-md border border-line bg-ground px-3 text-ink; }
+  .control[aria-invalid="true"] { border-color: var(--bad); }
+  /* An order ticket with a torn edge: used for things handed to someone on a slip. */
+  .ticket {
+    @apply bg-ink text-ground px-5 pt-5 pb-7;
+    mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%;
+  }
+}

@@ -1,23 +1,10 @@
-node_modules/
-.next/
-dist/
-build/
-.turbo/
-*.tsbuildinfo
-.env
-.env.local
-.env.*.local
+.env*
 !.env.example
-data/
-backups/
-*.log
-.DS_Store
-coverage/
-.pnpm-store/
-docker-compose.override.yml
-
-# .NET (windows/msix/Launcher) — build-windows-msix.ps1 publishes to its
-# own ./out directory; these are only produced by a local `dotnet build`.
-windows/msix/Launcher/bin/
-windows/msix/Launcher/obj/
-.vscode/
+__pycache__/
+node_modules/
+/server/collected/
+/server/webapp/
+/web/shots/
+/web/test-results/
+/web/playwright-report/
+/backups/

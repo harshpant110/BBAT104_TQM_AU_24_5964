@@ -1,0 +1,113 @@
+from functools import cached_property
+
+from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
+from django.db import models
+from django.db.models import Q
+from django.db.models.functions import Lower
+from django.utils import timezone
+
+from .permissions import LENDABLE, LOOKS_AFTER, PERMISSIONS, Role
+
+
+class StaffManager(BaseUserManager):
+    def get_by_natural_key(self, username):
+        return self.get(username=username.lower())
+
+
+class Staff(AbstractBaseUser):
+    """One person, one account. Accounts are switched off, never deleted, so history keeps its names."""
+
+    username = models.CharField(max_length=40, unique=True)  # always lower case
+    full_name = models.CharField(max_length=120)
+    role = models.CharField(max_length=20, choices=Role)
+    phone = models.CharField(max_length=20, blank=True)
+    email = models.EmailField(blank=True)
+    is_active = models.BooleanField(default=True)
+    must_change_password = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    # What this person may take off a bill alone. 0% means every discount needs approval.
+    discount_percent_limit = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    discount_amount_limit = models.PositiveIntegerField(null=True)  # paise; empty means the percentage alone decides
+    pin = models.CharField(max_length=128, blank=True)  # hashed; lets an approver say yes on someone else's screen
+
+    objects = StaffManager()
+
+    USERNAME_FIELD = "username"
+    EMAIL_FIELD = "email"
+    REQUIRED_FIELDS = ["full_name", "role"]
+
+    class Meta:
+        ordering = ["full_name", "id"]
+        constraints = [
+            models.CheckConstraint(condition=Q(username=Lower("username")), name="staff_username_lower"),
+            models.UniqueConstraint(fields=["role"], condition=Q(role=Role.OWNER), name="staff_single_owner"),
+            models.CheckConstraint(condition=Q(role__in=Role.values), name="staff_known_role"),
+        ]
+
+    def __str__(self):
+        return self.full_name
+
+    @cached_property
+    def permissions(self):
+        held = RoleGrant.objects.filter(role=self.role).values_list("permission", flat=True)
+        mine = {code for code in held if code in PERMISSIONS and self.role in PERMISSIONS[code].allowed}
+        if self.role == Role.OWNER:
+            for lent in EmergencyAccess.active().filter(owner=self):
+                mine |= set(lent.permissions) & set(LENDABLE)
+        return mine
+
+    def can(self, permission):
+        return permission in self.permissions
+
+    def looks_after(self, other_role):
+        return other_role in LOOKS_AFTER.get(self.role, ())
+
+
+class RoleGrant(models.Model):
+    role = models.CharField(max_length=20, choices=Role)
+    permission = models.CharField(max_length=60)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["role", "permission"], name="role_grant_once")]
+
+
+class EmergencyAccess(models.Model):
+    """Operational permissions the Owner borrows for a few hours. It ends by itself."""
+
+    owner = models.ForeignKey(Staff, on_delete=models.PROTECT, related_name="+")
+    permissions = models.JSONField()
+    reason = models.CharField(max_length=300)
+    starts_at = models.DateTimeField(auto_now_add=True)
+    ends_at = models.DateTimeField()
+
+    @classmethod
+    def active(cls):
+        return cls.objects.filter(ends_at__gt=timezone.now())
+
+
+class AuditEntry(models.Model):
+    """One line of history. The database refuses to change or delete these (see migration 0002)."""
+
+    at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")
+    actor_name = models.CharField(max_length=120, blank=True)
+    actor_role = models.CharField(max_length=20, blank=True)
+    action = models.CharField(max_length=60)
+    subject = models.CharField(max_length=160, blank=True)
+    reason = models.CharField(max_length=300, blank=True)
+    details = models.JSONField(default=dict)
+    address = models.GenericIPAddressField(null=True)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["action", "-id"]), models.Index(fields=["actor", "-id"]), models.Index(fields=["at"])]
+
+
+class Attempt(models.Model):
+    """A failed or costly try that we count, to slow down guessing."""
+
+    key = models.CharField(max_length=120)
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["key", "at"])]

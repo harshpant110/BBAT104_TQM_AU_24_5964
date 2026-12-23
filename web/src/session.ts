@@ -1,0 +1,65 @@
+import { QueryClient, useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { ApiError, call, lastCall, type Me, type Session } from "./api";
+
+export const queries = new QueryClient({
+  defaultOptions: {
+    // "always": without a connection people are told at once. Otherwise the browser would hold on to a payment and send it later by itself.
+    queries: { networkMode: "always", retry: (count, error) => count < 2 && error instanceof ApiError && error.code === "offline", staleTime: 10_000 },
+    mutations: { networkMode: "always" },
+  },
+});
+
+export function useSession() {
+  return useQuery({ queryKey: ["session"], queryFn: () => call<Session>("GET", "session"), staleTime: Infinity });
+}
+
+export function useMe(): Me {
+  const me = useSession().data?.me;
+  if (!me) throw new Error("useMe is only for screens behind sign-in");
+  return me;
+}
+
+/** After sign-in, sign-out or a profile change: keep the new session, drop everything the last person loaded. */
+export function setSession(session: Session) {
+  if (queries.getQueryData<Session>(["session"])?.me?.id !== session.me?.id) {
+    queries.removeQueries({ predicate: (query) => query.queryKey[0] !== "session" });
+  }
+  queries.setQueryData(["session"], session);
+}
+
+async function checkSession(background: boolean) {
+  setSession(await call<Session>("GET", "session", undefined, background));
+}
+
+export const keepSignedIn = () => checkSession(false).catch(() => {});
+
+// Any call can discover that the session has ended or that a password must be chosen.
+function onFailure(error: Error) {
+  if (error instanceof ApiError && ["signed_out", "change_password_first"].includes(error.code)) {
+    checkSession(true).catch(() => {});
+  }
+}
+queries.getQueryCache().config.onError = onFailure;
+queries.getMutationCache().config.onError = onFailure;
+
+/** Keeps the session alive while someone is typing, and shows the sign-in screen once it has ended. */
+export function useSessionWatch(idleSeconds: number) {
+  useEffect(() => {
+    let lastTouch = Date.now();
+    const touch = () => {
+      lastTouch = Date.now();
+    };
+    const events = ["pointerdown", "keydown"] as const;
+    for (const event of events) addEventListener(event, touch);
+    const timer = setInterval(() => {
+      const quiet = Date.now() - lastCall;
+      if (lastTouch > lastCall && quiet > 120_000) checkSession(false).catch(() => {});
+      else if (quiet > idleSeconds * 1000) checkSession(true).catch(() => {});
+    }, 30_000);
+    return () => {
+      for (const event of events) removeEventListener(event, touch);
+      clearInterval(timer);
+    };
+  }, [idleSeconds]);
+}
