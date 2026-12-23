@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -12,6 +13,7 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   applyDepositSchema,
   createReservationSchema,
+  tableAvailabilityQuerySchema,
   recordDepositPaymentSchema,
   refundDepositSchema,
   setDepositSchema,
@@ -52,6 +54,26 @@ export class ReservationsController {
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
     return this.reservationsService.list(branchId, date);
+  }
+
+  /** Tables free at a time, so the booking form offers only what booking it will accept. */
+  @Auth('reservations.manage')
+  @Get('availability')
+  async availability(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId: string,
+    @Query('at') at?: string,
+    @Query('minutes') minutes?: string,
+  ) {
+    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    const query = tableAvailabilityQuerySchema.safeParse({ at, minutes });
+    if (!query.success)
+      throw new BadRequestException('Choose a valid date and time.');
+    return this.reservationsService.freeTables(
+      branchId,
+      query.data.at,
+      query.data.minutes,
+    );
   }
 
   @Auth('reservations.manage')

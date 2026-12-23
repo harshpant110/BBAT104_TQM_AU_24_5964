@@ -12,6 +12,7 @@ import {
   type TaxMode,
   type TaxRegime,
 } from "@nodedr-restaurant/types";
+import { BookingSetupNotice } from "@/components/reservations/booking-setup-notice";
 import { KioskCard } from "@/components/settings/kiosk-card";
 import { KitchenTicketsCard } from "@/components/settings/kitchen-tickets-card";
 import { MobileAppCard } from "@/components/settings/mobile-app-card";
@@ -199,6 +200,7 @@ function OnlineOrdersCard({
           onCheckedChange={(v) => save({ websiteBookingEnabled: v })}
         />
       </div>
+      {branch.websiteBookingEnabled && <BookingSetupNotice />}
     </Card>
   );
 }

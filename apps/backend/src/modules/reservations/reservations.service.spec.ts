@@ -67,7 +67,7 @@ function buildService(overrides: {
       Promise.resolve(
         fn({
           reservation: { create: prismaReservationCreate(created) },
-          table: { update: jest.fn().mockResolvedValue({}) },
+          $queryRaw: jest.fn().mockResolvedValue([]),
         }),
       ),
     ),
@@ -429,7 +429,7 @@ describe('ReservationsService.create idempotency', () => {
       $transaction: jest.fn((fn: (tx: unknown) => unknown) =>
         fn({
           reservation: { create: txCreate },
-          table: { update: jest.fn().mockResolvedValue({}) },
+          $queryRaw: jest.fn().mockResolvedValue([]),
         }),
       ),
     };

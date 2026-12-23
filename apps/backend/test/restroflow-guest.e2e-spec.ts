@@ -1071,7 +1071,7 @@ run('RestroFlow phase 6 dine-in guest (e2e)', () => {
             .expect(200)
         ).body.slots,
       ).toEqual([]);
-      // a party bigger than two tables is told to call
+      // a party bigger than the largest table is told to call
       const big = (await slotAt('19:00', Number(a.maxGuests) + 1)).available;
       expect(big).toBe(false);
     });
@@ -1103,8 +1103,14 @@ run('RestroFlow phase 6 dine-in guest (e2e)', () => {
         channel: 'ONLINE',
         guestCount: 2,
         customerName: 'Kiran',
-        tableId: null,
       });
+      // the booking holds a real table that seats the party
+      const held = await prisma.table.findUniqueOrThrow({
+        where: { id: row.tableId! },
+        include: { floor: true },
+      });
+      expect(held.floor.branchId).toBe(BRANCH);
+      expect(held.capacity).toBeGreaterThanOrEqual(2);
       expect(row.reservedAt.toISOString()).toBe(at);
       expect(
         await prisma.notification.count({

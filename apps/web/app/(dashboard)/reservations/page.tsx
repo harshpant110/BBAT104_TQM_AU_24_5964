@@ -5,6 +5,7 @@ import { useI18n } from "@/lib/i18n/context";
 import type { ReservationStatusDto } from "@nodedr-restaurant/types";
 import { Check, X, Users } from "lucide-react";
 import { useState } from "react";
+import { BookingSetupNotice } from "@/components/reservations/booking-setup-notice";
 import { AddReservationDialog } from "@/components/reservations/add-reservation-dialog";
 import { ChannelBadge } from "@/components/orders/channel-badges";
 import { ReservationManageDialog } from "@/components/reservations/reservation-manage-dialog";
@@ -63,6 +64,8 @@ export default function ReservationsPage() {
         </div>
         <AddReservationDialog branchId={branchId} tables={tables} />
       </div>
+
+      <BookingSetupNotice />
 
       <ReservationManageDialog
         branchId={branchId}

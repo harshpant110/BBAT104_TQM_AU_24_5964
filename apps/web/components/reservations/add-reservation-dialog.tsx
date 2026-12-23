@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useCustomers, type Customer } from "@/hooks/use-customers";
-import { useCreateReservation } from "@/hooks/use-reservations";
+import { useCreateReservation, useFreeTables } from "@/hooks/use-reservations";
 import type { RestaurantTable } from "@/hooks/use-tables";
 import { ApiError } from "@/lib/api";
 
@@ -68,10 +68,13 @@ function PhoneSuggestions({
   );
 }
 
+const DURATION_MINUTES = 90;
+
 function defaultDateTimeLocal() {
   const d = new Date(Date.now() + 60 * 60 * 1000);
   d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
-  return d.toISOString().slice(0, 16);
+  // The field holds local wall time, so shift before formatting as ISO.
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 export function AddReservationDialog({
@@ -91,6 +94,14 @@ export function AddReservationDialog({
   const [specialRequests, setSpecialRequests] = useState("");
 
   const createReservation = useCreateReservation(branchId);
+  const free = useFreeTables(open ? branchId : null, reservedAt, DURATION_MINUTES);
+  const isTaken = (id: string) => !!free.data && !free.data.tableIds.includes(id);
+  const takenPick = !!tableId && isTaken(tableId);
+  const tableLabel = (t: RestaurantTable) =>
+    translate(isTaken(t.id) ? "{table} · {capacity} seats · taken" : "{table} · {capacity} seats", {
+      table: t.name ?? translate("Table {number}", { number: t.number }),
+      capacity: t.capacity,
+    });
 
   // Debounced phone digits for the returning-guest suggestions; the
   // picked key hides them until the typed number changes again.
@@ -123,7 +134,7 @@ export function AddReservationDialog({
         phone: phone || undefined,
         guestCount: Number(guestCount),
         reservedAt: new Date(reservedAt),
-        durationMinutes: 90,
+        durationMinutes: DURATION_MINUTES,
         tableId: tableId || undefined,
         specialRequests: specialRequests || undefined,
       },
@@ -203,18 +214,27 @@ export function AddReservationDialog({
 
           <div className="flex flex-col gap-2">
             <Label>{translate("Table (optional)")}</Label>
-            <Select value={tableId} onValueChange={(v) => setTableId(v ?? "")}>
-              <SelectTrigger>
+            <Select
+              value={tableId}
+              onValueChange={(v) => setTableId(v ?? "")}
+              items={tables.map((t) => ({ value: t.id, label: tableLabel(t) }))}
+            >
+              <SelectTrigger aria-invalid={takenPick || undefined}>
                 <SelectValue placeholder={translate("No table assigned yet")} />
               </SelectTrigger>
               <SelectContent>
                 {tables.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name ?? translate("Table {number}", { number: t.number })}
+                  <SelectItem key={t.id} value={t.id} disabled={isTaken(t.id)}>
+                    {tableLabel(t)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {takenPick && (
+              <p role="alert" className="text-xs text-destructive">
+                {translate("This table is already taken at that time. Bookings need an hour free before and after.")}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-2">
@@ -228,7 +248,7 @@ export function AddReservationDialog({
           </div>
 
           <DialogFooter>
-            <Button type="submit" disabled={createReservation.isPending}>
+            <Button type="submit" disabled={createReservation.isPending || takenPick}>
               {createReservation.isPending ? translate("Saving…") : translate("Save reservation")}
             </Button>
           </DialogFooter>

@@ -61,6 +61,21 @@ export function useReservations(branchId: string | null, date?: string) {
   });
 }
 
+/** Tables a booking at this local date-time would be accepted for; the server runs the same check again on save. */
+export function useFreeTables(branchId: string | null, localTime: string, minutes: number) {
+  const at = new Date(localTime);
+  const valid = !Number.isNaN(at.getTime());
+  return useQuery({
+    queryKey: ["reservations", branchId, "free-tables", localTime, minutes],
+    queryFn: () =>
+      api.get<{ tableIds: string[] }>(
+        `/reservations/availability?branchId=${branchId}&at=${encodeURIComponent(at.toISOString())}&minutes=${minutes}`,
+      ),
+    enabled: !!branchId && valid,
+    staleTime: 0,
+  });
+}
+
 export function useCreateReservation(branchId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({

@@ -28,6 +28,12 @@ export const createReservationSchema = z.object({
 });
 export type CreateReservationDto = z.infer<typeof createReservationSchema>;
 
+// Which tables staff can book at a time.
+export const tableAvailabilityQuerySchema = z.object({
+  at: z.coerce.date(),
+  minutes: z.coerce.number().int().positive().max(24 * 60).default(90),
+});
+
 // RestroFlow phase 6: a table booking from the restaurant website (no
 // account). The time must be one of the slots the availability endpoint
 // offers; the server checks it again.

@@ -1,5 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import type { Reservation } from '@prisma/client';
+import { ReservationsService } from '../modules/reservations/reservations.service';
+import {
+  HOLDING_STATUSES,
+  lockBranchBookings,
+} from '../modules/reservations/table-availability';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import type {
@@ -13,6 +18,9 @@ const PHONE_PREFIX = 'ph_';
 // Bookings from yesterday on are sent to the phone; older ones are history.
 const LOOKBACK_MS = 24 * 3600 * 1000;
 const SNAPSHOT_LIMIT = 500;
+
+const holdsTable = (status: string) =>
+  (HOLDING_STATUSES as readonly string[]).includes(status);
 
 export function toPhoneView(r: Reservation): PhoneReservationView {
   return {
@@ -43,6 +51,7 @@ export class StandaloneReservationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeGateway,
+    private readonly bookings: ReservationsService,
   ) {}
 
   async forSnapshot(branchId: string): Promise<PhoneReservationView[]> {
@@ -88,7 +97,10 @@ export class StandaloneReservationsService {
         results.push({
           key,
           status: 'refused',
-          reason: 'The server could not save this booking.',
+          reason:
+            err instanceof ConflictException
+              ? err.message
+              : 'The server could not save this booking.',
         });
       }
     }
@@ -128,20 +140,31 @@ export class StandaloneReservationsService {
       });
       if (elsewhere)
         return { status: 'refused', reason: 'Booking id is taken.' };
-      const created = await this.prisma.reservation.create({
-        data: {
-          id,
-          branchId,
-          customerName: r.customerName,
-          phone: r.phone || null,
-          guestCount: r.guestCount,
-          reservedAt: new Date(r.reservedAt),
-          durationMinutes: r.durationMinutes,
-          tableId: r.tableId ?? null,
-          specialRequests: r.specialRequests || null,
-          status: r.status,
-          channel: 'STAFF',
-        },
+      const created = await this.prisma.$transaction(async (tx) => {
+        await lockBranchBookings(tx, branchId);
+        if (r.tableId && holdsTable(r.status))
+          await this.bookings.assertTableFree(
+            tx,
+            branchId,
+            r.tableId,
+            new Date(r.reservedAt),
+            r.durationMinutes,
+          );
+        return tx.reservation.create({
+          data: {
+            id,
+            branchId,
+            customerName: r.customerName,
+            phone: r.phone || null,
+            guestCount: r.guestCount,
+            reservedAt: new Date(r.reservedAt),
+            durationMinutes: r.durationMinutes,
+            tableId: r.tableId ?? null,
+            specialRequests: r.specialRequests || null,
+            status: r.status,
+            channel: 'STAFF',
+          },
+        });
       });
       return { status: 'saved', reservation: toPhoneView(created) };
     }
@@ -164,9 +187,27 @@ export class StandaloneReservationsService {
         specialRequests: r.specialRequests || null,
       });
     }
-    const saved = await this.prisma.reservation.update({
-      where: { id: existing.id },
-      data,
+    const next = { ...existing, ...data } as Reservation;
+    // Only a change that takes a table or a new time needs the check; an arrival or a note never does.
+    const takesTable =
+      next.tableId !== null &&
+      holdsTable(next.status) &&
+      (!holdsTable(existing.status) ||
+        next.tableId !== existing.tableId ||
+        next.reservedAt.getTime() !== existing.reservedAt.getTime() ||
+        next.durationMinutes !== existing.durationMinutes);
+    const saved = await this.prisma.$transaction(async (tx) => {
+      await lockBranchBookings(tx, branchId);
+      if (takesTable)
+        await this.bookings.assertTableFree(
+          tx,
+          branchId,
+          next.tableId as string,
+          next.reservedAt,
+          next.durationMinutes,
+          existing.id,
+        );
+      return tx.reservation.update({ where: { id: existing.id }, data });
     });
     return { status: 'saved', reservation: toPhoneView(saved) };
   }

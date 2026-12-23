@@ -24,6 +24,7 @@ interface Availability {
   maxGuests?: number;
   timezone?: string;
   autoConfirm?: boolean;
+  reason?: string | null;
   slots: { time: string; at: string; available: boolean }[];
 }
 interface Booked {
@@ -32,6 +33,15 @@ interface Booked {
   guestCount: number;
   token: string;
 }
+
+// Why a day has nothing to offer, in words the guest can act on.
+const NO_TIMES: Record<string, string> = {
+  NO_HOURS: "book.none.hours",
+  NO_TABLES: "book.none.hours",
+  CLOSED: "book.none.closed",
+  FULL: "book.none.full",
+  TOO_LATE: "book.none.late",
+};
 
 export function BookingApp() {
   const { t, locale } = useI18n();
@@ -180,8 +190,10 @@ export function BookingApp() {
               <h2 id="bk-times" className="font-semibold">{t("book.time")}</h2>
               {q.isFetching && !a.slots.length ? (
                 <Skeleton className="mt-3 h-10 w-full" />
-              ) : a.slots.length === 0 ? (
-                <p className="mt-2 text-sm text-muted-foreground">{t("book.noSlots")}</p>
+              ) : a.reason || a.slots.length === 0 ? (
+                <p role="status" className="mt-2 text-sm text-muted-foreground" data-testid="booking-no-times">
+                  {t(NO_TIMES[a.reason ?? ""] ?? "book.noSlots")}
+                </p>
               ) : (
                 <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-labelledby="bk-times">
                   {a.slots.map((s) => (
