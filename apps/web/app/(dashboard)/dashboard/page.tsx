@@ -40,10 +40,13 @@ function StatCard({
   accent,
   href,
   size = "default",
+  hint,
   className,
 }: {
   label: string;
   value: string;
+  /** What the figure counts, when the name alone could be read two ways. */
+  hint?: string;
   icon: typeof Wallet;
   accent?: "success" | "warning";
   /** Where the full records behind this number live (omitted when the role cannot open that page). */
@@ -91,6 +94,7 @@ function StatCard({
         max={hero ? 1.75 : compact ? 1.125 : 1.375}
         className="font-bold tracking-tight text-foreground"
       />
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </Card>
   );
   if (!href) return <div className={cn("min-w-0", className)}>{card}</div>;
@@ -274,6 +278,7 @@ export default function DashboardPage() {
             value={fmt.currency(data.todayRevenue ?? 0, data.currency)}
             icon={Wallet}
             accent="success"
+            hint={t("Paid bills after refunds, without tips. Same as Reports.")}
             href={reportsHref}
             size="hero"
             className="sm:col-span-3 lg:col-span-1"

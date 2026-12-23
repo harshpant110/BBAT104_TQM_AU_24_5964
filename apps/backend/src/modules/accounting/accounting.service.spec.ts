@@ -41,7 +41,7 @@ describe('AccountingService reports', () => {
     const prisma = {
       order: {
         aggregate: jest.fn().mockResolvedValue({
-          _sum: { totalAmount: 1000, tipAmount: 0, taxAmount: 0 },
+          _sum: { taxAmount: 0 },
           _count: { _all: 1 },
         }),
         findMany: jest.fn().mockResolvedValue([
@@ -60,6 +60,7 @@ describe('AccountingService reports', () => {
         groupBy: jest
           .fn()
           .mockResolvedValue([{ orderId: 'o1', _sum: { amount: 50 } }]),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       expense: {
         groupBy: jest.fn().mockResolvedValue([]),

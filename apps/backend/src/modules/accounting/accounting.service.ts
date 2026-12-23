@@ -8,6 +8,7 @@ import type { CashClosingDto, ExpenseDto } from '@nodedr-restaurant/types';
 import { Prisma } from '@prisma/client';
 import { localDate, zonedRange } from '../../common/time';
 import { BranchTimeService } from '../../common/services/branch-time.service';
+import { settledRevenue } from '../../common/revenue';
 import { PrismaService } from '../../prisma/prisma.service';
 import { expectedCash, gstSummary, round2 } from './accounting.calc';
 import {
@@ -518,16 +519,13 @@ export class AccountingService {
     const f = dayStart(from); // date columns (expenses, payroll periods)
     const t = dayAfter(to);
     const range = zonedRange(from, to, await this.time.tzForBranch(branchId));
-    const [orders, refunds, expenses, runs] = await Promise.all([
+    const [orders, revenue, expenses, runs] = await Promise.all([
       this.prisma.order.aggregate({
         where: { branchId, status: 'PAID', billedAt: range },
-        _sum: { totalAmount: true, tipAmount: true, taxAmount: true },
+        _sum: { taxAmount: true },
         _count: { _all: true },
       }),
-      this.prisma.refund.aggregate({
-        where: { createdAt: range, order: { branchId } },
-        _sum: { amount: true },
-      }),
+      settledRevenue(this.prisma, branchId, range),
       this.prisma.expense.groupBy({
         by: ['category'],
         where: {
@@ -552,11 +550,8 @@ export class AccountingService {
 
     // Tips belong to staff, not the restaurant, so they are excluded from
     // revenue (and from payroll cost below).
-    const collected =
-      Number(orders._sum.totalAmount ?? 0) - Number(orders._sum.tipAmount ?? 0);
     const tax = Number(orders._sum.taxAmount ?? 0);
-    const refunded = Number(refunds._sum.amount ?? 0);
-    const netSales = round2(collected - tax - refunded);
+    const netSales = round2(revenue.net - tax);
     const expenseRows = expenses.map((e) => ({
       category: e.category,
       amount: round2(Number(e._sum.amount ?? 0)),
@@ -577,9 +572,9 @@ export class AccountingService {
       from,
       to,
       orders: orders._count._all,
-      grossCollected: round2(collected),
+      grossCollected: revenue.gross,
       taxCollected: round2(tax),
-      refunds: round2(refunded),
+      refunds: revenue.refunded,
       netSales,
       expenses: expenseRows,
       totalExpenses,
