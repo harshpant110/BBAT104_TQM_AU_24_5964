@@ -69,6 +69,16 @@ const ROUTE_TITLES: ReadonlyArray<readonly [string, string]> = [
   ["/customers", "Customers"],
 
   // Public / guest routes
+  ["/account/forgot", "Reset Password"],
+  ["/account/reset", "Reset Password"],
+  ["/account/register", "Create Account"],
+  ["/account/orders", "Your Order"],
+  ["/account/login", "Sign In"],
+  ["/account", "Your Account"],
+  ["/our-menu", "Our Menu"],
+  ["/about", "About"],
+  ["/contact", "Contact"],
+  ["/order-online", "Order Online"],
   ["/reservations/cancel", "Cancel Reservation"],
   ["/takeaway/status", "Takeaway Order"],
   ["/customer-display", "Customer Display"],
@@ -109,6 +119,7 @@ const ROUTE_TITLES: ReadonlyArray<readonly [string, string]> = [
   ["/team", "Team"],
   ["/kds", "Kitchen Display"],
   ["/pos", "Billing"],
+  ["/dine-in", "Dine-in Ordering"],
   ["/ask", "Assistant"],
 ];
 

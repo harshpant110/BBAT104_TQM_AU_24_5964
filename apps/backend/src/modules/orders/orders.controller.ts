@@ -190,6 +190,7 @@ function toEscposOrder(
       supplierStateCode: order.supplierStateCode,
       placeOfSupplyStateCode: order.placeOfSupplyStateCode,
       supplyType: order.gstSupplyType,
+      lineRounded: order.taxModeSnapshot != null,
       customerGstin: order.customerGstin,
       customerGstName: order.customerGstName,
       legalName: order.branch.gstLegalName,
@@ -428,7 +429,11 @@ export class OrdersController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    return this.ordersService.createOrder(branchId, user.id, body as never);
+    return this.ordersService.createStaffOrder(
+      branchId,
+      user.id,
+      body as never,
+    );
   }
 
   @Auth('orders.edit')
@@ -775,7 +780,7 @@ export class OrdersController {
         phone: order.branch.phone,
         gstNumber: order.branch.gstNumber,
         taxRegime: order.branch.taxRegime,
-        taxMode: order.branch.taxMode,
+        taxMode: order.taxModeSnapshot ?? order.branch.taxMode,
         taxLabel: order.branch.taxLabel,
         taxId: order.branch.taxId,
       },
@@ -813,7 +818,7 @@ export class OrdersController {
         phone: order.branch.phone,
         gstNumber: order.branch.gstNumber,
         taxRegime: order.branch.taxRegime,
-        taxMode: order.branch.taxMode,
+        taxMode: order.taxModeSnapshot ?? order.branch.taxMode,
         taxLabel: order.branch.taxLabel,
         taxId: order.branch.taxId,
       },
@@ -1077,7 +1082,7 @@ export class OrdersController {
         phone: order.branch.phone,
         gstNumber: order.branch.gstNumber,
         taxRegime: order.branch.taxRegime,
-        taxMode: order.branch.taxMode,
+        taxMode: order.taxModeSnapshot ?? order.branch.taxMode,
         taxLabel: order.branch.taxLabel,
         taxId: order.branch.taxId,
       },

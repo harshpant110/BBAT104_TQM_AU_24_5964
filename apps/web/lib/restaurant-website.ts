@@ -63,3 +63,26 @@ export function telHref(phone: string | null): string | null {
   const digits = phone.replace(/[^\d+]/g, "");
   return digits ? `tel:${digits}` : null;
 }
+
+/** Where to go after signing in: only a page of this website, never an address someone put in the link. */
+export function safeNext(next: string | null | undefined): string {
+  return next && /^\/(?![/\\])[^\s\\]*$/.test(next) ? next : "/account";
+}
+
+/** A few dishes to show on the front page: those with a photo, one per category in the menu's own order, then more. */
+export function pickDishes<T extends { imageUrl: string | null }>(categories: readonly { items: readonly T[] }[], count: number): T[] {
+  const rows = categories.map((c) => c.items.filter((i) => i.imageUrl));
+  const picked: T[] = [];
+  for (let round = 0; picked.length < count && rows.some((r) => r.length > round); round++)
+    for (const row of rows) if (row[round] && picked.length < count) picked.push(row[round]);
+  return picked;
+}
+
+/** Today's opening times ("12:00–23:00"), a special date first; null when nothing is published for today. */
+export function hoursToday(r: Pick<PublicRestaurant, "openingHours" | "specialHours" | "closures">, today: string): string | null {
+  if (currentClosure(r.closures, today)) return null;
+  const special = r.specialHours.find((s) => s.date === today);
+  if (special) return special.closed || !special.opensAt || !special.closesAt ? null : `${special.opensAt}–${special.closesAt}`;
+  const day = new Date(`${today}T00:00:00Z`).getUTCDay();
+  return weeklyRows(r.openingHours).find((w) => w.dayOfWeek === day)?.periods.join(", ") || null;
+}

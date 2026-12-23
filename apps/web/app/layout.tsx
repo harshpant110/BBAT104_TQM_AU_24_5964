@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { AppProviders } from "@/components/providers/app-providers";
-import { TAB_THEME_BOOTSTRAP_SCRIPT } from "@/lib/themes";
+import { DEFAULT_THEME_MODE, DEFAULT_THEME_PREFERENCE, SITE_THEME_BOOTSTRAP_SCRIPT, TAB_THEME_BOOTSTRAP_SCRIPT, getThemeOption } from "@/lib/themes";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#C2410C",
+  themeColor: getThemeOption(DEFAULT_THEME_PREFERENCE).swatches.background,
   // Lets the bottom nav / sheets sit inside the notch + home-indicator safe areas.
   viewportFit: "cover",
 };
@@ -40,12 +40,12 @@ export default async function RootLayout({
   // through a cache. Next reads the request CSP for its own bootstrap scripts.
   const nonce = (await headers()).get("x-csp-nonce") ?? undefined;
   return (
-    <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang="en" suppressHydrationWarning className={`${DEFAULT_THEME_MODE} ${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <head>
         <script
           nonce={nonce}
           suppressHydrationWarning
-          dangerouslySetInnerHTML={{ __html: TAB_THEME_BOOTSTRAP_SCRIPT }}
+          dangerouslySetInnerHTML={{ __html: `${TAB_THEME_BOOTSTRAP_SCRIPT}${SITE_THEME_BOOTSTRAP_SCRIPT}` }}
         />
       </head>
       <body className="min-h-full flex flex-col">

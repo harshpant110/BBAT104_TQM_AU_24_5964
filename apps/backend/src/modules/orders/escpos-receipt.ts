@@ -238,6 +238,8 @@ export function buildReceiptEscPosJob({
             })),
             order.discountAmount,
             supplyType,
+            1,
+            order.gst?.lineRounded,
           )
         : null;
     w.row('Subtotal', money(preTaxSubtotal));

@@ -42,6 +42,7 @@ import {
   computeOrderTotals,
   priceLine,
   round2,
+  priceMenuLine,
   toEffectiveInclusiveUnitPrice,
 } from './pricing';
 import { joinOrderNotes } from './order-notes';
@@ -534,6 +535,38 @@ export class OrdersService {
     return branch?.taxMode ?? 'INCLUSIVE';
   }
 
+  /**
+   * An order sent from a staff screen. With a requestId, a repeat of the same send (a double tap, a retry after a
+   * lost answer) gets the order that already exists instead of a second one for the kitchen and the bill.
+   */
+  async createStaffOrder(
+    branchId: string,
+    userId: string,
+    dto: CreateOrderDto,
+  ) {
+    if (!dto.requestId) return this.createOrder(branchId, userId, dto);
+    const clientRequestId = `staff:${userId}:${dto.requestId}`;
+    const already = () =>
+      this.prisma.order.findFirst({
+        where: { branchId, clientRequestId },
+        select: { id: true },
+      });
+    const existing = await already();
+    if (existing) return this.getOrder(branchId, existing.id);
+    try {
+      return await this.createOrder(branchId, userId, dto, { clientRequestId });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        const winner = await already();
+        if (winner) return this.getOrder(branchId, winner.id);
+      }
+      throw err;
+    }
+  }
+
   async createOrder(
     branchId: string,
     userId: string,
@@ -561,6 +594,8 @@ export class OrdersService {
       /** Table self-ordering: how the guest will pay, and whether the kitchen waits for an online payment. */
       payIntent?: 'CASH' | 'ONLINE';
       heldForPayment?: boolean;
+      /** The signed-in website customer who placed it: what lets them see it in their account. */
+      customerAccountId?: string;
     } = {},
   ) {
     const channel = options.channel ?? 'STAFF';
@@ -647,10 +682,14 @@ export class OrdersService {
     if (dto.tableId) {
       const table = await this.prisma.table.findFirst({
         where: { id: dto.tableId, floor: { branchId } },
-        select: { id: true },
+        select: { status: true },
       });
       if (!table) {
         throw new BadRequestException('Table is invalid for this branch');
+      }
+      // Same rule as moving an order to a table. A sale that already happened is only being recorded.
+      if (table.status === 'OUT_OF_SERVICE' && !options.historical) {
+        throw new BadRequestException('That table is out of service');
       }
     }
     if (dto.customerId) {
@@ -679,6 +718,7 @@ export class OrdersService {
         recipeVersionByStockIng,
         courseById,
         comboByCombo,
+        !!options.historical,
       ),
     );
     await this.attachFrozenComboExpansions(branchId, lineInputs);
@@ -823,6 +863,7 @@ export class OrdersService {
           tableId: dto.tableId,
           guestCount: dto.guestCount,
           customerId: resolvedCustomerId,
+          customerAccountId: options.customerAccountId,
           guestName: dto.guestName,
           guestPhone: dto.guestPhone
             ? normalisePhone(dto.guestPhone)
@@ -838,6 +879,7 @@ export class OrdersService {
           externalOrderId: options.externalOrderId,
           externalCustomerRef: options.externalCustomerRef,
           createdById: userId,
+          taxModeSnapshot: options.historical ? null : taxMode,
           gstInvoiceType,
           supplierGstin: gstInvoiceType ? branch.gstNumber : null,
           supplierStateCode: gstInvoiceType ? branch.gstStateCode : null,
@@ -1078,7 +1120,9 @@ export class OrdersService {
       );
     }
     const menuItemById = new Map(menuItems.map((m) => [m.id, m]));
-    const taxMode = await this.getBranchTaxMode(branchId);
+    // One bill, one reading of the menu prices: later rounds follow the mode the order was opened with.
+    const taxMode =
+      order.taxModeSnapshot ?? (await this.getBranchTaxMode(branchId));
 
     const modifierIds = [...new Set(items.flatMap((i) => i.modifierIds))];
     const modifiers = await this.prisma.modifier.findMany({
@@ -1268,12 +1312,15 @@ export class OrdersService {
         where: {
           id: orderId,
           heldForPayment: true,
+          acceptance: order.acceptance,
           status: { not: 'CANCELLED' },
         },
         data: { heldForPayment: false },
       });
       if (flipped.count === 0) return false;
-      await this.generateKots(tx, orderId, branchId, order.items);
+      // Still waiting for a yes from staff: accepting it writes the tickets, once.
+      if (order.acceptance !== 'PENDING')
+        await this.generateKots(tx, orderId, branchId, order.items);
       return true;
     });
     if (!released) return false;
@@ -1324,7 +1371,12 @@ export class OrdersService {
       // Compare-and-set: two staff tapping Accept at once (or a double tap)
       // must not both pass, or the kitchen would get the tickets twice.
       const flipped = await tx.order.updateMany({
-        where: { id: orderId, status: 'OPEN', acceptance: 'PENDING' },
+        where: {
+          id: orderId,
+          status: 'OPEN',
+          acceptance: 'PENDING',
+          heldForPayment: order.heldForPayment,
+        },
         data: {
           acceptance: 'ACCEPTED',
           acceptedAt: new Date(),
@@ -1336,7 +1388,11 @@ export class OrdersService {
           'This order was just accepted or declined by someone else',
         );
       }
-      if (!this.isDeferred(order.scheduledFor ?? undefined)) {
+      // An order that is paid online first gets its tickets when the money arrives (releaseHeldOrder), not twice.
+      if (
+        !order.heldForPayment &&
+        !this.isDeferred(order.scheduledFor ?? undefined)
+      ) {
         await this.generateKots(tx, orderId, branchId, order.items);
       }
     });
@@ -1352,6 +1408,8 @@ export class OrdersService {
       entityId: orderId,
       metadata: { orderNumber: order.orderNumber, type: order.type },
     });
+    // The kitchen is told once the payment releases the order.
+    if (order.heldForPayment) return this.getOrder(branchId, orderId);
     try {
       await this.notifications.notifyByPermission(branchId, 'kds.manage', {
         type: 'order.new',
@@ -2420,7 +2478,29 @@ export class OrdersService {
       serviceChargePercent: Number(order.serviceChargePercentSnapshot),
       serviceChargeFlat: Number(order.serviceChargeFlatSnapshot),
     });
-    return { bill, locked, paid, auto, pointsToRedeem, branch };
+    // The stored tax is the one the invoice and the GST reports itemise, to the paisa.
+    if (order.taxModeSnapshot)
+      bill.taxAmount = gstBreakup(
+        order.items.map((item, i) => ({
+          lineTotal: Number(item.lineTotal),
+          discountAmount: lineDiscounts[i],
+          taxRatePercent: Number(item.taxRateSnapshot),
+          treatment: item.gstTreatmentSnapshot,
+        })),
+        bill.discountAmount,
+        order.gstSupplyType ?? 'INTRA_STATE',
+        1,
+        true,
+      ).tax;
+    return {
+      bill,
+      locked,
+      paid,
+      auto,
+      pointsToRedeem,
+      branch,
+      lineDiscounts,
+    };
   }
 
   // The figures a bill would settle at right now - what the Print Bill button
@@ -2450,18 +2530,23 @@ export class OrdersService {
       taxAmount: number,
       taxMode: TaxMode,
       gstRegistrationStatus: 'REGISTERED' | 'UNREGISTERED' | null,
+      /** Item discounts being tried on an open bill; a settled one reads its own. */
+      lineDiscounts?: number[],
     ) => {
       const supplyType = order.gstSupplyType ?? 'INTRA_STATE';
       const breakup = gstBreakup(
-        order.items.map((item) => ({
+        order.items.map((item, i) => ({
           lineTotal: Number(item.lineTotal),
-          discountAmount: Number(item.discountAmount ?? 0),
+          discountAmount:
+            lineDiscounts?.[i] ?? Number(item.discountAmount ?? 0),
           taxRatePercent: Number(item.taxRateSnapshot),
           hsnSac: item.hsnSacSnapshot,
           treatment: item.gstTreatmentSnapshot ?? 'TAXABLE',
         })),
         discountAmount,
         supplyType,
+        1,
+        order.taxModeSnapshot != null,
       );
       const preTaxSubtotal = round2(
         order.items.reduce(
@@ -2519,13 +2604,13 @@ export class OrdersService {
         ...buildTaxBreakdown(
           Number(order.discountAmount),
           Number(order.taxAmount),
-          order.branch.taxMode,
+          order.taxModeSnapshot ?? order.branch.taxMode,
           order.branch.gstRegistrationStatus,
         ),
       };
     }
     const customerId = order.customerId;
-    const { bill, locked, paid, auto, pointsToRedeem, branch } =
+    const { bill, locked, paid, auto, pointsToRedeem, branch, lineDiscounts } =
       await this.resolveBill(
         branchId,
         order,
@@ -2559,8 +2644,9 @@ export class OrdersService {
       ...buildTaxBreakdown(
         bill.discountAmount,
         bill.taxAmount,
-        branch?.taxMode ?? order.branch.taxMode,
+        order.taxModeSnapshot ?? branch?.taxMode ?? order.branch.taxMode,
         branch?.gstRegistrationStatus ?? order.branch.gstRegistrationStatus,
+        lineDiscounts,
       ),
     };
   }
@@ -4208,6 +4294,7 @@ export class OrdersService {
           serviceChargePercentSnapshot: order.serviceChargePercentSnapshot,
           serviceChargeFlatSnapshot: order.serviceChargeFlatSnapshot,
           totalAmount: 0,
+          taxModeSnapshot: order.taxModeSnapshot,
           gstInvoiceType: order.gstInvoiceType,
           supplierGstin: order.supplierGstin,
           supplierStateCode: order.supplierStateCode,
@@ -4420,6 +4507,8 @@ export class OrdersService {
       string,
       { componentItemId: string; name: string; available?: boolean }[]
     > = new Map(),
+    /** A sale the phone already charged per rounded unit (mobile/www/pos/lib/bill.js): kept to the paisa. */
+    alreadySold = false,
   ) {
     const menuItem = menuItemById.get(cartItem.menuItemId);
     if (!menuItem) throw new BadRequestException('Menu item not found');
@@ -4609,17 +4698,27 @@ export class OrdersService {
     // stored lineTotal/unitPriceSnapshot, receipts) works off that
     // inclusive figure exactly as the original India-only pricing did, so
     // "qty × unit price" on a receipt still reconciles to the line total.
+    // The line total is worked out from the menu price itself, so the tax is
+    // rounded once per line and the pre-tax price stays exact.
+    const menuUnitPrice = round2(basePrice + modifierTotal);
     const unitPriceInclusive = toEffectiveInclusiveUnitPrice(
-      round2(basePrice + modifierTotal),
+      menuUnitPrice,
       taxRatePercent,
       taxMode,
     );
 
-    const priced = priceLine({
-      quantity: cartItem.quantity,
-      unitPriceInclusive,
-      taxRatePercent,
-    });
+    const priced = alreadySold
+      ? priceLine({
+          quantity: cartItem.quantity,
+          unitPriceInclusive,
+          taxRatePercent,
+        })
+      : priceMenuLine(
+          menuUnitPrice,
+          cartItem.quantity,
+          taxRatePercent,
+          taxMode,
+        );
 
     return {
       cartItem,

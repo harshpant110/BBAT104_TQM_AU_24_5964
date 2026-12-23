@@ -13,7 +13,7 @@ const item = (id, name, over = {}) => ({
 });
 const menu = {
   open: true, reason: null, restaurantName: 'Test', branchName: 'Main', logoUrl: null, currency: 'INR', country: 'IN', timezone: 'Asia/Kolkata',
-  taxMode: 'INCLUSIVE', taxLabel: 'GST', minOrderAmount: 0, services: { dineIn: false, takeaway: true },
+  taxMode: 'INCLUSIVE', taxLabel: 'GST', splitGst: true, pricesBeforeTax: true, collectsGst: true, minOrderAmount: 0, payment: { methods: [], test: false }, services: { dineIn: false, takeaway: true },
   categories: [
     ...names.map((name, c) => ({
       id: `c${c}`, name,

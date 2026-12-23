@@ -4,8 +4,15 @@ import {
   type OpeningPeriod,
   type PublicBookingDto,
 } from '@nodedr-restaurant/types';
+import type { Reservation } from '@prisma/client';
+import { storedTimeZone } from '../../common/time';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ReservationsService } from '../reservations/reservations.service';
+import {
+  bookingInterval,
+  loadSchedule,
+  pickTable,
+} from '../reservations/table-availability';
 import {
   localClock,
   type ClosureRange,
@@ -17,7 +24,16 @@ const DURATION_MINUTES = 90;
 const LAST_SEATING_BEFORE_CLOSE = 60;
 const LEAD_MINUTES = 60; // no booking for the next hour: the floor needs notice
 const HORIZON_DAYS = 60;
-const ACTIVE = ['RESERVED', 'CONFIRMED', 'ARRIVED'] as const;
+
+/** Why a day has no time to offer; the page turns it into words the guest can act on. */
+export type NoSlotsReason =
+  | 'OUT_OF_RANGE'
+  | 'NO_TABLES'
+  | 'NO_HOURS'
+  | 'CLOSED'
+  | 'PARTY_TOO_LARGE'
+  | 'TOO_LATE'
+  | 'FULL';
 
 export interface Slot {
   time: string; // HH:mm, restaurant local time
@@ -76,8 +92,8 @@ export function slotMinutes(
  * RestroFlow phase 6: table booking from the restaurant website. Builds on
  * ReservationsService (capacity rule, auto-confirm, staff notification,
  * confirmation email, manage/cancel link) and only adds what a public form
- * needs: slots from the Restaurant Profile opening hours, a seat check, and
- * the rule that the time must be an offered slot.
+ * needs: slots from the Restaurant Profile opening hours, a table check for
+ * each, and the rule that the time must be an offered slot.
  */
 @Injectable()
 export class PublicBookingService {
@@ -104,27 +120,11 @@ export class PublicBookingService {
     return { r, branch };
   }
 
-  private async seating(branchId: string) {
-    const tables = await this.prisma.table.findMany({
-      where: { floor: { branchId }, hidden: false },
-      select: { capacity: true },
-      orderBy: { capacity: 'desc' },
-    });
-    return {
-      seats: tables.reduce((s, t) => s + t.capacity, 0),
-      // Same rule as ReservationsService: online parties fit about two tables.
-      maxGuests:
-        tables.length === 0
-          ? 0
-          : tables.slice(0, 2).reduce((s, t) => s + t.capacity, 0),
-    };
-  }
-
   async availability(picked: string, guests: number, now = new Date()) {
     const { r, branch } = await this.context();
     if (!r || !branch?.websiteBookingEnabled)
       return { open: false, reason: 'DISABLED' as const, slots: [] as Slot[] };
-    const tz = r.timezone;
+    const tz = storedTimeZone(r.timezone);
     const today = localClock(now, tz).date;
     const date = picked || today; // no date picked yet: today
     const last = new Date(
@@ -132,10 +132,19 @@ export class PublicBookingService {
     )
       .toISOString()
       .slice(0, 10);
-    const { seats, maxGuests } = await this.seating(branch.id);
+    const largest = await this.prisma.table.findFirst({
+      where: {
+        floor: { branchId: branch.id },
+        hidden: false,
+        status: { not: 'OUT_OF_SERVICE' },
+      },
+      select: { capacity: true },
+      orderBy: { capacity: 'desc' },
+    });
+    // One booking gets one table, so the largest table is the largest online party.
+    const maxGuests = largest?.capacity ?? 0;
     const base = {
       open: true,
-      reason: null,
       date,
       timezone: tz,
       today,
@@ -143,8 +152,19 @@ export class PublicBookingService {
       maxGuests,
       autoConfirm: branch.autoConfirmReservations,
     };
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today || date > last)
-      return { ...base, slots: [] as Slot[] };
+    const none = (reason: NoSlotsReason) => ({
+      ...base,
+      reason,
+      slots: [] as Slot[],
+    });
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      Number.isNaN(Date.parse(date)) ||
+      date < today ||
+      date > last
+    )
+      return none('OUT_OF_RANGE');
+    if (!largest) return none('NO_TABLES');
 
     const day = new Date(`${date}T00:00:00Z`);
     const [hours, special, closures] = await Promise.all([
@@ -177,45 +197,38 @@ export class PublicBookingService {
       })),
       closures.map(() => ({ startsOn: date, endsOn: date })),
     );
-    if (minutes.length === 0) return { ...base, slots: [] as Slot[] };
+    if (minutes.length === 0)
+      return none(
+        hours.length === 0 && special.length === 0 && closures.length === 0
+          ? 'NO_HOURS'
+          : 'CLOSED',
+      );
 
     const starts = minutes.map((m) => zonedInstant(date, m, tz));
-    const booked = await this.prisma.reservation.findMany({
-      where: {
-        branchId: branch.id,
-        status: { in: [...ACTIVE] },
-        reservedAt: {
-          gte: new Date(starts[0].getTime() - 24 * 3_600_000),
-          lte: new Date(
-            starts[starts.length - 1].getTime() + DURATION_MINUTES * 60_000,
-          ),
-        },
-      },
-      select: { reservedAt: true, durationMinutes: true, guestCount: true },
-    });
+    const slotOf = (at: Date) => bookingInterval(at, DURATION_MINUTES);
+    const tables = await loadSchedule(
+      this.prisma,
+      branch.id,
+      [slotOf(starts[0])[0], slotOf(starts[starts.length - 1])[1]],
+      now,
+    );
     const earliest = now.getTime() + LEAD_MINUTES * 60_000;
-    const slots: Slot[] = minutes.map((m, i) => {
-      const t0 = starts[i].getTime();
-      const t1 = t0 + DURATION_MINUTES * 60_000;
-      const taken = booked
-        .filter(
-          (b) =>
-            b.reservedAt.getTime() < t1 &&
-            b.reservedAt.getTime() + b.durationMinutes * 60_000 > t0,
-        )
-        .reduce((s, b) => s + b.guestCount, 0);
-      return {
-        time: `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`,
-        at: starts[i].toISOString(),
-        available:
-          t0 >= earliest &&
-          guests >= 1 &&
-          guests <= maxGuests &&
-          // shortcut: seat count only, no table-shape fitting; staff assign tables when confirming.
-          taken + guests <= seats,
-      };
-    });
-    return { ...base, slots };
+    const slots: Slot[] = minutes.map((m, i) => ({
+      time: `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`,
+      at: starts[i].toISOString(),
+      available:
+        starts[i].getTime() >= earliest &&
+        guests >= 1 &&
+        pickTable(tables, guests, slotOf(starts[i])) !== undefined,
+    }));
+    const reason: NoSlotsReason | null = slots.some((s) => s.available)
+      ? null
+      : starts[starts.length - 1].getTime() < earliest
+        ? 'TOO_LATE'
+        : guests > maxGuests
+          ? 'PARTY_TOO_LARGE'
+          : 'FULL';
+    return { ...base, reason, slots };
   }
 
   async book(dto: PublicBookingDto, now = new Date()) {
@@ -224,7 +237,13 @@ export class PublicBookingService {
       throw new BadRequestException(
         'Online booking is not available. Please call the restaurant.',
       );
-    const date = localClock(dto.reservedAt, r.timezone).date;
+    const idempotencyKey = `web-${dto.requestId}`;
+    // A retry of a booking that went through gets that booking back, even when it took the last table.
+    const done = await this.prisma.reservation.findFirst({
+      where: { branchId: branch.id, idempotencyKey },
+    });
+    if (done) return this.guestView(done);
+    const date = localClock(dto.reservedAt, storedTimeZone(r.timezone)).date;
     const { slots } = await this.availability(date, dto.guestCount, now);
     const slot = slots.find(
       (s) => Date.parse(s.at) === dto.reservedAt.getTime(),
@@ -243,10 +262,14 @@ export class PublicBookingService {
         reservedAt: dto.reservedAt,
         durationMinutes: DURATION_MINUTES,
         specialRequests: dto.specialRequests,
-        idempotencyKey: `web-${dto.requestId}`,
+        idempotencyKey,
       },
       { fromWebsite: true },
     );
+    return this.guestView(res);
+  }
+
+  private guestView(res: Reservation) {
     return {
       status: res.status,
       reservedAt: res.reservedAt,

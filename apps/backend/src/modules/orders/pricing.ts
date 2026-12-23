@@ -18,45 +18,26 @@
 // prices are the norm/regulation in all three) passes the entered price
 // through unchanged, exactly as before. EXCLUSIVE (US sales tax — prices
 // are conventionally shown pre-tax, tax added at checkout) grosses it up
-// by the tax rate first. toEffectiveInclusiveUnitPrice is the ONLY place
-// that conversion happens; priceLine/computeOrderTotals below are
+// by the tax rate first. toEffectiveInclusiveUnitPrice and priceMenuLine are
+// the ONLY places that conversion happens; priceLine/computeOrderTotals are
 // unchanged and still always operate on an inclusive amount, so every
 // downstream consumer (OrderItem.lineTotal, receipts, refunds, KOTs) keeps
 // working exactly as it did before this file existed.
 
-import { round2 } from '../../common/money';
-export { round2 } from '../../common/money';
-
-import type { TaxMode } from '@nodedr-restaurant/types';
-
-export function toEffectiveInclusiveUnitPrice(
-  rawUnitPrice: number,
-  taxRatePercent: number,
-  taxMode: TaxMode,
-): number {
-  if (taxMode === 'EXCLUSIVE' && taxRatePercent > 0) {
-    return round2(rawUnitPrice * (1 + taxRatePercent / 100));
-  }
-  return round2(rawUnitPrice);
-}
-
-export interface PricedLineInput {
-  quantity: number;
-  unitPriceInclusive: number; // menuItem.price + sum(selected modifier.priceAdjustment)
-  taxRatePercent: number;
-}
-
-export interface PricedLine {
-  lineTotal: number; // inclusive
-  taxAmount: number; // informational breakup only, already inside lineTotal
-}
-
-export function priceLine(input: PricedLineInput): PricedLine {
-  const lineTotal = round2(input.unitPriceInclusive * input.quantity);
-  const rate = input.taxRatePercent / 100;
-  const taxAmount = rate > 0 ? round2(lineTotal - lineTotal / (1 + rate)) : 0;
-  return { lineTotal, taxAmount };
-}
+import {
+  round2,
+  serviceChargeOn,
+  type PricedLine,
+} from '@nodedr-restaurant/types';
+// The line arithmetic lives in the shared package so guest pages preview a
+// basket with the very same code (packages/types/src/pricing.ts).
+export {
+  priceLine,
+  priceMenuLine,
+  round2,
+  toEffectiveInclusiveUnitPrice,
+  type PricedLine,
+} from '@nodedr-restaurant/types';
 
 export interface OrderTotals {
   subtotal: number;
@@ -86,14 +67,11 @@ export function computeOrderTotals(
   );
 
   const discounted = round2(subtotal - discountAmount);
-  // Sanitized here (not just at call sites) so a missing/NaN config value
-  // can never poison totals into NaN.
-  const chargePercent = Math.max(Number(serviceChargePercent) || 0, 0);
-  const chargeFlat = Math.max(Number(serviceChargeFlat) || 0, 0);
-  const serviceChargeAmount =
-    discounted > 0
-      ? round2((discounted * chargePercent) / 100) + round2(chargeFlat)
-      : 0;
+  const serviceChargeAmount = serviceChargeOn(
+    discounted,
+    serviceChargePercent,
+    serviceChargeFlat,
+  );
 
   const totalAmount = round2(discounted + serviceChargeAmount);
 

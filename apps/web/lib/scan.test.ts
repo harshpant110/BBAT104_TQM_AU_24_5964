@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeScan, orderQrPayload } from "./scan.ts";
+import { normalizeScan, orderQrPayload, tablePagePath } from "./scan.ts";
 
 test("round-trips the order QR payload the kiosk ticket prints", () => {
   assert.deepEqual(normalizeScan(orderQrPayload("20261017-0042")), {
@@ -40,4 +40,12 @@ test("rejects empty, oversized and unknown payloads instead of guessing", () => 
     kind: "invalid",
     reason: "unrecognized",
   });
+});
+
+test("a table code opens that table on this website, whatever host the sticker names", () => {
+  const token = "0123456789abcdef0123456789abcdef";
+  assert.equal(tablePagePath(`https://restaurant.example/order/${token}`), `/order/${token}`);
+  assert.equal(tablePagePath(` http://192.168.1.5:1995/order/${token.toUpperCase()}/ `), `/order/${token}`);
+  assert.equal(tablePagePath(`https://restaurant.example/order/${token}?j=ab.c&next=//evil.test`), `/order/${token}?j=ab.c`);
+  for (const bad of ["", token, "https://evil.test/pay", `https://evil.test/x/order/${token.slice(1)}`, "upi://pay?pa=someone@bank", "javascript:alert(1)"]) assert.equal(tablePagePath(bad), null, bad);
 });

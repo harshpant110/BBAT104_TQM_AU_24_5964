@@ -1357,13 +1357,30 @@ class Seeder {
             : this.tableIds,
         );
         const roll = r.next();
+        const reservedAt = this.at(
+          day,
+          r.pick([13, 20, 20, 21]),
+          r.pick([0, 30]),
+        );
+        // The app would refuse a second booking this close on the same table (90 minutes plus the hour's gap).
+        if (
+          rows.some(
+            (x) =>
+              x.tableId === t.id &&
+              Math.abs(
+                (x.reservedAt as Date).getTime() - reservedAt.getTime(),
+              ) <
+                150 * 60_000,
+          )
+        )
+          continue;
         rows.push({
           branchId: this.branchId,
           customerName: c.name,
           phone: normalisePhone(c.phone),
           email: c.email,
           guestCount: guests,
-          reservedAt: this.at(day, r.pick([13, 20, 20, 21]), r.pick([0, 30])),
+          reservedAt,
           tableId: t.id,
           specialRequests: `${r.pick(['Birthday dinner', 'Window table if possible', 'High chair needed', 'Anniversary', 'No special requests'])} (${DEMO_MARK})`,
           status:

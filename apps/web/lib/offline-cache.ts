@@ -17,7 +17,8 @@ interface Entry {
 
 // Not kept: anything that is a live feed or one-off, and the very large lists.
 // "auth" is never kept: a saved copy must not make a signed-out phone look signed in.
-const SKIP = new Set(["auth", "kds", "realtime", "reports", "print", "audit"]);
+// "website-customer" is one person's account and orders: never left behind on a shared phone.
+const SKIP = new Set(["auth", "website-customer", "kds", "realtime", "reports", "print", "audit"]);
 // The kitchen board is the exception: tickets and stations are kept so the
 // kitchen can still read what is cooking when the connection drops.
 const KDS_KEEP = new Set(["tickets", "stations"]);

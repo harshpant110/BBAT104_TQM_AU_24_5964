@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { OnlinePaymentMethod } from "@nodedr-restaurant/types";
 import { api } from "@/lib/api";
 
 export type GatewayMode = "TEST" | "LIVE";
@@ -28,6 +29,8 @@ export interface GatewayConnection {
   lastTestOk: boolean | null;
   lastError: string | null;
   webhookPaths: Record<GatewayMode, string>;
+  /** Demo server: test payments complete orders. */
+  testPaymentsSettle: boolean;
 }
 
 export interface GatewayProvider {
@@ -57,7 +60,10 @@ export interface GatewayPaymentRow {
   orderId: string;
   provider: string;
   mode: GatewayMode;
+  method?: OnlinePaymentMethod | null;
   status: "CREATED" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "NEEDS_REVIEW";
+  /** Recorded on the bill. A test payment is not, except on a demo server. */
+  settled: boolean;
   amountMinor: number;
   currency: string;
   checkoutUrl: string | null;
@@ -146,10 +152,11 @@ export function useGatewayActions() {
 /** Collecting a bill online from the POS. */
 export function useCreateGatewayPayment(branchId: string) {
   return useMutation({
-    mutationFn: (v: { orderId: string; customerPhone?: string; customerName?: string }) =>
+    mutationFn: (v: { orderId: string; customerPhone?: string; customerName?: string; method?: OnlinePaymentMethod }) =>
       api.post<GatewayPaymentRow>(`/orders/${v.orderId}/gateway-payments?branchId=${branchId}`, {
         customerPhone: v.customerPhone || undefined,
         customerName: v.customerName || undefined,
+        method: v.method,
         origin: typeof window === "undefined" ? undefined : window.location.origin,
       }),
   });
@@ -166,6 +173,8 @@ export interface ActiveGateway {
   name: string;
   mode: GatewayMode;
   requiresCustomerPhone: boolean;
+  /** Ways to pay its page can be limited to; empty = this gateway cannot separate UPI from card. */
+  methods: OnlinePaymentMethod[];
 }
 
 /** The gateway the POS may offer, or null when none is switched on. */

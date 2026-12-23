@@ -1,7 +1,7 @@
 "use client";
 
 import { combineAllergenSummaries } from "@nodedr-restaurant/types";
-import { AllergenSummary } from "@/components/allergens/allergen-summary";
+import { CustomerAllergens } from "@/components/allergens/customer-allergens";
 import { Check, Minus, Plus } from "lucide-react";
 import { PauseBadge } from "@/components/menu/pause-badge";
 import { useEffect, useRef, useState } from "react";
@@ -174,7 +174,7 @@ export function ModifierSheet({
           <p className="text-[1.1rem] text-muted-foreground">{t("kiosk.modifiers.choose")}</p>
         </div>
         <div className="flex-1 space-y-6 overflow-y-auto p-6">
-          <AllergenSummary information={combineAllergenSummaries([item.allergenInformation, ...Object.values(selected).flat().map(id => groups.flatMap(g => g.modifiers).find(m => m.id === id)?.allergenInformation)])} />
+          <CustomerAllergens className="text-[1rem]" information={combineAllergenSummaries([item.allergenInformation, ...Object.values(selected).flat().map(id => groups.flatMap(g => g.modifiers).find(m => m.id === id)?.allergenInformation)])} />
           {item.soldByWeight && (
             <fieldset>
               <legend className="mb-3 text-[1.25rem] font-semibold">{t("Weight (grams)")}</legend>

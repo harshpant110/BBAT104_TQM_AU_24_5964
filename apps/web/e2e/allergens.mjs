@@ -19,7 +19,7 @@ await page.addInitScript(() => localStorage.setItem('nodedr-locale', 'en'));
 await page.route('**/api/v1/public/menu/allergen-browser**', route => {
   if (new URL(route.request().url()).pathname.endsWith('/status')) return route.fulfill({ json: { order: null, openRequests: [] } });
   return route.fulfill({ json: {
-    branchName: 'Test kitchen', tableName: 'Table 1', currency: 'GBP', timezone: 'Europe/London', taxMode: 'INCLUSIVE', session: { required: false }, payments: { cash: true, online: false },
+    branchName: 'Test kitchen', tableName: 'Table 1', currency: 'GBP', timezone: 'Europe/London', taxMode: 'INCLUSIVE', taxLabel: 'VAT', splitGst: false, pricesBeforeTax: false, collectsGst: true, session: { required: false }, payments: { cash: true, online: false },
     categories: [{ id: 'category', name: 'Menu', items: [{ id: 'dish', name: 'Tomato pasta', price: '14', taxRatePercent: '0', pausedUntil: null, isVeg: true, description: 'Synthetic menu for browser regression checks',
       ...(enabled ? { allergenInformation: information('DECLARED_ABSENT') } : {}),
       modifierGroups: [{ modifierGroup: { id: 'extras', name: 'Extras', minSelect: 0, maxSelect: 1, isRequired: false, modifiers: [{ id: 'cream', name: 'Add cream', priceAdjustment: '2', isDefault: false, ...(enabled ? { allergenInformation: information('PRESENT') } : {}) }] } }],
@@ -30,17 +30,19 @@ try {
   await page.goto((process.env.STAFF_URL || 'http://localhost:1995') + '/order/allergen-browser');
   await page.getByLabel("What's your name?").fill('Guest');
   await page.getByRole('button', { name: 'Continue to menu' }).click();
-  await page.getByText('Allergen declarations reviewed', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  // Guests see declared allergens only: no review notice, nothing about allergens that are not in the dish.
+  await page.getByText(/^Contains:\s*Wheat$/).waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), /reviewed|not declared|declared absent|Milk/i);
+  await page.getByRole('button', { name: 'Add Tomato pasta' }).click();
   const dialog = page.getByRole('dialog');
-  assert.match(await dialog.locator('li').filter({ hasText: 'Milk:' }).innerText(), /Declared absent/);
+  await dialog.getByText(/^Contains:\s*Wheat$/).first().waitFor();
   await dialog.getByRole('button', { name: /Add cream/ }).click();
-  assert.match(await dialog.locator('li').filter({ hasText: 'Milk:' }).innerText(), /Contains/);
+  await dialog.getByText(/^Contains:\s*Milk, Wheat$/).first().waitFor();
   await page.keyboard.press('Escape');
   enabled = false;
   await page.reload();
   await page.getByText('Tomato pasta', { exact: true }).waitFor();
-  assert.equal(await page.getByText('Allergen declarations reviewed', { exact: true }).count(), 0);
+  assert.doesNotMatch(await page.locator('body').innerText(), /Contains|allerg/i);
   assert.deepEqual(errors, []);
   console.log('Allergen guest UI: selected modifiers, mobile layout and feature-off checks passed.');
 } finally {

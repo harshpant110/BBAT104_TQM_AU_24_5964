@@ -3,7 +3,7 @@
 // "the server said no", and needs a hard timeout so a stalled network can't
 // leave a customer staring at a spinner forever.
 
-import type { AllergenSummary, KioskServiceType } from "@nodedr-restaurant/types";
+import type { AllergenSummary, GuestBill, GuestTaxInfo, KioskServiceType } from "@nodedr-restaurant/types";
 import type { ReportedPause } from "./menu-pauses";
 
 export interface KioskModifier {
@@ -43,17 +43,15 @@ export interface KioskMenuCategory {
   name: string;
   items: KioskMenuItem[];
 }
-export interface KioskMenu {
+export interface KioskMenu extends GuestTaxInfo {
   restaurantName: string;
   timezone: string;
   branchName: string;
   logoUrl: string | null;
   currency: string;
   country: string;
-  taxMode: "INCLUSIVE" | "EXCLUSIVE";
   serviceChargePercent?: string;
   serviceChargeFlat?: string;
-  taxLabel: string;
   services: { dineIn: boolean; takeaway: boolean };
   categories: KioskMenuCategory[];
 }
@@ -61,14 +59,7 @@ export interface KioskOrderResult {
   orderNumber: string;
   createdAt: string;
   currency: string;
-  items: {
-    name: string;
-    quantity: number;
-    lineTotal: string;
-    comboComponents?: { name: string; quantity: number }[];
-  }[];
-  subtotal: string;
-  taxAmount: string;
+  bill: GuestBill;
   totalAmount: string;
   paid: false;
   acceptance?: string;

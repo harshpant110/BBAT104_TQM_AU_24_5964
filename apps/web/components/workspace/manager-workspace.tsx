@@ -103,7 +103,7 @@ export function ManagerWorkspace({ branchId, can, meId, today }: WorkspaceContex
             <ul className="flex flex-col divide-y divide-border/60 text-sm">
               {activeOrders.slice(0, 8).map((o) => (
                 <li key={o.id} className="flex items-center justify-between gap-3 py-2">
-                  <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                     <span className="font-medium text-foreground">#{o.orderNumber}</span>
                     <OrderTypeBadge type={o.type} />
                     <span className="truncate text-muted-foreground">{tableLabel(t, o.table, o.customer?.name ?? "")}</span>

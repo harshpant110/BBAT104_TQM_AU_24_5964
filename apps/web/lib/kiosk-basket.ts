@@ -1,26 +1,9 @@
-import { combineAllergenSummaries, type AllergenSummary } from "@nodedr-restaurant/types";
+import { combineAllergenSummaries, guestBasketBill, type AllergenSummary, type GuestBill, type GuestTaxInfo } from "@nodedr-restaurant/types";
 
-// Pure basket logic for the self-service kiosk. No React, no imports, so it is
-// unit-testable with `node --test`. Money here is PREVIEW ONLY: the server
-// recomputes every price, modifier and tax figure and is authoritative (see
-// backend orders/pricing.ts, which these two helpers mirror). The kiosk
-// confirmation always shows the server's totals, never these.
-
-export function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-/** Mirrors backend toEffectiveInclusiveUnitPrice: EXCLUSIVE menus gross up. */
-export function toInclusiveUnitPrice(
-  rawUnitPrice: number,
-  taxRatePercent: number,
-  taxMode: "INCLUSIVE" | "EXCLUSIVE",
-): number {
-  if (taxMode === "EXCLUSIVE" && taxRatePercent > 0) {
-    return round2(rawUnitPrice * (1 + taxRatePercent / 100));
-  }
-  return round2(rawUnitPrice);
-}
+// Pure basket logic for guest ordering (kiosk, takeaway, table QR). No React, so
+// it is unit-testable with `node --test`. Money here is PREVIEW ONLY: the server
+// recomputes every price, modifier and tax figure with the same shared pricing
+// code and is authoritative; confirmations always show the server's bill.
 
 export interface BasketLine {
   allergenInformation?: AllergenSummary;
@@ -30,7 +13,10 @@ export interface BasketLine {
   name: string;
   modifierIds: string[];
   modifierLabel: string;
-  unitPrice: number;
+  /** The menu's own price for one unit with its options, exactly as the restaurant entered it. */
+  rawUnitPrice: number;
+  /** The rate the bill will use; 0 when no tax is charged. */
+  taxRatePercent: number;
   quantity: number;
   /** Recorded net grams for sell-by-weight lines (quantity always 1). */
   weightGrams?: number;
@@ -125,8 +111,15 @@ export function basketCount(basket: BasketLine[]): number {
   return basket.reduce((sum, l) => sum + l.quantity, 0);
 }
 
-export function basketTotal(basket: BasketLine[]): number {
-  return round2(basket.reduce((sum, l) => sum + round2(l.unitPrice * l.quantity), 0));
+/** Tax rules and service charge as every guest menu sends them. */
+export type BasketMenu = Pick<GuestTaxInfo, "taxMode" | "taxLabel" | "splitGst" | "pricesBeforeTax"> & {
+  serviceChargePercent?: string;
+  serviceChargeFlat?: string;
+};
+
+/** The basket as the server will bill it; `lines` keeps the basket's order. */
+export function basketBill(basket: BasketLine[], menu: BasketMenu): GuestBill {
+  return guestBasketBill(basket, menu, { percent: menu.serviceChargePercent, flat: menu.serviceChargeFlat });
 }
 
 export function toOrderItems(basket: BasketLine[]) {

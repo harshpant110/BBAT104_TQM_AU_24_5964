@@ -8,6 +8,7 @@ import { PayDueDialog } from "@/components/customers/pay-due-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { FitValue } from "@/components/ui/fit-value";
 import { QueryError } from "@/components/ui/query-error";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAttendance, useMyShift } from "@/hooks/use-attendance";
@@ -121,27 +122,27 @@ export function Stat({
   const inner = (
     <div
       className={cn(
-        "flex h-full flex-col gap-1 rounded-xl border border-border/80 bg-card p-3",
+        "flex h-full min-w-0 flex-col gap-1 rounded-xl border border-border/80 bg-card p-3",
         tone === "warning" && "border-warning/40",
         tone === "danger" && "border-destructive/40",
         href && "transition-colors hover:border-primary/50",
       )}
     >
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span
+      <FitValue
+        value={value}
+        max={1.25}
         className={cn(
-          "text-xl font-semibold tabular-nums text-foreground",
+          "font-semibold text-foreground",
           tone === "danger" && "text-destructive",
           tone === "success" && "text-success",
         )}
-      >
-        {value}
-      </span>
+      />
       {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </div>
   );
   return href ? (
-    <Link href={href} className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary">
+    <Link href={href} className="block min-w-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-primary">
       {inner}
     </Link>
   ) : (
@@ -149,8 +150,13 @@ export function Stat({
   );
 }
 
+/** Up to four columns, by the width of the panel (not the screen): a half-width panel gets two or three. */
 export function StatGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{children}</div>;
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(max(8.5rem,calc((100%-2.25rem)/4)),1fr))] gap-3">
+      {children}
+    </div>
+  );
 }
 
 /** Dine-in and Takeaway stay distinct everywhere (order types, not roles). */
@@ -239,9 +245,9 @@ export function ApprovalLimitsPanel({ canEdit }: { canEdit: boolean }) {
 
 function LimitRow({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="flex flex-col rounded-lg bg-muted/40 px-3 py-2">
+    <div className="flex min-w-0 flex-col rounded-lg bg-muted/40 px-3 py-2">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="font-semibold tabular-nums text-foreground">{value}</dd>
+      <dd className="font-semibold text-foreground"><FitValue value={value} max={1} /></dd>
       {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
     </div>
   );

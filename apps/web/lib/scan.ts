@@ -43,3 +43,21 @@ export function normalizeScan(raw: string): ScanResult {
 
   return { kind: "invalid", reason: "unrecognized" };
 }
+
+/**
+ * The page behind a table's QR code, as a path on this website: the scanned host is never followed, so a sticker
+ * pasted over the real code cannot send anyone elsewhere. Null when it is not a table code.
+ */
+export function tablePagePath(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const table = TABLE_URL.exec(url.pathname);
+  if (!table) return null;
+  // A code on a table screen also carries a short-lived pass (?j=).
+  const pass = url.searchParams.get("j");
+  return `/order/${table[1].toLowerCase()}${pass ? `?j=${encodeURIComponent(pass)}` : ""}`;
+}

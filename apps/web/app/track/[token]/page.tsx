@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bike, CheckCircle2, MapPin, Phone, XCircle } from "lucide-react";
 import { use } from "react";
+import { SiteThemeToggle } from "@/components/website/site-theme";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -59,9 +60,12 @@ export default function TrackPage({ params }: { params: Promise<{ token: string 
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 p-5">
-      <header>
-        <p className="text-sm text-muted-foreground">{data.restaurant}</p>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Order {data.orderNumber}</h1>
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted-foreground">{data.restaurant}</p>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Order {data.orderNumber}</h1>
+        </div>
+        <SiteThemeToggle />
       </header>
 
       {closed ? (

@@ -73,6 +73,8 @@ services:
       INTEGRATION_SECRET_KEY: "${INTEGRATION_SECRET_KEY:-}"
       INTEGRATION_SECRET_KEY_FILE: "${INTEGRATION_SECRET_KEY_FILE:-}"
       PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      # Demo only: "true" lets a gateway's Test-mode payments complete orders. No money moves (docs/PAYMENT-GATEWAYS.md).
+      SETTLE_TEST_PAYMENTS: "${SETTLE_TEST_PAYMENTS:-false}"
       # Spain VERI*FACTU (Settings > VERI*FACTU). The producer identifier is a legal fact only the software
       # producer can supply; leave it unset and the branch reports exactly what is missing. See docs/verifactu.md.
       VERIFACTU_PRODUCER_ID: "${VERIFACTU_PRODUCER_ID:-}"

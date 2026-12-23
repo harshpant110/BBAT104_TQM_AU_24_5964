@@ -21,12 +21,23 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
 import { WebhooksService } from '../webhooks/webhooks.service';
+import {
+  BUFFER_MINUTES,
+  HOLDING_STATUSES,
+  bookingInterval,
+  isFree,
+  loadSchedule,
+  lockBranchBookings,
+  pickTable,
+} from './table-availability';
 
 export interface CreateReservationOptions {
   // True only for the public "website" booking path (integrations.service's
-  // createReservation, called with an `reservations:write` API key). Staff
-  // creating a reservation from the dashboard are never capped — they can
-  // always merge tables or make a judgment call the online flow can't.
+  // createReservation, called with an `reservations:write` API key). These
+  // get a table assigned automatically, and are refused when none is free.
+  // Staff creating a reservation from the dashboard are never capped by party
+  // size — they can always merge tables or make a judgment call the online
+  // flow can't — but they cannot take a table that is already booked.
   fromWebsite?: boolean;
 }
 
@@ -40,8 +51,19 @@ const TRANSITIONS: Record<ReservationStatusDto, ReservationStatusDto[]> = {
   CANCELLED: [],
   NO_SHOW: [],
 };
-// Bookings that still hold their table.
-const ACTIVE: ReservationStatusDto[] = ['RESERVED', 'CONFIRMED', 'ARRIVED'];
+
+// The floor shows a table as RESERVED from this long before the booking, the same gap no other booking may use.
+const HOLD_MS = BUFFER_MINUTES * 60_000;
+const DAY_MS = 24 * 3_600_000;
+
+/** A booking keeps the floor tile RESERVED from an hour before it starts until its time is over. */
+function holdsFloorNow(
+  b: { reservedAt: Date; durationMinutes: number },
+  now: number,
+): boolean {
+  const [start, end] = bookingInterval(b.reservedAt, b.durationMinutes);
+  return start - HOLD_MS <= now && end > now;
+}
 
 @Injectable()
 export class ReservationsService {
@@ -55,14 +77,18 @@ export class ReservationsService {
     private readonly email: EmailService,
   ) {}
 
-  list(branchId: string, date?: string) {
+  async list(branchId: string, date?: string) {
     const where: Record<string, unknown> = { branchId };
     if (date) {
-      const start = new Date(date);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 1);
-      where.reservedAt = { gte: start, lt: end };
+      const branch = await this.prisma.branch.findUniqueOrThrow({
+        where: { id: branchId },
+        select: { restaurant: { select: { timezone: true } } },
+      });
+      where.reservedAt = zonedRange(
+        date,
+        date,
+        storedTimeZone(branch.restaurant.timezone),
+      );
     }
     return this.prisma.reservation.findMany({
       where,
@@ -166,7 +192,7 @@ export class ReservationsService {
       string,
       { date: string; count: number; activeCount: number; guests: number }
     >();
-    const activeStatuses = new Set<string>(ACTIVE);
+    const activeStatuses = new Set<string>(HOLDING_STATUSES);
     for (const r of rows) {
       const dateKey = localDate(r.reservedAt, timezone);
       const entry = dayMap.get(dateKey) ?? {
@@ -351,10 +377,6 @@ export class ReservationsService {
       }
     }
 
-    if (options.fromWebsite) {
-      await this.assertWithinOnlineBookingCapacity(branchId, dto.guestCount);
-    }
-
     // Website bookings are "online"; with auto-confirm on they skip the
     // manual Accept step and go straight to CONFIRMED.
     const autoConfirm = options.fromWebsite
@@ -369,19 +391,27 @@ export class ReservationsService {
     let created: Reservation;
     try {
       created = await this.prisma.$transaction(async (tx) => {
+        // Checked here, inside the lock, whatever the page showed earlier: of two simultaneous requests for the last
+        // table, the second waits, sees the first booking and is refused.
+        await lockBranchBookings(tx, branchId);
         if (dto.tableId) {
-          // Serialise bookings for one table: without the row lock two simultaneous requests both see it free.
-          await tx.$queryRaw`SELECT id FROM "tables" WHERE id = ${dto.tableId} FOR UPDATE`;
           await this.assertTableFree(
             tx,
+            branchId,
             dto.tableId,
             dto.reservedAt,
             dto.durationMinutes,
           );
         }
+        const tableId =
+          dto.tableId ??
+          (options.fromWebsite
+            ? await this.freeTableFor(tx, branchId, dto)
+            : undefined);
         const reservation = await tx.reservation.create({
           data: {
             ...dto,
+            tableId,
             branchId,
             // A requested deposit starts as REQUESTED, never as paid: only
             // ReservationPayment rows record money actually received.
@@ -395,21 +425,23 @@ export class ReservationsService {
             ...(autoConfirm ? { status: 'CONFIRMED' as const } : {}),
           },
         });
-        // Holding a table for a reservation marks it RESERVED on the floor
-        // view immediately, not just when the guest physically arrives.
-        if (reservation.tableId) {
-          await tx.table.update({
-            where: { id: reservation.tableId },
+        // The floor view shows the hold from an hour before the booking; later bookings are picked up by
+        // syncTableHolds. A table in use keeps its status.
+        if (reservation.tableId && holdsFloorNow(reservation, Date.now())) {
+          await tx.table.updateMany({
+            where: { id: reservation.tableId, status: 'AVAILABLE' },
             data: { status: 'RESERVED', statusSince: new Date() },
           });
         }
         return reservation;
       });
     } catch (err) {
+      // A simultaneous retry loses either to the unique key or to its twin having taken the last table.
       if (
         dto.idempotencyKey &&
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002'
+        (err instanceof ConflictException ||
+          (err instanceof Prisma.PrismaClientKnownRequestError &&
+            err.code === 'P2002'))
       ) {
         const existing = await this.prisma.reservation.findFirst({
           where: { branchId, idempotencyKey: dto.idempotencyKey },
@@ -473,66 +505,66 @@ export class ReservationsService {
     return created;
   }
 
-  // Online (website/API) bookings are capped at what roughly 2 tables can
-  // seat — a large party still gets in touch with the restaurant directly
-  // rather than the site silently accepting a booking no single pair of
-  // tables can actually hold. Computed from the branch's own configured
-  // table capacities (largest two), not a hardcoded guest count, since
-  // table sizes vary per restaurant. If the branch has no tables configured
-  // yet, there's nothing to compare against — fail open rather than block
-  // every online booking because the floor plan isn't set up.
-  private async assertWithinOnlineBookingCapacity(
+  /**
+   * The table for a website/API booking: the smallest free one that seats the party. One booking gets one
+   * table, so a party bigger than the largest table is asked to call.
+   */
+  private async freeTableFor(
+    tx: Prisma.TransactionClient,
     branchId: string,
-    guestCount: number,
-  ) {
-    const tables = await this.prisma.table.findMany({
-      where: { floor: { branchId } },
-      select: { capacity: true },
-      orderBy: { capacity: 'desc' },
-      take: 2,
-    });
-    if (tables.length === 0) return;
-
-    const maxOnlineGuests = tables.reduce((sum, t) => sum + t.capacity, 0);
-    if (guestCount > maxOnlineGuests) {
+    dto: CreateReservationDto,
+  ): Promise<string | undefined> {
+    const slot = bookingInterval(dto.reservedAt, dto.durationMinutes);
+    const tables = await loadSchedule(tx, branchId, slot, new Date());
+    // No floor plan yet (API bookings only; the website offers no times then): nothing to compare against.
+    if (tables.length === 0) return undefined;
+    const largest = tables[tables.length - 1].capacity;
+    if (dto.guestCount > largest) {
       throw new BadRequestException(
-        `Online booking is limited to ${maxOnlineGuests} guests (about 2 tables). For a larger party, please call the restaurant directly to reserve.`,
+        `Online booking is limited to ${largest} guests. For a larger party, please call the restaurant directly to reserve.`,
       );
     }
+    const table = pickTable(tables, dto.guestCount, slot);
+    if (!table) {
+      throw new ConflictException(
+        'That time is no longer available. Please choose another time.',
+      );
+    }
+    return table.id;
   }
 
-  /** 409 when another active booking on this table overlaps [at, at + minutes). */
-  private async assertTableFree(
+  /** 409 unless the table is free for [at, at + minutes) with the buffer on both sides. Call it inside the branch lock. */
+  async assertTableFree(
     tx: Prisma.TransactionClient,
+    branchId: string,
     tableId: string,
     at: Date,
     minutes: number,
     exceptId?: string,
   ) {
-    const start = new Date(at).getTime();
-    const end = start + minutes * 60_000;
-    // Bookings are at most a day or so long; fetch a generous window and compare exact overlap in code.
-    const near = await tx.reservation.findMany({
-      where: {
-        tableId,
-        status: { in: ACTIVE },
-        ...(exceptId ? { id: { not: exceptId } } : {}),
-        reservedAt: {
-          gte: new Date(start - 24 * 3_600_000),
-          lt: new Date(end),
-        },
-      },
-      select: { reservedAt: true, durationMinutes: true },
-    });
-    const clash = near.some((r) => {
-      const rs = r.reservedAt.getTime();
-      return rs < end && rs + r.durationMinutes * 60_000 > start;
-    });
-    if (clash) {
+    const slot = bookingInterval(at, minutes);
+    const table = (
+      await loadSchedule(tx, branchId, slot, new Date(), exceptId)
+    ).find((t) => t.id === tableId);
+    if (!table) {
       throw new ConflictException(
-        'That table is already booked for an overlapping time. Choose another table or time.',
+        'That table is not in use at the moment. Choose another table.',
       );
     }
+    if (!isFree(table.busy, slot)) {
+      throw new ConflictException(
+        'That table is already taken at that time. Bookings need an hour free before and after. Choose another table or time.',
+      );
+    }
+  }
+
+  /** Which tables staff can still book for [at, at + minutes); the same check booking them runs. */
+  async freeTables(branchId: string, at: Date, minutes: number) {
+    const slot = bookingInterval(at, minutes);
+    const tables = await loadSchedule(this.prisma, branchId, slot, new Date());
+    return {
+      tableIds: tables.filter((t) => isFree(t.busy, slot)).map((t) => t.id),
+    };
   }
 
   /**
@@ -540,7 +572,11 @@ export class ReservationsService {
    * booking) rather than from whichever status change happened last. CLEANING / OUT_OF_SERVICE are staff decisions
    * and are never overridden here.
    */
-  private async syncTableStatus(tx: Prisma.TransactionClient, tableId: string) {
+  private async syncTableStatus(
+    tx: Prisma.TransactionClient,
+    tableId: string,
+    wasSeated: boolean,
+  ) {
     const table = await tx.table.findUnique({
       where: { id: tableId },
       select: { status: true },
@@ -561,15 +597,27 @@ export class ReservationsService {
           where: { tableId, status: 'ARRIVED' },
           select: { id: true },
         });
+    const now = Date.now();
     const held =
-      liveOrder || seated
-        ? null
-        : await tx.reservation.findFirst({
-            where: { tableId, status: { in: ['RESERVED', 'CONFIRMED'] } },
-            select: { id: true },
-          });
+      !liveOrder &&
+      !seated &&
+      (
+        await tx.reservation.findMany({
+          where: {
+            tableId,
+            status: { in: ['RESERVED', 'CONFIRMED'] },
+            reservedAt: {
+              gt: new Date(now - DAY_MS),
+              lte: new Date(now + HOLD_MS),
+            },
+          },
+          select: { reservedAt: true, durationMinutes: true },
+        })
+      ).some((r) => holdsFloorNow(r, now));
     const next =
       liveOrder || seated ? 'OCCUPIED' : held ? 'RESERVED' : 'AVAILABLE';
+    // Only the party that was sitting there can free an occupied table: a walk-in may be using it.
+    if (table.status === 'OCCUPIED' && !wasSeated) return;
     if (next !== table.status) {
       await tx.table.update({
         where: { id: tableId },
@@ -601,7 +649,15 @@ export class ReservationsService {
         where: { id },
         data: { status },
       });
-      if (result.tableId) await this.syncTableStatus(tx, result.tableId);
+      // A booking for another day changes nothing on the floor today.
+      const wasSeated = reservation.status === 'ARRIVED';
+      if (
+        result.tableId &&
+        (wasSeated ||
+          status === 'ARRIVED' ||
+          holdsFloorNow(reservation, Date.now()))
+      )
+        await this.syncTableStatus(tx, result.tableId, wasSeated);
       // Cancelling/no-show waives an UNPAID deposit request (no automatic
       // fee is invented); money actually held stays held and refundable.
       if (
@@ -1127,6 +1183,84 @@ export class ReservationsService {
       reservationIds.push(reservation.id);
     }
     return { sent, reservationIds };
+  }
+
+  /**
+   * Run every minute: show RESERVED on the floor from an hour before a booking until its time is over. Only free
+   * tables are held, and only holds that a booking caused are released, so a hold staff set by hand stays.
+   */
+  async syncTableHolds() {
+    const now = Date.now();
+    const near = await this.prisma.reservation.findMany({
+      where: {
+        tableId: { not: null },
+        // Two days back covers a day-long booking and the hold before it.
+        reservedAt: {
+          gt: new Date(now - 2 * DAY_MS),
+          lte: new Date(now + HOLD_MS),
+        },
+      },
+      select: {
+        tableId: true,
+        status: true,
+        reservedAt: true,
+        durationMinutes: true,
+      },
+    });
+    const holding = new Set(
+      near
+        .filter(
+          (r) =>
+            (r.status === 'RESERVED' || r.status === 'CONFIRMED') &&
+            holdsFloorNow(r, now),
+        )
+        .map((r) => r.tableId as string),
+    );
+    const tables = await this.prisma.table.findMany({
+      where: {
+        id: { in: [...new Set(near.map((r) => r.tableId as string))] },
+        status: { in: ['AVAILABLE', 'RESERVED'] },
+      },
+      select: {
+        id: true,
+        status: true,
+        statusSince: true,
+        floor: { select: { branchId: true } },
+      },
+    });
+    for (const t of tables) {
+      const hold = t.status === 'AVAILABLE' && holding.has(t.id);
+      const release =
+        t.status === 'RESERVED' &&
+        !holding.has(t.id) &&
+        near.some(
+          (r) =>
+            r.tableId === t.id && holdsFloorNow(r, t.statusSince.getTime()),
+        );
+      if (!hold && !release) continue;
+      const { count } = await this.prisma.table.updateMany({
+        where: { id: t.id, status: t.status },
+        data: {
+          status: hold ? 'RESERVED' : 'AVAILABLE',
+          statusSince: new Date(),
+        },
+      });
+      if (count)
+        this.realtime.emitToBranch(t.floor.branchId, 'table.updated', {
+          id: t.id,
+        });
+    }
+  }
+
+  @Cron('30 * * * * *')
+  async syncTableHoldsCron() {
+    try {
+      await this.syncTableHolds();
+    } catch (err) {
+      this.logger.error(
+        `Table hold sweep failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   /** Every 15 minutes: remind staff about reservations starting within their branch's lead time. */

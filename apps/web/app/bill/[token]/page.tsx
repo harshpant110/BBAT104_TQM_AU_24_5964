@@ -3,8 +3,11 @@
 import { Receipt, ReceiptText } from "lucide-react";
 import { use } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import type { GuestBill } from "@nodedr-restaurant/types";
 import { useQuery } from "@tanstack/react-query";
+import { GuestBillSummary } from "@/components/order/guest-bill";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SiteThemeToggle } from "@/components/website/site-theme";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n/context";
@@ -23,24 +26,17 @@ interface PublicBillResponse {
     createdAt: string;
     table: { label: string } | null;
     customer: { name: string } | null;
-    subtotal: number;
-    discountAmount: number;
-    taxAmount: number;
-    tipAmount: number;
+    /** In the order of `items`. */
+    bill: GuestBill;
     deliveryAddress?: string | null;
     deliveryPincode?: string | null;
-    serviceChargeAmount?: number;
-    loyaltyDiscountAmount: number;
-    totalAmount: number;
     isProvisional: boolean;
     amountPaid: number;
     balanceDue: number;
     items: {
       nameSnapshot: string;
       quantity: number;
-      unitPriceSnapshot: number;
-      lineTotal: number;
-      modifiers: { nameSnapshot: string; priceAdjSnapshot: number }[];
+      modifiers: { nameSnapshot: string }[];
       comboComponents?: { nameSnapshot: string; quantity: number }[];
     }[];
     payments: { method: string; amount: number }[];
@@ -94,7 +90,8 @@ export default function PublicBillPage({ params }: { params: Promise<{ token: st
 
   return (
     <div className="min-h-screen bg-background pb-10 print:bg-white">
-      <header className="border-b border-border px-5 py-6 text-center print:border-none">
+      <header className="relative border-b border-border px-5 py-6 text-center print:border-none">
+        <SiteThemeToggle className="absolute right-3 top-3" />
         {isLoading ? (
           <Skeleton className="mx-auto h-7 w-40" />
         ) : (
@@ -144,6 +141,7 @@ export default function PublicBillPage({ params }: { params: Promise<{ token: st
                   <tr className="border-b border-border text-xs uppercase text-muted-foreground">
                     <th className="px-4 py-2 text-left">Item</th>
                     <th className="px-4 py-2 text-right">Qty</th>
+                    <th className="px-2 py-2 text-right">Price</th>
                     <th className="px-4 py-2 text-right">Amount</th>
                   </tr>
                 </thead>
@@ -166,8 +164,11 @@ export default function PublicBillPage({ params }: { params: Promise<{ token: st
                       <td className="px-4 py-2 text-right tabular-nums text-muted-foreground">
                         {item.quantity}
                       </td>
+                      <td className="px-2 py-2 text-right tabular-nums text-muted-foreground">
+                        {money(order.bill.lines[i].unitPrice)}
+                      </td>
                       <td className="px-4 py-2 text-right tabular-nums text-foreground">
-                        {money(item.lineTotal)}
+                        {money(order.bill.lines[i].amount)}
                       </td>
                     </tr>
                   ))}
@@ -176,46 +177,19 @@ export default function PublicBillPage({ params }: { params: Promise<{ token: st
             </div>
 
             <div className="flex flex-col gap-1.5 rounded-2xl border border-border p-4 text-sm">
-              <Row label="Subtotal" value={money(order.subtotal)} />
-              {order.discountAmount > 0 && (
-                <Row label="Discount" value={`- ${money(order.discountAmount)}`} />
-              )}
-              {order.loyaltyDiscountAmount > 0 && (
-                <Row
-                  label="Loyalty"
-                  value={`- ${money(order.loyaltyDiscountAmount)}`}
-                />
-              )}
-              {order.taxAmount > 0 && (
-                <Row label="Tax" value={money(order.taxAmount)} />
-              )}
-              {order.tipAmount > 0 && (
-                <Row label="Tip" value={money(order.tipAmount)} />
-              )}
+              <GuestBillSummary bill={order.bill} money={money} totalLabel={order.isProvisional ? "Total due" : "Grand total"}>
+                {order.amountPaid > 0 && (
+                  <>
+                    <Row label="Paid" value={money(order.amountPaid)} />
+                    <Row label="Balance due" value={money(order.balanceDue)} strong />
+                  </>
+                )}
+              </GuestBillSummary>
               {order.deliveryAddress && (
                 <Row
                   label="Delivery address"
                   value={[order.deliveryAddress, order.deliveryPincode].filter(Boolean).join(" · ")}
                 />
-              )}
-              {(order.serviceChargeAmount ?? 0) > 0 && (
-                <Row label="Service charge" value={money(order.serviceChargeAmount ?? 0)} />
-              )}
-              <div className="my-1 border-t border-border" />
-              <Row
-                label={order.isProvisional ? "Total due" : "Grand total"}
-                value={money(order.totalAmount)}
-                strong
-              />
-              {order.amountPaid > 0 && (
-                <>
-                  <Row label="Paid" value={money(order.amountPaid)} />
-                  <Row
-                    label="Balance due"
-                    value={money(order.balanceDue)}
-                    strong
-                  />
-                </>
               )}
             </div>
 

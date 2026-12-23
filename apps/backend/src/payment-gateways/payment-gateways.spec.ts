@@ -302,3 +302,91 @@ describe('refund requests', () => {
     expect(cashfreeAdapter.refund).toBeUndefined();
   });
 });
+
+describe('limiting the hosted page to UPI or card, and closing it', () => {
+  const calls: { url: string; method?: string; body: string }[] = [];
+  const real = global.fetch;
+  beforeEach(() => {
+    calls.length = 0;
+    global.fetch = (url: string, init?: RequestInit) => {
+      calls.push({
+        url,
+        method: init?.method,
+        body: String((init?.body as string) ?? ''),
+      });
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            id: 'x1',
+            short_url: 'https://pay/x1',
+            url: 'https://pay/x1',
+            link_id: 'x1',
+            link_url: 'https://pay/x1',
+          }),
+          { status: 200 },
+        ),
+      );
+    };
+  });
+  afterEach(() => {
+    global.fetch = real;
+  });
+  const ctx = {
+    mode: 'TEST' as const,
+    credentials: {
+      keyId: 'rzp_test_a',
+      keySecret: 's',
+      clientId: 'c',
+      clientSecret: 's',
+      secretKey: 'sk_test_a',
+    },
+  };
+  const input = {
+    amountMinor: 18000,
+    currency: 'INR',
+    reference: 'gp1',
+    description: 'Order 1',
+    returnUrl: 'https://shop/account/orders/o1?gp=gp1',
+    notifyUrl: 'https://shop/hook',
+    customer: { phone: '9876501234' },
+  };
+
+  it('Razorpay: exactly one method on, and nothing sent when no method is asked for', async () => {
+    await razorpayAdapter.createPayment(ctx, { ...input, method: 'CARD' });
+    await razorpayAdapter.createPayment(ctx, input);
+    const body = (i: number) =>
+      JSON.parse(calls[i].body) as { options?: unknown };
+    expect(body(0).options).toEqual({
+      checkout: {
+        method: { upi: false, card: true, netbanking: false, wallet: false },
+      },
+    });
+    expect(body(1).options).toBeUndefined();
+  });
+
+  it('Cashfree and Stripe use their own field for it', async () => {
+    await cashfreeAdapter.createPayment(ctx, { ...input, method: 'UPI' });
+    await cashfreeAdapter.createPayment(ctx, { ...input, method: 'CARD' });
+    await stripeAdapter.createPayment(ctx, { ...input, method: 'CARD' });
+    const meta = (i: number) =>
+      (JSON.parse(calls[i].body) as { link_meta: Record<string, string> })
+        .link_meta;
+    expect(meta(0).payment_methods).toBe('upi');
+    expect(meta(1).payment_methods).toBe('cc,dc');
+    expect(decodeURIComponent(calls[2].body)).toContain(
+      'payment_method_types[0]=card',
+    );
+    expect(stripeAdapter.methods).toEqual(['CARD']); // no UPI through Stripe
+  });
+
+  it('closes a page with the provider’s own cancel call', async () => {
+    await razorpayAdapter.cancelPayment!(ctx, 'plink_1');
+    await cashfreeAdapter.cancelPayment!(ctx, 'gp1');
+    await stripeAdapter.cancelPayment!(ctx, 'cs_1');
+    expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
+      'POST /v1/payment_links/plink_1/cancel',
+      'POST /pg/links/gp1/cancel',
+      'POST /v1/checkout/sessions/cs_1/expire',
+    ]);
+  });
+});

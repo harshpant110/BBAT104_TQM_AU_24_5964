@@ -2,7 +2,7 @@
 const user = { id: 'csp-user', name: 'Alex', email: 'alex@example.test', restaurantId: 'csp-restaurant', roleName: 'OWNER', branchIds: ['csp-branch'],
   permissions: ['orders.create', 'orders.view', 'menu.view', 'customers.view', 'customers.manage', 'settings.manage', 'staff.manage', 'users.manage', 'payroll.manage', 'kds.manage', 'tables.view'] };
 const item = { id: 'dish', name: 'Tomato pasta', description: 'Fresh tomato sauce', price: '14', taxRatePercent: '0', pausedUntil: null, isVeg: true, imageUrl: null, modifierGroups: [] };
-const menu = { restaurantName: 'Harbour Kitchen', branchName: 'Main Branch', tableName: 'Table 1', currency: 'EUR', country: 'IT', timezone: 'Europe/Rome', taxMode: 'INCLUSIVE', taxLabel: 'VAT', logoUrl: null,
+const menu = { restaurantName: 'Harbour Kitchen', branchName: 'Main Branch', tableName: 'Table 1', currency: 'EUR', country: 'IT', timezone: 'Europe/Rome', taxMode: 'INCLUSIVE', taxLabel: 'VAT', splitGst: false, pricesBeforeTax: false, collectsGst: true, logoUrl: null,
   session: { required: false }, payments: { cash: true, online: false }, services: { dineIn: true, takeaway: true }, categories: [{ id: 'category', name: 'Pasta', items: [item] }] };
 const run = { id: 'run', periodStart: '2026-11-01', periodEnd: '2026-11-30', status: 'FINALIZED', tipPool: '0', totalNet: '2000',
   lines: [{ id: 'line', user, hoursWorked: '160', basePay: '2000', tipShare: '0', unpaidLeaveDeduction: '0', allowances: '0', bonus: '0', advanceRecovery: '0', otherDeductions: '0', netPay: '2000' }] };

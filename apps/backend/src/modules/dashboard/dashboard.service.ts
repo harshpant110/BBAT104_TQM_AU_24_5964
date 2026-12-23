@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { round2 } from '../../common/money';
+import { settledRevenue } from '../../common/revenue';
 import {
   addDaysToDate,
   localDate,
@@ -26,43 +27,20 @@ export class DashboardService {
     };
   }
 
-  /** Net settled revenue entries (payments collected minus refunds on non-cancelled, non-voided orders). */
-  private async netRevenueEntries(
-    branchId: string,
-    range: { gte: Date; lt: Date },
-  ) {
-    const orderFilter = {
-      branchId,
-      voidedAt: null,
-      status: { not: 'CANCELLED' as const },
-    };
-    const [payments, refunds] = await Promise.all([
-      this.prisma.payment.findMany({
-        where: { createdAt: range, order: orderFilter },
-        select: { amount: true, createdAt: true },
-      }),
-      this.prisma.refund.findMany({
-        where: { createdAt: range, order: orderFilter },
-        select: { amount: true, createdAt: true },
-      }),
-    ]);
-    return { payments, refunds };
-  }
-
   async getSummary(branchId: string, permissions: string[] = []) {
     const { currency, timezone } = await this.restaurantFor(branchId);
     const today = localDate(new Date(), timezone);
     const range = zonedRange(today, today, timezone);
 
     const [
-      revenueEntries,
+      revenue,
       ordersToday,
       orderTypeCounts,
       tableCounts,
       kitchenQueue,
       recentOrders,
     ] = await Promise.all([
-      this.netRevenueEntries(branchId, range),
+      settledRevenue(this.prisma, branchId, range),
       this.prisma.order.count({
         where: { branchId, createdAt: range },
       }),
@@ -98,11 +76,6 @@ export class DashboardService {
       }),
     ]);
 
-    const todayRevenue = round2(
-      revenueEntries.payments.reduce((sum, p) => sum + Number(p.amount), 0) -
-        revenueEntries.refunds.reduce((sum, r) => sum + Number(r.amount), 0),
-    );
-
     const has = (p: string) => permissions.includes(p);
     const attention = await this.attention(branchId, has);
 
@@ -129,7 +102,7 @@ export class DashboardService {
     return {
       currency,
       timezone,
-      todayRevenue,
+      todayRevenue: revenue.net,
       todayOrders: ordersToday,
       channels,
       tables: {
@@ -242,8 +215,8 @@ export class DashboardService {
     const firstDay = addDaysToDate(today, 1 - days);
     const range = zonedRange(firstDay, today, timezone);
 
-    const [revenueEntries, wasteLogs] = await Promise.all([
-      this.netRevenueEntries(branchId, range),
+    const [revenue, wasteLogs] = await Promise.all([
+      settledRevenue(this.prisma, branchId, range),
       this.prisma.wasteLog.findMany({
         where: { branchId, createdAt: range },
         select: { quantity: true, unitCostAtWaste: true, createdAt: true },
@@ -258,17 +231,15 @@ export class DashboardService {
       wasteByDay.set(key, 0);
     }
 
-    for (const payment of revenueEntries.payments) {
-      const key = dateFormat.format(payment.createdAt);
-      if (revenueByDay.has(key)) {
-        revenueByDay.set(key, revenueByDay.get(key)! + Number(payment.amount));
-      }
-    }
-
-    for (const refund of revenueEntries.refunds) {
-      const key = dateFormat.format(refund.createdAt);
-      if (revenueByDay.has(key)) {
-        revenueByDay.set(key, revenueByDay.get(key)! - Number(refund.amount));
+    for (const [entries, sign] of [
+      [revenue.sales, 1],
+      [revenue.refunds, -1],
+    ] as const) {
+      for (const e of entries) {
+        const key = dateFormat.format(e.at);
+        if (revenueByDay.has(key)) {
+          revenueByDay.set(key, revenueByDay.get(key)! + sign * e.amount);
+        }
       }
     }
 

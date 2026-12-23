@@ -44,6 +44,7 @@ export class GstReportsService {
           totalAmount: true,
           discountAmount: true,
           voidedAt: true,
+          taxModeSnapshot: true,
           gstInvoiceType: true,
           gstSupplyType: true,
           placeOfSupplyStateCode: true,
@@ -93,6 +94,7 @@ export class GstReportsService {
           Number(o.discountAmount),
           o.gstSupplyType ?? 'INTRA_STATE',
           1 - refundRatio,
+          o.taxModeSnapshot != null,
         ),
         quantities: o.items.map((i) => ({
           hsn: i.hsnSacSnapshot,

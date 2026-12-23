@@ -876,6 +876,68 @@ run('Order flow: accept, kitchen, bill, payment, roles (e2e)', () => {
     });
   });
 
+  // -------------------------------------------- Dine-in Ordering screen
+  describe('sending an order from a staff screen', () => {
+    const tableFor = async (status: 'AVAILABLE' | 'OUT_OF_SERVICE') => {
+      const near = await prisma.table.findUniqueOrThrow({
+        where: { id: tables.A },
+      });
+      return prisma.table.create({
+        data: {
+          floorId: near.floorId,
+          number: `DI-${tag}-${status[0]}`,
+          capacity: 2,
+          qrToken: randomUUID(),
+          status,
+        },
+      });
+    };
+
+    it('the same send twice, even at the same moment, is one order and one kitchen ticket', async () => {
+      const table = await tableFor('AVAILABLE');
+      const body = {
+        type: 'DINE_IN',
+        tableId: table.id,
+        items: [{ menuItemId, quantity: 1, modifierIds: [] }],
+        requestId: randomUUID(),
+      };
+      const [a, b] = await Promise.all([
+        waiter.post(`/orders${q}`, body),
+        waiter.post(`/orders${q}`, body),
+      ]);
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect(b.body.id).toBe(a.body.id);
+      const again = await waiter.post(`/orders${q}`, body);
+      expect(again.body.id).toBe(a.body.id);
+      expect(await prisma.order.count({ where: { tableId: table.id } })).toBe(
+        1,
+      );
+      expect(await prisma.kot.count({ where: { orderId: a.body.id } })).toBe(1);
+      // Somebody else's order never comes back for a guessed id: the key belongs to the person who sent it.
+      const other = await manager.post(`/orders${q}`, {
+        ...body,
+        type: 'TAKEAWAY',
+        tableId: undefined,
+      });
+      expect(other.status).toBe(201);
+      expect(other.body.id).not.toBe(a.body.id);
+    });
+
+    it('a table that is out of service cannot be ordered for', async () => {
+      const table = await tableFor('OUT_OF_SERVICE');
+      const res = await waiter.post(`/orders${q}`, {
+        type: 'DINE_IN',
+        tableId: table.id,
+        items: [{ menuItemId, quantity: 1, modifierIds: [] }],
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.message).toContain('out of service');
+      expect(await prisma.order.count({ where: { tableId: table.id } })).toBe(
+        0,
+      );
+    });
+  });
+
   // ------------------------------------------------------------------ RBAC
   describe('who can see what', () => {
     it('kitchen sees the kitchen only; no sales, billing or settings', async () => {

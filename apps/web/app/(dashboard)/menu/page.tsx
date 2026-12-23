@@ -230,7 +230,7 @@ function BranchMenu({ branchId }: { branchId: string | null }) {
                   {count !== undefined && (
                     <span className={cn(
                       "rounded-full px-2 py-0.5 text-[11px] tabular-nums font-mono",
-                      view === id ? "bg-white/20 text-white" : "text-muted-foreground"
+                      view === id ? "bg-primary-foreground/20 text-primary-foreground" : "text-muted-foreground"
                     )}>
                       {count}
                     </span>

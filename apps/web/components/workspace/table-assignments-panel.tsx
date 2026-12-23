@@ -39,13 +39,13 @@ export function TableAssignmentsPanel({ branchId }: { branchId: string | null })
       <ul className="flex max-h-72 flex-col divide-y divide-border/60 overflow-y-auto text-sm">
         {tables.map((x) => (
           <li key={x.id} className="flex items-center justify-between gap-3 py-1.5">
-            <label htmlFor={`assign-${x.id}`} className="truncate text-foreground">
+            <label htmlFor={`assign-${x.id}`} className="min-w-0 break-words text-foreground">
               {tableLabel(t, x, "")} <span className="text-xs text-muted-foreground">· {x.floor}</span>
             </label>
             <select
               id={`assign-${x.id}`}
               data-testid="assign-waiter"
-              className="h-8 max-w-[55%] rounded-md border border-input bg-background px-2 text-sm"
+              className="h-8 max-w-[55%] shrink-0 rounded-md border border-input bg-background px-2 text-sm"
               value={x.assignedWaiter?.id ?? ""}
               disabled={assign.isPending || !waiters.data}
               onChange={(e) => {

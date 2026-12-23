@@ -46,6 +46,7 @@ export const cashfreeAdapter: PaymentGatewayAdapter = {
     'https://www.cashfree.com/docs/api-reference/payments/latest/payment-links/create-payment-link',
   integration: 'Cashfree-hosted Payment Link (UPI, cards, netbanking, wallets)',
   requiresCustomerPhone: true,
+  methods: ['UPI', 'CARD'],
   limitations: [
     'Cashfree requires the payer phone number to create a link.',
     "Webhook body parsing follows Cashfree's documented schema but has not been exercised against a live Cashfree account; the payment is always confirmed by a server-side status lookup, and the return page also triggers that lookup.",
@@ -112,13 +113,26 @@ export const cashfreeAdapter: PaymentGatewayAdapter = {
             ...(i.customer.email ? { customer_email: i.customer.email } : {}),
           },
           link_notify: { send_sms: false, send_email: false },
-          link_meta: { return_url: i.returnUrl, notify_url: i.notifyUrl },
+          link_meta: {
+            return_url: i.returnUrl,
+            notify_url: i.notifyUrl,
+            ...(i.method
+              ? { payment_methods: i.method === 'UPI' ? 'upi' : 'cc,dc' }
+              : {}),
+          },
         }),
       },
     );
     if (!r.link_url)
       throw new GatewayError('Cashfree returned no payment link');
     return { providerRef: r.link_id ?? i.reference, checkoutUrl: r.link_url };
+  },
+
+  async cancelPayment(ctx, providerRef): Promise<void> {
+    await gatewayFetch(
+      `${base(ctx)}/links/${encodeURIComponent(providerRef)}/cancel`,
+      { method: 'POST', headers: headers(ctx) },
+    );
   },
 
   async fetchStatus(ctx, providerRef): Promise<RemoteStatus> {

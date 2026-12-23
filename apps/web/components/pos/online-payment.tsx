@@ -2,10 +2,11 @@
 
 import { useStaffFormat } from "@/hooks/use-staff-format";
 import { useI18n } from "@/lib/i18n/context";
+import type { OnlinePaymentMethod } from "@nodedr-restaurant/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { CheckCircle2, Copy, ExternalLink, FlaskConical, Globe } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CheckCircle2, Copy, CreditCard, ExternalLink, FlaskConical, Globe, QrCode } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,7 +36,20 @@ function openPaymentPage(url: string) {
 // The amount is worked out by the server; this only asks for a link, shows it
 // and re-checks its status. "Paid" here is whatever the server says after it
 // has asked the provider itself, never what the customer's browser reports.
-export function OnlinePayment({ orderId, branchId, disabled }: { orderId: string; branchId: string | null; disabled?: boolean }) {
+//
+// With `methods` (Dine-in Ordering) staff pick UPI or card and the page takes only that; picking the other one
+// makes the server close the first page before it opens the second.
+export function OnlinePayment({
+  orderId,
+  branchId,
+  disabled,
+  methods,
+}: {
+  orderId: string;
+  branchId: string | null;
+  disabled?: boolean;
+  methods?: OnlinePaymentMethod[];
+}) {
   const fmt = useStaffFormat();
   const { t: translate } = useI18n();
   const { data: active } = useActiveGateway();
@@ -46,6 +60,7 @@ export function OnlinePayment({ orderId, branchId, disabled }: { orderId: string
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const starting = useRef(false);
 
   const waiting = pay?.status === "CREATED";
   useEffect(() => {
@@ -54,7 +69,7 @@ export function OnlinePayment({ orderId, branchId, disabled }: { orderId: string
       refresh.mutate(pay.id, {
         onSuccess: (r) => {
           setPay(r);
-          if (r.status === "SUCCEEDED" && r.mode === "LIVE") void qc.invalidateQueries();
+          if (r.settled) void qc.invalidateQueries();
         },
       });
     }, 4000);
@@ -64,11 +79,13 @@ export function OnlinePayment({ orderId, branchId, disabled }: { orderId: string
 
   if (!active || !branchId) return null;
 
-  const start = () => {
+  const start = (method?: OnlinePaymentMethod) => {
+    if (starting.current) return; // the second tap of a double tap, before the buttons have been switched off
+    starting.current = true;
     setError(null);
     create.mutate(
-      { orderId, customerPhone: phone },
-      { onSuccess: setPay, onError: (e) => setError(e instanceof ApiError ? e.message : translate("Could not create the payment link")) },
+      { orderId, customerPhone: phone, method },
+      { onSuccess: setPay, onError: (e) => setError(e instanceof ApiError ? e.message : translate("Could not create the payment link")), onSettled: () => { starting.current = false; } },
     );
   };
   const amount = pay ? fmt.currency(fromMinorUnits(pay.amountMinor, pay.currency), pay.currency) : "";
@@ -83,7 +100,34 @@ export function OnlinePayment({ orderId, branchId, disabled }: { orderId: string
         )}
       </div>
 
-      {!pay || pay.status === "EXPIRED" || pay.status === "FAILED" ? (
+      {methods && (!pay || pay.status !== "SUCCEEDED") && (
+        <>
+          {active.requiresCustomerPhone && (
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="gw-phone" className="text-xs">{translate("Customer phone (required by {name})", { name: active.name })}</Label>
+              <Input id="gw-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            {methods.map((m) => (
+              <Button
+                key={m}
+                variant={waiting && pay?.method === m ? "default" : "outline"}
+                aria-pressed={waiting && pay?.method === m}
+                className="h-14 text-base"
+                disabled={disabled || create.isPending || (active.requiresCustomerPhone && phone.length < 6)}
+                onClick={() => start(m)}
+              >
+                {m === "UPI" ? <QrCode className="mr-1.5 h-5 w-5" aria-hidden /> : <CreditCard className="mr-1.5 h-5 w-5" aria-hidden />}
+                {m === "UPI" ? translate("UPI") : translate("Card")}
+              </Button>
+            ))}
+          </div>
+          {pay?.status === "EXPIRED" && <p className="text-xs text-muted-foreground" role="status">{translate("That payment page was closed without a payment. Choose UPI or card to try again.")}</p>}
+        </>
+      )}
+
+      {!methods && (!pay || pay.status === "EXPIRED" || pay.status === "FAILED") ? (
         <>
           <p className="text-xs text-muted-foreground">{translate("Makes a {name} page for the amount still due on this bill. The customer pays there; card details never reach RestroFlow.", { name: active.name })}</p>
           {active.requiresCustomerPhone && (
@@ -92,7 +136,7 @@ export function OnlinePayment({ orderId, branchId, disabled }: { orderId: string
               <Input id="gw-phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
             </div>
           )}
-          <Button type="button" variant="outline" disabled={disabled || create.isPending || (active.requiresCustomerPhone && phone.length < 6)} onClick={start}>
+          <Button type="button" variant="outline" disabled={disabled || create.isPending || (active.requiresCustomerPhone && phone.length < 6)} onClick={() => start()}>
             {create.isPending ? translate("Creating link…") : translate("Create payment link")}
           </Button>
           {pay?.status === "EXPIRED" && <p className="text-xs text-muted-foreground">{translate("The last link expired. Create a new one.")}</p>}
@@ -121,7 +165,9 @@ export function OnlinePayment({ orderId, branchId, disabled }: { orderId: string
         <p className="flex items-start gap-2 rounded-lg bg-success/10 px-3 py-2 text-sm text-success" role="status">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           {pay.mode === "TEST"
-            ? translate("Test payment of {amount} worked. No real money moved and the bill is still unpaid.", { amount })
+            ? pay.settled
+              ? translate("Test payment of {amount} recorded on the bill. No real money moved.", { amount })
+              : translate("Test payment of {amount} worked. No real money moved and the bill is still unpaid.", { amount })
             : translate("Paid {amount} online.", { amount })}
         </p>
       )}

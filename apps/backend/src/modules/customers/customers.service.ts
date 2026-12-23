@@ -317,6 +317,7 @@ export class CustomersService {
       await tx.$queryRaw`SELECT id FROM customers WHERE id IN (${first}, ${second}) AND "branchId" = ${branchId} FOR UPDATE`;
       const rows = await tx.customer.findMany({
         where: { id: { in: [dto.survivorId, dto.duplicateId] }, branchId },
+        include: { account: { select: { id: true } } },
       });
       const survivor = rows.find((c) => c.id === dto.survivorId);
       const duplicate = rows.find((c) => c.id === dto.duplicateId);
@@ -337,6 +338,12 @@ export class CustomersService {
         where: { customerId: duplicate.id },
         data: { customerId: survivor.id },
       });
+      // The website sign-in follows the person; when both profiles have one, each keeps its own.
+      if (duplicate.account && !survivor.account)
+        await tx.customerAccount.update({
+          where: { customerId: duplicate.id },
+          data: { customerId: survivor.id },
+        });
       await tx.giftCard.updateMany({
         where: { customerId: duplicate.id },
         data: { customerId: survivor.id },

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { basketBill } from "./kiosk-basket.ts";
 import {
   initialKioskState,
   isBasketLocked,
@@ -13,16 +14,15 @@ const line = {
   name: "Pizza",
   modifierIds: [],
   modifierLabel: "",
-  unitPrice: 9,
+  rawUnitPrice: 9,
+  taxRatePercent: 0,
 };
 const both = { dineIn: true, takeaway: true };
 const confirmation = {
   orderNumber: "20261017-0001",
   createdAt: "2026-10-17T10:00:00Z",
   currency: "EUR",
-  items: [{ name: "Pizza", quantity: 1, lineTotal: "9" }],
-  subtotal: "9",
-  taxAmount: "0.82",
+  bill: basketBill([], { taxMode: "INCLUSIVE", taxLabel: "IVA", splitGst: false, pricesBeforeTax: false }),
   totalAmount: "9",
   paid: false as const,
 };

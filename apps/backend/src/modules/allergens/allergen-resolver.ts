@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import type {
-  AllergenReviewOutcome,
-  AllergenReviewStatus,
-  AllergenSourceDto,
-  AllergenSummary,
-  AllergenState,
+import {
+  sameAllergen,
+  type AllergenReviewOutcome,
+  type AllergenReviewStatus,
+  type AllergenSourceDto,
+  type AllergenSummary,
+  type AllergenState,
 } from '@nodedr-restaurant/types';
 
 export interface EvidenceRevision {
@@ -77,12 +78,6 @@ export function revisionHeads<T extends { id: string; parentIds: string[] }>(
   return revisions
     .filter((r) => !parents.has(r.id))
     .sort((a, b) => a.id.localeCompare(b.id));
-}
-
-/** Legacy tags match a catalog code or name, ignoring case and a plural "s" ("Egg" = "Eggs"). */
-function sameAllergen(value: string, a: { code: string; name: string }) {
-  const norm = (v: string) => v.trim().toLowerCase().replace(/s$/, '');
-  return norm(value) === norm(a.code) || norm(value) === norm(a.name);
 }
 
 /** One request-local resolver; no queries during recursive traversal. */

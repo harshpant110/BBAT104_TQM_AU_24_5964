@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { permissionSatisfied } from '@nodedr-restaurant/types';
 import { round2 } from '../../common/money';
+import { settledRevenue } from '../../common/revenue';
 import { BranchTimeService } from '../../common/services/branch-time.service';
 import { addDaysToDate, localDate, zonedRange } from '../../common/time';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -170,42 +171,41 @@ export class ReportsSummaryService {
       permissionSatisfied(c.permissions, 'expenses.approve') ||
       permissionSatisfied(c.permissions, 'accounting.manage');
     const seeNet = permissionSatisfied(c.permissions, 'reports.financial.view');
-    const [orders, refunds, expenses] = await Promise.all([
+    const [orders, revenue, expenses] = await Promise.all([
       this.paidOrders(c),
-      this.refunds(c),
+      settledRevenue(this.prisma, c.branchId, c.range),
       seeExpenses ? this.expenses(c) : Promise.resolve([]),
     ]);
-    const revenue = orders.reduce(
-      (a, o) => a + Number(o.totalAmount) - Number(o.tipAmount),
-      0,
-    );
-    const refunded = refunds.reduce((a, r) => a + Number(r.amount), 0);
     const spent = expenses.reduce((a, e) => a + Number(e.amount), 0);
     const byDay = this.zeroDays(c, { revenue: 0, orders: 0, expenses: 0 });
-    for (const o of orders) {
-      const d = byDay.get(localDate(o.billedAt!, c.tz));
-      if (!d) continue;
-      d.revenue += Number(o.totalAmount) - Number(o.tipAmount);
-      d.orders += 1;
+    const byType = new Map<string, { value: number; count: number }>();
+    for (const [entries, sign] of [
+      [revenue.sales, 1],
+      [revenue.refunds, -1],
+    ] as const) {
+      for (const e of entries) {
+        const t = byType.get(e.type) ?? { value: 0, count: 0 };
+        t.value += sign * e.amount;
+        const d = byDay.get(localDate(e.at, c.tz));
+        if (d) d.revenue += sign * e.amount;
+        if (sign === 1) {
+          t.count += 1;
+          if (d) d.orders += 1;
+        }
+        byType.set(e.type, t);
+      }
     }
     for (const e of expenses) {
       const d = byDay.get(e.spentOn.toISOString().slice(0, 10));
       if (d) d.expenses += Number(e.amount);
     }
-    const byType = new Map<string, { value: number; count: number }>();
-    for (const o of orders) {
-      const t = byType.get(o.type) ?? { value: 0, count: 0 };
-      t.value += Number(o.totalAmount) - Number(o.tipAmount);
-      t.count += 1;
-      byType.set(o.type, t);
-    }
     const cards: SummaryCard[] = [
       {
         key: 'revenue',
         label: 'Total revenue',
-        value: money(revenue),
+        value: revenue.net,
         format: 'money',
-        hint: 'Paid bills in the period, after discounts, tax included, tips excluded.',
+        hint: 'Paid bills in the period after discounts, minus refunds. Tax included, tips excluded. The dashboard shows the same figure.',
       },
       {
         key: 'orders',
@@ -217,16 +217,16 @@ export class ReportsSummaryService {
       {
         key: 'aov',
         label: 'Average order value',
-        value: orders.length ? money(revenue / orders.length) : 0,
+        value: orders.length ? money(revenue.gross / orders.length) : 0,
         format: 'money',
-        hint: 'Total revenue divided by paid orders.',
+        hint: 'What a paid bill came to on average, before refunds and without tips.',
       },
       {
         key: 'refunds',
         label: 'Refunds',
-        value: money(refunded),
+        value: revenue.refunded,
         format: 'money',
-        hint: 'Money given back to guests in the period.',
+        hint: 'Given back on paid bills in the period. Already taken off the total revenue.',
       },
       {
         key: 'discounts',
@@ -248,9 +248,9 @@ export class ReportsSummaryService {
       cards.push({
         key: 'net',
         label: 'Net operating figure',
-        value: money(revenue - refunded - spent),
+        value: money(revenue.net - spent),
         format: 'money',
-        hint: 'Revenue minus refunds and recorded expenses. Not a profit and loss statement: food cost from stock, payroll and tax payable are not deducted.',
+        hint: 'Total revenue minus recorded expenses. Not a profit and loss statement: food cost from stock, payroll and tax payable are not deducted.',
       });
     return {
       section: 'overview',

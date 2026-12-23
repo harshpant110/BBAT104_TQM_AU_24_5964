@@ -1,3 +1,5 @@
+import type { AllergenSummary } from "./allergens";
+import type { GuestTaxInfo } from "./pricing";
 import { z } from "zod";
 
 // RestroFlow restaurant profile and public website content.
@@ -253,13 +255,25 @@ export interface PublicMenuItem {
   imageUrl: string | null;
   thumbnailUrl: string | null;
   isVeg: boolean | null;
+  allergenInformation?: AllergenSummary;
   /** Daily availability window ("HH:MM"), when the item is only served part of the day. */
   availableFrom: string | null;
   availableTo: string | null;
+  /** What can be chosen when ordering it; `price` is the extra charge, on the same basis as the dish price. */
+  options: {
+    name: string;
+    required: boolean;
+    choices: { name: string; price: string; allergenInformation?: AllergenSummary }[];
+  }[];
 }
 
 export interface PublicMenuCategory {
   id: string;
   name: string;
   items: PublicMenuItem[];
+}
+
+export interface PublicMenu extends Pick<GuestTaxInfo, "pricesBeforeTax" | "collectsGst" | "taxLabel"> {
+  currency: string;
+  categories: PublicMenuCategory[];
 }

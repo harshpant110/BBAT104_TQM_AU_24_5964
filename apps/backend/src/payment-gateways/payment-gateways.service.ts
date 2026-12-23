@@ -15,6 +15,13 @@ import { BUILTIN_CATALOG, COUNTRY_NAMES, RESEARCHED_AT } from './catalog-data';
 const LIVE_PHRASE = 'ENABLE LIVE PAYMENTS';
 const MAX_SHOWN = 5;
 
+/**
+ * Demo servers only, off unless SETTLE_TEST_PAYMENTS is exactly "true": a payment the provider's sandbox confirmed
+ * then settles the order, so the whole flow can be shown. No money moves. Live payments never look at this.
+ */
+export const testPaymentsSettle = () =>
+  process.env.SETTLE_TEST_PAYMENTS === 'true';
+
 const credCtx = (rid: string, provider: string, mode: GatewayMode) =>
   `${rid}:gw:${provider}:${mode}`;
 
@@ -39,6 +46,8 @@ export interface ConnectionView {
   lastError: string | null;
   /** Webhook URLs for this restaurant, one per mode (kept separate on purpose). */
   webhookPaths: { TEST: string; LIVE: string };
+  /** This server is a demo where test payments complete orders. */
+  testPaymentsSettle: boolean;
 }
 
 @Injectable()
@@ -48,6 +57,10 @@ export class PaymentGatewaysService implements OnModuleInit {
 
   /** Refresh built-in catalog rows from catalog-data.ts. Never touches `active` after first insert. */
   async onModuleInit() {
+    if (testPaymentsSettle())
+      this.logger.warn(
+        'SETTLE_TEST_PAYMENTS is on: test payments, which move no money, complete orders. For a demo only.',
+      );
     try {
       for (const e of BUILTIN_CATALOG) {
         const data = {
@@ -253,6 +266,7 @@ export class PaymentGatewaysService implements OnModuleInit {
       lastTestOk: c.lastTestOk,
       lastError: c.lastError,
       webhookPaths: { TEST: `${base}/TEST`, LIVE: `${base}/LIVE` },
+      testPaymentsSettle: testPaymentsSettle(),
     };
   }
 

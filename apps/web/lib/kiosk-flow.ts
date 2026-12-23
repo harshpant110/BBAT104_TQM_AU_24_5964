@@ -10,6 +10,7 @@
 //   - success clears the basket but keeps the confirmation on screen
 //   - RESET returns to a clean welcome state (no previous guest data)
 
+import type { GuestBill } from "@nodedr-restaurant/types";
 import {
   addToBasket,
   changeQuantity,
@@ -25,9 +26,7 @@ export interface KioskConfirmation {
   orderNumber: string;
   createdAt: string;
   currency: string;
-  items: { name: string; quantity: number; lineTotal: string }[];
-  subtotal: string;
-  taxAmount: string;
+  bill: GuestBill;
   totalAmount: string;
   paid: false;
   acceptance?: string;

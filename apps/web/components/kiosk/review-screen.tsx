@@ -6,9 +6,10 @@ import { useRef, useState } from "react";
 import { formatCurrency } from "@/lib/format";
 import { useI18n } from "@/lib/i18n/context";
 import type { KioskMenu } from "@/lib/kiosk-api";
-import { basketCount, basketTotal, type BasketLine } from "@/lib/kiosk-basket";
+import { basketBill, basketCount, type BasketLine } from "@/lib/kiosk-basket";
 import type { KioskConfirmation, SubmitState } from "@/lib/kiosk-flow";
 import { orderQrPayload } from "@/lib/scan";
+import { GuestBillSummary } from "@/components/order/guest-bill";
 import { BasketLines } from "./basket-lines";
 import { Banner, KButton } from "./kiosk-ui";
 import { printTicket } from "./kiosk-print";
@@ -48,19 +49,8 @@ export function ReviewScreen({
   const pending = submit.status === "pending";
   const failed = submit.status === "error" ? submit.kind : null;
   const ambiguous = failed === "network" || failed === "server";
-  const taxText =
-    menu.taxMode === "INCLUSIVE"
-      ? t("kiosk.review.taxIncluded", { tax: menu.taxLabel })
-      : t("kiosk.review.taxAdded", { tax: menu.taxLabel });
-  // Mirror the server's quote (percent of basket + flat) so the total the
-  // customer confirms is the total the saved bill carries.
-  const subtotal = basketTotal(basket);
-  const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
-  const serviceCharge =
-    subtotal > 0
-      ? round2((subtotal * Number(menu.serviceChargePercent ?? 0)) / 100) +
-        round2(Number(menu.serviceChargeFlat ?? 0))
-      : 0;
+  // Priced as the server will, so the total the customer confirms is the total the saved bill carries.
+  const bill = basketBill(basket, menu);
 
   return (
     <div className="flex h-full flex-col">
@@ -72,26 +62,15 @@ export function ReviewScreen({
             <span className="rounded-full bg-secondary px-4 py-1 text-[1.1rem] font-semibold">{serviceLabel}</span>
           </h1>
           <div className="min-h-0 flex-1 overflow-y-auto px-5">
-            <BasketLines lines={basket} pauseLabels={pauseLabels} fmt={fmt} locked={locked} onChange={onChange} />
+            <BasketLines lines={basket} bill={bill} pauseLabels={pauseLabels} fmt={fmt} locked={locked} onChange={onChange} />
           </div>
         </section>
 
         <section className="flex shrink-0 flex-col justify-between gap-4 rounded-3xl border-2 border-border bg-card p-5 lg:w-[26rem]">
           <div className="space-y-2">
-            {serviceCharge > 0 && (
-              <div className="flex items-baseline justify-between text-[1.25rem] text-muted-foreground">
-                <span>{t("order.serviceCharge")}</span>
-                <span className="tabular-nums">{fmt(serviceCharge)}</span>
-              </div>
-            )}
-            <div className="flex items-baseline justify-between text-[2rem] font-bold">
-              <span>{t("kiosk.basket.total")}</span>
-              <span className="tabular-nums">{fmt(subtotal + serviceCharge)}</span>
-            </div>
+            <GuestBillSummary bill={bill} money={fmt} totalLabel={t("kiosk.basket.total")} className="text-[1.15rem] [&_[data-testid=bill-total]]:text-[2rem] [&_[data-testid=bill-total]]:font-bold" />
             <p className="text-[1rem] text-muted-foreground">
               {basketCount(basket) === 1 ? t("kiosk.basket.item") : t("kiosk.basket.items", { count: basketCount(basket) })}
-              {" · "}
-              {taxText}
             </p>
             <p className="text-[1.05rem] font-medium">{t("kiosk.review.payLater")}</p>
           </div>
@@ -173,18 +152,16 @@ export function DoneScreen({
       createdAt: confirmation.createdAt,
       serviceLabel:
         confirmation.serviceType === "DINE_IN" ? t("kiosk.service.dineIn") : t("kiosk.service.takeaway"),
-      items: confirmation.items,
-      subtotal: confirmation.subtotal,
-      taxAmount: confirmation.taxAmount,
-      totalAmount: confirmation.totalAmount,
-      taxLabel: menu.taxLabel,
-      taxMode: menu.taxMode,
+      bill: confirmation.bill,
       locale: localeTag,
       timeZone: menu.timezone,
       currency: confirmation.currency,
       qrSvg: qrRef.current?.innerHTML,
       labels: {
         order: t("kiosk.ticket.order"),
+        subtotal: t("order.bill.subtotal"),
+        discount: t("order.bill.discount"),
+        serviceCharge: t("order.serviceCharge"),
         total: t("kiosk.ticket.total"),
         taxIncluded: t("kiosk.ticket.taxIncluded"),
         notPaid: t("kiosk.ticket.notPaid"),

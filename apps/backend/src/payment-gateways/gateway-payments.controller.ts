@@ -15,7 +15,11 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { approvalSchema, type SessionUser } from '@nodedr-restaurant/types';
+import {
+  approvalSchema,
+  onlinePaymentMethodSchema,
+  type SessionUser,
+} from '@nodedr-restaurant/types';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { AuditAction } from '../audit/audit-action';
@@ -37,6 +41,8 @@ const createSchema = z.object({
   customerName: z.string().trim().max(80).optional(),
   // Only honoured if it is one of the server's own CORS origins.
   origin: z.string().url().max(200).optional(),
+  // Dine-in Ordering: take exactly this, UPI or card.
+  method: onlinePaymentMethodSchema.optional(),
 });
 
 const resolveRefundSchema = z.object({

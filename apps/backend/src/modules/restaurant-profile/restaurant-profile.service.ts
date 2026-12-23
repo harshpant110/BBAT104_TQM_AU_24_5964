@@ -16,7 +16,8 @@ import {
   type OpeningHoursDto,
   type PhotoKind,
   type PhotoUpdateDto,
-  type PublicMenuCategory,
+  guestUnitPrice,
+  type PublicMenu,
   type PublicRestaurant,
   type RestaurantIdentityDto,
   type SocialLinks,
@@ -31,7 +32,9 @@ import {
 } from '../../common/upload/image-processing';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CATEGORY_ORDER } from '../menu/category-order';
-import { toEffectiveInclusiveUnitPrice } from '../orders/pricing';
+import { AllergensService } from '../allergens/allergens.service';
+import { effectiveItemTaxRate, guestTaxInfo } from '../gst/gst.calc';
+import { GUEST_BILL_BRANCH_SELECT } from '../gst/guest-bill';
 import { isOpenAt } from './opening-hours';
 
 const UPLOAD_URL = /^\/api\/uploads\/([A-Za-z0-9-]+\.(?:jpe?g|png|webp|gif))$/;
@@ -70,6 +73,7 @@ export class RestaurantProfileService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly allergens: AllergensService,
   ) {}
 
   // ---------------------------------------------------------------- reading
@@ -294,21 +298,27 @@ export class RestaurantProfileService {
 
   /**
    * The menu as the website shows it: active categories marked "show on
-   * website" and their active items, priced as a guest pays them (tax
-   * included). No costs, SKUs, stock or internal notes.
+   * website" and their active items, at the same guest price as the ordering
+   * pages (before GST in India). No costs, SKUs, stock or internal notes.
    */
-  async publicMenu(): Promise<{
-    currency: string;
-    categories: PublicMenuCategory[];
-  }> {
+  async publicMenu(): Promise<PublicMenu> {
     const r = await this.theRestaurant();
     // The explicitly designated primary branch (one per restaurant).
     const branch = await this.prisma.branch.findFirst({
       where: { restaurantId: r.id, isPrimary: true },
-      select: { id: true, taxMode: true },
+      select: { id: true, ...GUEST_BILL_BRANCH_SELECT },
     });
-    if (!branch) return { currency: r.currency, categories: [] };
+    if (!branch)
+      return {
+        currency: r.currency,
+        pricesBeforeTax: false,
+        collectsGst: false,
+        taxLabel: '',
+        categories: [],
+      };
     const now = new Date();
+    const tax = guestTaxInfo(branch, now);
+    const summaries = await this.allergens.publicSummaries(branch.id);
     const categories = await this.prisma.menuCategory.findMany({
       where: { branchId: branch.id, isActive: true, showOnWebsite: true },
       orderBy: CATEGORY_ORDER,
@@ -325,6 +335,7 @@ export class RestaurantProfileService {
             imageUrl: true,
             price: true,
             taxRatePercent: true,
+            gstTreatment: true,
             isVeg: true,
             pausedUntil: true,
             availableFrom: true,
@@ -332,12 +343,44 @@ export class RestaurantProfileService {
             isSeasonal: true,
             seasonStart: true,
             seasonEnd: true,
+            modifierGroups: {
+              orderBy: { sortOrder: 'asc' },
+              select: {
+                modifierGroup: {
+                  select: {
+                    name: true,
+                    isRequired: true,
+                    modifiers: {
+                      where: { isActive: true },
+                      orderBy: { sortOrder: 'asc' },
+                      select: { id: true, name: true, priceAdjustment: true },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
     });
+    const guestPrice = (
+      price: Prisma.Decimal,
+      i: (typeof categories)[number]['items'][number],
+    ) =>
+      guestUnitPrice(
+        Number(price),
+        effectiveItemTaxRate(
+          Number(i.taxRatePercent),
+          i.gstTreatment,
+          tax.collectsGst,
+        ),
+        tax,
+      ).toFixed(2);
     return {
       currency: r.currency,
+      pricesBeforeTax: tax.pricesBeforeTax,
+      collectsGst: tax.collectsGst,
+      taxLabel: tax.taxLabel,
       categories: categories
         .map((c) => ({
           id: c.id,
@@ -359,12 +402,20 @@ export class RestaurantProfileService {
               thumbnailUrl: thumbnailUrlFor(i.imageUrl),
               availableFrom: i.availableFrom ?? null,
               availableTo: i.availableTo ?? null,
-              price: toEffectiveInclusiveUnitPrice(
-                Number(i.price),
-                Number(i.taxRatePercent),
-                branch.taxMode,
-              ).toFixed(2),
+              price: guestPrice(i.price, i),
               isVeg: i.isVeg,
+              allergenInformation: summaries[`menu:${i.id}`],
+              options: i.modifierGroups
+                .map(({ modifierGroup: g }) => ({
+                  name: g.name,
+                  required: g.isRequired,
+                  choices: g.modifiers.map((m) => ({
+                    name: m.name,
+                    price: guestPrice(m.priceAdjustment, i),
+                    allergenInformation: summaries[`modifier:${m.id}`],
+                  })),
+                }))
+                .filter((g) => g.choices.length > 0),
             })),
         }))
         .filter((c) => c.items.length > 0),

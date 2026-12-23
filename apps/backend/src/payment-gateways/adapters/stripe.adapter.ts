@@ -47,6 +47,7 @@ export const stripeAdapter: PaymentGatewayAdapter = {
   name: 'Stripe',
   docsUrl: 'https://docs.stripe.com/payments/checkout',
   integration: 'Stripe-hosted Checkout page',
+  methods: ['CARD'],
   limitations: [
     'Refunds go back to the original card through the Stripe API (Live payments only).',
     'Only successful, fully paid Checkout Sessions settle a bill.',
@@ -97,6 +98,9 @@ export const stripeAdapter: PaymentGatewayAdapter = {
       ['line_items[0][price_data][currency]', i.currency.toLowerCase()],
       ['line_items[0][price_data][unit_amount]', String(i.amountMinor)],
       ['line_items[0][price_data][product_data][name]', i.description],
+      ...(i.method === 'CARD'
+        ? ([['payment_method_types[0]', 'card']] as [string, string][])
+        : []),
     ]);
     const r = await gatewayFetch<{ id: string; url: string | null }>(
       `${API}/v1/checkout/sessions`,
@@ -114,6 +118,13 @@ export const stripeAdapter: PaymentGatewayAdapter = {
     if (!r.id || !r.url)
       throw new GatewayError('Stripe returned no checkout URL');
     return { providerRef: r.id, checkoutUrl: r.url };
+  },
+
+  async cancelPayment(ctx, providerRef): Promise<void> {
+    await gatewayFetch(
+      `${API}/v1/checkout/sessions/${encodeURIComponent(providerRef)}/expire`,
+      { method: 'POST', headers: auth(ctx) },
+    );
   },
 
   async fetchStatus(ctx, providerRef): Promise<RemoteStatus> {

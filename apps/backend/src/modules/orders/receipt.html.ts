@@ -197,6 +197,8 @@ export function buildReceiptHtml({
             })),
             order.discountAmount,
             supplyType,
+            1,
+            order.gst?.lineRounded,
           )
         : null;
     totalRows.push(['Subtotal', money(preTaxSubtotal)]);

@@ -12,6 +12,7 @@ import {
   type GatewayRefund,
   type Order,
 } from '@prisma/client';
+import { publicBaseUrl } from '../common/public-url';
 import { round2 } from '../modules/orders/pricing';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -26,12 +27,17 @@ import {
 } from './adapters/adapter';
 import { getAdapter } from './adapters/registry';
 import { fromMinor, toMinor } from './money';
-import type { RefundDto } from '@nodedr-restaurant/types';
-import { PaymentGatewaysService } from './payment-gateways.service';
+import type { OnlinePaymentMethod, RefundDto } from '@nodedr-restaurant/types';
+import {
+  PaymentGatewaysService,
+  testPaymentsSettle,
+} from './payment-gateways.service';
 
 // A link already made for this exact bill is reused for this long, so a
 // double-tap or a second cashier never creates a second chargeable link.
 const REUSE_WINDOW_MS = 30 * 60_000;
+// A row without a link that is younger than this belongs to a request still waiting for the provider.
+const STARTING_WINDOW_MS = 30_000;
 // The public return page may be refreshed; never hit the provider more than once in this window per payment.
 const MIN_REFRESH_GAP_MS = 2_000;
 // A claim younger than this is assumed to still have a live checkout owner.
@@ -65,18 +71,6 @@ export class GatewayPaymentsService {
 
   // ----- URLs ----------------------------------------------------------------
 
-  /** Public base URL for redirects and webhooks. A caller-supplied origin is only honoured if it is in CORS_ORIGIN. */
-  baseUrl(requestOrigin?: string): string {
-    const allowed = (process.env.CORS_ORIGIN ?? 'http://127.0.0.1:1995')
-      .split(',')
-      .map((s) => s.trim().replace(/\/$/, ''))
-      .filter(Boolean);
-    const fixed = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, '');
-    const o = requestOrigin?.replace(/\/$/, '');
-    if (o && allowed.includes(o)) return o;
-    return fixed || allowed[0];
-  }
-
   /**
    * Where a customer's browser goes after a provider POSTs to the callback URL
    * (iyzico). Built only from the server's own configured base URL and a payment
@@ -84,7 +78,7 @@ export class GatewayPaymentsService {
    */
   returnRedirectFor(gp: string | undefined): string | null {
     if (!gp || !/^[A-Za-z0-9_-]{10,40}$/.test(gp)) return null;
-    return `${this.baseUrl()}/pay/return?gp=${encodeURIComponent(gp)}`;
+    return `${publicBaseUrl()}/pay/return?gp=${encodeURIComponent(gp)}`;
   }
 
   // ----- create --------------------------------------------------------------
@@ -94,7 +88,15 @@ export class GatewayPaymentsService {
     branchId: string,
     orderId: string,
     userId: string,
-    input: { customerPhone?: string; customerName?: string; origin?: string },
+    input: {
+      customerPhone?: string;
+      customerName?: string;
+      origin?: string;
+      /** Limit the hosted page to this one way to pay. */
+      method?: OnlinePaymentMethod;
+      /** Page of our own website the payer comes back to. Set by the server, never by a caller of the API. */
+      returnPath?: string;
+    },
   ) {
     const branch = await this.prisma.branch.findFirst({
       where: { id: branchId, restaurantId },
@@ -148,6 +150,23 @@ export class GatewayPaymentsService {
         `${adapter.name} needs the customer's phone number`,
       );
     }
+    const method = input.method ?? null;
+    if (method && !adapter.methods?.includes(method)) {
+      throw new BadRequestException(
+        `${adapter.name} cannot take ${method === 'UPI' ? 'UPI' : 'card'} payments here`,
+      );
+    }
+    // The one open link this request may reuse; any other open link for the order is closed first, so a
+    // customer who switches from UPI to card cannot end up paying both.
+    const same = {
+      provider: connection.provider,
+      mode,
+      method,
+      amountMinor,
+      currency,
+      createdAt: { gt: new Date(Date.now() - REUSE_WINDOW_MS) },
+    };
+    await this.closeOpenPayments(orderId, { NOT: same });
 
     const { row, orderNumber } = await this.prisma.$transaction(async (tx) => {
       // Reserve the attempt while the order is still open. Deletion takes
@@ -171,16 +190,31 @@ export class GatewayPaymentsService {
       const reusable = await tx.gatewayPayment.findFirst({
         where: {
           orderId,
-          provider: connection.provider,
-          mode,
           status: 'CREATED',
-          amountMinor,
-          currency,
           checkoutUrl: { not: null },
-          createdAt: { gt: new Date(Date.now() - REUSE_WINDOW_MS) },
+          ...same,
         },
         orderBy: { createdAt: 'desc' },
       });
+      // Two taps at the same moment: the first is still talking to the provider.
+      if (
+        !reusable &&
+        (await tx.gatewayPayment.findFirst({
+          where: {
+            orderId,
+            status: 'CREATED',
+            checkoutUrl: null,
+            createdAt: { gt: new Date(Date.now() - STARTING_WINDOW_MS) },
+          },
+          select: { id: true },
+        }))
+      ) {
+        throw new ConflictException({
+          code: 'PAYMENT_STARTING',
+          message:
+            'A payment for this order is already being started. Try again in a moment.',
+        });
+      }
       const row =
         reusable ??
         (await tx.gatewayPayment.create({
@@ -190,6 +224,7 @@ export class GatewayPaymentsService {
             orderId,
             provider: connection.provider,
             mode,
+            method,
             amountMinor,
             currency,
             createdById: userId,
@@ -199,7 +234,7 @@ export class GatewayPaymentsService {
     });
     if (row.checkoutUrl !== null) return this.present(row);
 
-    const base = this.baseUrl(input.origin);
+    const base = publicBaseUrl(input.origin);
     try {
       const ctx = this.gateways.context(restaurantId, connection, mode);
       const r = await adapter.createPayment(ctx, {
@@ -207,7 +242,8 @@ export class GatewayPaymentsService {
         currency,
         reference: row.id,
         description: `${restaurant.name} - order ${orderNumber}`,
-        returnUrl: `${base}/pay/return?gp=${row.id}`,
+        returnUrl: `${base}${input.returnPath ?? '/pay/return'}?gp=${row.id}`,
+        ...(method ? { method } : {}),
         notifyUrl: `${base}/api/v1/payment-gateways/webhook/${restaurantId}/${connection.provider}/${mode}`,
         customer: { name: input.customerName, phone: input.customerPhone },
       });
@@ -261,28 +297,13 @@ export class GatewayPaymentsService {
     this.lastFetch.set(p.id, Date.now());
     if (this.lastFetch.size > 5000) this.lastFetch.clear();
 
-    const conn = await this.prisma.paymentGatewayConnection.findUnique({
-      where: {
-        restaurantId_provider: {
-          restaurantId: p.restaurantId,
-          provider: p.provider,
-        },
-      },
-    });
-    const entry = await this.prisma.paymentGatewayCatalogEntry.findFirst({
-      where: {
-        key: p.provider,
-        OR: [{ restaurantId: p.restaurantId }, { restaurantId: null }],
-      },
-      orderBy: { restaurantId: 'desc' },
-    });
-    const adapter = getAdapter(entry?.adapter);
-    if (!conn || !adapter) return this.present(p);
+    const provider = await this.providerOf(p);
+    if (!provider) return this.present(p);
 
     let remote: RemoteStatus;
     try {
-      remote = await adapter.fetchStatus(
-        this.gateways.context(p.restaurantId, conn, p.mode),
+      remote = await provider.adapter.fetchStatus(
+        provider.context(),
         p.providerRef,
       );
     } catch (e) {
@@ -316,6 +337,75 @@ export class GatewayPaymentsService {
     return this.present(await this.apply(p, remote.providerPaymentId ?? null));
   }
 
+  /** The adapter and credentials a payment was made with, or null when that gateway is no longer set up. */
+  private async providerOf(
+    p: Pick<GatewayPayment, 'restaurantId' | 'provider' | 'mode'>,
+  ) {
+    const conn = await this.prisma.paymentGatewayConnection.findUnique({
+      where: {
+        restaurantId_provider: {
+          restaurantId: p.restaurantId,
+          provider: p.provider,
+        },
+      },
+    });
+    const entry = await this.prisma.paymentGatewayCatalogEntry.findFirst({
+      where: {
+        key: p.provider,
+        OR: [{ restaurantId: p.restaurantId }, { restaurantId: null }],
+      },
+      orderBy: { restaurantId: 'desc' },
+    });
+    const adapter = getAdapter(entry?.adapter);
+    if (!conn || !adapter) return null;
+    return {
+      adapter,
+      context: () => this.gateways.context(p.restaurantId, conn, p.mode),
+    };
+  }
+
+  /**
+   * Closes the order's open links at the provider, so they can no longer take money. Refuses when one turns out to
+   * be paid, or cannot be closed. Gateways that cannot close a link keep it open, as before; if both are paid, the
+   * second is flagged for a refund when it arrives (see apply).
+   */
+  async closeOpenPayments(
+    orderId: string,
+    where: Prisma.GatewayPaymentWhereInput = {},
+  ) {
+    const open = await this.prisma.gatewayPayment.findMany({
+      where: {
+        orderId,
+        status: 'CREATED',
+        providerRef: { not: null },
+        AND: where,
+      },
+    });
+    for (const p of open) {
+      const provider = await this.providerOf(p);
+      if (!provider?.adapter.cancelPayment) continue;
+      await provider.adapter
+        .cancelPayment(provider.context(), p.providerRef!)
+        .catch((e: Error) =>
+          this.logger.warn(`Could not close ${p.id}: ${e.message}`),
+        );
+      // Whatever the cancel call answered, only the provider's own record counts.
+      this.lastFetch.delete(p.id);
+      const now = await this.refresh(p.id);
+      if (now.status === 'EXPIRED' || now.status === 'FAILED') continue;
+      if (now.status === 'CREATED')
+        throw new ConflictException({
+          code: 'PAYMENT_OPEN',
+          message:
+            'Another payment for this order is still open. Finish it, or try again in a minute.',
+        });
+      throw new ConflictException({
+        code: 'PAYMENT_RECEIVED',
+        message: 'A payment for this order was already received.',
+      });
+    }
+  }
+
   // A provider call runs outside the database. A slower poll or webhook must
   // not reopen a terminal attempt, or expire one already claimed for checkout.
   private async updateUnclaimed(
@@ -332,7 +422,12 @@ export class GatewayPaymentsService {
 
   /** Settles the order once, however many times this is reached. */
   private async apply(p: GatewayPayment, providerPaymentId: string | null) {
-    if (p.mode === 'TEST') {
+    const test = p.mode === 'TEST';
+    const settledNote = test
+      ? 'Test payment: no real money moved. This server lets test payments complete orders (SETTLE_TEST_PAYMENTS).'
+      : null;
+    // `appliedAt`: a payment claimed while the setting was on is finished even if it has been switched off since.
+    if (test && !testPaymentsSettle() && !p.appliedAt) {
       // A test payment proves the wiring but moved no money, so it must not
       // mark a real order as paid.
       return this.updateUnclaimed(p.id, ['CREATED', 'NEEDS_REVIEW'], {
@@ -378,7 +473,7 @@ export class GatewayPaymentsService {
           }
           return this.prisma.gatewayPayment.update({
             where: { id: current.id },
-            data: { status: 'SUCCEEDED', note: null },
+            data: { status: 'SUCCEEDED', note: settledNote },
           });
         }
         // A second confirmation can arrive while the claim owner is still in
@@ -419,10 +514,10 @@ export class GatewayPaymentsService {
       await this.orders.checkout(p.branchId, p.orderId, p.createdById, {
         payments: [
           {
-            method: 'OTHER',
+            method: p.method ?? 'OTHER',
             amount: booked,
             reference:
-              `${p.provider}:${providerPaymentId ?? p.providerRef}`.slice(
+              `${test ? 'TEST ' : ''}${p.provider}:${providerPaymentId ?? p.providerRef}`.slice(
                 0,
                 120,
               ),
@@ -442,7 +537,7 @@ export class GatewayPaymentsService {
       }
       return await this.prisma.gatewayPayment.update({
         where: { id: p.id },
-        data: { status: 'SUCCEEDED', note: null },
+        data: { status: 'SUCCEEDED', note: settledNote },
       });
     } catch (e) {
       // Money was taken but the bill would not accept it (changed, cancelled,
@@ -767,7 +862,7 @@ export class GatewayPaymentsService {
         userId,
         {
           amount: input.amount,
-          method: 'OTHER',
+          method: p.method ?? 'OTHER',
           reason: input.reason
             ? `${input.reason} (via ${adapter.name})`
             : `Refunded via ${adapter.name}`,
@@ -1056,6 +1151,8 @@ export class GatewayPaymentsService {
       name: a.adapter.name,
       mode: a.connection.mode,
       requiresCustomerPhone: !!a.adapter.requiresCustomerPhone,
+      // The ways to pay this gateway's page can be limited to: what the dine-in screen and the website offer.
+      methods: a.adapter.methods ?? [],
     };
   }
 
@@ -1089,7 +1186,10 @@ export class GatewayPaymentsService {
       orderId: p.orderId,
       provider: p.provider,
       mode: p.mode,
+      method: p.method,
       status: p.status,
+      /** Recorded on the bill. A test payment normally is not. */
+      settled: p.status === 'SUCCEEDED' && !!p.appliedAt,
       amountMinor: p.amountMinor,
       currency: p.currency,
       checkoutUrl: p.checkoutUrl,

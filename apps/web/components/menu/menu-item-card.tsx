@@ -40,7 +40,7 @@ export function MenuItemCard({
   const image = (
     <div className={cn("relative aspect-square shrink-0 self-start overflow-hidden", onSelect ? "w-full" : "w-28 rounded-xl sm:w-full sm:rounded-none")}>
       <MenuItemImage src={imageUrl} alt="" className={cn("absolute inset-0", pauseLabel && "opacity-50 grayscale")} iconClassName="h-8 w-8" />
-      <VegMark isVeg={isVeg} label={veg} />
+      <VegMark isVeg={isVeg} label={veg} className="absolute start-2 top-2" />
       {onSelect && pauseLabel && (
         <span className="absolute inset-x-2 bottom-2 flex rounded-md bg-card">
           <PauseBadge label={pauseLabel} />
@@ -93,13 +93,13 @@ export function MenuItemCard({
 }
 
 /** The usual square-and-dot food mark, with the words for people who cannot tell the colours apart. */
-function VegMark({ isVeg, label }: { isVeg: boolean; label: string }) {
+export function VegMark({ isVeg, label, className }: { isVeg: boolean; label: string; className?: string }) {
   return (
     <span
       role="img"
       aria-label={label}
       title={label}
-      className={cn("absolute start-2 top-2 flex h-5 w-5 items-center justify-center rounded border-2 bg-card", isVeg ? "border-success" : "border-destructive")}
+      className={cn("flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 bg-card", isVeg ? "border-success" : "border-destructive", className)}
     >
       <span className={cn("h-2 w-2 rounded-full", isVeg ? "bg-success" : "bg-destructive")} />
     </span>

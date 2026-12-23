@@ -1,8 +1,11 @@
 "use client";
 
-import { combineAllergenSummaries, type AllergenSummary as AllergenInfo } from "@nodedr-restaurant/types";
-import { AllergenSummary } from "@/components/allergens/allergen-summary";
-import { BellRing, CheckCircle2, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
+import { combineAllergenSummaries, guestBasketBill, guestUnitPrice, type AllergenSummary as AllergenInfo, type GuestBill, type GuestTaxInfo } from "@nodedr-restaurant/types";
+import { CustomerAllergens } from "@/components/allergens/customer-allergens";
+import { GuestBillSummary } from "@/components/order/guest-bill";
+import { BellRing, CheckCircle2, ChevronDown, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
+import type { OnlinePaymentMethod } from "@nodedr-restaurant/types";
+import Link from "next/link";
 import { use, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { CategoryMenu, MenuEmpty, MenuSearch } from "@/components/menu/category-menu";
 import { MenuItemCard } from "@/components/menu/menu-item-card";
@@ -14,16 +17,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ModifierPickerDialog } from "@/components/pos/modifier-picker-dialog";
 import { PopBurst } from "@/components/order/pop-burst";
+import { SiteThemeToggle } from "@/components/website/site-theme";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/i18n/context";
 import { LOCALE_TAGS } from "@/lib/i18n/locales";
+import { useCustomer } from "@/hooks/use-customer";
 import { api, ApiError } from "@/lib/api";
 import { playSuccessChime, vibrateSuccess } from "@/lib/celebrate";
 import { formatCurrency } from "@/lib/format";
-import { toInclusivePrice } from "@/lib/pricing-preview";
 import { uuid } from "@/lib/uuid";
 
 interface PublicMenuItem {
@@ -59,8 +63,10 @@ interface CartLine {
   key: string;
   menuItemId: string;
   modifierIds: string[];
-  label: string;
-  unitPrice: number;
+  /** The dish with its options. */
+  name: string;
+  rawUnitPrice: number;
+  taxRatePercent: number;
   quantity: number;
   weightGrams?: number;
   grossWeightGrams?: number;
@@ -83,7 +89,7 @@ interface PublicStatus {
     items?: { id: string; nameSnapshot: string; quantity: number; status: string }[];
   } | null;
   // The table's running bill; only for a phone that joined the table session.
-  bill?: { subtotal: number; discount: number; tax: number; serviceCharge: number; total: number; paid: number; due: number };
+  bill?: GuestBill & { paid: number; due: number };
   openRequests: ("WAITER" | "BILL")[];
 }
 
@@ -102,16 +108,18 @@ interface PublicMenuCategory {
   items: PublicMenuItem[];
 }
 
-interface PublicMenuResponse {
+type PayChoice = "CASH" | "ONLINE" | OnlinePaymentMethod;
+const PAY_LABEL: Record<PayChoice, string> = { CASH: "order.payCounter", ONLINE: "order.payPhone", UPI: "Pay by UPI", CARD: "Pay by card" };
+
+interface PublicMenuResponse extends GuestTaxInfo {
   branchName: string;
   timezone: string;
   currency: string;
-  taxMode: "INCLUSIVE" | "EXCLUSIVE";
   serviceChargePercent?: string;
   serviceChargeFlat?: string;
   tableName: string;
   categories: PublicMenuCategory[];
-  payments?: { cash: boolean; online: boolean };
+  payments?: { cash: boolean; online: boolean; methods?: OnlinePaymentMethod[] };
   session?: { required: boolean };
 }
 
@@ -127,8 +135,11 @@ export default function PublicMenuPage({
   const [pickerItem, setPickerItem] = useState<PublicMenuItem | null>(null);
   const queryClient = useQueryClient();
   const [placed, setPlaced] = useState<{ orderNumber: string } | null>(null);
-  const [guestName, setGuestName] = useState("");
-  const [payChoice, setPayChoice] = useState<"CASH" | "ONLINE">("CASH");
+  const [typedName, setGuestName] = useState("");
+  // Signed in on the website: the order also shows in their account, and is paid by UPI or card.
+  const { data: customer, isPending: customerPending } = useCustomer();
+  const guestName = typedName || customer?.name || "";
+  const [payPicked, setPayPicked] = useState<PayChoice>("CASH");
   const [payError, setPayError] = useState<string | null>(null);
   // One key per basket + payment choice, kept across retries so a double tap or a dropped connection cannot make a second order.
   const attempt = useRef<{ sig: string; key: string } | null>(null);
@@ -295,13 +306,19 @@ export default function PublicMenuPage({
     [data?.categories, deferredQuery, pauseLabels],
   );
   const hasPaused = cart.some((line) => pauseLabels.has(line.menuItemId));
+  const methods = data?.payments?.methods ?? [];
+  const payOptions: PayChoice[] = !data?.payments?.online
+    ? ["CASH"]
+    : methods.length === 0
+      ? ["CASH", "ONLINE"]
+      : customer
+        ? methods
+        : ["CASH", ...methods];
+  const payChoice = payOptions.includes(payPicked) ? payPicked : payOptions[0];
+  const payMethod = payChoice === "UPI" || payChoice === "CARD" ? payChoice : undefined;
   const formatPrice = (amount: number | string) => formatCurrency(amount, data?.currency, LOCALE_TAGS[locale]);
-  const displayPrice = (item: PublicMenuItem, extra = 0) =>
-    toInclusivePrice(
-      Number(item.price) + extra,
-      Number(item.taxRatePercent ?? 0),
-      data?.taxMode ?? "INCLUSIVE",
-    );
+  const shownPrice = (item: PublicMenuItem | null, amount: number | string) =>
+    formatPrice(item && data ? guestUnitPrice(Number(amount), Number(item.taxRatePercent), data) : amount);
 
   // Live status of the table's tab and any pending waiter/bill request.
   const { data: status } = useQuery({
@@ -318,12 +335,12 @@ export default function PublicMenuPage({
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] }),
   });
 
-  const startOnlinePayment = async (orderId: string) => {
+  const startOnlinePayment = async (orderId: string, method?: OnlinePaymentMethod) => {
     setPayError(null);
     try {
-      const pay = await api.post<{ checkoutUrl: string | null }>(`/public/menu/${qrToken}/orders/${orderId}/pay-online`, { origin: window.location.origin }, hdr());
+      const pay = await api.post<{ checkoutUrl: string | null }>(`/public/menu/${qrToken}/orders/${orderId}/pay-online`, { origin: window.location.origin, method }, hdr());
       if (!pay.checkoutUrl) throw new Error("no link");
-      window.location.href = pay.checkoutUrl;
+      window.location.assign(pay.checkoutUrl);
     } catch (e) {
       setPayError(e instanceof ApiError ? e.message : "order.paymentPageFailed");
       void queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
@@ -350,7 +367,7 @@ export default function PublicMenuPage({
       : {}),
     ...(l.comboSelections?.length ? { comboSelections: l.comboSelections } : {}),
   }));
-  const orderRequest = { items, payment: payChoice, guestName };
+  const orderRequest = { items, payment: payChoice === "CASH" ? ("CASH" as const) : ("ONLINE" as const), guestName };
   const placeOrder = useMutation({
     mutationFn: (body: typeof orderRequest) => {
       const sig = JSON.stringify(body);
@@ -377,7 +394,7 @@ export default function PublicMenuPage({
       setPlaced(order);
       setCart([]);
       queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
-      if (request.payment === "ONLINE") await startOnlinePayment(order.id);
+      if (request.payment === "ONLINE") await startOnlinePayment(order.id, payMethod);
     },
   });
   // The previous attempt may already be on the table's tab. Retrying the same
@@ -398,16 +415,8 @@ export default function PublicMenuPage({
   };
 
   const cartCount = cart.reduce((sum, l) => sum + l.quantity, 0);
-  const cartTotal = cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
-  // Mirror the server's service-charge quote (percent of the discounted
-  // subtotal + flat; no discounts exist on this page) so the amount the
-  // guest confirms is the amount the saved bill carries.
-  const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
-  const serviceCharge =
-    cartTotal > 0
-      ? round2((cartTotal * Number(data?.serviceChargePercent ?? 0)) / 100) +
-        round2(Number(data?.serviceChargeFlat ?? 0))
-      : 0;
+  // Priced as the server will, so the amount the guest confirms is the amount the saved bill carries.
+  const cartBill = data && guestBasketBill(cart, data, { percent: data.serviceChargePercent, flat: data.serviceChargeFlat });
   const quantityOfItem = (itemId: string) =>
     cart.filter((l) => l.menuItemId === itemId).reduce((sum, l) => sum + l.quantity, 0);
 
@@ -431,13 +440,10 @@ export default function PublicMenuPage({
     // Weighed lines are quantity-1 by construction: each weighing is its
     // own line (the shared picker collects grams whenever the item is
     // sold by weight; the server prices per kg authoritatively).
-    const unitPrice = weightGrams
-      ? toInclusivePrice(
-          Math.round((Number(item.weightPricePerKg ?? 0) * weightGrams) / 1000 * 100) / 100 + extra,
-          Number(item.taxRatePercent ?? 0),
-          data?.taxMode ?? "INCLUSIVE",
-        )
-      : displayPrice(item, extra);
+    const rawUnitPrice =
+      (weightGrams
+        ? Math.round((Number(item.weightPricePerKg ?? 0) * weightGrams) / 1000 * 100) / 100
+        : Number(item.price)) + extra;
     const lineLabel = weightGrams
       ? [label, `${weightGrams} g`].filter(Boolean).join(" · ")
       : label;
@@ -452,8 +458,9 @@ export default function PublicMenuPage({
           key,
           menuItemId: item.id,
           modifierIds,
-          label: lineLabel,
-          unitPrice,
+          name: lineLabel ? `${item.name} (${lineLabel})` : item.name,
+          rawUnitPrice,
+          taxRatePercent: Number(item.taxRatePercent),
           quantity: 1,
           weightGrams,
           grossWeightGrams: weighing?.grossWeightGrams,
@@ -511,6 +518,7 @@ export default function PublicMenuPage({
         <Button variant="outline" className="mt-2" onClick={() => setPlaced(null)}>
           {t("order.orderMore")}
         </Button>
+        {customer && <Link href="/account" className="text-sm underline">{t("Your orders")}</Link>}
       </div>
     );
   }
@@ -518,7 +526,8 @@ export default function PublicMenuPage({
   if (!guestName) {
     return (
       <div lang={LOCALE_TAGS[locale]} className="relative flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center">
-        <div className="absolute right-4 top-4">
+        <div className="absolute right-4 top-4 flex items-center gap-1">
+          <SiteThemeToggle />
           <LanguageSwitcher compact />
         </div>
         <UtensilsCrossed className="h-8 w-8 text-primary" />
@@ -532,7 +541,7 @@ export default function PublicMenuPage({
             <p className="mt-1 text-sm text-muted-foreground">{data?.tableName}</p>
           </div>
         )}
-        <form
+        {customerPending ? <Skeleton className="h-28 w-full max-w-xs" /> : <form
           className="flex w-full max-w-xs flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
@@ -553,7 +562,10 @@ export default function PublicMenuPage({
           <Button type="submit" className="h-11" disabled={!nameDraft.trim()}>
             {t("order.continueToMenu")}
           </Button>
-        </form>
+          <Link href={`/account/login?next=${encodeURIComponent(`/order/${qrToken}`)}`} className="text-sm text-muted-foreground underline">
+            {t("Have an account? Sign in")}
+          </Link>
+        </form>}
       </div>
     );
   }
@@ -561,7 +573,8 @@ export default function PublicMenuPage({
   return (
     <div lang={LOCALE_TAGS[locale]} className="relative min-h-screen bg-background pb-24">
       <header className="border-b border-border px-5 py-6 text-center">
-        <div className="absolute right-4 top-4">
+        <div className="absolute right-4 top-4 flex items-center gap-1">
+          <SiteThemeToggle />
           <LanguageSwitcher compact />
         </div>
         {isLoading ? (
@@ -609,8 +622,8 @@ export default function PublicMenuPage({
                   pauseLabel={pauseLabels.get(item.id)}
                   price={
                     item.soldByWeight
-                      ? `${formatPrice(toInclusivePrice(Number(item.weightPricePerKg ?? 0), Number(item.taxRatePercent ?? 0), data?.taxMode ?? "INCLUSIVE"))} / kg`
-                      : formatPrice(displayPrice(item))
+                      ? `${shownPrice(item, item.weightPricePerKg ?? 0)} / kg`
+                      : shownPrice(item, item.price)
                   }
                   action={
                     quantity > 0 ? (
@@ -649,7 +662,7 @@ export default function PublicMenuPage({
                     )
                   }
                 >
-                  <AllergenSummary information={item.allergenInformation} compact />
+                  <CustomerAllergens information={item.allergenInformation} />
                 </MenuItemCard>
               );
             }}
@@ -718,8 +731,10 @@ export default function PublicMenuPage({
                     <p role="alert" className="text-sm text-destructive">{t("order.chargeUnmatched")}</p>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" onClick={() => void startOnlinePayment(status.order!.id)}>{status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED" ? t("order.retryPayment") : t("order.payNow")}</Button>
-                    <Button size="sm" variant="outline" disabled={payAtRegister.isPending} onClick={() => payAtRegister.mutate(status.order!.id)}>{t("order.payCounterInstead")}</Button>
+                    {methods.length > 0
+                      ? methods.map((m) => <Button key={m} className="h-11" onClick={() => void startOnlinePayment(status.order!.id, m)}>{t(PAY_LABEL[m])}</Button>)
+                      : <Button size="sm" onClick={() => void startOnlinePayment(status.order!.id)}>{status.order.lastPayment === "FAILED" || status.order.lastPayment === "EXPIRED" ? t("order.retryPayment") : t("order.payNow")}</Button>}
+                    {payOptions.includes("CASH") && <Button size="sm" variant="outline" disabled={payAtRegister.isPending} onClick={() => payAtRegister.mutate(status.order!.id)}>{t("order.payCounterInstead")}</Button>}
                   </div>
                   {payError && <p role="alert" className="text-sm text-destructive">{t(payError)}</p>}
                 </div>
@@ -736,28 +751,15 @@ export default function PublicMenuPage({
               </ul>}
               {status.bill && status.bill.total > 0 && (
                 <section className="mt-3 border-t border-border pt-3 text-sm" aria-label={t("order.bill.title")} data-testid="running-bill">
-                  <h3 className="font-medium text-foreground">{t("order.bill.title")}</h3>
-                  <dl className="mt-1 flex flex-col gap-1">
-                  {(
-                    [
-                      ["order.bill.subtotal", status.bill.subtotal],
-                      ["order.bill.discount", -status.bill.discount],
-                      ["order.serviceCharge", status.bill.serviceCharge],
-                      [data?.taxMode === "EXCLUSIVE" ? "order.bill.tax" : "order.bill.taxIncluded", status.bill.tax],
-                    ] as const
-                  )
-                    .filter(([, v]) => v !== 0)
-                    .map(([k, v]) => (
-                      <div key={k} className="flex justify-between text-muted-foreground"><dt>{t(k)}</dt><dd>{formatPrice(v)}</dd></div>
-                    ))}
-                  <div className="flex justify-between font-semibold text-foreground"><dt>{t("order.bill.total")}</dt><dd>{formatPrice(status.bill.total)}</dd></div>
-                  {status.bill.paid > 0 && (
-                    <>
-                      <div className="flex justify-between text-muted-foreground"><dt>{t("order.bill.paid")}</dt><dd>{formatPrice(status.bill.paid)}</dd></div>
-                      <div className="flex justify-between font-semibold text-foreground"><dt>{t("order.bill.due")}</dt><dd>{formatPrice(status.bill.due)}</dd></div>
-                    </>
-                  )}
-                  </dl>
+                  <h3 className="mb-2 font-medium text-foreground">{t("order.bill.title")}</h3>
+                  <GuestBillSummary bill={status.bill} money={formatPrice} items noTaxNote={!!data?.pricesBeforeTax && !data.collectsGst}>
+                    {status.bill.paid > 0 && (
+                      <>
+                        <div className="flex justify-between text-muted-foreground"><dt>{t("order.bill.paid")}</dt><dd className="tabular-nums">{formatPrice(status.bill.paid)}</dd></div>
+                        <div className="flex justify-between font-semibold text-foreground"><dt>{t("order.bill.due")}</dt><dd className="tabular-nums">{formatPrice(status.bill.due)}</dd></div>
+                      </>
+                    )}
+                  </GuestBillSummary>
                 </section>
               )}
             </div>
@@ -801,7 +803,8 @@ export default function PublicMenuPage({
             : null;
         })()}
         pauseLabel={pickerItem ? pauseLabels.get(pickerItem.id) : undefined}
-        formatPrice={formatPrice}
+        guest
+        formatPrice={(amount) => shownPrice(pickerItem, amount)}
         open={!!pickerItem}
         onOpenChange={(open) => !open && setPickerItem(null)}
         onConfirm={(ids, label, _portion, weightGrams, _diner, weighing, comboSelections) => {
@@ -815,34 +818,39 @@ export default function PublicMenuPage({
       />
 
       <footer className="border-t border-border px-5 py-6 text-center text-xs text-muted-foreground">
-        {data?.taxMode === "EXCLUSIVE"
-          ? t("order.taxAddedAtBill")
-          : t("order.pricesIncludeTax")}
+        {data && t(!data.pricesBeforeTax ? "order.pricesIncludeTax" : data.collectsGst ? "order.taxAddedAtBill" : "No GST charged on this order")}
       </footer>
 
       {cartCount > 0 && (
         <div className="fixed inset-x-0 bottom-0 border-t border-border bg-background px-5 py-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           {data?.payments?.online && (
             <fieldset className="mx-auto mb-3 flex max-w-lg gap-2" aria-label={t("order.howPay")}>
-              {([["CASH", "order.payCounter"], ["ONLINE", "order.payPhone"]] as const).map(([v, label]) => (
+              {payOptions.map((v) => (
                 <label key={v} className={`flex-1 cursor-pointer rounded-xl border px-3 py-2 text-center text-sm ${payChoice === v ? "border-primary bg-primary/10 font-medium" : "border-border"}`}>
-                  <input type="radio" name="pay" className="sr-only" checked={payChoice === v} onChange={() => setPayChoice(v)} />
-                  {t(label)}
+                  <input type="radio" name="pay" className="sr-only" checked={payChoice === v} onChange={() => setPayPicked(v)} />
+                  {t(PAY_LABEL[v])}
                 </label>
               ))}
             </fieldset>
           )}
           {!data?.payments?.online && <p className="mx-auto mb-2 max-w-lg text-center text-xs text-muted-foreground">{t("order.willPayCounter")}</p>}
-          <div className="mx-auto mb-3 max-w-lg"><AllergenSummary compact information={combineAllergenSummaries(cart.flatMap(line => {
+          <div className="mx-auto mb-3 max-w-lg"><CustomerAllergens information={combineAllergenSummaries(cart.flatMap(line => {
             const item = data?.categories.flatMap(c => c.items).find(i => i.id === line.menuItemId);
             return [item?.allergenInformation, ...line.modifierIds.map(id => item?.modifierGroups.flatMap(g => g.modifierGroup.modifiers).find(m => m.id === id)?.allergenInformation)];
           }))} /></div>
           {blockedByPause && <p role="status" className="mx-auto mb-2 max-w-lg text-center text-sm text-warning">{t("menu.removePaused")}</p>}
-          {serviceCharge > 0 && (
-            <div className="mx-auto mb-2 flex max-w-lg items-center justify-between text-sm text-muted-foreground">
-              <span>{t("order.serviceCharge")}</span>
-              <span className="tabular-nums">{formatPrice(serviceCharge)}</span>
-            </div>
+          {cartBill && (
+            <details className="group mx-auto mb-3 max-w-lg text-sm" data-testid="cart-bill">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-muted-foreground [&::-webkit-details-marker]:hidden">
+                <span className="inline-flex items-center gap-1">{t("Bill details")} <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden /></span>
+                <span className="text-end tabular-nums">
+                  {formatPrice(cartBill.subtotal)}
+                  {cartBill.pricesBeforeTax && cartBill.tax > 0 && ` + ${data.taxLabel} ${formatPrice(cartBill.tax)}`}
+                  {cartBill.serviceCharge > 0 && ` + ${t("order.serviceCharge")} ${formatPrice(cartBill.serviceCharge)}`}
+                </span>
+              </summary>
+              <GuestBillSummary bill={cartBill} money={formatPrice} items noTaxNote={data.pricesBeforeTax && !data.collectsGst} className="mt-2 max-h-[45dvh] overflow-y-auto border-t border-border pt-2" />
+            </details>
           )}
           <div className="mx-auto flex max-w-lg items-center gap-3">
             <Button
@@ -852,7 +860,7 @@ export default function PublicMenuPage({
             >
               {placeOrder.isPending
                 ? t("order.placingOrder")
-                : `${t("order.placeOrder")} — ${cartCount} ${cartCount > 1 ? t("order.items") : t("order.item")} · ${formatPrice(cartTotal + serviceCharge)}`}
+                : `${t("order.placeOrder")} — ${cartCount} ${cartCount > 1 ? t("order.items") : t("order.item")} · ${formatPrice(cartBill?.total ?? 0)}`}
             </Button>
           </div>
           {placeOrder.isError && !(placeOrder.error instanceof ApiError && placeOrder.error.pausedItems.length && blockedByPause) && (

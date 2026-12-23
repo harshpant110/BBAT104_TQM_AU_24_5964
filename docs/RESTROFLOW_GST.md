@@ -48,6 +48,25 @@ bills. Exempt, nil-rated and non-GST lines carry no tax and are shown
 separately. CGST takes the lower half-paisa and SGST the remainder so the two
 always add up to the line tax.
 
+## Prices guests see
+
+Every customer screen (website, takeaway, table QR, kiosk) shows prices **before GST** and adds the tax on the bill.
+The menu price itself never changes; how it is read depends on the branch:
+
+| Branch | Entered ₹100 at 5 % | Guest sees | Guest pays |
+|---|---|---|---|
+| Registered, prices exclusive | 100 before tax | ₹100.00 | ₹105.00 |
+| Registered, prices inclusive | 100 with tax | ₹95.24 | ₹100.00 |
+| Unregistered or composition | 100, no tax | ₹100.00, no GST lines | ₹100.00 |
+| VAT country, prices inclusive | 100 with VAT | ₹100.00 with VAT inside | ₹100.00 |
+
+- One calculation for all of it: `packages/types/src/pricing.ts`. The server prices the order with it, the browser
+  previews the basket with it, and `gst/guest-bill.ts` builds the bill a guest sees from the stored order lines.
+- `Order.taxModeSnapshot` (nullable, new orders only) records how the prices were entered when the order was placed.
+  Older orders keep their stored amounts and are shown as they were.
+- `test/online-gst.e2e-spec.ts` compares website, table QR and POS orders with their checkout, invoice, payment and
+  GST report; `src/modules/gst/guest-bill.spec.ts` covers rates, IGST, discounts and rounding.
+
 Tax-invoice particulars printed (CGST Rules, Rule 46): supplier legal/trade
 name, address, GSTIN and state; consecutive invoice number unique per branch
 (the bill number) and date; buyer name and GSTIN when given; HSN/SAC per line;

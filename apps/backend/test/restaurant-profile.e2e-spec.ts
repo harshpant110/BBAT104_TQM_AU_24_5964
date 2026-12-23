@@ -54,7 +54,7 @@ interface MenuBody {
   categories: {
     id: string;
     name: string;
-    items: { id: string; name: string; price: string }[];
+    items: { id: string; name: string; price: string; options: unknown }[];
   }[];
 }
 
@@ -504,7 +504,7 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
     }
   });
 
-  it('the website menu: only website categories, available items, prices with tax, no costs', async () => {
+  it('the website menu: only website categories, available items, prices before GST, no costs', async () => {
     const branch = await prisma.branch.findFirstOrThrow({
       where: { restaurantId },
       orderBy: { createdAt: 'asc' },
@@ -527,6 +527,21 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
         price: 100,
         taxRatePercent: 5,
         costPrice: 40,
+      },
+    });
+    const size = await prisma.modifierGroup.create({
+      data: {
+        branchId: branch.id,
+        name: `Size ${tag}`,
+        isRequired: true,
+        modifiers: {
+          create: [
+            { name: 'Regular', sortOrder: 0 },
+            { name: 'Family', priceAdjustment: 60, sortOrder: 1 },
+            { name: 'Retired', isActive: false, sortOrder: 2 },
+          ],
+        },
+        menuItems: { create: { menuItemId: shown.id } },
       },
     });
     const paused = await prisma.menuItem.create({
@@ -556,11 +571,26 @@ run('RestroFlow restaurant profile and website API (e2e)', () => {
       expect(body.categories.map((c) => c.id)).not.toContain(hidden.id);
       const c = body.categories.find((x) => x.id === cat.id)!;
       expect(c.items.map((i) => i.id)).toEqual([shown.id]);
-      const expected = branch.taxMode === 'EXCLUSIVE' ? '105.00' : '100.00';
+      const expected = branch.taxMode === 'EXCLUSIVE' ? '100.00' : '95.24';
       expect(c.items[0].price).toBe(expected);
+      // What the guest can choose, with the extra charge; retired options are not offered.
+      expect(c.items[0].options).toEqual([
+        {
+          name: `Size ${tag}`,
+          required: true,
+          choices: [
+            { name: 'Regular', price: '0.00' },
+            {
+              name: 'Family',
+              price: branch.taxMode === 'EXCLUSIVE' ? '60.00' : '57.14',
+            },
+          ],
+        },
+      ]);
       expect(JSON.stringify(body)).not.toContain('costPrice');
       expect(paused.id).toBeTruthy();
     } finally {
+      await prisma.modifierGroup.delete({ where: { id: size.id } });
       await prisma.menuItem.deleteMany({
         where: { categoryId: { in: [cat.id, hidden.id] } },
       });

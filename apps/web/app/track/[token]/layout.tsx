@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { SiteTheme } from "@/components/website/site-theme";
 
 // The token that opens a delivery is in the URL: keep the page out of search indexes and never leak the URL to other
 // sites through the Referer header.
@@ -10,5 +11,5 @@ export const metadata: Metadata = {
 };
 
 export default function TrackLayout({ children }: { children: ReactNode }) {
-  return children;
+  return <SiteTheme>{children}</SiteTheme>;
 }

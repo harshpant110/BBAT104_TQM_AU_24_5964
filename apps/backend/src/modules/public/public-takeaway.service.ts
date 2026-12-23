@@ -4,15 +4,20 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  resolveTaxLabel,
-  type PublicTakeawayOrderDto,
-} from '@nodedr-restaurant/types';
+import type { PublicTakeawayOrderDto } from '@nodedr-restaurant/types';
 import { Prisma } from '@prisma/client';
 import { storedTimeZone } from '../../common/time';
+import { websiteBranch } from '../../common/website-branch';
 import { PrismaService } from '../../prisma/prisma.service';
+import { GatewayPaymentsService } from '../../payment-gateways/gateway-payments.service';
 import { BillShareService } from '../bill-share/bill-share.service';
-import { gstChargeable } from '../gst/gst.calc';
+import type { CustomerPrincipal } from '../customer-accounts/customer-accounts.service';
+import { guestTaxInfo } from '../gst/gst.calc';
+import {
+  GUEST_BILL_BRANCH_SELECT,
+  GUEST_BILL_ORDER_SELECT,
+  guestBillOfOrder,
+} from '../gst/guest-bill';
 import { assertMenuItemsAvailable } from '../menu/item-availability';
 import { OrdersService } from '../orders/orders.service';
 import { PublicMenuService } from './public-menu.service';
@@ -34,31 +39,17 @@ export class PublicTakeawayService {
     private readonly ordersService: OrdersService,
     private readonly publicMenu: PublicMenuService,
     private readonly links: BillShareService,
+    private readonly payments: GatewayPaymentsService,
   ) {}
 
-  private async branch() {
-    // The one restaurant (the first created, as the website uses) and its primary branch.
-    const r = await this.prisma.restaurant.findFirst({
-      orderBy: { createdAt: 'asc' },
-      select: { id: true },
-    });
-    const branch = r
-      ? await this.prisma.branch.findFirst({
-          where: { restaurantId: r.id, isPrimary: true, isActive: true },
-          include: { restaurant: true },
-        })
-      : null;
-    if (!branch) throw new NotFoundException('Ordering is not available');
-    return branch;
-  }
-
   async getMenu() {
-    const branch = await this.branch();
+    const branch = await websiteBranch(this.prisma);
     const open =
       branch.websiteTakeawayEnabled && !branch.customerOrderingPaused;
     const categories = open
-      ? await this.publicMenu.menuCategoriesForBranch(branch.id)
+      ? await this.publicMenu.menuCategoriesForBranch(branch)
       : [];
+    const gateway = await this.payments.activeSummary(branch.restaurantId);
     return {
       open,
       // Why it is closed, so the page can say so honestly.
@@ -74,19 +65,38 @@ export class PublicTakeawayService {
       services: { dineIn: false, takeaway: true },
       currency: branch.restaurant.currency,
       timezone: storedTimeZone(branch.restaurant.timezone),
-      taxMode: branch.taxMode,
-      taxLabel: resolveTaxLabel(branch.taxRegime, branch.taxLabel),
-      collectsGst: gstChargeable(branch, new Date()),
+      ...guestTaxInfo(branch),
       gstRegistrationStatus: branch.gstRegistrationStatus,
       serviceChargePercent: branch.serviceChargePercent,
       serviceChargeFlat: branch.serviceChargeFlat,
       minOrderAmount: Number(branch.restaurant.onlineMinOrderAmount),
+      // How a signed-in customer can pay. Empty = online payment is not set up.
+      payment: {
+        methods: gateway?.methods ?? [],
+        test: gateway?.mode === 'TEST',
+      },
       categories: categories.filter((c) => c.items.length > 0),
     };
   }
 
+  /** Pay-at-pickup order without an account. Closed once the website can take UPI or cards: then it is paid online. */
   async createOrder(dto: PublicTakeawayOrderDto) {
-    const branch = await this.branch();
+    const { restaurantId } = await websiteBranch(this.prisma);
+    if ((await this.payments.activeSummary(restaurantId))?.methods.length)
+      throw new ConflictException({
+        code: 'PAY_ONLINE',
+        message:
+          'Takeaway orders are paid online now. Please sign in on the website to order.',
+      });
+    return this.confirmation(await this.place(dto));
+  }
+
+  /**
+   * One takeaway order on the primary branch. With a signed-in customer it is theirs, and the kitchen waits until
+   * it is paid online; the same request sent twice returns the first order.
+   */
+  async place(dto: PublicTakeawayOrderDto, customer?: CustomerPrincipal) {
+    const branch = await websiteBranch(this.prisma);
     if (!branch.websiteTakeawayEnabled)
       throw new BadRequestException(
         'Takeaway ordering is not available online. Please call the restaurant.',
@@ -98,7 +108,7 @@ export class PublicTakeawayService {
 
     const clientRequestId = `${KEY_PREFIX}${dto.requestId}`;
     const existing = await this.findByRequestId(branch.id, clientRequestId);
-    if (existing) return this.confirmation(existing);
+    if (existing) return this.sameOwner(existing, customer);
 
     const ids = [...new Set(dto.items.map((i) => i.menuItemId))];
     assertMenuItemsAvailable(
@@ -136,6 +146,9 @@ export class PublicTakeawayService {
             // The customer is never resolved from a typed phone number: an
             // anonymous form must not attach orders to somebody's profile.
             skipCustomerResolution: true,
+            ...(customer?.customer.branchId === branch.id
+              ? { customerId: customer.customerId }
+              : {}),
             notes: ['Website takeaway', dto.notes].filter(Boolean).join(' · '),
             items: dto.items.map((i) => ({
               menuItemId: i.menuItemId,
@@ -158,17 +171,23 @@ export class PublicTakeawayService {
             clientRequestId,
             requireAcceptance: true,
             minOrderAmount: minOrderAmount > 0 ? minOrderAmount : undefined,
+            ...(customer
+              ? {
+                  customerAccountId: customer.id,
+                  payIntent: 'ONLINE' as const,
+                  heldForPayment: true,
+                }
+              : {}),
           },
         );
-        const row = await this.findByRequestId(branch.id, clientRequestId);
-        return this.confirmation(row ?? { ...order, branchId: branch.id });
+        return order;
       } catch (err) {
         if (
           err instanceof Prisma.PrismaClientKnownRequestError &&
           err.code === 'P2002'
         ) {
           const dup = await this.findByRequestId(branch.id, clientRequestId);
-          if (dup) return this.confirmation(dup);
+          if (dup) return this.sameOwner(dup, customer);
           if (attempt < MAX_ORDER_ATTEMPTS) continue;
         }
         throw err;
@@ -187,20 +206,12 @@ export class PublicTakeawayService {
         clientRequestId: { startsWith: KEY_PREFIX },
       },
       select: {
+        ...GUEST_BILL_ORDER_SELECT,
         orderNumber: true,
         status: true,
         acceptance: true,
         guestName: true,
         createdAt: true,
-        subtotal: true,
-        taxAmount: true,
-        serviceChargeAmount: true,
-        discountAmount: true,
-        totalAmount: true,
-        items: {
-          where: { status: { not: 'CANCELLED' } },
-          select: { nameSnapshot: true, quantity: true, lineTotal: true },
-        },
         billedAt: true,
         kots: { select: { status: true } },
         _count: { select: { payments: true } },
@@ -208,7 +219,7 @@ export class PublicTakeawayService {
           select: {
             name: true,
             phone: true,
-            taxMode: true,
+            ...GUEST_BILL_BRANCH_SELECT,
             restaurant: { select: { currency: true, name: true } },
           },
         },
@@ -226,16 +237,7 @@ export class PublicTakeawayService {
       currency: o.branch.restaurant.currency,
       restaurant: o.branch.restaurant.name,
       restaurantPhone: o.branch.phone,
-      items: o.items.map((i) => ({
-        name: i.nameSnapshot,
-        quantity: i.quantity,
-        lineTotal: Number(i.lineTotal),
-      })),
-      subtotal: Number(o.subtotal),
-      discount: Number(o.discountAmount),
-      tax: Number(o.taxAmount),
-      taxIncluded: o.branch.taxMode === 'INCLUSIVE',
-      serviceCharge: Number(o.serviceChargeAmount),
+      bill: guestBillOfOrder(o),
       total: Number(o.totalAmount),
     };
   }
@@ -247,6 +249,14 @@ export class PublicTakeawayService {
    */
   async cancel(token: string, reason?: string) {
     const { orderId, branchId } = this.links.verifyTrackToken(token);
+    await this.cancelOrder(branchId, orderId, reason);
+    return this.status(token);
+  }
+
+  /** Shared by the status link and the customer's account; the caller has already proved whose order it is. */
+  async cancelOrder(branchId: string, orderId: string, reason?: string) {
+    // An open payment page must not be able to take money for an order that is about to be cancelled.
+    await this.payments.closeOpenPayments(orderId);
     const o = await this.prisma.order.findFirst({
       where: {
         id: orderId,
@@ -291,7 +301,6 @@ export class PublicTakeawayService {
           'This order can no longer be cancelled online. Please call the restaurant.',
       });
     }
-    return this.status(token);
   }
 
   private findByRequestId(branchId: string, clientRequestId: string) {
@@ -303,8 +312,19 @@ export class PublicTakeawayService {
         orderNumber: true,
         acceptance: true,
         totalAmount: true,
+        customerAccountId: true,
       },
     });
+  }
+
+  /** A repeated request gets its own order back, never somebody else's. */
+  private sameOwner<T extends { customerAccountId: string | null }>(
+    order: T,
+    customer?: CustomerPrincipal,
+  ): T {
+    if (order.customerAccountId !== (customer?.id ?? null))
+      throw new ConflictException('Please send this order again');
+    return order;
   }
 
   private confirmation(o: {
