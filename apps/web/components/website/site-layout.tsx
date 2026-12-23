@@ -1,7 +1,7 @@
 "use client";
 
 import type { PublicRestaurant } from "@nodedr-restaurant/types";
-import { Menu, UserRound, X } from "lucide-react";
+import { IdCard, Menu, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
@@ -110,7 +110,8 @@ function SiteHeader({ r, path }: { r: PublicRestaurant; path: string }) {
   const [open, setOpen] = useState(false);
   const { data: customer } = useCustomer();
   const current = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
-  const accountLabel = customer ? customer.name.split(" ")[0] : t("Sign in");
+  // Never the person's name: this header is public, and the next visitor on a shared browser would read it as theirs.
+  const accountLabel = customer ? t("Your account") : t("Sign in");
   const link = "inline-flex min-h-11 items-center underline-offset-8 hover:underline aria-[current=page]:underline decoration-saffron decoration-2 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring rounded-sm";
   return (
     // The menu page keeps its own search and category bar on top, so only there the header scrolls away.
@@ -132,7 +133,10 @@ function SiteHeader({ r, path }: { r: PublicRestaurant; path: string }) {
           <SiteThemeToggle className="-me-2" />
           <LanguageSwitcher compact />
           <Link href={customer ? "/account" : "/account/login"} className={`${link} gap-2 px-1 text-[0.95rem] font-medium`} data-testid="site-account">
-            <UserRound className="h-4 w-4" aria-hidden /> <span className="max-w-32 truncate">{accountLabel}</span>
+            <UserRound className="h-4 w-4" aria-hidden /> {accountLabel}
+          </Link>
+          <Link href="/login" className={`${link} gap-2 px-1 text-[0.95rem] font-medium`} data-testid="site-staff-login">
+            <IdCard className="h-4 w-4" aria-hidden /> {t("site.staffLogin")}
           </Link>
         </div>
         <Link href="/order-online" className={`${CTA_WINE} min-h-11 shrink-0 whitespace-nowrap px-5 text-[0.95rem] max-sm:hidden`}>{t("Order online")}</Link>
@@ -155,7 +159,10 @@ function SiteHeader({ r, path }: { r: PublicRestaurant; path: string }) {
               <Link key={n.href} href={n.href} aria-current={current(n.href) ? "page" : undefined} className="flex min-h-13 items-center aria-[current=page]:font-semibold aria-[current=page]:text-primary">{t(n.label)}</Link>
             ))}
             <Link href={customer ? "/account" : "/account/login"} className="flex min-h-13 items-center gap-2">
-              <UserRound className="h-5 w-5" aria-hidden /> {customer ? t("Your account") : t("Sign in")}
+              <UserRound className="h-5 w-5" aria-hidden /> {accountLabel}
+            </Link>
+            <Link href="/login" className="flex min-h-13 items-center gap-2">
+              <IdCard className="h-5 w-5" aria-hidden /> {t("site.staffLogin")}
             </Link>
           </nav>
           <div className="flex items-center justify-between gap-4 pt-4">
@@ -202,6 +209,7 @@ function SiteFooter({ r }: { r: PublicRestaurant }) {
           <Link href="/order-online" className={link}>{t("Order online")}</Link>
           {r.onlineBooking && <Link href="/book" className={link}>{t("site.bookTable")}</Link>}
           <Link href="/account" className={link}>{t("Your account")}</Link>
+          <Link href="/login" className={link}>{t("site.staffLogin")}</Link>
         </nav>
         {socials.length > 0 && (
           <div className="flex flex-col">
@@ -215,10 +223,7 @@ function SiteFooter({ r }: { r: PublicRestaurant }) {
       <div className="border-t border-white/15">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-5 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <span className="opacity-80">© {new Date().getFullYear()} {r.name}</span>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-            <Link href="/login" className={link}>{t("site.staffLogin")}</Link>
-            <RestroFlowCredit className="text-xs opacity-75" />
-          </div>
+          <RestroFlowCredit className="text-xs opacity-75" />
         </div>
       </div>
     </footer>

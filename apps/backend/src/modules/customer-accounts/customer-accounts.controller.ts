@@ -31,7 +31,7 @@ import { sessionCookieOptions } from '../../auth/session-cookie';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import {
   CUSTOMER_COOKIE,
-  CUSTOMER_SESSION_MS,
+  CUSTOMER_REMEMBER_MS,
   CustomerAccountsService,
   type CustomerPrincipal,
 } from './customer-accounts.service';
@@ -141,7 +141,7 @@ export class CustomerAccountsController {
     res.cookie(
       CUSTOMER_COOKIE,
       s.token,
-      sessionCookieOptions(CUSTOMER_SESSION_MS),
+      sessionCookieOptions(s.remember ? CUSTOMER_REMEMBER_MS : undefined),
     );
     return s.me;
   }

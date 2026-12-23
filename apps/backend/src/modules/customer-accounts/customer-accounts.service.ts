@@ -27,8 +27,12 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
 
 /** Its own cookie: a customer and a staff member can be signed in side by side in one browser. */
-export const CUSTOMER_COOKIE = 'restroflow_customer';
-export const CUSTOMER_SESSION_MS = 14 * 24 * 60 * 60_000;
+// Renamed from restroflow_customer when sign-ins stopped being remembered by default: the old cookies lasted 14 days
+// and nobody had asked for that, so they are no longer read.
+export const CUSTOMER_COOKIE = 'restroflow_guest';
+/** Only for "Keep me signed in". Without it the cookie ends with the browser, and the session here after 12 hours. */
+export const CUSTOMER_REMEMBER_MS = 14 * 24 * 60 * 60_000;
+const CUSTOMER_SESSION_MS = 12 * 60 * 60_000;
 const RESET_TTL_MS = 30 * 60_000;
 const RESET_RESEND_GAP_MS = 60_000;
 const BCRYPT_COST = 12;
@@ -129,7 +133,7 @@ export class CustomerAccountsService {
     const wrong = new UnauthorizedException(WRONG_LOGIN);
     await this.checkPassword(account, dto.password, wrong);
     if (!account.isActive) throw wrong;
-    return this.startSession(account.id);
+    return this.startSession(account.id, dto.remember);
   }
 
   async logout(token: string | undefined) {
@@ -316,7 +320,7 @@ export class CustomerAccountsService {
 
   // --- helpers ---------------------------------------------------------------
 
-  private async startSession(accountId: string) {
+  private async startSession(accountId: string, remember = false) {
     const token = newToken();
     const now = new Date();
     const [, , account] = await this.prisma.$transaction([
@@ -327,7 +331,10 @@ export class CustomerAccountsService {
         data: {
           tokenHash: sha256(token),
           accountId,
-          expiresAt: new Date(now.getTime() + CUSTOMER_SESSION_MS),
+          expiresAt: new Date(
+            now.getTime() +
+              (remember ? CUSTOMER_REMEMBER_MS : CUSTOMER_SESSION_MS),
+          ),
         },
       }),
       this.prisma.customerAccount.update({
@@ -336,7 +343,7 @@ export class CustomerAccountsService {
         select: sessionAccount,
       }),
     ]);
-    return { token, me: this.me(account) };
+    return { token, remember, me: this.me(account) };
   }
 
   private async checkPassword(

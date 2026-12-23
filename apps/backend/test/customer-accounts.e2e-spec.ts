@@ -70,7 +70,7 @@ run('Customer accounts (e2e)', () => {
       memberSince: expect.any(String),
     });
     const cookie = String(res.headers['set-cookie']);
-    expect(cookie).toMatch(/^restroflow_customer=[a-f0-9]{64};/);
+    expect(cookie).toMatch(/^restroflow_guest=[a-f0-9]{64};/);
     expect(cookie).toMatch(/HttpOnly/i);
     expect(cookie).toMatch(/SameSite=Lax/i);
     expect((await a.get(c('me')).expect(200)).body.name).toBe('Asha Rao');
@@ -190,7 +190,7 @@ run('Customer accounts (e2e)', () => {
     await http.get(c('me')).set('Cookie', stolen).expect(401);
     await http
       .get(c('me'))
-      .set('Cookie', `restroflow_customer=${'a'.repeat(64)}`)
+      .set('Cookie', `restroflow_guest=${'a'.repeat(64)}`)
       .expect(401);
     await two.get(c('me')).expect(200);
     // The website asks who is signed in on every page: signed out is an answer, not an error.
@@ -205,6 +205,57 @@ run('Customer accounts (e2e)', () => {
       data: { expiresAt: new Date(Date.now() - 1000) },
     });
     await two.get(c('me')).expect(401);
+  });
+
+  it('a new visitor and a signed-in staff browser are both nobody on the website', async () => {
+    const staff = agent();
+    await staff
+      .post('/api/v1/auth/login')
+      .send({ email: 'owner@demo.local', password: 'Password123!' })
+      .expect(201);
+    for (const visitor of [agent(), staff]) {
+      const res = await visitor.get(c('session')).expect(200);
+      expect(res.body).toEqual({ customer: null });
+      expect(res.headers['set-cookie']).toBeUndefined();
+      const site = await visitor.get('/api/v1/public/restaurant').expect(200);
+      expect(site.headers['set-cookie']).toBeUndefined();
+      expect(JSON.stringify(site.body)).not.toContain('owner@demo.local');
+    }
+  });
+
+  it('the sign-in ends with the browser unless the person asks to be remembered', async () => {
+    const phone = newPhone();
+    const DAY = 86_400_000;
+    const cookieOf = (res: { headers: Record<string, unknown> }) =>
+      String(res.headers['set-cookie']);
+    const lasts = async () =>
+      (
+        await prisma.customerSession.findFirstOrThrow({
+          where: { account: { phoneKey: phone } },
+          orderBy: { createdAt: 'desc' },
+        })
+      ).expiresAt.getTime() - Date.now();
+
+    expect(cookieOf(await signUp({ phone }).expect(201))).not.toMatch(
+      /Max-Age|Expires/i,
+    );
+    expect(await lasts()).toBeLessThan(DAY);
+    const login = (remember?: boolean) =>
+      agent()
+        .post(c('login'))
+        .send({ identifier: phone, password: PASS, remember })
+        .expect(200);
+    expect(cookieOf(await login())).not.toMatch(/Max-Age|Expires/i);
+    expect(cookieOf(await login(true))).toMatch(/Max-Age=1209600/);
+    expect(await lasts()).toBeGreaterThan(13 * DAY);
+    // The cookie name used before, remembered without being asked, no longer signs anyone in.
+    const token = cookieOf(await login(true))
+      .split(';')[0]
+      .split('=')[1];
+    await request(app.getHttpServer())
+      .get(c('me'))
+      .set('Cookie', `restroflow_customer=${token}`)
+      .expect(401);
   });
 
   it('customers and staff cannot use each other’s sessions, and both work in one browser', async () => {
@@ -236,7 +287,7 @@ run('Customer accounts (e2e)', () => {
       .split('=')[1];
     await request(app.getHttpServer())
       .get(c('me'))
-      .set('Cookie', `restroflow_customer=${staffToken}`)
+      .set('Cookie', `restroflow_guest=${staffToken}`)
       .expect(401);
     // Same browser, both signed in; signing the customer out leaves the staff session alone.
     await a.get(c('me')).expect(200);

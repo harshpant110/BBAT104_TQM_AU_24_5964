@@ -43,6 +43,8 @@ export const customerLoginSchema = z.strictObject({
   // Email address or mobile number.
   identifier: z.string().trim().min(1, "Enter your mobile number or email").max(200),
   password: z.string().min(1, "Enter your password").max(200),
+  // Off unless asked for: on a shared browser the next visitor must not start as someone else.
+  remember: z.boolean().optional(),
 });
 export type CustomerLoginDto = z.infer<typeof customerLoginSchema>;
 
