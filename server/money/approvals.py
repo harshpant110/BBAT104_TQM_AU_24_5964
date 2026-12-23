@@ -1,6 +1,6 @@
 """Asking for, and giving, approval. What an approval does when it is granted is registered by the module that owns it."""
 
-from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth.hashers import check_password
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -26,6 +26,19 @@ def when_approved(kind):
     return register
 
 
+WHEN_REFUSED = {}
+
+
+def when_refused(kind):
+    """For requests that leave something to clear up when they are rejected or withdrawn."""
+
+    def register(function):
+        WHEN_REFUSED[kind] = function
+        return function
+
+    return register
+
+
 def person_with_pin(request, approver_id, pin):
     """Checks an approver's PIN typed on someone else's screen.
 
@@ -43,13 +56,6 @@ def person_with_pin(request, approver_id, pin):
         raise Problem(400, "wrong_pin", "That PIN is not right.", {"pin": "Not right."})
     limits.forget(key)
     return person
-
-
-def set_pin(person, pin):
-    if len(set(pin)) == 1 or pin in "0123456789876543210":
-        raise Problem(422, "weak_pin", "Choose a PIN that is harder to guess.", {"pin": "Too easy to guess."})
-    person.pin = make_password(pin)
-    person.save(update_fields=["pin"])
 
 
 def ask(request, kind, *, summary, reason, details, amount=None, order=None, bill=None, needs_owner=False, approver=None):
@@ -97,6 +103,8 @@ def settle(request, approval, person, say_yes, note, with_pin=False):
     approval.save()
     if say_yes:
         WHEN_APPROVED[approval.kind](request, approval)
+    elif approval.kind in WHEN_REFUSED:
+        WHEN_REFUSED[approval.kind](request, approval)
     record(
         request, "approval_given" if say_yes else "approval_refused", actor=person, subject=approval.summary,
         reason=note or approval.reason, asked_by=approval.asked_by.full_name, **({"with_pin": True} if with_pin else {}),
@@ -110,5 +118,7 @@ def withdraw(request, approval_id):
     if approval.status == Status.WAITING:
         approval.status, approval.decided_at = Status.WITHDRAWN, timezone.now()
         approval.save(update_fields=["status", "decided_at"])
+        if approval.kind in WHEN_REFUSED:
+            WHEN_REFUSED[approval.kind](request, approval)
         record(request, "approval_withdrawn", subject=approval.summary)
     return approval

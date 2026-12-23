@@ -1,18 +1,19 @@
 """Tills, petty cash, and closing the day."""
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Sum
+from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from people.access import Problem
 from people.audit import record
+from people.models import Staff
 from restaurant.models import Restaurant
 from restaurant.words import rupees
 from service.models import Order
 
 from .approvals import Kind, ask, when_approved
-from .models import Approval, Bill, CashMove, DayClose, Method, Shift, TillCount
+from .models import BY_HAND, NOT_MONEY, Approval, Bill, CashMove, DayClose, Method, Shift, TillCount
 
 DAY_LOCK = 7301  # any fixed number that no other lock uses
 
@@ -48,14 +49,11 @@ def total(rows, field="amount"):
 def shift_state(shift):
     """The till in figures. Expected cash is what should be in the drawer."""
     payments, refunds, moves = shift.payments, shift.refunds, shift.cashmoves
-    by_method = {}
-    for method in Method:
-        by_method[method.value] = {
-            "taken": total(payments.filter(method=method)),
-            "tips": total(payments.filter(method=method), "tip"),
-            "refunded": total(refunds.filter(method=method)),
-            "count": payments.filter(method=method).count(),
-        }
+    by_method = {m.value: {"taken": 0, "tips": 0, "refunded": 0, "count": 0} for m in BY_HAND}
+    for row in payments.values("method").annotate(taken=Sum("amount"), tips=Sum("tip"), count=Count("id")):
+        by_method[row.pop("method")].update(row)
+    for row in refunds.values("method").annotate(refunded=Sum("amount")):
+        by_method[row.pop("method")].update(row)
     cash = by_method["cash"]
     cash_in, cash_out = total(moves.filter(is_out=False)), total(moves.filter(is_out=True))
     return {
@@ -73,7 +71,9 @@ def my_shift(user, lock=False):
 
 
 def shift_for(user, method):
-    """The till a payment or refund goes into."""
+    """The till a payment or refund goes into. Online money, points, gift cards, store credit and deposits on a bill never pass a till."""
+    if method == Method.ONLINE or method in NOT_MONEY:
+        return None
     shift = my_shift(user, lock=True)
     if shift and shift.status == Shift.Status.OPEN:
         return shift
@@ -90,13 +90,30 @@ def needs_cash(shift, amount):
 @transaction.atomic
 def open_till(request, opening_cash):
     day = open_day()
+    before = handed_to(request.user)
     try:
         with transaction.atomic():
-            shift = Shift.objects.create(cashier=request.user, day=day, opening_cash=opening_cash)
+            shift = Shift.objects.create(cashier=request.user, day=day, opening_cash=opening_cash, follows=before)
     except IntegrityError:
         return my_shift(request.user)  # already open, for example after a double tap
-    record(request, "till_opened", subject=shift, opening_cash=rupees(opening_cash))
+    record(
+        request, "till_opened", subject=shift, opening_cash=rupees(opening_cash),
+        **({"taken_over": f"{rupees(before.counted)} from {before.shift.cashier}"} if before else {}),
+    )  # fmt: skip
     return shift
+
+
+def handed_to(user):
+    """The approved count of a drawer that waits for this cashier."""
+    waiting = TillCount.objects.filter(next_cashier=user, is_approved=True, followed_by=None)
+    return waiting.select_related("shift__cashier").order_by("id").last()
+
+
+def unpaid_bills(cashier):
+    """Bills this cashier still has to finish, apart from those of guests who pay later."""
+    from .bills import with_due
+
+    return with_due(Bill.objects.filter(cashier=cashier, on_account_at=None)).filter(Q(status="draft") | Q(status="issued", due__gt=0))
 
 
 def open_shift(user):
@@ -136,18 +153,24 @@ def take_cash_out(request, approval):
 
 
 @transaction.atomic
-def count_till(request, counted, note):
+def count_till(request, counted, note, next_cashier_id=None):
     shift = my_shift(request.user, lock=True)
     if not shift or shift.status == Shift.Status.COUNTED:
         raise Problem(409, "no_till", "Your count is waiting for approval." if shift else "Your till is not open.")
-    if Approval.objects.filter(asked_by=request.user, status="waiting", kind__in=[Kind.CASH_OUT, Kind.REFUND]).exists():
+    from_till = Q(kind__in=[Kind.CASH_OUT, Kind.REFUND, Kind.DEPOSIT]) | Q(kind=Kind.EXPENSE, details__from="till")
+    if Approval.objects.filter(from_till, asked_by=request.user, status="waiting").exists():
         raise Problem(409, "request_waiting", "A request for cash from your till is still waiting. Settle or withdraw it first.")
-    count = TillCount.objects.create(shift=shift, counted=counted, expected=shift_state(shift)["expected_cash"], note=note)
+    then = None
+    if next_cashier_id is not None:
+        then = Staff.objects.filter(pk=next_cashier_id, is_active=True).exclude(pk=request.user.pk).first()
+        if not then or not then.can("take_payments"):
+            raise Problem(409, "no_cashier", "Choose someone else who takes payments.", {"next_cashier_id": "Choose someone else."})
+    count = TillCount.objects.create(shift=shift, counted=counted, expected=shift_state(shift)["expected_cash"], note=note, next_cashier=then)
     shift.status = Shift.Status.COUNTED
     shift.save(update_fields=["status"])
     record(
         request, "till_counted", subject=shift, reason=note, counted=rupees(counted), expected=rupees(count.expected),
-        difference=rupees(count.difference),
+        difference=rupees(count.difference), **({"next_cashier": then.full_name} if then else {}),
     )  # fmt: skip
     return shift
 
@@ -155,6 +178,8 @@ def count_till(request, counted, note):
 @transaction.atomic
 def review_count(request, count_id, say_yes, note):
     count = get_object_or_404(TillCount, pk=count_id)
+    # Bills are locked before tills everywhere. The next cashier finishes the ones that are open.
+    passing = list(unpaid_bills(count.shift.cashier).select_for_update(of=("self",))) if say_yes and count.next_cashier_id else []
     shift = Shift.objects.select_for_update(of=("self",)).get(pk=count.shift_id)
     count = TillCount.objects.select_for_update(of=("self",)).get(pk=count_id)
     if count.is_approved is not None:
@@ -170,9 +195,11 @@ def review_count(request, count_id, say_yes, note):
     shift.status = Shift.Status.CLOSED if say_yes else Shift.Status.RECOUNT
     shift.closed_at = now if say_yes else None
     shift.save(update_fields=["status", "closed_at"])
+    Bill.objects.filter(id__in=[bill.id for bill in passing]).update(cashier=count.next_cashier_id)
     record(
-        request, "till_approved" if say_yes else "till_rejected", subject=shift, reason=note, difference=rupees(count.difference)
-    )
+        request, "till_approved" if say_yes else "till_rejected", subject=shift, reason=note, difference=rupees(count.difference),
+        **({"next_cashier": count.next_cashier.full_name, "bills": len(passing)} if say_yes and count.next_cashier else {}),
+    )  # fmt: skip
     return shift
 
 
@@ -185,14 +212,16 @@ def what_is_open(day):
 
     return {
         "tills": [str(s) for s in Shift.objects.filter(day__lte=day).exclude(status=Shift.Status.CLOSED).select_related("cashier")],
-        "requests": Approval.objects.filter(status="waiting", kind__in=[Kind.REFUND, Kind.CASH_OUT, Kind.CANCEL_BILL, Kind.DISCOUNT]).count(),
-        "unpaid_bills": with_due(Bill.objects.filter(status="issued", day=day)).filter(due__gt=0).count(),
+        "requests": Approval.objects.filter(status="waiting", kind__in=[Kind.REFUND, Kind.CASH_OUT, Kind.CANCEL_BILL, Kind.DISCOUNT, Kind.EXPENSE, Kind.DEPOSIT]).count(),
+        "unpaid_bills": with_due(Bill.objects.filter(status="issued", day=day, on_account_at=None)).filter(due__gt=0).count(),
         "open_orders": Order.objects.filter(status="open", day__lte=day).count(),
     }  # fmt: skip
 
 
 @transaction.atomic
 def close_day(request, day, note):
+    from books.reports import spent
+
     from .reports import figures
 
     if day > Restaurant.current().day_of():
@@ -207,7 +236,7 @@ def close_day(request, day, note):
         raise Problem(409, "requests_waiting", "Some requests are still waiting for a decision.")
     if (state["unpaid_bills"] or state["open_orders"]) and len(note) < 3:
         raise Problem(422, "no_reason", "Some orders or bills are not finished. Write why you are closing anyway.", {"note": "Say why."})
-    closed = DayClose.objects.create(day=day, closed_by=request.user, note=note, summary={**figures(day, day), "open": state})
+    closed = DayClose.objects.create(day=day, closed_by=request.user, note=note, summary={**figures(day, day), "open": state, "expenses": spent(day, day)["total"]})
     record(request, "day_closed", subject=f"{day:%d %b %Y}", reason=note)
     return closed
 
@@ -231,7 +260,11 @@ def reopen_day(request, approval):
 
 
 def shifts_between(since, until):
-    return Shift.objects.filter(day__range=(since, until)).select_related("cashier").prefetch_related("counts__reviewed_by")
+    return with_counts(Shift.objects.filter(day__range=(since, until)))
+
+
+def with_counts(shifts):
+    return shifts.select_related("cashier", "follows__shift__cashier").prefetch_related("counts__reviewed_by", "counts__next_cashier")
 
 
 def shift_row(shift):
@@ -240,14 +273,41 @@ def shift_row(shift):
     return {
         "id": shift.id, "day": shift.day, "cashier": shift.cashier.full_name, "status": shift.status,
         "opened_at": shift.opened_at, "closed_at": shift.closed_at, **shift_state(shift),
+        "taken_over": {"from": shift.follows.shift.cashier.full_name, "amount": shift.follows.counted} if shift.follows else None,
         "counts": [
             {
                 "id": c.id, "counted": c.counted, "expected": c.expected, "difference": c.difference, "note": c.note,
                 "counted_at": c.counted_at, "is_approved": c.is_approved,
                 "reviewed_by": c.reviewed_by.full_name if c.reviewed_by else "", "review_note": c.review_note,
+                "next_cashier": c.next_cashier.full_name if c.next_cashier else "",
             }
             for c in shift.counts.all()
         ],
         "difference": count.difference if count else None,
         "moves": [{"id": m.id, "is_out": m.is_out, "amount": m.amount, "reason": m.reason, "at": m.at} for m in shift.cashmoves.all()],
     }  # fmt: skip
+
+
+def settlement(shift):
+    """The settlement as a spreadsheet: money by method, what was taken off or cancelled, and the count."""
+    row, until = shift_row(shift), shift.closed_at or timezone.now()
+    done = Bill.objects.filter(issued_by=shift.cashier, issued_at__range=(shift.opened_at, until), status="issued", discount__gt=0)
+    gone = Bill.objects.filter(cashier=shift.cashier, cancelled_at__range=(shift.opened_at, until))
+    of = lambda bills, field: [bills.count(), total(bills, field) / 100]  # noqa: E731
+    lines = [
+        ["Cashier", row["cashier"]], ["Day", row["day"]], ["Opened", shift.opened_at],
+        ["Closed", shift.closed_at or "Still open"], [],
+        ["Way to pay", "Payments", "Money in", "Tips", "Money back", "Left"],
+    ]  # fmt: skip
+    for method in BY_HAND:
+        m = row["by_method"][method.value]
+        lines.append([method.label, m["count"], m["taken"] / 100, m["tips"] / 100, m["refunded"] / 100, (m["taken"] + m["tips"] - m["refunded"]) / 100])
+    lines += [
+        [], ["", "Bills", "Amount"], ["Discounts", *of(done, "discount")], ["Cancelled bills", *of(gone, "total")], [], ["Cash", "", "Amount"],
+        ["Opening cash", "", row["opening_cash"] / 100], ["Put in", "", row["cash_in"] / 100], ["Taken out", "", row["cash_out"] / 100],
+        ["Expected", "", row["expected_cash"] / 100],
+    ]  # fmt: skip
+    for c in row["counts"]:
+        said = "Waiting" if c["is_approved"] is None else "Approved" if c["is_approved"] else "Rejected"
+        lines += [["Counted", "", c["counted"] / 100, said, c["note"], c["review_note"]], ["Difference", "", c["difference"] / 100]]
+    return lines

@@ -1,17 +1,21 @@
-from datetime import time
+import re
+from datetime import date, time
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from ninja import Router, Schema
 from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from people import audit
-from people.access import needs
-from people.fields import Email, GstRate, Limited, Name, Phone, Text
+from people.access import Problem, needs
+from people.fields import Day, Email, GstRate, Limited, Name, Paise, Phone, Text
 
-from .gstin import is_valid_gstin
-from .models import Backup, GstSplit, GstStatus, Restaurant, closed_all_week
+from .gstin import STATES, is_valid_gstin
+from .hours import overlap
+from .models import Closure, GstStatus, Restaurant, SpecialDay
 
 router = Router()
 
@@ -38,6 +42,24 @@ Clock = Annotated[str, StringConstraints(pattern=r"^\d\d:\d\d$"), AfterValidator
 Slot = Annotated[list[Clock], Field(min_length=2, max_length=2), AfterValidator(_slot)]
 
 
+def _apart(value):
+    if overlap(value):
+        raise ValueError("Two periods on one day run into each other.")
+    return sorted(value)
+
+
+DayHours = Annotated[list[Slot], Field(max_length=3), AfterValidator(_apart)]
+
+
+def _https(value):
+    if value and (not re.match(r"^https://[^/\s]+\.[^\s]+$", value)):
+        raise ValueError("Copy the whole address. It starts with https://")
+    return value
+
+
+WebAddress = Annotated[Limited(500), AfterValidator(_https)]
+
+
 class RestaurantIn(Schema):
     name: Name
     legal_name: Limited(160) = ""
@@ -45,11 +67,13 @@ class RestaurantIn(Schema):
     phone: Phone = ""
     email: Email = ""
     invoice_footer: Text = ""
-    opening_hours: list[Annotated[list[Slot], Field(max_length=3)]] = Field(default_factory=closed_all_week, min_length=7, max_length=7)
     gstin: Annotated[Limited(15, to_upper=True), AfterValidator(valid_gstin)] = ""
     gst_status: GstStatus = GstStatus.NONE
-    gst_split: GstSplit = GstSplit.CGST_SGST
+    gst_since: Day | None = None
+    supply_state: Literal["", *STATES] = ""
+    hsn: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^([0-9]{4}|[0-9]{6}|[0-9]{8})$")] = "996331"
     gst_rate: GstRate = Decimal("5.00")
+    no_kitchen: bool = False
     invoice_prefix: Annotated[Limited(3, to_upper=True), StringConstraints(pattern=r"^[A-Z0-9]*$")] = ""
 
     @model_validator(mode="after")
@@ -59,10 +83,53 @@ class RestaurantIn(Schema):
         return self
 
 
+class LinkIn(Schema):
+    name: Limited(40, 1)
+    url: Annotated[WebAddress, Field(min_length=1)]
+
+
+class WebsiteIn(Schema):
+    """What the website says. Empty fields do not show there."""
+
+    tagline: Limited(160) = ""
+    story: Limited(4000) = ""
+    directions: Limited(500) = ""
+    map_link: WebAddress = ""
+    links: list[LinkIn] = Field(default=[], max_length=10)
+    booking_note: Text = ""
+    takeaway_note: Text = ""
+
+
+class HoursIn(Schema):
+    opening_hours: list[DayHours] = Field(min_length=7, max_length=7)
+
+
+class GuestRulesIn(Schema):
+    """What guests can do by themselves."""
+
+    online_bookings: bool
+    bookings_wait: bool
+    booking_emails: bool
+    booking_reminders: bool
+    reminder_hours: Annotated[int, Field(ge=1, le=72)]
+    table_ordering: bool
+    first_table_order_waits: bool
+    online_takeaway: bool
+    takeaway_waits: bool
+    smallest_takeaway: Paise
+
+
 class ServiceSettingsIn(Schema):
     service_charge_percent: Annotated[GstRate, Field(le=20)]
+    service_charge_amount: Paise = 0
     round_to_rupee: bool
     kitchen_target_minutes: Annotated[int, Field(ge=1, le=240)]
+
+    @model_validator(mode="after")
+    def _one_service_charge(self):
+        if self.service_charge_percent and self.service_charge_amount:
+            raise ValueError("Choose a percentage or a fixed amount, not both.")
+        return self
 
 
 def read(schema):
@@ -71,8 +138,11 @@ def read(schema):
 
 
 def plain(values):
-    """The way settings travel and are compared: percentages as text, so 5 and 5.00 are the same."""
-    return {k: f"{v:.2f}" if k.endswith(("_percent", "_rate")) and v is not None else v for k, v in values.items()}
+    """The way settings travel and are compared: percentages and days as text, so 5 and 5.00 are the same."""
+    return {
+        k: f"{v:.2f}" if k.endswith(("_percent", "_rate")) and v is not None else v.isoformat() if isinstance(v, date) else v
+        for k, v in values.items()
+    }
 
 
 @transaction.atomic
@@ -91,12 +161,12 @@ def save(request, data, action):
 
 @router.get("/restaurant", auth=needs("edit_restaurant"))
 def read_restaurant(request):
-    return read(RestaurantIn)
+    return {**read(RestaurantIn), "states": STATES}
 
 
 @router.put("/restaurant", auth=needs("edit_restaurant"))
 def change_restaurant(request, data: RestaurantIn):
-    return save(request, data, "restaurant_changed")
+    return {**save(request, data, "restaurant_changed"), "states": STATES}
 
 
 @router.get("/service-settings", auth=needs("edit_service_settings"))
@@ -109,9 +179,97 @@ def change_service_settings(request, data: ServiceSettingsIn):
     return save(request, data, "service_settings_changed")
 
 
-@router.get("/backups/last", auth=needs("edit_restaurant"))
-def read_last_backup(request):
-    """The last tested backup, so the Owner notices when they stop."""
-    good = Backup.objects.filter(is_good=True).order_by("-id").first()
-    last = Backup.objects.order_by("-id").first()
-    return {"last_good": good and good.at, "last_failed": None if not last or last.is_good else {"at": last.at, "note": last.note}}
+EDITS_SITE = needs("edit_website")
+
+
+@router.get("/website", auth=EDITS_SITE)
+def read_website(request):
+    return read(WebsiteIn)
+
+
+@router.put("/website", auth=EDITS_SITE)
+def change_website(request, data: WebsiteIn):
+    return save(request, data, "website_changed")
+
+
+def opening():
+    today = timezone.localdate()
+    return {
+        **read(HoursIn),
+        "special_days": [{"id": d.id, "day": d.day, "hours": d.hours, "note": d.note} for d in SpecialDay.objects.filter(day__gte=today)],
+        "closures": [{"id": c.id, "first": c.first, "last": c.last, "note": c.note} for c in Closure.objects.filter(last__gte=today)],
+    }
+
+
+@router.get("/opening", auth=EDITS_SITE)
+def read_opening(request):
+    return opening()
+
+
+@router.put("/opening/week", auth=EDITS_SITE)
+def change_week(request, data: HoursIn):
+    save(request, data, "opening_changed")
+    return opening()
+
+
+class SpecialDayIn(Schema):
+    day: Day
+    hours: DayHours = []
+    note: Limited(160) = ""
+
+
+@router.post("/opening/days", auth=EDITS_SITE)
+@transaction.atomic
+def set_special_day(request, data: SpecialDayIn):
+    """Other hours for one date. Saving the same date again replaces them."""
+    if data.day < timezone.localdate():
+        raise Problem(422, "past", "Choose a day from today on.", {"day": "This day is over."})
+    row, _ = SpecialDay.objects.update_or_create(day=data.day, defaults={"hours": data.hours, "note": data.note})
+    audit.record(request, "opening_changed", subject=row, hours=", ".join(" to ".join(h) for h in data.hours) or "closed", note=data.note)
+    return opening()
+
+
+@router.delete("/opening/days/{int:day_id}", auth=EDITS_SITE)
+@transaction.atomic
+def remove_special_day(request, day_id: int):
+    row = get_object_or_404(SpecialDay, pk=day_id)
+    row.delete()
+    audit.record(request, "opening_changed", subject=row, hours="as every week")
+    return opening()
+
+
+class ClosureIn(Schema):
+    first: Day
+    last: Day
+    note: Limited(160) = ""
+
+
+@router.post("/opening/closures", auth=EDITS_SITE)
+@transaction.atomic
+def add_closure(request, data: ClosureIn):
+    if data.last < data.first or (data.last - data.first).days > 366:
+        raise Problem(422, "bad_dates", "Check the dates.", {"last": "From the first day on, and at most a year."})
+    if data.last < timezone.localdate():
+        raise Problem(422, "past", "Choose days from today on.", {"last": "This day is over."})
+    row = Closure.objects.create(**data.dict())
+    audit.record(request, "opening_changed", subject=f"Closed {row}", note=data.note)
+    return opening()
+
+
+@router.delete("/opening/closures/{int:closure_id}", auth=EDITS_SITE)
+@transaction.atomic
+def remove_closure(request, closure_id: int):
+    row = get_object_or_404(Closure, pk=closure_id)
+    audit.record(request, "opening_changed", subject=f"Open again {row}")
+    row.delete()
+    return opening()
+
+
+@router.get("/guest-rules", auth=needs("edit_restaurant"))
+def read_guest_rules(request):
+    return read(GuestRulesIn)
+
+
+@router.put("/guest-rules", auth=needs("edit_restaurant"))
+def change_guest_rules(request, data: GuestRulesIn):
+    return save(request, data, "guest_rules_changed")

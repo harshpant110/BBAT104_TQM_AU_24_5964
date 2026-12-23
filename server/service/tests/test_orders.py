@@ -1,5 +1,6 @@
 """Tables, orders and the kitchen."""
 
+import json
 import uuid
 
 from django.test import Client
@@ -57,11 +58,11 @@ class OrderTests(ServiceTestCase):
         self.no("not_your_table", self.waiter, "post", "orders", body(self.t2))
         self.open(table=self.t3)  # nobody's table
         self.no("table_busy", self.client_for("waiter2"), "post", "orders", body(self.t3))
-        self.ok(self.manager, "post", f"tables/{self.t1.id}/block", {"reason": "Broken chair"})
+        self.ok(self.manager, "post", f"tables/{self.t1.id}/hold", {"hold": "blocked", "note": "Broken chair"})
         self.no("table_blocked", self.waiter, "post", "orders", body(self.t1))
-        self.no("table_busy", self.manager, "post", f"tables/{self.t3.id}/block", {"reason": "Cleaning"})
+        self.no("table_busy", self.manager, "post", f"tables/{self.t3.id}/hold", {"hold": "blocked", "note": "Cleaning"})
         self.no("no_table", self.waiter, "post", "orders", {"key": str(uuid.uuid4()), "kind": "dine_in"})
-        self.ok(self.manager, "post", f"tables/{self.t1.id}/unblock")
+        self.ok(self.manager, "post", f"tables/{self.t1.id}/hold", {"hold": ""})
         self.open()
 
     def test_waiters_see_only_their_own_orders(self):
@@ -126,7 +127,8 @@ class OrderTests(ServiceTestCase):
         self.no("check_fields", self.waiter, "post", path, send(quantity=0))
         self.ok(self.chef, "put", f"dishes/{self.lassi.id}/availability", {"is_available": False})
         self.assertIn("Lassi", self.no("sold_out", self.waiter, "post", path, send(options=[self.small.id]))["message"])
-        self.assertContains(Client().get("/menu"), "Sold out")
+        shown = Client().get("/api/site/menu").json()["categories"][0]["dishes"]
+        self.assertIn(False, [dish["is_available"] for dish in shown])
         self.ok(self.manager, "post", f"menu/dishes/{self.dal.id}/remove")
         self.no("dish_gone", self.waiter, "post", path, {"key": str(uuid.uuid4()), "items": self.items((self.dal, 1))})
 
@@ -156,7 +158,7 @@ class OrderTests(ServiceTestCase):
 
     def test_the_overview(self):
         self.send(self.open(), (self.dal, 2))
-        self.ok(self.manager, "post", f"tables/{self.t2.id}/block", {"reason": "Wobbly"})
+        self.ok(self.manager, "post", f"tables/{self.t2.id}/hold", {"hold": "blocked", "note": "Wobbly"})
         today = self.ok(self.owner, "get", "today")
         self.assertEqual(today["tables"], {"blocked": 1, "busy": 1, "all": 3, "free": 1})
         self.assertEqual((today["orders"]["open"], today["kitchen"]["new"], today["kitchen"]["plates"]), (1, 1, 2))
@@ -221,9 +223,9 @@ class MenuAndTableTests(ServiceTestCase):
         sorted_menu = self.ok(self.manager, "put", "menu/order", {"ids": ids[::-1]})
         self.assertEqual([c["name"] for c in sorted_menu["categories"]], ["Drinks", "Mains"])
         self.no("menu_changed", self.manager, "put", "menu/order", {"ids": ids[:1]})
-        page = Client().get("/menu").content.decode()
+        page = json.dumps(Client().get("/api/site/menu").json())
         self.assertLess(page.index("Drinks"), page.index("Mains"))
-        self.assertIn("₹50", page)
+        self.assertIn('"price": 5000', page)
         for client in (self.waiter, self.chef, self.owner, self.cashier):
             self.no("not_allowed", client, "post", "menu/dishes", dish)  # WTR-058, CHF-051
 
@@ -267,9 +269,10 @@ class MenuAndTableTests(ServiceTestCase):
         Restaurant.objects.update(gst_status="regular", gstin="27AAPFU0939F1ZV", opening_hours=hours, service_charge_percent=5)
         self.dal.gst_rate = 18
         self.dal.save()
-        page = Client().get("/menu").content.decode()
-        for text in ("Prices are before GST. 5% GST", "+ 18% GST", "11:00 to 15:00, 18:00 to 23:30", "added only if you agree", "₹200"):
-            self.assertIn(text, page)
-        for secret in ("Waiter Person", "waiter2", "Table 1"):
-            self.assertNotIn(secret, page)  # CUS-048 to CUS-052
-        self.assertIn(b"<svg", self.manager.get("/api/menu/qr.svg").content)
+        site, menu = (Client().get(f"/api/{path}").json() for path in ("site", "site/menu"))
+        self.assertEqual(site["tax"], {"gst": True, "rate": "5.00", "composition": False, "service_charge": "5.00", "service_amount": 0})
+        self.assertEqual(site["week"][0], hours[0])
+        dal, roti = (next(d for d in menu["categories"][0]["dishes"] if d["name"] == name) for name in ("Dal", "Roti"))
+        self.assertEqual((dal["gst_rate"], dal["price"], roti["gst_rate"]), ("18.00", 20000, None))
+        for secret in ("Waiter Person", "waiter2", "Table 1", "27AAPFU0939F1ZV"):
+            self.assertNotIn(secret, json.dumps([site, menu]))  # CUS-048 to CUS-052

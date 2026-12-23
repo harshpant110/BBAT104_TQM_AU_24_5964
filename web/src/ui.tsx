@@ -1,7 +1,6 @@
 import { type ComponentProps, type ReactNode, useEffect, useId, useRef } from "react";
-import { type ApiError, type FoodType, type Method, call } from "./api";
-import { useLive } from "./live";
-import { useMe } from "./session";
+import { type ApiError, type FoodType, type Method, type Upi, call } from "./api";
+import { locale, t, zone } from "./words";
 
 export function Button({ kind = "plain", className = "", ...props }: ComponentProps<"button"> & { kind?: "main" | "plain" | "danger" }) {
   const look = {
@@ -111,7 +110,7 @@ export function Dialog({ title, onClose, wide, children }: { title: string; onCl
 export function Actions({ onClose, busy, label, kind = "main" }: { onClose: () => void; busy?: boolean; label: string; kind?: "main" | "danger" }) {
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <Button onClick={onClose}>Close</Button>
+      <Button onClick={onClose}>{t("Close")}</Button>
       <Button type="submit" kind={kind} disabled={busy}>
         {label}
       </Button>
@@ -129,17 +128,17 @@ export function PageHead({ title, children }: { title: string; children?: ReactN
 }
 
 export function Loading({ error }: { error?: Error | null }) {
-  return error ? <Problem error={error} /> : <p className="text-quiet">Loading…</p>;
+  return error ? <Problem error={error} /> : <p className="text-quiet">{t("Loading…")}</p>;
 }
 
 export function when(value: string) {
-  return new Date(value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(value).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
 }
 
-export const clock = (value: string) => new Date(value).toLocaleTimeString("en-IN", { timeStyle: "short" });
+export const clock = (value: string) => new Date(value).toLocaleTimeString(locale, { timeStyle: "short", timeZone: zone });
 /** A day such as 2026-12-23, without any time zone surprises. */
 export const dayName = (day: string, options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" }) =>
-  new Date(`${day}T12:00:00`).toLocaleDateString("en-IN", options);
+  new Date(`${day}T12:00:00`).toLocaleDateString(locale, options);
 
 /** Paise as people write rupees: ₹1,234.50, and ₹1,234 when there are no paise. */
 export function rupees(paise: number) {
@@ -155,6 +154,25 @@ export function paise(text: string | undefined): number | null {
 
 /** The value a money field starts with. */
 export const inRupees = (amount: number | null | undefined) => (amount == null ? "" : String(amount / 100));
+
+/** To pay with any UPI app. Nobody tells us when the money is there, so staff look it up. */
+export function UpiCode({ upi, onPhone }: { upi: Upi; onPhone?: boolean }) {
+  return (
+    <div className="grid justify-items-center gap-2 text-center">
+      <img src={upi.qr} alt={t("UPI code for {amount}", { amount: rupees(upi.amount) })} className="w-52 rounded-lg bg-white p-2" />
+      <p>
+        <strong className="block text-xl tabular-nums">{rupees(upi.amount)}</strong>
+        {t("Scan with any UPI app")}
+        <span className="block text-quiet">{upi.to}</span>
+      </p>
+      {onPhone && (
+        <a href={upi.link} className="inline-flex min-h-12 items-center rounded-md border border-line px-5 font-medium hover:bg-raised">
+          {t("Open a UPI app on this phone")}
+        </a>
+      )}
+    </div>
+  );
+}
 
 export function MoneyField(props: ComponentProps<typeof Field>) {
   return <Field inputMode="decimal" autoComplete="off" placeholder="₹" {...props} />;
@@ -207,11 +225,11 @@ export function Stepper({ value, min = 1, max = 99, label, onChange }: { value: 
   const step = "size-11 text-xl font-semibold hover:bg-raised disabled:opacity-40";
   return (
     <div role="group" aria-label={label} className="inline-flex items-center rounded-md border border-line">
-      <button type="button" className={step} aria-label={`One less, ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>
+      <button type="button" className={step} aria-label={t("One less, {what}", { what: label })} disabled={value <= min} onClick={() => onChange(value - 1)}>
         −
       </button>
       <output className="min-w-8 text-center font-semibold tabular-nums">{value}</output>
-      <button type="button" className={step} aria-label={`One more, ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}>
+      <button type="button" className={step} aria-label={t("One more, {what}", { what: label })} disabled={value >= max} onClick={() => onChange(value + 1)}>
         +
       </button>
     </div>
@@ -228,7 +246,7 @@ export function Mark({ tone = "plain", children }: { tone?: Tone; children: Reac
 export function FoodMark({ type }: { type: FoodType }) {
   const [name, colour] = { veg: ["Veg", "#3aa757"], egg: ["Egg", "#d9a514"], non_veg: ["Non-veg", "#c8452f"] }[type] as [string, string];
   return (
-    <svg viewBox="0 0 16 16" className="inline-block size-4 shrink-0" role="img" aria-label={name}>
+    <svg viewBox="0 0 16 16" className="inline-block size-4 shrink-0" role="img" aria-label={t(name)}>
       <rect x="1" y="1" width="14" height="14" rx="1.5" fill="none" stroke={colour} strokeWidth="2" />
       {type === "non_veg" ? <path d="M8 4.2 12 11.4H4z" fill={colour} /> : <circle cx="8" cy="8" r="3.4" fill={colour} />}
     </svg>
@@ -278,6 +296,24 @@ export function Rows({ head, rows, right = [], empty = "Nothing here yet.", foot
   );
 }
 
+/** Money by name, the largest first: each with a bar as long as its part of the largest. */
+export function Ranked({ rows }: { rows: { name: string; value: number }[] }) {
+  const top = Math.max(...rows.map((row) => row.value), 1);
+  return (
+    <ul className="grid gap-2.5">
+      {rows.map((row) => (
+        <li key={row.name}>
+          <span className="flex justify-between gap-4">
+            <span>{row.name}</span>
+            <span className="tabular-nums">{rupees(row.value)}</span>
+          </span>
+          <span className="mt-1 block h-2 rounded-r bg-bar" style={{ width: `${Math.max((Math.max(row.value, 0) / top) * 100, 0.5)}%` }} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** A sum written out: each part, then what it comes to. */
 export function Sum({ parts, total }: { parts: ([string, ReactNode] | false | null | undefined)[]; total?: [string, ReactNode] }) {
   return (
@@ -314,7 +350,12 @@ export function Section({ title, children, side }: { title: string; children: Re
   );
 }
 
-export const METHODS: Record<Method, string> = { cash: "Cash", upi: "UPI", card: "Card" };
+export const METHODS: Record<Method, string> = { cash: "Cash", upi: "UPI", card: "Card", bank: "Bank transfer", wallet: "Wallet", other: "Other", online: "Online", points: "Points", gift: "Gift card", credit: "Store credit", deposit: "Deposit" };
+/** What a guest already has here. It pays a bill, but it is no money that comes in. */
+export const NOT_MONEY: Method[] = ["points", "gift", "credit", "deposit"];
+/** What a cashier records by hand. The first three are the usual ones and always show. */
+export const BY_HAND = ["cash", "upi", "card", "bank", "wallet", "other"] as const;
+export const USUAL = ["cash", "upi", "card"];
 
 /** Opens a PDF from the server in a new tab, where the browser prints it. */
 export function PdfLink({ path, children, download }: { path: string; children: ReactNode; download?: boolean }) {
@@ -329,30 +370,5 @@ export function PdfLink({ path, children, download }: { path: string; children: 
     </a>
   );
 }
-
-/** For anything that may need approval: someone who can approve is standing here and types their PIN. */
-export function OnTheSpot({ error }: { error?: ApiError | null }) {
-  const me = useMe();
-  const { data } = useLive<{ approvers: { id: number; name: string; is_owner: boolean }[] }>("approvers");
-  if (!data?.approvers.length) return null;
-  return (
-    <details className="rounded-md border border-line px-3 py-2">
-      <summary className="min-h-7 font-medium">{me.role === "manager" ? "The Owner is here to approve" : "A Manager is here to approve"}</summary>
-      <div className="mt-3 grid gap-4 pb-2 sm:grid-cols-2">
-        <Choice label="Who" name="approver_id" defaultValue="" error={error}>
-          <option value="">Nobody</option>
-          {data.approvers.map((person) => (
-            <option key={person.id} value={person.id}>
-              {person.name}
-              {person.is_owner && ", Owner"}
-            </option>
-          ))}
-        </Choice>
-        <Field label="Their PIN" name="pin" type="password" inputMode="numeric" autoComplete="off" maxLength={8} error={error} />
-      </div>
-    </details>
-  );
-}
-export const onTheSpot = (values: Record<string, string>) => (values.approver_id ? { approver_id: Number(values.approver_id), pin: values.pin } : {});
 
 export const post = <T,>(path: string, body?: unknown) => call<T>("POST", path, body);

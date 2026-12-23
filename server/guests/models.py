@@ -1,0 +1,161 @@
+"""Guests: the phones they use, their optional accounts, what they say about us, and the photos on the website.
+
+Guests are not staff. They have their own accounts and their own cookies, and nothing here ever opens a staff screen.
+"""
+
+from django.db import models
+from django.db.models import Q
+
+from people.models import Staff
+from service.models import Order, Photo
+
+
+class Customer(models.Model):
+    """Someone the restaurant knows. With a password they made the account themselves; without one, staff wrote them down."""
+
+    name = models.CharField(max_length=120)
+    phone = models.CharField(max_length=20, blank=True)  # written the same way everywhere, see visitors.tidy_phone
+    email = models.EmailField(blank=True)  # lower case
+    password = models.CharField(max_length=128, blank=True)
+    agreed_at = models.DateTimeField(null=True)  # to the terms
+    created_at = models.DateTimeField(auto_now_add=True)
+    erased_at = models.DateTimeField(null=True)
+
+    # What staff write down
+    birthday = models.DateField(null=True)
+    anniversary = models.DateField(null=True)
+    allergies = models.CharField(max_length=300, blank=True)  # private: only on the customer's own page, never on a ticket
+    note = models.CharField(max_length=500, blank=True)
+    addresses = models.JSONField(default=list)  # [{"name": "Home", "text": "12 Lake Road"}]
+    is_active = models.BooleanField(default=True)
+    no_adverts = models.BooleanField(default=False)
+    joined_into = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="+")  # the same person, written down twice
+
+    # What they have here. Only regulars.ledger changes these, and it writes down every change.
+    points = models.PositiveIntegerField(default=0)
+    credit = models.PositiveBigIntegerField(default=0)
+
+    # Bring a friend
+    friend_code = models.CharField(max_length=8, blank=True)  # their own, to share
+    brought_by = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="brought")
+    brought_at = models.DateTimeField(null=True)  # when both got their points; once in a lifetime
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["friend_code"], condition=~Q(friend_code=""), name="friend_code_once"),
+            # A typed number proves nothing, so an account may carry a number that staff already know. Staff can join the two.
+            models.UniqueConstraint(fields=["phone"], condition=~Q(phone="") & ~Q(password=""), name="one_account_per_phone"),
+            models.UniqueConstraint(fields=["email"], condition=~Q(email="") & ~Q(password=""), name="one_account_per_email"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class SignIn(models.Model):
+    """A customer signed in on one device. The cookie holds the key, the database only its hash."""
+
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="sign_ins")
+    key_hash = models.CharField(max_length=64, unique=True)
+    until = models.DateTimeField()
+
+
+class Device(models.Model):
+    """A guest's phone or browser. It gets a cookie when it first orders or books, so it can follow that without an account."""
+
+    key_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class TableVisit(models.Model):
+    """What guests need to join the order of their table: the first phone gets in by itself, the next need this code."""
+
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="visit", primary_key=True)
+    code = models.CharField(max_length=6)
+    wrong_tries = models.PositiveSmallIntegerField(default=0)
+
+
+class Seat(models.Model):
+    """A device that may see an order, and order more on it while the order is open."""
+
+    class Way(models.TextChoices):
+        ORDERED = "ordered", "Placed the order"
+        FIRST = "first", "First at the table"
+        CODE = "code", "Typed the code"
+        SCREEN = "screen", "Scanned a staff screen"
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="seats")
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="seats")
+    name = models.CharField(max_length=60, blank=True)
+    way = models.CharField(max_length=10, choices=Way)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["order", "device"], name="seat_once")]
+
+
+class Rating(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="ratings")
+    device = models.ForeignKey(Device, null=True, on_delete=models.SET_NULL, related_name="+")
+    stars = models.PositiveSmallIntegerField()
+    text = models.CharField(max_length=500, blank=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["order"], name="one_rating_per_order"),
+            models.CheckConstraint(condition=Q(stars__range=(1, 5)), name="one_to_five_stars"),
+        ]
+
+
+class Issue(models.Model):
+    """Something that went wrong for a guest: told by the guest online, or written down by staff."""
+
+    class Kind(models.TextChoices):
+        FOOD = "food", "Food or drink"
+        SERVICE = "service", "Service"
+        BILL = "bill", "Bill or payment"
+        BOOKING = "booking", "Booking"
+        OTHER = "other", "Something else"
+
+    kind = models.CharField(max_length=10, choices=Kind)
+    text = models.CharField(max_length=1000)
+    order = models.ForeignKey(Order, null=True, on_delete=models.PROTECT, related_name="issues")
+    name = models.CharField(max_length=120, blank=True)
+    contact = models.CharField(max_length=254, blank=True)  # a phone number or an email address, if they want an answer
+    customer = models.ForeignKey(Customer, null=True, on_delete=models.SET_NULL, related_name="issues")
+    device = models.ForeignKey(Device, null=True, on_delete=models.SET_NULL, related_name="issues")
+    made_by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")
+    at = models.DateTimeField(auto_now_add=True)
+    solved_at = models.DateTimeField(null=True)
+    solved_by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")
+    answer = models.CharField(max_length=1000, blank=True)  # what was done; the guest can read it
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["-id"], condition=Q(solved_at__isnull=True), name="issue_open")]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} issue {self.id}"
+
+
+class SitePhoto(models.Model):
+    class Place(models.TextChoices):
+        LOGO = "logo", "Logo"
+        OPENING = "opening", "Opening photo"
+        FOOD = "food", "Food"
+        PLACE = "place", "The restaurant"
+
+    place = models.CharField(max_length=10, choices=Place)
+    photo = models.ForeignKey(Photo, on_delete=models.PROTECT, related_name="site_photos")
+    caption = models.CharField(max_length=120, blank=True)
+    description = models.CharField(max_length=200, blank=True)  # for people who cannot see it
+    is_shown = models.BooleanField(default=True)
+    position = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["place"], condition=Q(place__in=["logo", "opening"]), name="one_logo_one_opening")
+        ]

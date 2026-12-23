@@ -4,7 +4,7 @@ import type { Bill, Order, OrderRow } from "../api";
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
 import { Button, Field, Loading, Mark, PageHead, post, Problem, rupees, Segments, type Tone, when } from "../ui";
-import { LineText, Pages, placeOf, Stage, STEP } from "./Orders";
+import { BillsDialog, LineText, Pages, placeOf, Stage, STEP } from "./Orders";
 import { forHowLong } from "./Tables";
 
 type Row = OrderRow & { bill: { id: number; status: "draft" | "issued"; number: string; cashier: string; is_mine: boolean; due: number; total: number } | null };
@@ -86,9 +86,10 @@ export function OrderToBill() {
   const { orderId } = useParams();
   const go = useNavigate();
   const { data: order, error } = useLive<Order>(`orders/${orderId}`);
+  const [splitting, setSplitting] = useState(false);
   const start = useAct(() => post<Bill>(`orders/${orderId}/bill`), (bill) => go(`/bills/${bill.id}`, { replace: true }));
   if (!order) return <Loading error={error} />;
-  const lines = order.tickets.flatMap((ticket) => ticket.lines).filter((line) => line.status !== "cancelled");
+  const lines = order.tickets.flatMap((ticket) => ticket.lines).filter((line) => line.status !== "cancelled" && !line.part_of);
   const waiting = order.progress.kitchen + order.progress.ready;
   return (
     <>
@@ -113,10 +114,12 @@ export function OrderToBill() {
         <Button kind="main" disabled={start.isPending || !lines.length} onClick={() => start.mutate()}>
           Make the bill
         </Button>
+        {lines.length > 0 && <Button onClick={() => setSplitting(true)}>Split or join bills</Button>}
         <Link to={`/orders/${order.id}`} className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
           Open the order
         </Link>
       </div>
+      {splitting && <BillsDialog order={order} to={(id) => `/billing/${id}`} onClose={() => setSplitting(false)} />}
     </>
   );
 }

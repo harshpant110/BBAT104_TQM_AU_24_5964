@@ -4,11 +4,18 @@ from django.conf import settings
 from django.contrib.auth import logout
 from django.middleware.csrf import CsrfViewMiddleware
 
+from .models import SharedDevice
+
 
 class StrictCsrfMiddleware(CsrfViewMiddleware):
-    """Checks every form post and API write. Ignores the 'exempt' mark that Django Ninja puts on its views."""
+    """Checks every form post and API write. Ignores the 'exempt' mark that Django Ninja puts on its views.
+
+    One address is left out: payment providers cannot know our token. Their messages are signed, and only make us ask them back.
+    """
 
     def process_view(self, request, callback, callback_args, callback_kwargs):
+        if request.path.startswith("/api/pay/message/"):
+            return None
         return super().process_view(request, lambda r: None, callback_args, callback_kwargs)
 
 
@@ -25,7 +32,8 @@ class SessionLimitMiddleware:
         if request.user.is_authenticated:
             now = int(time.time())
             seen = request.session.get("seen", 0)
-            if now - seen > settings.SESSION_IDLE_SECONDS:
+            device = request.session.get("device")
+            if now - seen > settings.SESSION_IDLE_SECONDS or (device and not SharedDevice.objects.filter(pk=device).exists()):
                 logout(request)
             elif now - seen >= 30 and request.headers.get("X-Background") != "1":
                 request.session["seen"] = now

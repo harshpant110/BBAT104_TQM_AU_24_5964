@@ -1,11 +1,12 @@
 """Field types shared by every API: trimmed, limited in length, and safe to store."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.utils import timezone
 from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
 
 
@@ -46,6 +47,15 @@ Username = Annotated[
 TypedUsername = Limited(40, to_lower=True)  # what someone types to sign in, right or wrong
 Password = Annotated[str, StringConstraints(max_length=200), AfterValidator(_no_nul)]  # never trimmed
 Day = Annotated[date, Field(ge=date(2020, 1, 1), le=date(2100, 1, 1))]
+
+
+def _moment(value):
+    if not 2020 <= value.year < 2100:
+        raise ValueError("Check the date.")
+    return value if timezone.is_aware(value) else timezone.make_aware(value)
+
+
+Moment = Annotated[datetime, AfterValidator(_moment)]  # without a zone it is the time at the restaurant
 
 # Money is whole paise everywhere, so nothing is ever rounded by accident. The limit is ten lakh rupees.
 Paise = Annotated[int, Field(ge=0, le=100_000_000, strict=True)]

@@ -7,12 +7,15 @@ from .models import Attempt
 WINDOW = timedelta(minutes=15)
 
 
-def too_many(key, limit):
-    return Attempt.objects.filter(key=key, at__gte=timezone.now() - WINDOW).count() >= limit
+LONGEST = timedelta(hours=1)
+
+
+def too_many(key, limit, window=WINDOW):
+    return Attempt.objects.filter(key=key, at__gte=timezone.now() - window).count() >= limit
 
 
 def count(*keys):
-    Attempt.objects.filter(at__lt=timezone.now() - WINDOW).delete()
+    Attempt.objects.filter(at__lt=timezone.now() - LONGEST).delete()
     Attempt.objects.bulk_create(Attempt(key=key) for key in keys)
 
 

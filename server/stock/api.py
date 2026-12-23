@@ -1,0 +1,660 @@
+"""Stock items, places, moves, recipes, entries and figures."""
+
+from datetime import timedelta
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from django.db import IntegrityError, transaction
+from django.shortcuts import get_object_or_404
+from ninja import Router, Schema
+from pydantic import Field
+
+from money.api import period
+from people.access import Problem, needs
+from people.audit import changes, record
+from people.fields import Day, Limited, Paise, Percent, Reason
+from restaurant.api import read as read_settings
+from restaurant.api import save as save_settings
+from restaurant.models import Restaurant
+from restaurant.sheets import download
+from service import kitchen
+from service.api import person
+from service.menu import keep_photo, read_upload
+from service.models import Dish, Option, Order
+
+from . import buying, entries, items_file, reports
+from .ledger import note_low
+from .models import Entry, Item, Move, Place, Recipe, RecipeLine, Sold, Supplier
+from .recipes import FOR, came_back, cost_of, costs, save_recipe
+from .units import UNITS, shown, units_of
+
+router = Router()
+PAGE = 50
+SEE, WRITE, RUN, COOKS = needs("see_stock"), needs("record_stock"), needs("manage_stock"), needs("work_kitchen", "manage_orders")
+
+Qty = Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=11, decimal_places=3)]
+SignedQty = Annotated[Decimal, Field(ge=-10_000_000, le=10_000_000, max_digits=11, decimal_places=3)]
+Unit = Limited(30)
+
+
+def sees_money(user):
+    """What things cost is for those who buy and those who see the reports, not for everyone in the kitchen."""
+    return user.can("manage_stock") or user.can("see_sales")
+
+
+# ---------------------------------------------------------------- items
+
+
+def item_dict(item, user):
+    money = {"cost": item.cost, "value": None if item.cost is None else round(max(item.on_hand, Decimal(0)) * item.cost)} if sees_money(user) else {}
+    return {
+        "id": item.id, "name": item.name, "code": item.code, "unit": item.unit, "packs": item.packs, "group": item.group,
+        "units": [{"name": name, "factor": factor} for name, factor in units_of(item).items()],
+        "place_id": item.place_id, "supplier_id": item.supplier_id, "lowest": item.lowest, "fill_to": item.fill_to, "look_above": item.look_above,
+        "is_made": item.is_made, "keeps_days": item.keeps_days, "is_active": item.is_active, "on_hand": item.on_hand, "is_low": item.low_since is not None,
+        "placed": [{"place_id": row.place_id, "amount": row.amount} for row in item.placed.all() if row.amount], **money,
+    }  # fmt: skip
+
+
+def all_places():
+    return [{"id": place.id, "name": place.name} for place in Place.objects.filter(is_active=True)]
+
+
+@router.get("/stock/items", auth=SEE)
+def list_items(request, switched_off: bool = False):
+    found = Item.objects.filter(is_active=not switched_off).prefetch_related("placed")
+    suppliers = [{"id": s.id, "name": s.name} for s in Supplier.objects.filter(is_active=True)] if request.user.can("manage_stock") else []
+    return {
+        "items": [item_dict(item, request.user) for item in found], "places": all_places(), "suppliers": suppliers, "built_in_units": list(UNITS),
+        "today": Restaurant.current().day_of(), **reports.attention(),
+    }  # fmt: skip
+
+
+class PackIn(Schema):
+    name: Limited(30, 1)
+    amount: Annotated[Decimal, Field(gt=0, le=1_000_000, max_digits=10, decimal_places=3)]
+
+
+class ItemIn(Schema):
+    name: Limited(120, 1)
+    code: Limited(30) = ""
+    unit: Literal[tuple(UNITS)]
+    packs: list[PackIn] = Field(default=[], max_length=10)
+    group: Limited(60) = ""
+    place_id: int | None = None
+    supplier_id: int | None = None
+    lowest: Qty | None = None
+    fill_to: Qty | None = None
+    look_above: Qty | None = None
+    is_made: bool = False
+    keeps_days: Annotated[int, Field(ge=0, le=3650)] | None = None
+    is_active: bool = True
+
+
+def save_item(item, values):
+    """Checks and saves an item. The file import comes through here too."""
+    if values.get("packs") is not None:
+        names = [pack["name"].lower() for pack in values["packs"]]
+        if len(set(names)) != len(names) or set(names) & set(UNITS):
+            raise entries.bad("packs", "Every pack needs a name of its own.")
+    if item.pk and values.get("unit", item.unit) != item.unit and (item.moves.exists() or RecipeLine.objects.filter(item=item).exists()):
+        raise entries.bad("unit", "This item has a history or is in a recipe, so its unit stays. Add a pack, or make a new item.")
+    for field, model in (("place_id", Place), ("supplier_id", Supplier)):
+        if values.get(field) and values[field] != getattr(item, field) and not model.objects.filter(pk=values[field], is_active=True).exists():
+            raise entries.bad(field, "This is not there any more.")
+    for field, value in values.items():
+        setattr(item, field, value)
+    if item.lowest is not None and item.fill_to is not None and item.fill_to < item.lowest:
+        raise entries.bad("fill_to", "This must be more than the lowest amount.")
+    if not item.is_made and item.pk and Recipe.objects.filter(item=item).exists():
+        raise entries.bad("is_made", "This item has a recipe. Remove the recipe first.")
+    note_low(item)
+    try:
+        with transaction.atomic():
+            item.save()
+    except IntegrityError as error:
+        field = "code" if "item_code_once" in str(error) else "name"
+        raise Problem(409, "name_taken", f"Another item already has this {field}.", {field: "Used already."}) from None
+
+
+def item_values(data):
+    values = data.dict()
+    values["packs"] = [{"name": pack["name"], "amount": str(pack["amount"])} for pack in values["packs"]]
+    return values
+
+
+LOGGED = ("name", "code", "unit", "packs", "group", "place_id", "supplier_id", "lowest", "fill_to", "look_above", "is_made", "keeps_days", "is_active")
+
+
+def logged(item):
+    return {field: shown(value) if isinstance(value := getattr(item, field), Decimal) else value for field in LOGGED}
+
+
+@router.post("/stock/items", auth=RUN)
+@transaction.atomic
+def add_item(request, data: ItemIn):
+    item = Item()
+    save_item(item, item_values(data))
+    record(request, "stock_item_added", subject=item)
+    return item_dict(item, request.user)
+
+
+@router.put("/stock/items/{int:item_id}", auth=RUN)
+@transaction.atomic
+def change_item(request, item_id: int, data: ItemIn):
+    item = get_object_or_404(Item.objects.select_for_update(of=("self",)), pk=item_id)
+    before = logged(item)
+    save_item(item, item_values(data))
+    changed = changes(before, logged(item))
+    if changed:
+        record(request, "stock_item_changed", subject=item, **changed)
+    return item_dict(item, request.user)
+
+
+@router.get("/stock/items/{int:item_id}", auth=SEE)
+def read_item(request, item_id: int):
+    item = get_object_or_404(Item, pk=item_id)
+    batches = [
+        {"id": b.id, "number": b.number, "use_by": b.use_by, "came_in": b.came_in, "left": b.left} for b in item.batches.filter(left__gt=0)
+    ]  # fmt: skip
+    used_in = [str(line.recipe.dish or line.recipe.option or line.recipe.item) for line in item.used_in.select_related("recipe__dish", "recipe__option", "recipe__item")]
+    moves = move_rows(Move.objects.filter(item=item)[:PAGE], request.user)
+    return {**item_dict(item, request.user), "batches": batches, "used_in": sorted(used_in), "moves": moves}
+
+
+class PlaceIn(Schema):
+    id: int | None = None
+    name: Limited(60, 1)
+
+
+class PlacesIn(Schema):
+    rows: list[PlaceIn] = Field(max_length=60)
+
+
+@router.put("/stock/places", auth=RUN)
+@transaction.atomic
+def change_places(request, data: PlacesIn):
+    """The whole list at once. A place that still holds something stays."""
+    if len({row.name.lower() for row in data.rows}) != len(data.rows):
+        raise Problem(422, "name_taken", "Two places have the same name.")
+    old = {place.id: place for place in Place.objects.select_for_update().filter(is_active=True)}
+    before = [place.name for place in old.values()]
+    for place in [place for place in old.values() if place.id not in {row.id for row in data.rows}]:
+        if place.placed.filter(amount__gt=0).exists():
+            raise Problem(409, "not_empty", f"There is still stock in {place}. Move it first.")
+        Item.objects.filter(place=place).update(place=None)
+        place.is_active = False
+        place.save()
+    for i, place in enumerate(old.values()):  # names may swap, so each gets a spare one first
+        if place.is_active:
+            Place.objects.filter(pk=place.pk).update(name=f"~{i}")
+    for position, row in enumerate(data.rows):
+        place = old.get(row.id) or Place()
+        place.name, place.position = row.name, position
+        place.save()
+    record(request, "places_changed", names=[", ".join(before), ", ".join(row.name for row in data.rows)])
+    return all_places()
+
+
+# ---------------------------------------------------------------- moves
+
+
+def move_rows(moves, user):
+    moves = list(moves.select_related("item", "by", "entry", "order_line__order__table", "delivery_line__delivery__supplier"))
+    names = dict(Place.objects.values_list("id", "name"))
+    rows = []
+    for m in moves:
+        source = {}
+        if m.entry_id:
+            source = {"text": str(m.entry), "to": f"/stock-log/{m.entry_id}"}
+        elif m.order_line_id:
+            source = {"text": f"{m.order_line.order.place}, {m.order_line.name}", "to": f"/orders/{m.order_line.order_id}"}
+        elif m.delivery_line_id:
+            source = {"text": str(m.delivery_line.delivery), "to": f"/buying/deliveries/{m.delivery_line.delivery_id}" if user.can("manage_stock") else ""}
+        rows.append(
+            {
+                "id": m.id, "at": m.at, "day": m.day, "item_id": m.item_id, "item": m.item.name, "unit": m.item.unit, "kind": m.kind,
+                "kind_name": m.get_kind_display(), "amount": m.amount, "balance": m.balance, "why": m.why, "by": m.by.full_name if m.by else "Online",
+                "places": [{"name": names[place_id], "amount": change} for place_id, change in m.places], "source": source or None,
+                **({"cost": m.cost, "value": m.value} if sees_money(user) else {}),
+            }
+        )  # fmt: skip
+    return rows
+
+
+def found_moves(item_id, kind, place_id, since, until):
+    found = Move.objects.filter(day__range=(since, until))
+    if item_id:
+        found = found.filter(item=item_id)
+    if kind:
+        found = found.filter(kind=kind)
+    if place_id:
+        # `places` is [[id, "change"], ...]: there is no index on it, but the dates keep the search small.
+        found = found.extra(where=["EXISTS (SELECT 1 FROM jsonb_array_elements(places) AS p WHERE (p->>0)::bigint = %s)"], params=[place_id])
+    return found
+
+
+@router.get("/stock/moves", auth=SEE)
+def list_moves(
+    request, item_id: int | None = None, kind: Literal["", *Move.Kind.values] = "", place_id: int | None = None, since: Day | None = None,
+    until: Day | None = None, page: int = 1,
+):  # fmt: skip
+    since, until = period(since, until)
+    start = (max(1, min(page, 10_000)) - 1) * PAGE
+    rows = move_rows(found_moves(item_id, kind, place_id, since, until)[start : start + PAGE + 1], request.user)
+    return {"rows": rows[:PAGE], "more": len(rows) > PAGE, "kinds": [{"value": k.value, "name": k.label} for k in Move.Kind], "since": since, "until": until}
+
+
+# ---------------------------------------------------------------- figures
+
+
+@router.get("/stock/report", auth=SEE)
+def read_report(request, since: Day | None = None, until: Day | None = None):
+    since, until = period(since, until)
+    rows, waste = reports.stock_report(since, until), reports.waste(since, until)
+    if not sees_money(request.user):
+        waste = {"items": waste["items"]}
+        for row in rows:
+            del row["value"]
+        for row in waste["items"]:
+            del row["cost"], row["is_known"]
+    return {"since": since, "until": until, "rows": rows, "waste": waste}
+
+
+@router.get("/stock/food-cost", auth=needs("manage_stock", "see_sales"))
+def read_food_cost(request, since: Day | None = None, until: Day | None = None):
+    since, until = period(since, until)
+    return {"since": since, "until": until, **reports.food_cost(since, until)}
+
+
+@router.get("/stock/production", auth=SEE)
+def read_production(request, since: Day | None = None, until: Day | None = None):
+    since, until = period(since, until)
+    return {"since": since, "until": until, **reports.production(since, until)}
+
+
+@router.get("/kitchen/report", auth=COOKS)
+def read_kitchen_report(request, since: Day | None = None, until: Day | None = None):
+    since, until = period(since, until)
+    return {"since": since, "until": until, **kitchen.report(since, until)}
+
+
+@router.get("/kitchen/prep-list", auth=COOKS)
+def read_prep_list(request, day: Day | None = None):
+    today = Restaurant.current().day_of()
+    day = day or today + timedelta(days=1)
+    if not today <= day <= today + timedelta(days=21):
+        raise Problem(422, "bad_dates", "Choose a day in the next three weeks.", {"day": "In the next three weeks."})
+    return reports.prep_list(day)
+
+
+@router.get("/stock/expiring", auth=SEE)
+def read_expiring(request):
+    return {"batches": reports.expiring(), "days": Restaurant.current().use_soon_days}
+
+
+def rupee(paise):
+    return None if paise is None else round(Decimal(paise) / 100, 2)
+
+
+MOST_ROWS = 50_000
+
+
+@router.get("/stock/files/{what}.{kind}", auth=RUN)
+def download_stock(request, what: str, kind: str, since: Day | None = None, until: Day | None = None, item_id: int | None = None, move_kind: str = "", place_id: int | None = None):
+    """The same lists as on the screens, as a spreadsheet."""
+    if kind not in ("csv", "xlsx"):
+        raise Problem(404, "not_found", "That was not found.")
+    since, until = period(since, until)
+    if what == "items":
+        return download("stock-items", {"Items": items_file.rows()}, kind)
+    if what == "empty":
+        return download("stock-items-example", {"Items": items_file.example()}, kind)
+    if what == "moves":
+        rows = move_rows(found_moves(item_id, move_kind, place_id, since, until)[:MOST_ROWS], request.user)
+        head = ["When", "Item", "What", "Amount", "Unit", "In stock afterwards", "Cost of one (₹)", "Value (₹)", "Places", "Why", "From", "By"]
+        body = [
+            [r["at"], r["item"], r["kind_name"], r["amount"], r["unit"], r["balance"], rupee(r["cost"]), rupee(r["value"]),
+             ", ".join(f"{p['name']} {p['amount']}" for p in r["places"]), r["why"], (r["source"] or {}).get("text", ""), r["by"]]
+            for r in rows
+        ]  # fmt: skip
+        return download("stock-moves", {"Moves": [head, *body]}, kind)
+    if what == "report":
+        head = ["Item", "Group", "Unit", "At the start", "Received", "Made", "Used in the kitchen", "Sold", "Wasted", "Corrected", "At the end", "Value (₹)"]
+        keys = ("item", "group", "unit", "opening", "received", "made", "used", "sold", "wasted", "corrected", "closing")
+        body = [[r[key] for key in keys] + [rupee(r["value"])] for r in reports.stock_report(since, until)]
+        return download("stock-report", {"Stock report": [head, *body]}, kind)
+    if what == "waste":
+        found = reports.waste(since, until)
+        sheets = {"By item": [["Item", "Amount", "Unit", "Cost (₹)"], *([r["item"], r["amount"], r["unit"], rupee(r["cost"])] for r in found["items"])]}
+        sheets |= {title: [["Name", "Cost (₹)"], *([r["name"], rupee(r["cost"])] for r in found[key])] for title, key in (("By reason", "reasons"), ("By person", "people"))}
+        return download("waste", sheets, kind)
+    if what == "shopping":
+        head = ["Item", "Buy", "Unit", "In stock", "On order", "Lowest", "Supplier", "Last price (₹)", "For one"]
+        body = [[r["item"], r["buy"], r["unit"], r["on_hand"], r["on_order"], r["lowest"], r["supplier"], rupee(r["last_price"]), r["last_unit"]] for r in buying.shopping_list()]
+        return download("shopping-list", {"Shopping list": [head, *body]}, kind)
+    raise Problem(404, "not_found", "That was not found.")
+
+
+@router.post("/stock/file", auth=RUN)
+def import_items(request, save: bool = False, skip_problems: bool = False):
+    return items_file.take_in(request, save, skip_problems)
+
+
+class StockRulesIn(Schema):
+    use_soon_days: Annotated[int, Field(ge=0, le=365)]
+    price_rise_percent: Percent
+    batch_costs: bool
+
+
+@router.get("/stock/rules", auth=RUN)
+def read_rules(request):
+    return read_settings(StockRulesIn)
+
+
+@router.put("/stock/rules", auth=RUN)
+def change_rules(request, data: StockRulesIn):
+    return save_settings(request, data, "stock_rules_changed")
+
+
+# ---------------------------------------------------------------- recipes
+
+
+@router.get("/stock/recipes", auth=SEE)
+def list_recipes(request):
+    found = reports.recipe_list()
+    if not sees_money(request.user):
+        for row in [*found["dishes"], *found["options"], *found["made"]]:
+            for field in ("cost", "share", "margin", "price"):
+                row.pop(field, None)
+    return found
+
+
+@router.get("/stock/recipes/{kind}/{int:thing_id}", auth=SEE)
+def read_recipe(request, kind: Literal["dish", "option", "item"], thing_id: int):
+    thing = get_object_or_404(FOR[kind], pk=thing_id)
+    recipe = Recipe.objects.filter(**{kind: thing}).prefetch_related("lines__item").first()
+    lines = recipe.lines.all() if recipe else []
+    known = costs().get if sees_money(request.user) else None
+    total = cost_of(lines, known) if known and lines else None
+
+    def row(line):
+        found = {
+            "item_id": line.item_id, "item": line.item.name, "amount": line.typed, "unit": line.typed_unit, "in_stock_unit": line.amount,
+            "stock_unit": line.item.unit,
+        }  # fmt: skip
+        if known:
+            each = known(line.item_id)
+            found["cost"] = None if each is None else round(line.amount * each)
+        return found
+
+    return {
+        "kind": kind, "id": thing_id, "name": thing.name, "way": recipe.way if recipe else "", "note": recipe.note if recipe else "",
+        "makes": recipe.makes if recipe else Decimal(1), "unit": thing.unit if kind == "item" else "",
+        "price": getattr(thing, "price", None) if known else None, "cost": None if total is None else round(total / recipe.makes, 2),
+        "lines": [row(line) for line in lines],
+    }  # fmt: skip
+
+
+class RecipeLineIn(Schema):
+    item_id: int
+    amount: Qty
+    unit: Unit = ""
+
+
+class RecipeIn(Schema):
+    way: Literal["none", "recipe", "item"]
+    lines: list[RecipeLineIn] = Field(default=[], max_length=80)
+    makes: Annotated[Decimal, Field(gt=0, le=1_000_000, max_digits=10, decimal_places=3)] = Decimal(1)
+    note: Limited(4000) = ""
+
+
+@router.put("/stock/recipes/{kind}/{int:thing_id}", auth=RUN)
+def change_recipe(request, kind: Literal["dish", "option", "item"], thing_id: int, data: RecipeIn):
+    with transaction.atomic():
+        thing, before, after = save_recipe(
+            kind, thing_id, data.way, [(line.item_id, line.amount, line.unit) for line in data.lines], data.makes if kind == "item" else Decimal(1), data.note
+        )
+        if before != after:
+            record(request, "recipe_changed", subject=thing, recipe=[before, after])
+    return read_recipe(request, kind, thing_id)
+
+
+class NotTrackedIn(Schema):
+    dish_ids: list[int] = Field(default=[], max_length=2000)
+    option_ids: list[int] = Field(default=[], max_length=2000)
+
+
+@router.post("/stock/recipes/not-tracked", auth=RUN)
+@transaction.atomic
+def leave_out(request, data: NotTrackedIn):
+    """Several dishes at once that do not touch the stock. Those with a choice made keep it."""
+    dishes = Dish.objects.filter(pk__in=data.dish_ids, recipe=None)
+    options = Option.objects.filter(pk__in=data.option_ids, recipe=None)
+    made = [Recipe(dish=dish, way="none") for dish in dishes] + [Recipe(option=option, way="none") for option in options]
+    Recipe.objects.bulk_create(made)
+    record(request, "recipe_changed", subject=f"{len(made)} dishes and options", recipe=["", "Not tracked"])
+    return list_recipes(request)
+
+
+# ---------------------------------------------------------------- what came back from a guest
+
+
+@router.get("/stock/sold/{int:order_id}", auth=needs("give_refunds", "manage_stock"))
+def read_sold(request, order_id: int):
+    """The paid dishes of an order that used something from stock."""
+    order = get_object_or_404(Order, pk=order_id)
+    rows = Sold.objects.filter(line__order=order, line__part_of=None).select_related("line").order_by("line_id")
+    tracked = set(Move.objects.filter(order_line__order=order, kind="sale").values_list("order_line_id", "order_line__part_of"))
+    ids = {one for pair in tracked for one in pair}
+    return {"rows": [{"line_id": r.line_id, "name": r.line.name, "quantity": r.quantity, "came_back": r.came_back} for r in rows if r.line_id in ids]}
+
+
+class CameBackIn(Schema):
+    line_id: int
+    quantity: Annotated[int, Field(ge=1, le=1000)]
+    reason: Reason
+
+
+@router.post("/stock/came-back", auth=needs("give_refunds", "manage_stock"))
+def take_in_again(request, data: CameBackIn):
+    with transaction.atomic():
+        line = came_back(data.line_id, data.quantity, data.reason, request.user)
+        record(request, "goods_came_back", subject=f"{data.quantity} × {line.name}", reason=data.reason)
+    return read_sold(request, line.order_id)
+
+
+# ---------------------------------------------------------------- entries
+
+
+def entry_dict(entry, user, full=False):
+    row = {
+        "id": entry.id, "kind": entry.kind, "kind_name": entry.get_kind_display(), "status": entry.status, "status_name": entry.get_status_display(),
+        "day": entry.day, "number": entry.number, "note": entry.note, "shift": entry.shift, "place_id": entry.place_id, "place": str(entry.place or ""),
+        "why": entry.why, "why_name": entry.get_why_display() if entry.why else "", "photo": f"/menu/photo/{entry.photo_id}.webp" if entry.photo_id else None,
+        "dish_id": entry.dish_id, "dish": str(entry.dish or ""), "portions": entry.portions, "look": entry.look, "look_note": entry.look_note,
+        "looked_by": person(entry.looked_by), "made_by": person(entry.made_by), "made_at": entry.made_at, "posted_by": person(entry.posted_by),
+        "posted_at": entry.posted_at, "undone_by": person(entry.undone_by), "undone_at": entry.undone_at, "undone_why": entry.undone_why,
+        "replaces": entry.replaces_id, "replaced_by": entry.replaced_by.id if hasattr(entry, "replaced_by") else None,
+        "quality": entry.quality, "quality_name": entry.get_quality_display(), "grade": entry.grade, "quality_note": entry.quality_note,
+        "checked_by": person(entry.checked_by),
+        "can_change": entry.status == "draft" and (entry.made_by_id == user.id or user.can("manage_stock")),
+        "lines": [
+            {
+                "id": line.id, "item_id": line.item_id, "item": line.item.name, "stock_unit": line.item.unit, "is_made": line.is_made, "amount": line.typed,
+                "unit": line.typed_unit, "in_stock_unit": line.amount, "expected": line.expected, "rejected": line.rejected, "share": line.share,
+                "place_id": line.place_id, "place": str(line.place or ""), "to_place_id": line.to_place_id, "to_place": str(line.to_place or ""),
+                "batch_id": line.batch_id, "batch_number": line.batch.number if line.batch else line.batch_number, "use_by": line.use_by,
+            }
+            for line in entry.lines.all()
+        ],
+    }  # fmt: skip
+    if full:
+        row["recipe_copy"] = entry.recipe_copy
+        if sees_money(user):
+            moves = entry.moves.filter(at__lte=entry.undone_at) if entry.undone_at else entry.moves.all()
+            row["costs"] = entry.costs
+            row["cost"] = -sum((m.value or 0 for m in moves if m.amount < 0), Decimal(0))
+            row["each"] = [{"item": m.item.name, "unit": m.item.unit, "cost": m.cost} for m in moves.select_related("item") if m.kind == "made" and m.amount > 0]
+    return row
+
+
+def one_entry(request, entry_id):
+    return entry_dict(get_object_or_404(entries.seen_entries(), pk=entry_id), request.user, full=True)
+
+
+@router.get("/stock/entries", auth=SEE)
+def list_entries(
+    request, kind: Literal["", *Entry.Kind.values] = "", status: Literal["", "draft", "posted", "undone", "waiting"] = "", text: Limited(60) = "",
+    since: Day | None = None, until: Day | None = None, page: int = 1,
+):  # fmt: skip
+    where = {"kind": kind} if kind else {}
+    if status == "waiting":
+        where |= {"look": "waiting", "status": "posted"}
+    elif status:
+        where["status"] = status
+    if since:
+        where["made_at__date__gte"] = since
+    if until:
+        where["made_at__date__lte"] = until + timedelta(days=1)
+    start = (max(1, min(page, 10_000)) - 1) * PAGE
+    rows = list(entries.seen_entries(text=text, **where)[start : start + PAGE + 1])
+    return {"rows": [entry_dict(entry, request.user) for entry in rows[:PAGE]], "more": len(rows) > PAGE}
+
+
+@router.get("/stock/entries/{int:entry_id}", auth=SEE)
+def read_entry(request, entry_id: int):
+    return one_entry(request, entry_id)
+
+
+class EntryLineIn(Schema):
+    item_id: int
+    amount: SignedQty
+    unit: Unit = ""
+    is_made: bool = False
+    expected: Qty | None = None
+    rejected: Qty = Decimal(0)
+    share: Percent | None = None
+    place_id: int | None = None
+    to_place_id: int | None = None
+    batch_id: int | None = None
+    batch_number: Limited(60) = ""
+    use_by: Day | None = None
+
+
+class CostsIn(Schema):
+    labour: Paise = 0
+    energy: Paise = 0
+    packing: Paise = 0
+    recovered: Paise = 0
+
+
+class EntryIn(Schema):
+    key: UUID
+    kind: Literal[tuple(Entry.Kind.values)]
+    note: Limited(500) = ""
+    shift: Limited(30) = ""
+    place_id: int | None = None
+    why: Literal["", *Entry.Why.values] = ""
+    dish_id: int | None = None
+    portions: Annotated[int, Field(ge=1, le=1000)] | None = None
+    costs: CostsIn = CostsIn()
+    lines: list[EntryLineIn] = Field(default=[], max_length=200)
+    post: bool = False
+
+
+def write_entry(request, entry, data):
+    fields = data.dict(include={"kind", "note", "shift", "place_id", "why", "dish_id", "portions", "costs"})
+    if data.kind != "waste":
+        fields |= {"why": "", "dish_id": None, "portions": None}
+    lines = [entries.Line(**line.dict()) for line in data.lines]
+    if data.kind == "waste" and any(line.batch_number or line.use_by for line in lines):
+        raise entries.bad("lines", "Choose a batch that is in stock.")
+    entry = entries.write(request, entry, fields, lines)
+    return entries.post(request, entry.id) if data.post else entry
+
+
+@router.post("/stock/entries", auth=WRITE)
+def add_entry(request, data: EntryIn):
+    same = Entry.objects.filter(key=data.key).first()  # a double tap, or a lost answer
+    if same:
+        return one_entry(request, same.id)
+    with transaction.atomic():
+        entry = write_entry(request, Entry(key=data.key), data)
+    return one_entry(request, entry.id)
+
+
+@router.put("/stock/entries/{int:entry_id}", auth=WRITE)
+def change_entry(request, entry_id: int, data: EntryIn):
+    with transaction.atomic():
+        entry = get_object_or_404(Entry, pk=entry_id)
+        if entry.kind != data.kind:
+            raise Problem(409, "other_kind", "This draft is for something else. Write a new one.")
+        write_entry(request, entry, data)
+    return one_entry(request, entry_id)
+
+
+@router.post("/stock/entries/{int:entry_id}/post", auth=WRITE)
+def post_entry(request, entry_id: int):
+    entries.post(request, entry_id)
+    return one_entry(request, entry_id)
+
+
+@router.post("/stock/entries/{int:entry_id}/drop", auth=WRITE)
+def drop_entry(request, entry_id: int):
+    entries.drop(request, entry_id)
+    return {"ok": True}
+
+
+class UndoIn(Schema):
+    reason: Reason
+    instead: EntryIn | None = None
+
+
+@router.post("/stock/entries/{int:entry_id}/undo", auth=RUN)
+def undo_entry(request, entry_id: int, data: UndoIn):
+    """Takes an entry back. With `instead`, the right one takes its place in the same moment, or nothing changes."""
+    with transaction.atomic():
+        old = entries.undo(request, entry_id, data.reason)
+        if data.instead:
+            new = write_entry(request, Entry(key=data.instead.key, replaces=old), data.instead)
+            entry_id = new.id
+    return one_entry(request, entry_id)
+
+
+class LookIn(Schema):
+    is_fine: bool
+    note: Limited(300) = ""
+
+
+@router.post("/stock/entries/{int:entry_id}/look", auth=RUN)
+def look_at_waste(request, entry_id: int, data: LookIn):
+    entries.look_at(request, entry_id, data.is_fine, data.note)
+    return one_entry(request, entry_id)
+
+
+class QualityIn(Schema):
+    quality: Literal["passed", "failed", "again"]
+    grade: Limited(30) = ""
+    note: Limited(300) = ""
+
+
+@router.post("/stock/entries/{int:entry_id}/quality", auth=WRITE)
+def check_batch(request, entry_id: int, data: QualityIn):
+    entries.check_quality(request, entry_id, data.quality, data.grade, data.note)
+    return one_entry(request, entry_id)
+
+
+@router.put("/stock/entries/{int:entry_id}/photo", auth=WRITE)
+def add_photo(request, entry_id: int):
+    photo = keep_photo(read_upload(request), size=(1200, 1200), square=False)
+    with transaction.atomic():
+        entry = get_object_or_404(Entry.objects.select_for_update(of=("self",)), pk=entry_id, kind="waste")
+        if entry.photo_id or entry.made_by_id != request.user.id:
+            raise Problem(409, "photo_there", "Only the person who wrote this can add one photo to it.")
+        entry.photo = photo
+        entry.save(update_fields=["photo"])
+    return one_entry(request, entry_id)
+
+

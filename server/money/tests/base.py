@@ -1,7 +1,12 @@
+import threading
 import uuid
 
-from people.models import Staff
+from django.db import connection
+from django.test import TransactionTestCase
+
+from people.models import RoleGrant, Staff
 from people.permissions import Role
+from people.tests.helpers import make_staff
 from restaurant.models import Restaurant
 from service.tests.base import ServiceTestCase
 
@@ -39,3 +44,37 @@ class MoneyTestCase(ServiceTestCase):
 
     def day(self):
         return Restaurant.current().day_of().isoformat()
+
+
+class RaceCase(TransactionTestCase):
+    """For tests with real threads against the real database: two people, or two taps, at the same moment."""
+
+    def setUp(self):
+        from people.tests.test_gates import STARTING
+
+        RoleGrant.objects.all().delete()
+        RoleGrant.objects.bulk_create(RoleGrant(role=r, permission=c) for r, codes in STARTING.items() for c in codes.split())
+        MoneyTestCase.staff = {}
+        Restaurant.objects.create(name="Test Kitchen")
+        MoneyTestCase.staff = {role: make_staff(role) for role in Role}
+        MoneyTestCase.fill()
+        self.helper = MoneyTestCase()
+        MoneyTestCase.setUp(self.helper)
+
+    def together(self, *calls):
+        """Runs the calls at once and returns their status codes."""
+        gate, codes = threading.Barrier(len(calls)), []
+
+        def run(call):
+            try:
+                gate.wait()
+                codes.append(call().status_code)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=run, args=(call,)) for call in calls]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return sorted(codes)

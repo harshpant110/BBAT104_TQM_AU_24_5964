@@ -1,3 +1,4 @@
+import json
 import secrets
 import threading
 from datetime import datetime, time, timedelta
@@ -19,15 +20,17 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from restaurant.models import Restaurant
+from restaurant.sheets import download
 
-from . import audit, limits
+from . import audit, limits, twostep
 from .access import Problem, SignedIn, needs
 from .audit import record
-from .fields import Day, Email, Name, Password, Phone, Reason, Text, TypedUsername, Username
+from .fields import Day, Email, Limited, Name, Password, Phone, Reason, Text, TypedUsername, Username
 from .middleware import start_session_clock
-from .models import AuditEntry, EmergencyAccess, RoleGrant, Staff
+from .models import AuditEntry, Department, EmergencyAccess, PersonGrant, RoleGrant, Staff
 from .permissions import LENDABLE, PERMISSIONS, ROLE_SUMMARY, Role
 from .setup import is_set_up, setup_code
+from .shared import door
 
 router = Router()
 
@@ -43,9 +46,13 @@ def session_state(request):
         "restaurant": restaurant.name if restaurant else None,
         "email_reset": bool(settings.EMAIL_HOST),
         "idle_seconds": settings.SESSION_IDLE_SECONDS,
+        "zone": settings.TIME_ZONE,
         "me": None,
+        "shared_device": None,
     }
-    if user.is_authenticated:
+    if not user.is_authenticated:
+        state["shared_device"] = door(request)
+    else:
         state["me"] = {
             "id": user.id,
             "username": user.username,
@@ -57,6 +64,7 @@ def session_state(request):
             "must_change_password": user.must_change_password,
             "permissions": [] if user.must_change_password else sorted(user.permissions),
             "has_pin": bool(user.pin),
+            "two_step": bool(user.two_step),
         }
     return state
 
@@ -101,6 +109,7 @@ def set_up(request, data: SetupIn):
 class SignInIn(Schema):
     username: TypedUsername
     password: Password
+    code: Limited(12) = ""
 
 
 @router.post("/sign-in", auth=None)
@@ -116,6 +125,10 @@ def sign_in(request, data: SignInIn):
         known = Staff.objects.filter(username=data.username).first()
         record(request, "sign_in_failed", subject=known.full_name if known else "Unknown username")
         raise Problem(400, "wrong_sign_in", "That username and password do not match.")
+    if user.two_step:
+        if not data.code:
+            raise Problem(400, "code_needed", "Enter the code from your app.")
+        twostep.require(request, user, data.code.replace(" ", ""))
     limits.forget(pair)
     sign_in_as(request, user)
     record(request, "signed_in", actor=user)
@@ -210,6 +223,8 @@ class ForgotIn(Schema):
 def forgot_password(request, data: ForgotIn):
     if not settings.EMAIL_HOST:
         raise Problem(409, "no_email", "Reset by email is not switched on. Ask your Manager or the Owner for a new password.")
+    if not data.username:
+        raise Problem(422, "no_username", "Check the marked fields.", {"username": "Enter your username."})
     key = f"forgot:{audit.client_address(request)}"
     if limits.too_many(key, 5):
         raise too_many_tries()
@@ -266,6 +281,7 @@ def reset_password(request, data: ResetIn):
 
 class MemberIn(ProfileIn):
     role: Role
+    department: int | None = None
 
 
 class NewMemberIn(MemberIn):
@@ -290,9 +306,11 @@ def describe(person, viewer):
         "full_name": person.full_name,
         "role": person.role,
         "role_name": person.get_role_display(),
+        "department": person.department_id,
         "is_active": person.is_active,
         "last_sign_in": person.last_login,
         "waiting_for_password": person.must_change_password,
+        "two_step": bool(person.two_step) if mine else None,
         # Contact details only for the people this viewer looks after.
         "phone": person.phone if mine else None,
         "email": person.email if mine else None,
@@ -313,11 +331,16 @@ def check_role(request, role):
         raise Problem(403, "not_your_team", f"You cannot give someone the {Role(role).label} role.", {"role": "Not allowed."})
 
 
+def department_of(data):
+    return get_object_or_404(Department, pk=data.department) if data.department else None
+
+
 @router.get("/team", auth=needs("manage_team"))
 def list_team(request):
     return {
         "members": [describe(person, request.user) for person in Staff.objects.all()],
         "roles": [{"code": r.value, "name": r.label} for r in Role if request.user.looks_after(r)],
+        "departments": list(Department.objects.values("id", "name")),
     }
 
 
@@ -325,7 +348,8 @@ def list_team(request):
 def add_member(request, data: NewMemberIn):
     check_role(request, data.role)
     password = temporary_password()
-    person = Staff(**data.dict(), must_change_password=True)
+    department = department_of(data)
+    person = Staff(**data.dict(exclude={"department"}), department=department, must_change_password=True)
     person.set_password(password)
     try:
         with transaction.atomic():
@@ -341,7 +365,12 @@ def add_member(request, data: NewMemberIn):
 def change_member(request, member_id: int, data: MemberIn):
     person = member_to_change(request, member_id)
     check_role(request, data.role)
-    save_with_audit(request, person, data.dict(), "staff_changed")
+    department = department_of(data)
+    if person.department != department:
+        record(request, "staff_changed", subject=person, department=[str(person.department or ""), str(department or "")])
+        person.department = department
+        person.save(update_fields=["department"])
+    save_with_audit(request, person, data.dict(exclude={"department"}), "staff_changed")
     return describe(person, request.user)
 
 
@@ -352,7 +381,8 @@ def give_new_password(request, member_id: int):
     password = temporary_password()
     person.set_password(password)  # this also ends their open sessions
     person.must_change_password = True
-    person.save(update_fields=["password", "must_change_password"])
+    person.pin = ""  # whoever knew the old password may know this too
+    person.save(update_fields=["password", "must_change_password", "pin"])
     record(request, "staff_password_reset", subject=person)
     return {"member": describe(person, request.user), "temporary_password": password}
 
@@ -376,6 +406,109 @@ def set_active(request, member_id, active, reason):
         person.save(update_fields=["is_active"])
         record(request, "staff_switched_on" if active else "staff_switched_off", subject=person, reason=reason)
     return describe(person, request.user)
+
+
+class DepartmentIn(Schema):
+    id: int | None = None
+    name: Limited(60, 2)
+
+
+class DepartmentsIn(Schema):
+    names: Annotated[list[DepartmentIn], Field(max_length=50)]
+
+
+@router.put("/departments", auth=needs("manage_team"))
+@transaction.atomic
+def save_departments(request, data: DepartmentsIn):
+    """The whole list as it should be. Whoever was in one that is gone is in none."""
+    before = {d.id: d for d in Department.objects.select_for_update()}
+    if len({row.name.lower() for row in data.names}) < len(data.names):
+        raise Problem(422, "same_name", "Two departments have the same name.")
+    kept = {row.id: row.name for row in data.names if row.id in before}
+    Department.objects.exclude(pk__in=kept).delete()
+    for department_id in kept:  # two names may change places, so the old ones step aside first
+        Department.objects.filter(pk=department_id).update(name=f"~{department_id}")
+    for department_id, name in kept.items():
+        Department.objects.filter(pk=department_id).update(name=name)
+    Department.objects.bulk_create(Department(name=row.name) for row in data.names if row.id not in before)
+    record(request, "departments_changed", subject="Departments", names=", ".join(row.name for row in data.names))
+    return list_team(request)
+
+
+# ---------------------------------------------------------------- rights of one person
+
+
+def rights_state(person):
+    by_role = set(RoleGrant.objects.filter(role=person.role).values_list("permission", flat=True))
+    own = {one.permission: one for one in person.own_rights.all() if not one.until or one.until > timezone.now()}
+    return {
+        "person": {"id": person.id, "name": person.full_name, "role_name": person.get_role_display()},
+        "rights": [
+            {
+                "code": code, "label": p.label, "help": p.help, "by_role": code in by_role,
+                "own": own[code].gives if code in own else None, "until": last_day(own[code].until) if code in own and own[code].until else None,
+            }
+            for code, p in PERMISSIONS.items()
+            if person.role in p.allowed
+        ],
+    }  # fmt: skip
+
+
+def last_day(until):
+    return timezone.localtime(until).date() - timedelta(days=1)
+
+
+def someone_else(request, member_id):
+    person = get_object_or_404(Staff.objects.select_for_update(), pk=member_id)
+    if person.role == Role.OWNER:  # so nobody can ever change their own, and the Owner always has all of theirs
+        raise Problem(403, "not_the_owner", "The Owner's rights cannot be changed.")
+    return person
+
+
+@router.get("/team/{int:member_id}/rights", auth=needs("edit_roles"))
+@transaction.atomic
+def read_rights(request, member_id: int):
+    return rights_state(someone_else(request, member_id))
+
+
+class RightIn(Schema):
+    code: Text
+    gives: bool
+    until: Day | None = None  # the last day it counts
+
+
+class RightsIn(Schema):
+    rights: Annotated[list[RightIn], Field(max_length=100)]
+
+
+@router.put("/team/{int:member_id}/rights", auth=needs("edit_roles"))
+@transaction.atomic
+def change_rights(request, member_id: int, data: RightsIn):
+    """What this person has more or less than their role: the whole list. It counts from their next click."""
+    person = someone_else(request, member_id)
+    codes = [one.code for one in data.rights]
+    if len(set(codes)) < len(codes) or any(code not in PERMISSIONS or person.role not in PERMISSIONS[code].allowed for code in codes):
+        raise Problem(422, "wrong_right", f"A {person.get_role_display()} cannot have one of these rights.")
+    today = timezone.localdate()
+    if any(one.until and one.until < today for one in data.rights):
+        raise Problem(422, "wrong_day", "A last day is in the past.")
+
+    def said(rows):
+        return ", ".join(f"{'+' if gives else '-'} {PERMISSIONS[code].label}{f' until {last_day(until):%d %b %Y}' if until else ''}" for code, gives, until in rows if code in PERMISSIONS)
+
+    before = said(person.own_rights.values_list("permission", "gives", "until"))
+    person.own_rights.all().delete()
+    PersonGrant.objects.bulk_create(
+        PersonGrant(
+            person=person, permission=one.code, gives=one.gives,
+            until=timezone.make_aware(datetime.combine(one.until + timedelta(days=1), time())) if one.until else None,
+        )
+        for one in data.rights
+    )  # fmt: skip
+    after = said(person.own_rights.values_list("permission", "gives", "until"))
+    if before != after:
+        record(request, "rights_changed", subject=person, rights=[before, after])
+    return rights_state(person)
 
 
 # ---------------------------------------------------------------- roles
@@ -483,11 +616,8 @@ def end_emergency(request):
 PAGE = 50
 
 
-@router.get("/audit", auth=needs("view_audit_log"))
-def read_audit(
-    request, action: str = "", person: int | None = None, since: Day | None = None, until: Day | None = None, page: int = 1
-):
-    entries = AuditEntry.objects.all()
+def audit_entries(request, action, person, since, until):
+    entries = AuditEntry.objects.exclude(action__in=hidden_from(request.user))
     if action:
         entries = entries.filter(action=action)
     if person:
@@ -496,6 +626,18 @@ def read_audit(
         entries = entries.filter(at__gte=start_of(since))
     if until:
         entries = entries.filter(at__lt=start_of(until + timedelta(days=1)))
+    return entries
+
+
+def hidden_from(user):
+    return () if user.can("pay_wages") else audit.ABOUT_PAY
+
+
+@router.get("/audit", auth=needs("view_audit_log"))
+def read_audit(
+    request, action: str = "", person: int | None = None, since: Day | None = None, until: Day | None = None, page: int = 1
+):
+    entries = audit_entries(request, action, person, since, until)
     start = (max(1, min(page, 10_000)) - 1) * PAGE
     rows = list(entries[start : start + PAGE + 1])
     return {
@@ -514,9 +656,27 @@ def read_audit(
             for e in rows[:PAGE]
         ],
         "more": len(rows) > PAGE,
-        "actions": [{"code": code, "name": name} for code, name in audit.ACTIONS.items()],
+        "actions": [{"code": code, "name": name} for code, name in audit.ACTIONS.items() if code not in hidden_from(request.user)],
         "people": [{"id": s.id, "name": s.full_name} for s in Staff.objects.all()],
     }
+
+
+MOST_LINES = 50_000
+
+
+@router.get("/audit/file.{kind}", auth=needs("export_reports"))
+def take_audit(request, kind: Literal["csv", "xlsx"], action: str = "", person: int | None = None, since: Day | None = None, until: Day | None = None):
+    """The newest lines that match the filters."""
+    if not request.user.can("view_audit_log"):
+        raise Problem(403, "not_allowed", "Your role does not allow this.")
+    rows = [["When", "Who", "Role", "What", "About", "Reason", "Details", "Address"]]
+    for e in audit_entries(request, action, person, since, until)[:MOST_LINES].iterator():
+        rows.append([
+            e.at, e.actor_name, Role(e.actor_role).label if e.actor_role else "", audit.ACTIONS.get(e.action, e.action), e.subject, e.reason,
+            json.dumps(e.details, ensure_ascii=False) if e.details else "", e.address or "",
+        ])  # fmt: skip
+    record(request, "audit_taken", lines=len(rows) - 1, file=kind)
+    return download(f"audit-log-{timezone.localdate()}", {"Audit log": rows}, kind)
 
 
 def start_of(day):

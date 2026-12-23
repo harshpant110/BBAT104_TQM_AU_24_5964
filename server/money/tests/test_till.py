@@ -5,7 +5,6 @@ import uuid
 from datetime import date, timedelta
 
 from django.db import DatabaseError, connection, transaction
-from django.test import TransactionTestCase
 
 from money.models import Bill, CashMove, DayClose, Payment, Shift, TillCount
 from people.models import AuditEntry
@@ -14,7 +13,7 @@ from people.tests.helpers import make_staff
 from restaurant.models import Restaurant
 from service.models import Order, Ticket
 
-from .base import MoneyTestCase
+from .base import MoneyTestCase, RaceCase
 
 
 class TillTests(MoneyTestCase):
@@ -42,7 +41,7 @@ class TillTests(MoneyTestCase):
         self.assertEqual(CashMove.objects.count(), 2)
         shift = self.ok(self.cashier, "get", "till")["shift"]
         self.assertEqual(shift["expected_cash"], 100000 + 21000 + 500 - 1000 + 2000 - 3000)
-        self.assertEqual({m: v["taken"] for m, v in shift["by_method"].items()}, {"cash": 21000, "upi": 21000, "card": 0})
+        self.assertEqual({m: v["taken"] for m, v in shift["by_method"].items()}, {"cash": 21000, "upi": 21000, "card": 0, "bank": 0, "wallet": 0, "other": 0})
         self.no("not_enough_cash", self.cashier, "post", "till/cash", self.cash(10000000, True))
 
     def test_counting_reviewing_and_counting_again(self):
@@ -160,9 +159,9 @@ class ReportTests(MoneyTestCase):
         self.assertEqual((figures["revenue"], figures["gst"]), (36000 - 6000 + 20000, 1800 - 300 + 1000))
         self.assertEqual((figures["collected"], figures["outstanding"], figures["bills"]), (37800 - 6300, 21000, 2))
         self.assertEqual(figures["cancelled_bills"], {"count": 1, "amount": gone["figures"]["total"]})
-        self.assertEqual(sales["discounts"]["by_reason"], [{"name": "Birthday", "amount": 4000}])
-        self.assertEqual(sales["gst"][0]["sale"], 56000)
         day = self.day()
+        self.assertEqual(self.ok(self.owner, "get", f"days/{day}")["discounts"]["by_reason"], [{"name": "Birthday", "amount": 4000}])
+        self.assertEqual(self.ok(self.owner, "get", "reports/view/gst")["tables"][0]["rows"][0][:2], ["5%", 56000])
         year = (date.fromisoformat(day) - timedelta(days=365)).isoformat()
         for step in ("day", "week", "month"):
             steps = self.ok(self.manager, "get", "reports/sales", {"step": step, "since": year, "until": day})["steps"]
@@ -171,7 +170,7 @@ class ReportTests(MoneyTestCase):
             self.assertEqual(sum(s["collected"] for s in steps), figures["collected"])
         self.assertEqual(self.ok(self.manager, "get", f"days/{day}")["figures"]["revenue"], figures["revenue"])
         self.assertEqual(self.ok(self.owner, "get", "days")["days"][0]["revenue"], figures["revenue"])
-        orders = self.ok(self.manager, "get", "reports/orders")
+        orders = self.ok(self.manager, "get", f"days/{day}")["orders"]
         self.assertEqual((orders["all"], orders["dishes"][0]), (3, {"name": "Dal", "sold": 3, "amount": 60000}))
         self.no("bad_dates", self.owner, "get", "reports/sales", {"since": day, "until": year})
 
@@ -181,40 +180,8 @@ class ReportTests(MoneyTestCase):
         return Table.objects.create(name="9", seats=2)
 
 
-class AtTheSameTime(TransactionTestCase):
+class AtTheSameTime(RaceCase):
     """Real threads against the real database: two people, or two taps, at the same moment."""
-
-    def setUp(self):
-        from people.permissions import Role
-        from people.tests.test_gates import STARTING
-        from people.models import RoleGrant
-
-        RoleGrant.objects.all().delete()
-        RoleGrant.objects.bulk_create(RoleGrant(role=r, permission=c) for r, codes in STARTING.items() for c in codes.split())
-        MoneyTestCase.staff = {}
-        Restaurant.objects.create(name="Test Kitchen")
-        MoneyTestCase.staff = {role: make_staff(role) for role in Role}
-        MoneyTestCase.fill()
-        self.helper = MoneyTestCase()
-        MoneyTestCase.setUp(self.helper)
-
-    def together(self, *calls):
-        """Runs the calls at once and returns their status codes."""
-        gate, codes = threading.Barrier(len(calls)), []
-
-        def run(call):
-            try:
-                gate.wait()
-                codes.append(call().status_code)
-            finally:
-                connection.close()
-
-        threads = [threading.Thread(target=run, args=(call,)) for call in calls]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        return sorted(codes)
 
     def test_at_the_same_time(self):
         h = self.helper

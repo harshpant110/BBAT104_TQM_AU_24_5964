@@ -2,20 +2,49 @@ from django.http import Http404
 from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, ValidationError
 
+from books.api import router as books_router
+from devices.screens import router as screens_router
+from guests.api import router as guests_router
+from guests.staff import router as guest_work_router
+from guests.visitors import remember_device
 from money.api import router as money_router
 from people.access import Problem, SignedIn
 from people.api import router as people_router
+from people.doors import router as doors_router
+from regulars.api import router as regulars_router
+from reports.api import router as reports_router
 from restaurant.api import router as restaurant_router
+from restaurant.backups import router as backups_router
 from service.api import router as service_router
+from service.floor import router as floor_router
+from service.menu import router as menu_router
+from service.menu_file import router as menu_file_router
+from staffing.api import router as staffing_router
+from stock.api import router as stock_router
+from stock.buying_api import router as buying_router
 
 from .pulse import router as pulse_router
 
 # Every call needs a signed-in person unless it says auth=None. A test lists the calls that do.
 api = NinjaAPI(title="RestroFlow", auth=SignedIn(), docs_url=None, openapi_url=None)
 api.add_router("", people_router)
+api.add_router("", doors_router)
 api.add_router("", restaurant_router)
+api.add_router("", backups_router)
 api.add_router("", service_router)
+api.add_router("", menu_router)
+api.add_router("", menu_file_router)
+api.add_router("", floor_router)
 api.add_router("", money_router)
+api.add_router("", books_router)
+api.add_router("", reports_router)
+api.add_router("", staffing_router)
+api.add_router("", regulars_router)
+api.add_router("", stock_router)
+api.add_router("", buying_router)
+api.add_router("", guests_router)
+api.add_router("", guest_work_router)
+api.add_router("", screens_router)
 api.add_router("", pulse_router)
 
 
@@ -25,7 +54,7 @@ def answer(request, status, code, message, fields=None):
 
 @api.exception_handler(Problem)
 def on_problem(request, error):
-    return answer(request, error.status_code, error.code, str(error), error.fields)
+    return remember_device(request, answer(request, error.status_code, error.code, str(error), error.fields))
 
 
 @api.exception_handler(AuthenticationError)

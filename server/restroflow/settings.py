@@ -24,6 +24,7 @@ if len(SECRET_KEY) < 50:
     raise ImproperlyConfigured("SECRET_KEY must be at least 50 characters. Make one with: openssl rand -hex 32")
 
 DEBUG = env("DEBUG", "no") == "yes"
+BACKUP_FOLDER = env("BACKUP_FOLDER", "/backups")
 
 # The address people type. An https:// address switches on every HTTPS-only protection below.
 PUBLIC_URL = env("PUBLIC_URL", "http://localhost:8000").rstrip("/")
@@ -44,7 +45,14 @@ INSTALLED_APPS = [
     "people",
     "restaurant",
     "service",
+    "guests",
+    "stock",
     "money",
+    "staffing",
+    "regulars",
+    "books",
+    "reports",
+    "devices",
 ]
 
 MIDDLEWARE = [
@@ -78,7 +86,7 @@ DATABASES = {
         "PASSWORD": env("POSTGRES_PASSWORD"),
         "HOST": env("POSTGRES_HOST", "localhost"),
         "PORT": env("POSTGRES_PORT", "5432"),
-        "CONN_MAX_AGE": 60,
+        "CONN_MAX_AGE": int(env("POSTGRES_KEEP_OPEN", "60")),  # the walkthroughs use 0: their server starts a thread for each browser connection
         "CONN_HEALTH_CHECKS": True,
     }
 }
@@ -126,6 +134,9 @@ EMAIL_HOST_PASSWORD = env("EMAIL_PASSWORD", "")
 EMAIL_USE_TLS = env("EMAIL_TLS", "yes") == "yes"
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = env("EMAIL_FROM", EMAIL_HOST_USER or "restroflow@localhost")
+
+# For a demo only: test payments count as paid, and there is a pretend provider. Never switch this on for a real restaurant.
+PRACTICE_PAYMENTS = env("PRACTICE_PAYMENTS", "no") == "yes"
 
 LANGUAGE_CODE = "en-in"
 TIME_ZONE = env("TIME_ZONE", "Asia/Kolkata")

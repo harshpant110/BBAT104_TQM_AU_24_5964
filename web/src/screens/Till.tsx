@@ -1,13 +1,21 @@
 import { useState } from "react";
-import type { Approval, Figures, Shift } from "../api";
+import { type Approval, type Figures, newKey, type Shift } from "../api";
 import { useAct, useLive } from "../live";
-import {
-  Actions, Button, dayName, Dialog, Field, Form, Loading, Mark, METHODS, MoneyField, OnTheSpot, onTheSpot, PageHead, paise, PdfLink, post, Problem, Rows, rupees, Section, Segments,
-  Sum, when,
-} from "../ui";
+import { OnTheSpot, onTheSpot } from "../OnTheSpot";
+import { Actions, Button, BY_HAND, Choice, dayName, Dialog, Field, Form, inRupees, Loading, Mark, METHODS, MoneyField, PageHead, paise, PdfLink, post, Problem, Rows, rupees, Section, Segments, Sum, USUAL, when } from "../ui";
+import { SheetLinks } from "../sheet";
 import { Collected } from "./Reports";
 
-type MyTill = { shift: Shift | null; today: Figures; earlier: Shift[]; cash_needs_till: boolean; day_closed: boolean };
+type MyTill = {
+  shift: Shift | null;
+  /** Another cashier passed their drawer on to this one. */
+  handed_over: { from: string; amount: number } | null;
+  open_bills: { id: number; order_id: number; place: string; number: string; due: number }[];
+  cashiers: { id: number; name: string }[];
+  today: Figures; earlier: Shift[];
+  cash_needs_till: boolean;
+  day_closed: boolean;
+};
 
 /** The cashier's own drawer: open it, see what should be in it, count it. */
 export function TillScreen() {
@@ -20,7 +28,7 @@ export function TillScreen() {
     <>
       <PageHead title="My till">{shift && <Mark tone={shift.status === "counted" ? "quiet" : "good"}>{{ open: "Open", counted: "Waiting for approval", recount: "Count again", closed: "Closed" }[shift.status]}</Mark>}</PageHead>
       {data.day_closed && !shift && <p className="mb-6">The Manager has closed today, so no till can open.</p>}
-      {!shift && !data.day_closed && <OpenTill needed={data.cash_needs_till} />}
+      {!shift && !data.day_closed && <OpenTill key={data.handed_over?.amount} needed={data.cash_needs_till} from={data.handed_over} />}
       {shift && (
         <div className="mb-10 grid items-start gap-x-12 gap-y-8 md:grid-cols-2">
           <section aria-label="Cash in the drawer">
@@ -79,19 +87,24 @@ export function TillScreen() {
         </Section>
       )}
       {(doing === "in" || doing === "out") && <MoveCash out={doing === "out"} onClose={() => setDoing(null)} />}
-      {doing === "count" && shift && <Count shift={shift} onClose={() => setDoing(null)} />}
+      {doing === "count" && shift && <Count shift={shift} till={data} onClose={() => setDoing(null)} />}
     </>
   );
 }
 
 const difference = (amount: number) => (amount === 0 ? "It matches." : amount < 0 ? `${rupees(-amount)} is missing.` : `${rupees(amount)} is too much.`);
 
-function OpenTill({ needed }: { needed: boolean }) {
+function OpenTill({ needed, from }: { needed: boolean; from: MyTill["handed_over"] }) {
   const open = useAct((values: Record<string, string>) => post("till/open", { opening_cash: paise(values.opening_cash) }));
   return (
     <Form className="mb-10 grid max-w-sm gap-4" onSubmit={(values) => open.mutate(values)}>
       <p className="text-quiet">{needed ? "You can take cash once your till is open." : "Open a till to keep track of your cash."}</p>
-      <MoneyField label="Cash in the drawer now" name="opening_cash" error={open.error} />
+      {from && (
+        <p>
+          {from.from} hands you the drawer with {rupees(from.amount)} in it, and the bills that are still open. Count the cash before you say yes.
+        </p>
+      )}
+      <MoneyField label="Cash in the drawer now" name="opening_cash" defaultValue={from ? inRupees(from.amount) : ""} error={open.error} />
       <Problem error={open.error} />
       <Button type="submit" kind="main" disabled={open.isPending}>
         Open my till
@@ -105,7 +118,8 @@ export function CashSum({ shift }: { shift: Shift }) {
   return (
     <Sum
       parts={[
-        ["Cash at the start", rupees(shift.opening_cash)],
+        [shift.taken_over ? `Cash at the start, from ${shift.taken_over.from}` : "Cash at the start", rupees(shift.opening_cash)],
+        shift.taken_over && shift.taken_over.amount !== shift.opening_cash && ["Handed over were", rupees(shift.taken_over.amount)],
         ["Cash payments", rupees(cash.taken)],
         cash.tips > 0 && ["Tips in cash", rupees(cash.tips)],
         cash.refunded > 0 && ["Cash refunds", `−${rupees(cash.refunded)}`],
@@ -122,7 +136,7 @@ export function MethodTable({ shift }: { shift: Shift }) {
     <Rows
       head={["Paid by", "Payments", "Taken", "Given back"]}
       right={[1, 2, 3]}
-      rows={(["cash", "upi", "card"] as const).map((method) => {
+      rows={BY_HAND.filter((method) => USUAL.includes(method) || shift.by_method[method].count || shift.by_method[method].refunded).map((method) => {
         const row = shift.by_method[method];
         return [METHODS[method], row.count, rupees(row.taken), row.refunded ? rupees(row.refunded) : ""];
       })}
@@ -135,7 +149,7 @@ const Moves = ({ shift }: { shift: Shift }) => (
 );
 
 function MoveCash({ out, onClose }: { out: boolean; onClose: () => void }) {
-  const [key] = useState(() => crypto.randomUUID());
+  const [key] = useState(newKey);
   const [asked, setAsked] = useState<Approval | null>(null);
   const move = useAct(
     (values: Record<string, string>) => post<{ asked: Approval | null }>("till/cash", { key, is_out: out, amount: paise(values.amount), reason: values.reason, ...onTheSpot(values) }),
@@ -165,16 +179,31 @@ function MoveCash({ out, onClose }: { out: boolean; onClose: () => void }) {
   );
 }
 
-function Count({ shift, onClose }: { shift: Shift; onClose: () => void }) {
+function Count({ shift, till, onClose }: { shift: Shift; till: MyTill; onClose: () => void }) {
   const [counted, setCounted] = useState("");
-  const count = useAct((values: Record<string, string>) => post("till/count", { counted: paise(values.counted), note: values.note }), onClose);
+  const count = useAct((values: Record<string, string>) => post("till/count", { counted: paise(values.counted), note: values.note, next_cashier_id: Number(values.next_cashier_id) || null }), onClose);
   const amount = paise(counted);
   return (
     <Dialog title="Count and close" onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => count.mutate(values)}>
+        {till.open_bills.length > 0 && (
+          <p className="rounded-md border border-accent px-3 py-2">
+            Not paid yet: {till.open_bills.map((bill) => `${bill.place}${bill.due ? ` (${rupees(bill.due)})` : ""}`).join(", ")}. Finish them first, or hand them over.
+          </p>
+        )}
         <MoneyField label="Cash you counted" name="counted" value={counted} onChange={(event) => setCounted(event.target.value)} error={count.error} hint={`There should be ${rupees(shift.expected_cash)}.`} />
         {amount !== null && <p aria-live="polite" className={amount === shift.expected_cash ? "text-good" : "text-bad"}>{difference(amount - shift.expected_cash)}</p>}
         <Field label="Note (optional)" name="note" autoComplete="off" error={count.error} />
+        {till.cashiers.length > 0 && (
+          <Choice label="Who takes the drawer over (optional)" name="next_cashier_id" defaultValue="" error={count.error} hint="They start with this cash and finish your open bills, once a Manager approves the count.">
+            <option value="">Nobody</option>
+            {till.cashiers.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+              </option>
+            ))}
+          </Choice>
+        )}
         <Problem error={count.error} />
         <Actions onClose={onClose} busy={count.isPending} label="Send to the Manager" />
         <p className="text-base text-quiet">After this you cannot take cash until you open a new till.</p>
@@ -200,9 +229,14 @@ export const ClosedTills = ({ tills }: { tills: Shift[] }) => (
           {last?.reviewed_by}
           {last?.review_note && <span className="block text-base text-quiet">“{last.review_note}”</span>}
         </>,
-        <a className="text-accent underline" href={`/api/tills/${till.id}/report.pdf`} target="_blank" rel="noreferrer">
-          Report
-        </a>,
+        <span className="flex gap-3">
+          <a className="text-accent underline" href={`/api/tills/${till.id}/report.pdf`} target="_blank" rel="noreferrer">
+            Report
+          </a>
+          <a className="text-accent underline" href={`/api/tills/${till.id}/settlement.xlsx`}>
+            Excel
+          </a>
+        </span>,
       ];
     })}
   />
@@ -281,6 +315,7 @@ function Running({ till }: { till: Shift }) {
           <p className="text-lg">
             Counted <strong>{rupees(last.counted)}</strong>. <span className={last.difference ? "font-semibold text-bad" : "text-good"}>{difference(last.difference)}</span>
             {last.note && <span className="block text-base">“{last.note}”</span>}
+            {last.next_cashier && <span className="block text-base">{last.next_cashier} takes the drawer and the open bills over.</span>}
           </p>
           {till.can_decide ? (
             <>
@@ -296,6 +331,7 @@ function Running({ till }: { till: Shift }) {
                   Send back to count again
                 </Button>
                 <PdfLink path={`tills/${till.id}/report.pdf`}>Report</PdfLink>
+                <SheetLinks all={`tills/${till.id}/settlement`} />
               </div>
             </>
           ) : (

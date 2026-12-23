@@ -7,6 +7,7 @@ RestroFlow on this branch is a new program, started from an empty folder on 23 D
 - Harsh's role-wise requirement tracker (372 requirements).
 - Harsh's own messages and decisions about how the restaurant should work.
 - The build plan Harsh approved on 23 December 2026. Its rules are in [rules.md](rules.md).
+- A list of what the older app can do, in plain words and without code, names or wording from it. Another conversation wrote it on 23 December 2026 after Harsh asked for the missing features. Whoever builds here reads that list, never the older code.
 
 ## Rules for everyone who works on it, people and AI alike
 

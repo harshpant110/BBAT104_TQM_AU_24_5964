@@ -171,6 +171,7 @@ class PasswordTests(ApiTestCase):
             post(Client(), "password/forgot", {"username": "waiter"}).json(),
             post(Client(), "password/forgot", {"username": "nobody"}).json(),
         )
+        self.assertEqual(post(Client(), "password/forgot", {"username": " "}).status_code, 422)  # never "a link is on its way"
         [t.join() for t in threading.enumerate() if t is not threading.current_thread() and not t.daemon]
         self.assertEqual(len(mail.outbox), 1)
         link = next(line for line in mail.outbox[0].body.splitlines() if "/staff/reset/" in line)

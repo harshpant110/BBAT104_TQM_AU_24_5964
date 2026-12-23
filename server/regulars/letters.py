@@ -1,0 +1,100 @@
+"""One message to many customers: by email, which goes out by itself, or as a list to send by SMS or WhatsApp."""
+
+import logging
+from datetime import timedelta
+from urllib.parse import quote
+
+from django.conf import settings
+from django.core import signing
+from django.core.mail import EmailMessage, get_connection
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+
+from people.access import Problem
+from people.audit import record
+from restaurant.models import Restaurant
+
+from .models import Letter, Recipient
+from .records import AWAY, REGULAR, known, with_visits
+
+log = logging.getLogger(__name__)
+MOST_PEOPLE, PAUSE, AT_ONCE, MOST_TRIES = 500, timedelta(hours=1), 60, 3
+Group, Way = Letter.Group, Letter.Way
+
+
+def people_in(group, way):
+    """Who gets it, whoever came last first. Nobody who said no, and nobody without an address or a number."""
+    rows = with_visits(known().filter(is_active=True, no_adverts=False)).exclude(**{"email" if way == Way.EMAIL else "phone": ""})
+    match group:
+        case Group.REGULAR:
+            rows = rows.filter(visits__gte=REGULAR)
+        case Group.AWAY:
+            rows = rows.filter(last_visit__lt=timezone.now() - AWAY)
+        case Group.BIRTHDAY:
+            rows = rows.filter(birthday__month=timezone.localdate().month)
+    return rows.order_by(F("last_visit").desc(nulls_last=True), "-id")
+
+
+@transaction.atomic
+def write_letter(request, *, group, way, subject, text):
+    if way == Way.EMAIL and not settings.EMAIL_HOST:
+        raise Problem(409, "no_email", "Sending email is not set up on this server. Choose SMS or WhatsApp to get a list.")
+    if way == Way.PHONE and not request.user.can("export_reports"):
+        raise Problem(403, "not_allowed", "Only people who may download reports can get a list of phone numbers.")
+    Restaurant.objects.select_for_update().get()  # two people sending at once wait for each other here
+    last = Letter.objects.filter(at__gt=timezone.now() - PAUSE).first()
+    if last:
+        again = timezone.localtime(last.at + PAUSE)
+        raise Problem(409, "too_soon", f"The last message is less than an hour old. You can write again at {again:%I:%M %p}.")
+    ids = list(people_in(group, way).values_list("pk", flat=True)[:MOST_PEOPLE])
+    if not ids:
+        raise Problem(409, "nobody", "There is nobody in this group we can reach this way.")
+    letter = Letter.objects.create(group=group, way=way, subject=subject, text=text, by=request.user)
+    Recipient.objects.bulk_create(Recipient(letter=letter, customer_id=pk) for pk in ids)
+    record(request, "letter_written", subject=letter, to=letter.get_group_display(), people=len(ids), way=letter.get_way_display())
+    return letter
+
+
+SALT = "restroflow.no-more-letters"
+
+
+def stop_link(customer):
+    return f"{settings.PUBLIC_URL}/no-more/{quote(signing.dumps(customer.id, salt=SALT))}"
+
+
+def stop(token):
+    """The link at the end of every email. It only stops the messages, so it never ends."""
+    try:
+        customer = known().filter(pk=signing.loads(token, salt=SALT)).first()
+    except signing.BadSignature:
+        customer = None
+    if not customer:
+        raise Problem(404, "bad_link", "This link is not right. Please ask us to stop the messages.")
+    customer.no_adverts = True
+    customer.save(update_fields=["no_adverts"])
+
+
+def send_letters():
+    """Runs every minute, some at a time, so a mail server is never flooded. What someone changed in the meantime counts."""
+    if not settings.EMAIL_HOST:
+        return 0
+    waiting = Recipient.objects.filter(sent_at=None, tries__lt=MOST_TRIES, letter__way=Way.EMAIL).select_related("letter", "customer").order_by("id")[:AT_ONCE]
+    sent, restaurant, mails = 0, Restaurant.current(), get_connection()
+    for to in waiting:
+        guest = to.customer
+        if guest.no_adverts or not guest.is_active or not guest.email:
+            to.delete()
+            continue
+        # Counted before it is sent: a crash in between must not send the same message again and again.
+        Recipient.objects.filter(pk=to.pk).update(tries=to.tries + 1)
+        foot = "\n".join(line for line in (restaurant.name, restaurant.address, restaurant.phone) if line)
+        text = f"Hello {guest.name},\n\n{to.letter.text}\n\n{foot}\n\nYou get this as a guest of ours. If you want no more messages like this:\n{stop_link(guest)}"
+        try:
+            EmailMessage(to.letter.subject or f"News from {restaurant.name}", text, None, [guest.email], connection=mails).send()
+        except Exception:  # a mail server can fail in many ways; the next round tries again
+            log.exception("%s: an email could not be sent", to.letter)
+            continue
+        Recipient.objects.filter(pk=to.pk).update(sent_at=timezone.now())
+        sent += 1
+    return sent

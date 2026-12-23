@@ -1,0 +1,231 @@
+"""Figures about stock. All of them come from the moves, so they can never disagree with what is in stock."""
+
+from collections import defaultdict
+from datetime import timedelta
+from decimal import Decimal
+from math import ceil
+
+from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
+from django.db.models.functions import Coalesce
+
+from money.reports import figures
+from restaurant.models import Restaurant
+from service.models import Booking, Dish, Option, OrderLine
+
+from .entries import seen_entries
+from .models import Batch, Entry, EntryLine, Item, Move, Recipe, Sold
+from .recipes import cost_of, costs
+from .units import rounded
+
+ZERO = Decimal(0)
+Kind = Move.Kind
+# What each column of the stock report holds
+COLUMNS = {
+    "received": [Kind.DELIVERY, Kind.RETURN], "made": [Kind.MADE], "used": [Kind.USED], "sold": [Kind.SALE, Kind.BACK], "wasted": [Kind.WASTE],
+    "corrected": [Kind.CORRECTION, Kind.COUNT],
+}  # fmt: skip
+
+
+# What the portions of a sold line cost, without those whose ingredients came back
+KEPT_COST = ExpressionWrapper(F("cost") * (F("quantity") - F("came_back")) / F("quantity"), DecimalField(max_digits=16, decimal_places=2))
+
+
+def percent_of(part, whole):
+    return round(100 * Decimal(part) / Decimal(whole), 1) if whole else None
+
+
+def stock_report(since, until):
+    """Per item: what there was, what came, what went, and what there is. The sum always fits."""
+    moves = Move.objects.filter(day__lte=until).values("item").order_by()
+    fields = {name: Coalesce(Sum("amount", filter=Q(day__gte=since, kind__in=kinds)), ZERO) for name, kinds in COLUMNS.items()}
+    found = {row["item"]: row for row in moves.annotate(opening=Coalesce(Sum("amount", filter=Q(day__lt=since)), ZERO), closing=Sum("amount"), **fields)}
+    rows = []
+    for item in Item.objects.filter(Q(is_active=True) | Q(pk__in=found)):
+        row = found.get(item.id) or {name: ZERO for name in ("opening", "closing", *COLUMNS)}
+        rows.append(
+            {"item_id": item.id, "item": item.name, "group": item.group, "unit": item.unit}
+            | {name: row[name] for name in ("opening", *COLUMNS, "closing")}
+            | {"value": None if item.cost is None else round(max(row["closing"], ZERO) * item.cost)}
+        )
+    return rows
+
+
+def waste(since, until):
+    """What was thrown away, by item, by reason and by person. An entry that was undone counts as nothing."""
+    moves = Move.objects.filter(kind=Kind.WASTE, day__range=(since, until), entry__isnull=False).select_related("item", "entry__made_by")
+    by_item, by_why, by_person = {}, defaultdict(int), defaultdict(int)
+    for move in moves:
+        row = by_item.setdefault(move.item_id, {"item_id": move.item_id, "item": move.item.name, "unit": move.item.unit, "amount": ZERO, "cost": ZERO, "is_known": True})
+        cost = -(move.value or 0)
+        row["amount"] -= move.amount
+        row["cost"] += cost
+        row["is_known"] &= move.value is not None
+        by_why[move.entry.get_why_display()] += cost
+        by_person[move.entry.made_by.full_name] += cost
+    ranked = lambda totals: [{"name": n, "cost": round(c)} for n, c in sorted(totals.items(), key=lambda pair: -pair[1]) if c]  # noqa: E731
+    items = sorted((row for row in by_item.values() if row["amount"]), key=lambda row: -row["cost"])
+    return {
+        "total": round(sum(row["cost"] for row in items)), "items": [{**row, "cost": round(row["cost"])} for row in items],
+        "reasons": ranked(by_why), "people": ranked(by_person),
+    }  # fmt: skip
+
+
+def food_cost(since, until):
+    """What the sold dishes cost in ingredients, against the revenue of the same days."""
+    kept = Sum(F("quantity") - F("came_back"))
+    menu = Sum(ExpressionWrapper(F("line__unit_price") * (F("quantity") - F("came_back")), DecimalField(max_digits=16, decimal_places=2)))
+    sold = Sold.objects.filter(day__range=(since, until))
+    rows = [
+        {
+            "dish_id": row["dish"], "dish": row["dish__name"], "sold": row["count"], "sales": int(row["sales"] or 0), "cost": round(row["sum"]),
+            "share": percent_of(row["sum"], row["sales"]), "margin": round(row["sales"] - row["sum"]),
+        }
+        for row in sold.filter(cost__isnull=False, line__part_of=None).values("dish", "dish__name").order_by().annotate(count=kept, sales=menu, sum=Sum(KEPT_COST))
+    ]  # fmt: skip
+    revenue, cost = figures(since, until)["revenue"], sold.aggregate(sum=Sum(KEPT_COST))["sum"] or ZERO
+    unknown = sold.filter(cost=None).exclude(way=Recipe.Way.NONE).filter(line__is_meal=False).values("dish__name").order_by("dish__name").distinct()
+    return {
+        "revenue": revenue, "cost": round(cost), "share": percent_of(cost, revenue), "waste": waste(since, until)["total"],
+        "dishes": sorted(rows, key=lambda row: -row["cost"]), "unknown": [row["dish__name"] for row in unknown],
+    }  # fmt: skip
+
+
+def recipe_list():
+    """Every dish, option and made item with what it takes and costs. A dish nobody has decided about yet says so."""
+    cost, dishes = costs().get, []
+    recipes = Recipe.objects.prefetch_related("lines")
+    of_dish = {r.dish_id: r for r in recipes.filter(dish__isnull=False)}
+    of_option = {r.option_id: r for r in recipes.filter(option__isnull=False)}
+    of_item = {r.item_id: r for r in recipes.filter(item__isnull=False)}
+    meals = {}
+
+    def dish_cost(recipe):
+        return None if recipe is None or recipe.way == Recipe.Way.NONE else cost_of(recipe.lines.all(), cost)
+
+    for dish in Dish.objects.filter(is_active=True, category__is_active=True).select_related("category").prefetch_related("parts__dish").order_by("category__position", "category_id", "position", "id"):
+        recipe = of_dish.get(dish.id)
+        each = dish_cost(recipe)
+        if dish.is_meal and dish.picks_min is None:  # it takes what its dishes take
+            parts = [(part.quantity, dish_cost(of_dish.get(part.dish_id))) for part in dish.parts.all()]
+            each = None if any(one is None for _, one in parts) else sum((count * one for count, one in parts), each or ZERO)
+        meals[dish.id] = dish.is_meal
+        dishes.append(
+            {
+                "kind": "dish", "id": dish.id, "name": dish.name, "category": dish.category.name, "is_meal": dish.is_meal,
+                "way": recipe.way if recipe else "", "price": dish.price, "per_kilo": dish.per_kilo, "cost": each and round(each),
+                "share": each is not None and percent_of(each, dish.price) or None, "margin": None if each is None else round(dish.price - each),
+            }
+        )  # fmt: skip
+    options = [
+        {
+            "kind": "option", "id": o.id, "name": o.name, "category": f"{o.group.dish or 'Shared'}: {o.group.name}", "price": o.price,
+            "way": of_option[o.id].way if o.id in of_option else "", "cost": (each := dish_cost(of_option.get(o.id))) and round(each),
+        }
+        for o in Option.objects.filter(Q(group__dish=None) | Q(group__dish__is_active=True, group__dish__category__is_active=True)).select_related("group__dish")
+    ]  # fmt: skip
+    made = [
+        {
+            "kind": "item", "id": item.id, "name": item.name, "category": "Made here", "way": "recipe" if item.id in of_item else "", "unit": item.unit,
+            "cost": None if cost(item.id) is None else round(cost(item.id), 2),
+        }
+        for item in Item.objects.filter(is_active=True, is_made=True)
+    ]  # fmt: skip
+    return {"dishes": dishes, "options": options, "made": made}
+
+
+def expiring():
+    """Batches past their date, and those that must be used soon."""
+    restaurant = Restaurant.current()
+    today = restaurant.day_of()
+    found = Batch.objects.filter(left__gt=0, use_by__lte=today + timedelta(days=restaurant.use_soon_days)).select_related("item")
+    return [
+        {
+            "id": b.id, "item_id": b.item_id, "item": b.item.name, "unit": b.item.unit, "number": b.number, "use_by": b.use_by, "left": b.left,
+            "is_past": b.use_by < today,
+        }
+        for b in found.order_by("use_by", "id")
+    ]  # fmt: skip
+
+
+def production(since, until):
+    """What was made and what it took. Amounts in different units are never added up."""
+    made, used, days = {}, {}, defaultdict(lambda: [ZERO, ZERO])
+    per_product = defaultdict(lambda: defaultdict(lambda: [ZERO, None]))
+    entries = seen_entries(kind=Entry.Kind.PRODUCTION, status=Entry.Status.POSTED, day__range=(since, until))
+    count = 0
+    for entry in entries:
+        count += 1
+        lines = entry.lines.all()
+        products = [line for line in lines if line.is_made]
+        for line in products:
+            row = made.setdefault(line.item_id, {"item_id": line.item_id, "item": line.item.name, "unit": line.item.unit, "good": ZERO, "rejected": ZERO, "planned": None, "failed": 0, "unchecked": 0})
+            row["good"] += line.amount
+            row["rejected"] += line.rejected
+            if line.expected is not None:
+                row["planned"] = (row["planned"] or 0) + line.expected
+            row["failed"] += entry.quality == Entry.Quality.FAILED
+            row["unchecked"] += entry.quality == Entry.Quality.NONE
+            day = days[entry.day, line.item]
+            day[0] += line.amount
+            day[1] += line.rejected
+        for line in lines:
+            if not line.is_made:
+                row = used.setdefault(line.item_id, {"item_id": line.item_id, "item": line.item.name, "unit": line.item.unit, "used": ZERO, "expected": ZERO, "gap": False})
+                row["used"] += line.amount
+                row["expected"] += line.expected or 0
+                row["gap"] |= line.expected is None
+                if len(products) == 1:  # with several products, nobody knows which one took it
+                    per_product[products[0].item_id][line.item][0] += line.amount
+    recipes = {r.item_id: r for r in Recipe.objects.filter(item__in=made).prefetch_related("lines")}
+    for item_id, row in made.items():
+        row["yield"] = percent_of(row["good"], row["good"] + row["rejected"])
+        recipe = recipes.get(item_id)
+        by_recipe = {line.item_id: 100 * line.amount / recipe.makes for line in recipe.lines.all()} if recipe else {}
+        row["per_100"] = [
+            {"item": item.name, "unit": item.unit, "used": round(100 * amount / row["good"], 3), "recipe": item.id in by_recipe and round(by_recipe[item.id], 3) or None}
+            for item, (amount, _) in per_product[item_id].items()
+        ] if row["good"] else []  # fmt: skip
+    for row in used.values():
+        if row.pop("gap"):
+            row["expected"] = None  # without a recipe or a plan nobody knows, and 0 would be wrong
+    return {
+        "entries": count, "products": list(made.values()), "ingredients": list(used.values()),
+        "days": [{"day": day, "item": item.name, "unit": item.unit, "good": good, "rejected": rejected} for (day, item), (good, rejected) in sorted(days.items(), key=lambda pair: (pair[0][0], pair[0][1].name))],
+    }  # fmt: skip
+
+
+def prep_list(day):
+    """What the kitchen will probably cook that day, going by the same weekday of the last 4 weeks, and what it takes."""
+    today = Restaurant.current().day_of()
+    before = [d for d in (day - timedelta(weeks=n) for n in range(1, 5)) if d < today]
+    found = OrderLine.objects.filter(ticket__day__in=before, ticket__number__isnull=False, is_meal=False).exclude(status=OrderLine.Status.CANCELLED)
+    days = found.values("ticket__day").distinct().count()
+    dishes, needs = [], defaultdict(lambda: ZERO)
+    if days:
+        recipes = {r.dish_id: r for r in Recipe.objects.filter(dish__isnull=False).exclude(way=Recipe.Way.NONE).prefetch_related("lines")}
+        rows = found.filter(dish__is_active=True).values("dish", "dish__name").order_by().annotate(sum=Sum(F("share") * F("quantity")))
+        for row in rows:
+            portions = ceil(row["sum"] / days)
+            recipe = recipes.get(row["dish"])
+            dishes.append({"dish_id": row["dish"], "dish": row["dish__name"], "portions": portions, "has_recipe": bool(recipe)})
+            for line in recipe.lines.all() if recipe else []:
+                needs[line.item_id] += portions * line.amount
+    booked = Booking.objects.filter(starts_at__date=day, status__in=[Booking.Status.ASKED, Booking.Status.CONFIRMED])
+    items = [
+        {"item_id": i.id, "item": i.name, "unit": i.unit, "is_made": i.is_made, "needed": rounded(needs[i.id]), "on_hand": i.on_hand, "short": max(rounded(needs[i.id]) - i.on_hand, ZERO)}
+        for i in Item.objects.filter(pk__in=needs)
+    ]
+    return {
+        "day": day, "days": days, "bookings": booked.count(), "guests": booked.aggregate(n=Sum("guests"))["n"] or 0,
+        "dishes": sorted(dishes, key=lambda row: (-row["portions"], row["dish"])), "items": sorted(items, key=lambda row: (not row["short"], not row["is_made"], row["item"])),
+    }  # fmt: skip
+
+
+def attention():
+    """Numbers for the first page and the messages."""
+    return {
+        "low": Item.objects.filter(low_since__isnull=False).count(),
+        "waste_waits": Entry.objects.filter(look=Entry.Look.WAITING, status=Entry.Status.POSTED).count(),
+        "expiring": len(expiring()),
+        "drafts": EntryLine.objects.filter(entry__status=Entry.Status.DRAFT).values("entry").distinct().count(),
+    }

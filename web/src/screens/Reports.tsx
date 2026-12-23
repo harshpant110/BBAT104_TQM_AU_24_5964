@@ -1,88 +1,262 @@
-import { useState } from "react";
-import { Link } from "react-router";
-import type { CancelledBill, Discounts, Figures, OrdersReport, RefundRow, Sales } from "../api";
-import { useLive } from "../live";
-import { Button, dayName, Field, Loading, METHODS, PageHead, Rows, rupees, Section, Segments, Sum } from "../ui";
+import { type ReactNode, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { call, type CancelledBill, type Discounts, type Figures, type OrdersReport, type RefundRow, type Sales } from "../api";
+import { useAct, useLive } from "../live";
+import { type Period, PeriodPicker, thisWeek } from "../period";
+import { linkLook } from "../sheet";
+import { Actions, Button, Choice, dayName, Dialog, Field, Form, Loading, Mark, METHODS, PageHead, post, Problem, Rows, rupees, Section, Segments, Sum, USUAL, when } from "../ui";
+import { locale } from "../words";
 
-const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-type Period = { since: string; until: string; step: "day" | "week" | "month" };
+type Kind = "text" | "number" | "amount" | "money" | "percent" | "minutes" | "day" | "moment" | "bill" | "any";
+type Value = string | number | null | { id: number; number: string } | { kind: Kind; value: Value };
+type Table = { title: string; head: { name: string; kind: Kind }[]; rows: Value[][]; count: number; foot: Value[] | null; chart: [number, number] | null };
+type Report = { code: string; name: string; since: string; until: string; figures: { name: string; kind: Kind; value: Value }[]; tables: Table[]; note: string };
+type Listed = { code: string; group: string; name: string; help: string };
 
-function presets(): [string, Period][] {
-  const now = new Date();
-  const day = (back: number) => iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back));
-  const month = (back: number) => iso(new Date(now.getFullYear(), now.getMonth() - back, 1));
-  return [
-    ["Today", { since: day(0), until: day(0), step: "day" }],
-    ["Yesterday", { since: day(1), until: day(1), step: "day" }],
-    ["This week", { since: day((now.getDay() + 6) % 7), until: day(0), step: "day" }],
-    ["This month", { since: month(0), until: day(0), step: "day" }],
-    ["Last month", { since: month(1), until: iso(new Date(now.getFullYear(), now.getMonth(), 0)), step: "day" }],
-    ["Last 12 months", { since: month(11), until: day(0), step: "month" }],
-  ];
+const RIGHT: Kind[] = ["number", "amount", "money", "percent", "minutes", "any"];
+
+function shown(kind: Kind, value: Value): ReactNode {
+  if (value === null) return "";
+  if (typeof value === "object") return "kind" in value ? shown(value.kind, value.value) : billLink(value.id, value.number);
+  if (typeof value === "string" && kind !== "percent" && kind !== "amount" && kind !== "day" && kind !== "moment") return value;
+  if (value === "Total") return value; // the last line, under a column of days
+  if (kind === "money") return rupees(Number(value));
+  if (kind === "percent") return `${Number(value)}%`;
+  if (kind === "minutes") return `${value} min`;
+  if (kind === "day") return <span className="whitespace-nowrap">{dayName(String(value))}</span>;
+  if (kind === "moment") return <span className="whitespace-nowrap">{when(String(value))}</span>;
+  return Number(value).toLocaleString(locale, { maximumFractionDigits: 3 });
 }
 
-type Part = "sales" | "gst" | "discounts" | "refunds" | "orders";
-
+/** Every report on one page: the overview, and those the server lists for this person. */
 export function ReportsScreen() {
-  const [period, setPeriod] = useState<Period>(() => presets()[2]![1]);
-  const [part, setPart] = useState<Part>("sales");
-  const query = `since=${period.since}&until=${period.until}`;
-  const sales = useLive<Sales>(`reports/sales?${query}&step=${period.step}`, { keep: true });
-  const { data } = sales;
+  const [period, setPeriod] = useState(thisWeek);
+  const [query, setQuery] = useSearchParams();
+  const list = useLive<{ reports: Listed[]; can_take: boolean }>("reports");
+  const code = query.get("show") ?? "";
+  const days = `since=${period.since}&until=${period.until}`;
+  if (!list.data) return <Loading error={list.error} />;
+  const { reports } = list.data;
+  const report = reports.find((one) => one.code === code);
+  const groups = [...new Set(reports.map((one) => one.group))];
+  const open = (next: string) => setQuery(next ? { show: next } : {}, { replace: true });
   return (
     <>
-      <PageHead title="Reports" />
-      <div className="mb-4 flex flex-wrap items-end gap-3">
-        <Field label="From" name="since" type="date" value={period.since} onChange={(event) => setPeriod({ ...period, since: event.target.value })} error={sales.error} />
-        <Field label="Until" name="until" type="date" value={period.until} onChange={(event) => setPeriod({ ...period, until: event.target.value })} />
-        <div className="flex flex-wrap gap-2">
-          {presets().map(([name, preset]) => {
-            const on = preset.since === period.since && preset.until === period.until;
-            return (
-              <Button key={name} aria-pressed={on} className={on ? "bg-raised text-accent" : ""} onClick={() => setPeriod(preset)}>
-                {name}
-              </Button>
-            );
-          })}
+      <PageHead title="Reports">
+        {list.data.can_take && (
+          <Link to="/reports/emails" className={linkLook}>
+            Reports by email
+          </Link>
+        )}
+      </PageHead>
+      <div className="grid gap-x-10 lg:grid-cols-[13rem_minmax(0,1fr)]">
+        <div className="mb-5 lg:hidden">
+          <Choice label="Report" name="report" value={report ? code : ""} onChange={(event) => open(event.target.value)}>
+            <option value="">Overview</option>
+            {groups.map((group) => (
+              <optgroup key={group} label={group}>
+                {reports.filter((one) => one.group === group).map((one) => (
+                  <option key={one.code} value={one.code}>
+                    {one.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </Choice>
+        </div>
+        <nav aria-label="Reports" className="hidden content-start gap-1 lg:grid print:hidden">
+          <ReportLink on={!report} onClick={() => open("")}>
+            Overview
+          </ReportLink>
+          {groups.map((group) => (
+            <div key={group}>
+              <p className="mt-3 mb-1 px-3 text-base text-quiet">{group}</p>
+              {reports.filter((one) => one.group === group).map((one) => (
+                <ReportLink key={one.code} on={one.code === code} onClick={() => open(one.code)}>
+                  {one.name}
+                </ReportLink>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="min-w-0">
+          <PeriodPicker value={period} onChange={setPeriod} />
+          {report ? <ReportPart key={code} report={report} days={days} canTake={list.data.can_take} /> : <Overview period={period} days={days} onStep={(step) => setPeriod({ ...period, step })} />}
         </div>
       </div>
-      <div className="mb-8">
-        <Segments
-          label="Which report"
-          value={part}
-          onChange={setPart}
-          options={[
-            { value: "sales", name: "Sales" },
-            { value: "gst", name: "GST" },
-            { value: "discounts", name: "Discounts" },
-            { value: "refunds", name: "Refunds and cancelled" },
-            { value: "orders", name: "Orders" },
-          ]}
-        />
+    </>
+  );
+}
+
+const ReportLink = ({ on, ...props }: { on: boolean; onClick: () => void; children: ReactNode }) => (
+  <button type="button" aria-current={on ? "page" : undefined} className={`block min-h-9 w-full rounded-md px-3 text-left hover:bg-raised ${on ? "bg-raised font-medium text-accent" : ""}`} {...props} />
+);
+
+function Overview({ period, days, onStep }: { period: Period; days: string; onStep: (step: Period["step"]) => void }) {
+  const { data, error } = useLive<Sales>(`reports/sales?${days}&step=${period.step}`, { keep: true });
+  return data ? <SalesPart sales={data} step={period.step} onStep={onStep} /> : <Loading error={error} />;
+}
+
+function ReportPart({ report, days, canTake }: { report: Listed; days: string; canTake: boolean }) {
+  const { data, error } = useLive<Report>(`reports/view/${report.code}?${days}`, { keep: true });
+  return (
+    <>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2>{report.name}</h2>
+          <p className="max-w-xl text-quiet">{report.help}</p>
+        </div>
+        {canTake && (
+          <div className="flex flex-wrap gap-2 print:hidden">
+            {["Excel", "CSV", "PDF"].map((name) => (
+              <a key={name} href={`/api/reports/files/${report.code}.${name === "Excel" ? "xlsx" : name.toLowerCase()}?${days}`} className={linkLook}>
+                {name}
+              </a>
+            ))}
+          </div>
+        )}
       </div>
-      {part === "orders" ? (
-        <OrdersPart path={`reports/orders?${query}`} />
-      ) : !data ? (
-        <Loading error={sales.error} />
-      ) : part === "sales" ? (
-        <SalesPart sales={data} step={period.step} onStep={(step) => setPeriod({ ...period, step })} />
-      ) : part === "gst" ? (
-        <GstPart sales={data} />
-      ) : part === "discounts" ? (
-        <DiscountTables discounts={data.discounts} />
+      {!data ? (
+        <Loading error={error} />
       ) : (
         <>
-          <Section title={`Refunds, ${rupees(data.figures.refunds.amount)}`}>
-            <RefundTable refunds={data.refunds} />
-          </Section>
-          <Section title={`Cancelled bills, ${rupees(data.figures.cancelled_bills.amount)}`}>
-            <CancelledTable cancelled={data.cancelled} />
-          </Section>
+          {data.figures.length > 0 && (
+            <dl className="mb-8 flex flex-wrap gap-x-10 gap-y-4">
+              {data.figures.map((figure) => (
+                <div key={figure.name}>
+                  <dt className="text-quiet">{figure.name}</dt>
+                  <dd className="text-2xl font-semibold tabular-nums">{figure.value === null ? "–" : shown(figure.kind, figure.value)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {data.tables.map((table) => (
+            <Section key={table.title} title={table.title}>
+              {table.chart && table.rows.length > 1 && <TableBars table={table} />}
+              <Rows
+                head={table.head.map((column) => column.name)}
+                right={table.head.flatMap((column, i) => (RIGHT.includes(column.kind) ? [i] : []))}
+                empty="Nothing in this period."
+                rows={table.rows.map((row) => row.map((value, i) => shown(table.head[i]!.kind, value)))}
+                foot={table.foot?.map((value, i) => shown(table.head[i]!.kind, value))}
+              />
+              {table.count > table.rows.length && (
+                <p className="mt-2 text-quiet">
+                  The first {table.rows.length} of {table.count.toLocaleString(locale)} lines. {canTake ? "The Excel file has them all." : "Choose fewer days to see the rest."}
+                </p>
+              )}
+            </Section>
+          ))}
+          {data.note && <p className="max-w-2xl text-quiet">{data.note}</p>}
         </>
       )}
     </>
   );
 }
+
+function TableBars({ table }: { table: Table }) {
+  const [name, value] = table.chart!;
+  const kind = table.head[value]!.kind;
+  const short = (day: Value) => (table.head[name]!.kind === "day" ? dayName(String(day), { day: "numeric", month: "short" }) : String(day));
+  return <Bars label={table.head[value]!.name} money={kind === "money"} rows={table.rows.map((row) => ({ name: short(row[name]!), value: Number(row[value]), more: table.head[value]!.name }))} />;
+}
+
+// ---------------------------------------------------------------- by email
+
+type Mail = { id: number; report: string; name: string; every: keyof typeof EVERY; kind: "pdf" | "xlsx" | "csv"; addresses: string[]; by: string; is_on: boolean; sent_at: string | null; problem: string };
+const EVERY = { day: "Every day, about the day before", week: "Every Monday, about the week before", month: "On the 1st, about the month before" };
+
+export function ReportMailsScreen() {
+  const { data, error } = useLive<{ mails: Mail[]; has_server: boolean }>("report-mails");
+  const [open, setOpen] = useState<Mail | "new" | null>(null);
+  const change = useAct((mail: Mail) => call("PUT", `report-mails/${mail.id}`, mail));
+  const send = useAct((mail: Mail) => post<{ since: string; until: string }>(`report-mails/${mail.id}/send`));
+  const remove = useAct((mail: Mail) => call("DELETE", `report-mails/${mail.id}`));
+  if (!data) return <Loading error={error} />;
+  return (
+    <>
+      <PageHead title="Reports by email">
+        <Button kind="main" onClick={() => setOpen("new")}>
+          Set up an email
+        </Button>
+      </PageHead>
+      <p className="mb-6 max-w-2xl text-quiet">Each email goes out once, in the morning after its period is over. Whoever gets it needs no account here, so check the addresses.</p>
+      {!data.has_server && <p className="mb-6 max-w-2xl rounded-md border border-accent p-3">No mail server is set up on this computer yet, so nothing goes out. Whoever looks after the computer can add one.</p>}
+      <div className="mb-4 max-w-3xl empty:hidden">
+        <Problem error={change.error ?? send.error ?? remove.error} />
+      </div>
+      <ul className="grid max-w-3xl gap-3">
+        {data.mails.map((mail) => (
+          <li key={mail.id} className="rounded-lg border border-line bg-panel p-4">
+            <p>
+              <span className="font-semibold">{mail.name}</span> as {mail.kind === "xlsx" ? "Excel" : mail.kind.toUpperCase()} {!mail.is_on && <Mark>Off</Mark>}
+            </p>
+            <p className="text-quiet">{EVERY[mail.every]}</p>
+            <p className="break-words">{mail.addresses.join(", ")}</p>
+            <p className="text-base text-quiet">
+              Set up by {mail.by}. {mail.sent_at ? `Last sent ${when(mail.sent_at)}.` : "Not sent yet."}
+            </p>
+            {mail.problem && <p className="text-bad">{mail.problem}</p>}
+            {send.data && send.variables?.id === mail.id && <p className="text-good">Sent, about {send.data.since === send.data.until ? dayName(send.data.since) : `${dayName(send.data.since)} to ${dayName(send.data.until)}`}.</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button onClick={() => setOpen(mail)}>Change</Button>
+              <Button onClick={() => change.mutate({ ...mail, is_on: !mail.is_on })}>{mail.is_on ? "Switch off" : "Switch on"}</Button>
+              <Button disabled={!data.has_server || send.isPending} onClick={() => send.mutate(mail)}>
+                Send now
+              </Button>
+              <Button kind="danger" onClick={() => remove.mutate(mail)}>
+                Remove
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {data.mails.length === 0 && <p className="text-quiet">No emails are set up.</p>}
+      {open && <MailForm mail={open === "new" ? null : open} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+function MailForm({ mail, onClose }: { mail: Mail | null; onClose: () => void }) {
+  const list = useLive<{ reports: Listed[] }>("reports");
+  const save = useAct(
+    (values: Record<string, string>) =>
+      call(mail ? "PUT" : "POST", mail ? `report-mails/${mail.id}` : "report-mails", { ...values, addresses: values.addresses!.split(/[\s,;]+/).filter(Boolean), is_on: mail?.is_on ?? true }),
+    onClose,
+  );
+  return (
+    <Dialog title={mail ? "Change the email" : "Set up an email"} onClose={onClose}>
+      {list.data && (
+        <Form className="grid gap-5" onSubmit={(values) => save.mutate(values)}>
+          <Choice label="Report" name="report" defaultValue={mail?.report}>
+            {list.data.reports.map((one) => (
+              <option key={one.code} value={one.code}>
+                {one.group}: {one.name}
+              </option>
+            ))}
+          </Choice>
+          <Choice label="When" name="every" defaultValue={mail?.every ?? "week"}>
+            {Object.entries(EVERY).map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </Choice>
+          <Choice label="As" name="kind" defaultValue={mail?.kind ?? "pdf"}>
+            <option value="pdf">PDF</option>
+            <option value="xlsx">Excel</option>
+            <option value="csv">CSV</option>
+          </Choice>
+          <Field label="To" name="addresses" defaultValue={mail?.addresses.join(", ")} required error={save.error} hint="Up to 10 email addresses, with a comma between them." />
+          <Problem error={save.error} />
+          <Actions onClose={onClose} busy={save.isPending} label="Save" />
+        </Form>
+      )}
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- the overview, and parts that other pages use
 
 function SalesPart({ sales, step, onStep }: { sales: Sales; step: Period["step"]; onStep: (step: Period["step"]) => void }) {
   const { figures, steps } = sales;
@@ -151,6 +325,9 @@ export function Revenue({ figures }: { figures: Figures }) {
 }
 
 export function Collected({ figures }: { figures: Figures }) {
+  const money = figures.methods.filter((m) => m.is_money);
+  const other = figures.methods.filter((m) => !m.is_money && (m.count || m.refunded));
+  const back = money.reduce((sum, m) => sum + m.refunded, 0);
   return (
     <section aria-label="Money received">
       <h2>Money received</h2>
@@ -161,39 +338,15 @@ export function Collected({ figures }: { figures: Figures }) {
       <Rows
         head={["Paid by", "Payments", "Taken", "Given back", "Kept"]}
         right={[1, 2, 3, 4]}
-        rows={figures.methods.map((m) => [m.name, m.count, rupees(m.taken), m.refunded ? rupees(m.refunded) : "", rupees(m.net)])}
-        foot={["Total", figures.methods.reduce((sum, m) => sum + m.count, 0), rupees(figures.methods.reduce((sum, m) => sum + m.taken, 0)), figures.refunds.amount ? rupees(figures.refunds.amount) : "", rupees(figures.collected)]}
+        rows={money.filter((m) => m.count || m.refunded || USUAL.includes(m.method)).map((m) => [m.name, m.count, rupees(m.taken), m.refunded ? rupees(m.refunded) : "", rupees(m.net)])}
+        foot={["Total", money.reduce((sum, m) => sum + m.count, 0), rupees(money.reduce((sum, m) => sum + m.taken, 0)), back ? rupees(back) : "", rupees(figures.collected)]}
       />
+      {other.length > 0 && (
+        <div className="mt-6">
+          <Rows head={["Paid without money", "Payments", "Used", "Given back"]} right={[1, 2, 3]} rows={other.map((m) => [m.name, m.count, rupees(m.taken), m.refunded ? rupees(m.refunded) : ""])} />
+        </div>
+      )}
     </section>
-  );
-}
-
-function GstPart({ sales }: { sales: Sales }) {
-  const { figures, gst } = sales;
-  const igst = gst.some((row) => row.igst_sum);
-  const sum = (key: "sale" | "cgst_sum" | "sgst_sum" | "igst_sum") => gst.reduce((total, row) => total + row[key], 0);
-  return (
-    <>
-      <Section title="GST on issued bills">
-        <Rows
-          head={["Rate", "Taxable value", ...(igst ? ["IGST"] : []), "CGST", "SGST", "GST"]}
-          right={[1, 2, 3, 4, 5]}
-          empty="No GST in this period."
-          rows={gst.map((row) => [`${Number(row.rate)}%`, rupees(row.sale), ...(igst ? [rupees(row.igst_sum)] : []), rupees(row.cgst_sum), rupees(row.sgst_sum), rupees(row.cgst_sum + row.sgst_sum + row.igst_sum)])}
-          foot={["Total", rupees(sum("sale")), ...(igst ? [rupees(sum("igst_sum"))] : []), rupees(sum("cgst_sum")), rupees(sum("sgst_sum")), rupees(sum("cgst_sum") + sum("sgst_sum") + sum("igst_sum"))]}
-        />
-      </Section>
-      <div className="max-w-md">
-        <Sum
-          parts={[
-            ["GST on issued bills", rupees(figures.sold.cgst + figures.sold.sgst + figures.sold.igst)],
-            [`Less ${figures.credit_notes.count} credit notes`, `−${rupees(figures.credit_notes.tax)}`],
-          ]}
-          total={["GST to report", rupees(figures.gst)]}
-        />
-      </div>
-      <p className="mt-4 text-quiet">Ask your accountant before you file: this is a summary of your bills, not a GST return.</p>
-    </>
   );
 }
 
@@ -246,11 +399,6 @@ export const CancelledTable = ({ cancelled }: { cancelled: CancelledBill[] }) =>
   />
 );
 
-function OrdersPart({ path }: { path: string }) {
-  const { data, error } = useLive<OrdersReport>(path, { keep: true });
-  return data ? <OrderFigures orders={data} /> : <Loading error={error} />;
-}
-
 export function OrderFigures({ orders }: { orders: OrdersReport }) {
   return (
     <>
@@ -280,19 +428,20 @@ export function OrderFigures({ orders }: { orders: OrdersReport }) {
   );
 }
 
-/** One bar per day, week or month. The table under it holds the same figures. */
-function Bars({ rows }: { rows: { name: string; value: number; more: string }[] }) {
+/** One bar per day, week, month or hour. The table under it holds the same figures. */
+export function Bars({ rows, label = "Revenue", money = true, note = "The table below has the same figures." }: { rows: { name: string; value: number; more: string }[]; label?: string; money?: boolean; note?: string }) {
   const [at, setAt] = useState<number | null>(null);
   const top = Math.max(...rows.map((row) => row.value), 1);
-  const unit = 10 ** Math.floor(Math.log10(top / 100)) * 100;
+  const one = money ? 100 : 1; // a rupee, or one order: no lines between them
+  const unit = Math.max(10 ** Math.floor(Math.log10(top / one)), money ? 0 : 1) * one;
   const step = [1, 2, 5, 10].map((n) => n * unit).find((n) => top / n <= 4) ?? top;
   const ticks = Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step);
   const high = Math.max(top, ticks.at(-1)! || 1) * 1.08;
   const every = Math.ceil(rows.length / 8);
-  const short = (value: number) => `₹${(value / 100).toLocaleString("en-IN", value >= 1_000_000 ? { notation: "compact", maximumFractionDigits: 1 } : {})}`;
+  const short = (value: number) => `${money ? "₹" : ""}${(value / one).toLocaleString("en-IN", value >= 10_000 * one ? { notation: "compact", maximumFractionDigits: 1 } : {})}`;
   const row = at === null ? null : rows[at]!;
   return (
-    <figure className="mb-6" aria-label="Revenue as bars. The table below has the same figures.">
+    <figure className="mb-6" aria-label={`${label} as bars. ${note}`}>
       <div className="relative ml-14 h-56" onPointerLeave={() => setAt(null)}>
         {ticks.map((tick) => (
           <div key={tick} className="absolute inset-x-0 border-t border-line" style={{ bottom: `${(tick / high) * 100}%` }}>
@@ -300,9 +449,9 @@ function Bars({ rows }: { rows: { name: string; value: number; more: string }[] 
           </div>
         ))}
         <div className="absolute inset-0 flex items-end">
-          {rows.map((one, i) => (
+          {rows.map((bar, i) => (
             <div key={i} className="group flex h-full min-w-0 flex-1 items-end justify-center px-px" onPointerEnter={() => setAt(i)}>
-              <div className={`w-full max-w-6 rounded-t bg-bar ${at === null || at === i ? "" : "opacity-50"}`} style={{ height: `${(Math.max(0, one.value) / high) * 100}%` }} />
+              <div className={`w-full max-w-6 rounded-t bg-bar ${at === null || at === i ? "" : "opacity-50"}`} style={{ height: `${(Math.max(0, bar.value) / high) * 100}%` }} />
             </div>
           ))}
         </div>
@@ -312,16 +461,16 @@ function Bars({ rows }: { rows: { name: string; value: number; more: string }[] 
             style={{ left: `clamp(5rem, ${((at! + 0.5) / rows.length) * 100}%, calc(100% - 5rem))`, bottom: `min(${(Math.max(0, row.value) / high) * 100}% + 0.5rem, 100% - 4rem)` }}
           >
             <span className="block font-semibold">
-              {row.name}: {rupees(row.value)}
+              {row.name}: {money ? rupees(row.value) : row.value.toLocaleString("en-IN")}
             </span>
             <span className="block text-quiet">{row.more}</span>
           </div>
         )}
       </div>
       <div aria-hidden="true" className="mt-1 ml-14 flex text-base text-quiet">
-        {rows.map((one, i) => (
+        {rows.map((bar, i) => (
           <span key={i} className="relative h-6 min-w-0 flex-1">
-            {i % every === 0 && <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap">{one.name}</span>}
+            {i % every === 0 && <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap">{bar.name}</span>}
           </span>
         ))}
       </div>

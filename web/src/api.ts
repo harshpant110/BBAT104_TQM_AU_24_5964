@@ -8,6 +8,8 @@ export type Me = {
   role_name: string;
   must_change_password: boolean;
   has_pin: boolean;
+  /** Signs in with a code from an app as well. */
+  two_step: boolean;
   permissions: string[];
 };
 
@@ -17,7 +19,11 @@ export type Session = {
   restaurant: string | null;
   email_reset: boolean;
   idle_seconds: number;
+  /** The restaurant's time zone. Every time on the screens is shown in it. */
+  zone: string;
   me: Me | null;
+  /** Set on the sign-in page of a device that several people use: who can come in with a PIN. */
+  shared_device: { name: string; people: { id: number; name: string; role_name: string }[] } | null;
 };
 
 export type Member = {
@@ -26,15 +32,17 @@ export type Member = {
   full_name: string;
   role: string;
   role_name: string;
+  department: number | null;
   is_active: boolean;
   last_sign_in: string | null;
   waiting_for_password: boolean;
+  two_step: boolean | null;
   phone: string | null;
   email: string | null;
   can_edit: boolean;
 };
 
-export type Team = { members: Member[]; roles: { code: string; name: string }[] };
+export type Team = { members: Member[]; roles: { code: string; name: string }[]; departments: Named[] };
 export type NewPassword = { member: Member; temporary_password: string };
 
 export type RoleSettings = {
@@ -49,12 +57,14 @@ export type Restaurant = {
   phone: string;
   email: string;
   invoice_footer: string;
-  /** Monday first. Each day has up to three [opens, closes] pairs. */
-  opening_hours: [string, string][][];
   gstin: string;
   gst_status: "none" | "regular" | "composition";
-  gst_split: "cgst_sgst" | "igst";
+  gst_since: string | null;
+  supply_state: string;
+  hsn: string;
+  states: Record<string, string>;
   gst_rate: string;
+  no_kitchen: boolean;
   invoice_prefix: string;
 };
 
@@ -77,37 +87,84 @@ export type AuditPage = {
 
 export type Person = { id: number; name: string };
 export type FoodType = "veg" | "egg" | "non_veg";
-export type Option = { id: number; name: string; price: number };
-export type OptionGroup = { id: number; name: string; pick_min: number; pick_max: number; options: Option[] };
+export type Option = { id: number; name: string; price: number; allergens: string[] };
+export type OptionGroup = { id: number; name: string; pick_min: number; pick_max: number; is_shared: boolean; options: Option[] };
 export type Dish = {
   id: number;
   category_id: number;
   name: string;
   description: string;
+  /** For a whole portion, or for a kilogram when it is sold by weight. */
   price: number;
+  half_price: number | null;
+  per_kilo: boolean;
   food_type: FoodType;
   is_available: boolean;
+  /** When a dish that is sold out comes back by itself. */
+  returns_at: string | null;
   photo: string | null;
+  is_vegan: boolean;
+  is_halal: boolean;
+  is_gluten_free: boolean;
+  calories: number | null;
+  /** A set meal comes with everything in `parts`, or the guest picks from them. */
+  is_meal: boolean;
+  picks_min: number | null;
+  picks_max: number | null;
+  parts: { dish_id: number; name: string; food_type: FoodType; quantity: number; is_available: boolean; allergens: string[] }[];
+  /** 0 says nothing, 3 is very hot. */
+  spice: number;
+  allergens: string[];
   option_groups: OptionGroup[];
   gst_rate?: string | null;
+  served_from?: string | null;
+  served_until?: string | null;
+  season_from?: string | null;
+  season_until?: string | null;
+  course_id?: number | null;
+  station_id?: number | null;
+  code?: string;
+  barcode?: string;
+  hsn?: string;
+  supply?: "taxable" | "nil" | "exempt" | "outside";
+  prep_minutes?: number | null;
+  cost_price?: number | null;
 };
-export type Category = { id: number; name: string; gst_rate?: string | null; dishes: Dish[] };
-export type Menu = { categories: Category[] };
+export type Category = { id: number; name: string; gst_rate?: string | null; for_guests?: boolean; served_from?: string | null; served_until?: string | null; dishes: Dish[] };
+export type Named = { id: number; name: string };
+export type Menu = { categories: Category[]; courses: Named[] };
+export type MenuToEdit = Menu & {
+  stations: (Named & { target_minutes: number | null })[];
+  /** Questions that many dishes share. */
+  groups: (OptionGroup & { dish_ids: number[] })[];
+  prices_need_owner: boolean;
+  prices_waiting: number;
+};
 
-export type Progress = Record<"kitchen" | "ready" | "served", number>;
+export type Progress = Record<"waiting" | "later" | "kitchen" | "ready" | "served", number>;
+export type TableOrder = { id: number; guests: number | null; opened_at: string; progress: Progress; bill_asked: boolean; is_billed: boolean; called_at: string | null };
+export type Place = { x: number; y: number; width: number; height: number; turn: number; shape: "square" | "round" | "long" | "oval" | "booth" | "counter"; colour: string };
+export type Plan = { id: number; section: string; name: string; is_current: boolean; places: Record<string, Place> };
+export type Tables = { now: string; tables: Table[]; plans: Record<string, { name: string; places: Record<string, Place> }>; waiting: number };
 export type Table = {
   id: number;
   name: string;
   section: string;
   seats: number;
-  state: "free" | "busy" | "blocked";
-  blocked_reason: string;
+  notes: string;
+  state: "free" | "busy" | "blocked" | "booked" | "cleaning" | "reserved";
+  /** Since when it is in this state, as far as we know. */
+  since: string | null;
+  hold_note: string;
   waiter: Person | null;
   is_mine: boolean;
-  order: { id: number; guests: number | null; opened_at: string; progress: Progress; bill_asked: boolean; is_billed: boolean } | null;
+  order: TableOrder | null;
+  /** Other bills at the same table, after a split. */
+  more_orders: TableOrder[];
+  booking: { id: number; starts_at: string; guests: number; status: "asked" | "confirmed" } | null;
 };
 
-export type LineStatus = "new" | "accepted" | "cooking" | "ready" | "served" | "cancelled";
+export type LineStatus = "waiting" | "new" | "accepted" | "cooking" | "ready" | "served" | "cancelled";
 export type OrderLine = {
   id: number;
   name: string;
@@ -119,10 +176,19 @@ export type OrderLine = {
   note: string;
   status: LineStatus;
   cancel_reason: string;
+  refused: boolean;
+  seat: number | null;
+  allergy: string;
+  grams: number | null;
+  /** The set meal it belongs to. */
+  part_of: number | null;
 };
+export type Talk = { id: number; kind: "question" | "delay" | "change"; text: string; by: string; at: string; answer: string; answered_by: string; answered_at: string | null };
 export type OrderRow = {
   id: number;
   kind: "dine_in" | "takeaway";
+  way: "" | "phone" | "car";
+  source: "staff" | "website";
   status: "open" | "closed" | "cancelled";
   place: string;
   table_id: number | null;
@@ -135,14 +201,40 @@ export type OrderRow = {
   progress: Progress;
   total: number;
   bill_asked: boolean;
+  /** When the guests called the waiter from their phone. */
+  called_at: string | null;
   is_billed: boolean;
   is_paid: boolean;
+  split_from: number | null;
 };
 export type Order = OrderRow & {
   guest_phone: string;
+  /** Only for people who look after customers. */
+  customer: { id: number; name: string } | null;
+  note: string;
+  /** For everybody under "", and for seat 3 under "3". */
+  allergies: Record<string, string>;
+  joined_into: number | null;
+  /** The other bills of the same guests. */
+  related: { id: number; status: OrderRow["status"]; is_paid: boolean }[];
   cancel_reason: string;
   can_change: boolean;
-  tickets: { id: number; number: number; sent_at: string; is_priority: boolean; lines: OrderLine[] }[];
+  /** Guests at this table may order with their own phones. */
+  guests_can_join: boolean;
+  tickets: {
+    id: number;
+    /** The kitchen's number. A ticket that still waits for staff or for a payment has none. */
+    number: number | null;
+    sent_at: string;
+    waits_for: "" | "staff" | "payment" | "course" | "hold" | "time";
+    due_at: string | null;
+    course: string;
+    station: string;
+    by_guest: boolean;
+    is_priority: boolean;
+    talks: Talk[];
+    lines: OrderLine[];
+  }[];
 };
 
 export type KitchenTicket = {
@@ -151,11 +243,30 @@ export type KitchenTicket = {
   place: string;
   sent_at: string;
   is_priority: boolean;
-  lines: { id: number; name: string; food_type: FoodType; quantity: number; options: string[]; note: string; status: LineStatus }[];
+  /** What the guest wrote about the whole order. */
+  note: string;
+  /** For everybody at the table. */
+  allergy: string;
+  station_id: number | null;
+  station: string;
+  talks: Talk[];
+  lines: { id: number; name: string; food_type: FoodType; quantity: number; options: string[]; note: string; status: LineStatus; seat: number | null; allergy: string; meal: string }[];
 };
-export type Kitchen = { now: string; target_minutes: number; tickets: KitchenTicket[] };
+type Took = { tickets: number; minutes: number; late: number };
+/** Guests with a booking later today, for planning. */
+export type Booked = { count: number; guests: number; next: string | null; to_answer: number };
+export type Kitchen = {
+  now: string;
+  target_minutes: number;
+  stations: (Named & { target_minutes: number | null })[];
+  booked: Booked;
+  tickets: KitchenTicket[];
+  performance: { all: Took | null; stations: (Took & { name: string; target_minutes: number })[] };
+};
 
-export type Method = "cash" | "upi" | "card";
+export type Method = "cash" | "upi" | "card" | "bank" | "wallet" | "other" | "online" | "points" | "gift" | "credit" | "deposit";
+/** What any UPI app understands: the restaurant and the exact amount. */
+export type Upi = { link: string; qr: string; amount: number; to: string };
 export type Approval = {
   id: number;
   kind: string;
@@ -182,26 +293,38 @@ export type RefundRow = {
   at: string;
   amount: number;
   method: Method;
+  /** How it was paid, when it became store credit. */
+  instead_of: Method | "";
   lowers_bill: boolean;
   credit_note: string;
   reason: string;
   by: string;
   approved_by: string;
 };
+export type OnlineRefund = { id: number; amount: number; status: "asked" | "accepted" | "done" | "failed"; status_name: string; problem: string; reason: string; at: string };
 export type Bill = {
   id: number;
   number: string;
   status: "draft" | "issued" | "cancelled";
   day: string | null;
   issued_at: string | null;
-  cashier: Person;
+  /** Nobody, when guests paid online. */
+  cashier: Person | null;
   is_mine: boolean;
   order: OrderRow;
   customer_name: string;
   customer_phone: string;
   customer_gstin: string;
+  /** The known guest, for people who look after customers. */
+  customer: { id: number; name: string; points: number; worth: number; credit: number } | null;
   with_service_charge: boolean;
   service_charge_percent: string;
+  service_charge_amount: number;
+  /** Since when a guest the restaurant knows pays this later. */
+  on_account_at: string | null;
+  /** Money the guests left when they booked, still to be used. */
+  deposit: number;
+  has_upi: boolean;
   lines: {
     id: number;
     name: string;
@@ -215,10 +338,14 @@ export type Bill = {
   }[];
   figures: Record<"items_total" | "discount" | "taxable" | "service_charge" | "rounding" | "total", number>;
   taxes: { rate: string; taxable: number; cgst: number; sgst: number; igst: number }[];
-  discounts: { id: number; line_id: number | null; on: string; percent: string | null; amount: number; reason: string; by: string; approved_by: string }[];
+  discounts: { id: number; line_id: number | null; on: string; percent: string | null; amount: number; reason: string; by: string; approved_by: string; is_offer: boolean }[];
   approvals: Approval[];
   payments: { id: number; method: Method; amount: number; tip: number; tendered: number | null; reference: string; at: string; by: string }[];
   refunds: RefundRow[];
+  /** Sent to the payment provider, not confirmed yet. */
+  online_refunds: OnlineRefund[];
+  /** A guest has a payment page open right now. */
+  online_open: boolean;
   received: number;
   due: number;
   cancel_reason: string;
@@ -232,7 +359,7 @@ export type Figures = {
   bills: number;
   average_bill: number;
   collected: number;
-  methods: { method: Method; name: string; taken: number; refunded: number; net: number; tips: number; count: number }[];
+  methods: { method: Method; name: string; taken: number; refunded: number; net: number; tips: number; count: number; is_money: boolean }[];
   tips: number;
   refunds: { count: number; amount: number };
   cancelled_bills: { count: number; amount: number };
@@ -246,10 +373,12 @@ export type Shift = {
   opened_at: string;
   closed_at: string | null;
   opening_cash: number;
+  /** The drawer came from another cashier. */
+  taken_over: { from: string; amount: number } | null;
   expected_cash: number;
   cash_in: number;
   cash_out: number;
-  by_method: Record<Method, { taken: number; tips: number; refunded: number; count: number }>;
+  by_method: Record<Exclude<Method, "online" | "points" | "gift" | "credit">, { taken: number; tips: number; refunded: number; count: number }>;
   moves: { id: number; is_out: boolean; amount: number; reason: string; at: string }[];
   counts: {
     id: number;
@@ -261,6 +390,7 @@ export type Shift = {
     is_approved: boolean | null;
     reviewed_by: string;
     review_note: string;
+    next_cashier: string;
   }[];
   difference: number | null;
   can_decide?: boolean;
@@ -290,14 +420,11 @@ export type Sales = {
   until: string;
   figures: Figures;
   steps: { from: string; revenue: number; gst: number; collected: number; bills: number }[];
-  gst: { rate: string; sale: number; cgst_sum: number; sgst_sum: number; igst_sum: number }[];
-  discounts: Discounts;
-  refunds: RefundRow[];
-  cancelled: CancelledBill[];
 };
 export type DayReport = {
   day: string;
   is_closed: boolean;
+  expenses: { total: number; categories: { name: string; amount: number }[] };
   figures: Figures;
   orders: OrdersReport;
   discounts: Discounts;
@@ -318,7 +445,7 @@ export type DayReport = {
   }[];
   reopen_asked: boolean;
 };
-export type Alert = { key: string; kind: "ready" | "ticket" | "bill" | "approval" | "till" | "decided"; text: string; to: string };
+export type Alert = { key: string; kind: "ready" | "ticket" | "bill" | "approval" | "till" | "decided" | "call" | "guest" | "booking" | "question" | "unusual"; text: string; to: string };
 
 /** A failure the server explained. `fields` marks the inputs to correct. */
 export class ApiError extends Error {
@@ -331,10 +458,14 @@ export class ApiError extends Error {
   }
 }
 
+/** A new random key. Browsers hide their own function for this from pages that come over plain http, such as inside the restaurant. */
+export const newKey = () =>
+  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) => (Number(digit) ^ (crypto.getRandomValues(new Uint8Array(1))[0]! & (15 >> (Number(digit) / 4)))).toString(16));
+
 let csrf = "";
 export let lastCall = Date.now();
 
-export async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown, background = false): Promise<T> {
+export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, background = false): Promise<T> {
   const headers: Record<string, string> = {};
   const file = body instanceof Blob;
   if (method !== "GET") Object.assign(headers, { "Content-Type": file ? "application/octet-stream" : "application/json", "X-CSRFToken": csrf });

@@ -10,7 +10,7 @@ from importlib.metadata import distributions
 from pathlib import Path
 
 ALLOWED = {
-    "0BSD", "Apache-2.0", "BlueOak-1.0.0", "BSD", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "ISC", "MIT", "MIT-CMU",
+    "0BSD", "Apache-2.0", "BlueOak-1.0.0", "BSD", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "ISC", "MIT", "MIT-0", "MIT-CMU",
     "OFL-1.1", "PSF-2.0", "Python-2.0",
 }  # fmt: skip
 # Looked at one by one. Both are used unchanged as separate packages, which their licences allow in a closed product.

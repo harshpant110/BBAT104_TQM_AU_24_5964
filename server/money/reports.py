@@ -6,12 +6,13 @@ Revenue is food and drink sold, after discounts and refunds, before GST. Service
 from collections import defaultdict
 from datetime import timedelta
 
-from django.db.models import Avg, Count, F, Q, Sum
+from django.db.models import Avg, Count, F, Q, Sum, Value
+from django.db.models.functions import Coalesce
 
 from service.models import Order, OrderLine
 
-from .bills import with_due
-from .models import Bill, BillTax, Discount, Method, Payment, Refund
+from .bills import name_of, with_due
+from .models import NOT_MONEY, Bill, BillTax, Discount, Method, Payment, Refund
 
 
 def sums(rows, *fields):
@@ -37,7 +38,7 @@ def figures(since, until, by=None):
         {
             "method": m.value, "name": m.label, "taken": paid.get(m, {}).get("taken", 0), "refunded": returned.get(m, 0),
             "net": paid.get(m, {}).get("taken", 0) - returned.get(m, 0), "tips": paid.get(m, {}).get("tips", 0),
-            "count": paid.get(m, {}).get("count", 0),
+            "count": paid.get(m, {}).get("count", 0), "is_money": m not in NOT_MONEY,
         }
         for m in Method
     ]  # fmt: skip
@@ -50,7 +51,7 @@ def figures(since, until, by=None):
         "credit_notes": {**back, "count": credits.count()},
         "bills": count,
         "average_bill": round(sold["taxable"] / count) if count else 0,
-        "collected": sum(m["net"] for m in methods),
+        "collected": sum(m["net"] for m in methods if m["is_money"]),
         "methods": methods,
         "tips": sum(m["tips"] for m in methods),
         "refunds": {"count": refunds.count(), "amount": sum(returned.values())},
@@ -59,13 +60,18 @@ def figures(since, until, by=None):
     }
 
 
+def start_of(day, since, step):
+    """The first day of the week (from Monday) or month a day falls in, but never before the period begins."""
+    if step == "week":
+        return max(since, day - timedelta(days=day.weekday()))
+    return max(since, day.replace(day=1)) if step == "month" else day
+
+
 def buckets(since, until, step):
     """Revenue and collections per day, week (from Monday) or month."""
 
     def start(day):
-        if step == "week":
-            return max(since, day - timedelta(days=day.weekday()))
-        return max(since, day.replace(day=1)) if step == "month" else day
+        return start_of(day, since, step)
 
     rows = defaultdict(lambda: {"revenue": 0, "gst": 0, "collected": 0, "bills": 0})
     day = since
@@ -79,12 +85,12 @@ def buckets(since, until, step):
         bucket["revenue"] += row["sale"]
         bucket["gst"] += row["tax"]
         bucket["bills"] += row["n"]
-    for row in Payment.objects.filter(**span).values("day").order_by("day").annotate(sum=Sum("amount")):
+    for row in Payment.objects.filter(**span).exclude(method__in=NOT_MONEY).values("day").order_by("day").annotate(sum=Sum("amount")):
         rows[start(row["day"])]["collected"] += row["sum"]
     returned = Refund.objects.filter(**span).values("day").order_by("day")
-    for row in returned.annotate(sum=Sum("amount"), sale=Sum("taxable"), vat=Sum("tax")):
+    for row in returned.annotate(sum=Sum("amount", filter=~Q(method__in=NOT_MONEY)), sale=Sum("taxable"), vat=Sum("tax")):
         bucket = rows[start(row["day"])]
-        bucket["collected"] -= row["sum"]
+        bucket["collected"] -= row["sum"] or 0
         bucket["revenue"] -= row["sale"]
         bucket["gst"] -= row["vat"]
     return [{"from": day, **row} for day, row in sorted(rows.items())]
@@ -98,31 +104,32 @@ def gst_by_rate(since, until):
     ]
 
 
-def discounts(since, until):
+def discounts(since, until, most=500):
     given = Discount.objects.filter(
         removed_at__isnull=True, taken_off__gt=0, bill__status="issued", bill__day__range=(since, until)
     ).select_related("given_by", "bill", "approval__decided_by")
     by_cashier, by_reason = defaultdict(int), defaultdict(int)
     rows = []
     for d in given:
-        by_cashier[d.given_by.full_name] += d.taken_off
+        who = d.given_by.full_name if d.given_by else "By itself"
+        by_cashier[who] += d.taken_off
         by_reason[d.reason] += d.taken_off
         rows.append(
             {
-                "id": d.id, "bill_id": d.bill_id, "bill": d.bill.number, "day": d.bill.day, "by": d.given_by.full_name,
+                "id": d.id, "bill_id": d.bill_id, "bill": d.bill.number, "day": d.bill.day, "by": who,
                 "reason": d.reason, "amount": d.taken_off,
                 "approved_by": d.approval.decided_by.full_name if d.approval else "",
             }
         )  # fmt: skip
     ranked = lambda totals: [{"name": n, "amount": a} for n, a in sorted(totals.items(), key=lambda pair: -pair[1])]  # noqa: E731
-    return {"total": sum(by_cashier.values()), "by_cashier": ranked(by_cashier), "by_reason": ranked(by_reason), "rows": rows[-500:]}
+    return {"total": sum(by_cashier.values()), "by_cashier": ranked(by_cashier), "by_reason": ranked(by_reason), "rows": rows[-most:]}
 
 
 def refund_rows(rows):
     return [
         {
             "id": r.id, "bill_id": r.bill_id, "bill": r.bill.number, "day": r.day, "at": r.at, "amount": r.amount,
-            "method": r.method, "lowers_bill": r.lowers_bill, "credit_note": r.credit_note, "reason": r.reason, "by": r.by.full_name,
+            "method": r.method, "instead_of": r.instead_of, "lowers_bill": r.lowers_bill, "credit_note": r.credit_note, "reason": r.reason, "by": name_of(r.by),
             "approved_by": r.approval.decided_by.full_name if r.approval else "",
         }
         for r in rows.select_related("bill", "by", "approval__decided_by")
@@ -140,8 +147,8 @@ def cancelled_bills(since, until):
 
 
 def orders(since, until):
-    found = Order.objects.filter(day__range=(since, until))
-    lines = OrderLine.objects.filter(order__in=found)
+    found = Order.objects.filter(day__range=(since, until)).exclude(ended="joined")  # their dishes are on the order they joined
+    lines = OrderLine.objects.filter(order__in=found, part_of=None)
     sold = lines.exclude(status="cancelled")
     amount = Sum(F("unit_price") * F("quantity"))
     minutes = lines.filter(ready_at__isnull=False).aggregate(avg=Avg(F("ready_at") - F("ticket__sent_at")))["avg"]
@@ -154,7 +161,7 @@ def orders(since, until):
         "kitchen_minutes": round(minutes.total_seconds() / 60, 1) if minutes is not None else None,
         "cancelled_dishes": lines.filter(status="cancelled").aggregate(sum=Sum("quantity"))["sum"] or 0,
         "waiters": list(
-            sold.values(who=F("order__waiter__full_name")).annotate(orders=Count("order", distinct=True), amount=amount).order_by("-amount")
+            sold.values(who=Coalesce("order__waiter__full_name", Value("Website"))).annotate(orders=Count("order", distinct=True), amount=amount).order_by("-amount")
         ),
         "dishes": list(sold.values("name").annotate(sold=Sum("quantity"), amount=amount).order_by("-sold", "name")[:20]),
     }  # fmt: skip

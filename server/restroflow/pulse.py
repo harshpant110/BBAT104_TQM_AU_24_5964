@@ -4,12 +4,21 @@ Each successful change moves one number forward. Screens ask for that number eve
 which costs almost nothing, and reload what they show when it has moved.
 """
 
+import re
+
 from django.db import connection
 from ninja import Router
 
 from people.access import SignedIn
 
 router = Router()
+# A question that is sent like a change, because a basket does not fit in an address. And what a till shows its guest: no other screen needs to know.
+ONLY_ASKS = re.compile(r"^/api/(site/quote|quick-orders/sum|customer-screens/\d+/show)$")
+
+
+def bump():
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT nextval('pulse')")
 
 
 class PulseMiddleware:
@@ -18,10 +27,9 @@ class PulseMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
-        if request.method not in ("GET", "HEAD", "OPTIONS") and response.status_code < 400:
+        if request.method not in ("GET", "HEAD", "OPTIONS") and response.status_code < 400 and not ONLY_ASKS.match(request.path):
             # The change is committed by now, so whoever sees the new number also sees the change.
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT nextval('pulse')")
+            bump()
         return response
 
 

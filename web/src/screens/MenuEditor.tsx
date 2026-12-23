@@ -1,18 +1,18 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { call, type Category, type Dish, type FoodType, type Menu } from "../api";
+import { call, type Category, type Dish, type FoodType, type MenuToEdit, newKey, type OptionGroup } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
-import { Actions, Button, Check, Choice, Dialog, Field, FoodMark, Form, inRupees, Loading, Mark, MoneyField, PageHead, paise, post, Problem, rupees, Section } from "../ui";
-import { DishPhoto, howMany } from "./PickDishes";
+import { Actions, Button, Check, Choice, Dialog, Field, FoodMark, Form, inRupees, Loading, Mark, MoneyField, PageHead, paise, post, Problem, Section, Segments, Stepper } from "../ui";
+import { DishPhoto, howMany, priceTag, SPICE } from "../dishes";
+import { SoldOutButton } from "./Kitchen";
 
 /** Categories and dishes in the order guests see them. */
 export function MenuScreen() {
   const me = useMe();
-  const { data, error } = useLive<Menu>("menu/edit");
+  const { data, error } = useLive<MenuToEdit>("menu/edit");
   const [editing, setEditing] = useState<Category | "new" | null>(null);
   const sort = useAct(({ path, ids }: { path: string; ids: number[] }) => call("PUT", path, { ids }));
-  const available = useAct(({ id, is_available }: { id: number; is_available: boolean }) => call("PUT", `dishes/${id}/availability`, { is_available }));
   if (!data) return <Loading error={error} />;
 
   const move = (path: string, ids: number[], from: number, by: number) => {
@@ -33,7 +33,19 @@ export function MenuScreen() {
           )}
         </div>
       </PageHead>
-      <Problem error={sort.error ?? available.error} />
+      <nav aria-label="More about the menu" className="mb-6 flex flex-wrap gap-x-6">
+        {[["choices", "Shared choices"], ["kitchen", "Courses and stations"], ["prices", "Change many prices"], ["file", "Excel or CSV file"]].map(([to, name]) => (
+          <Link key={to} to={to!} className="inline-flex min-h-11 items-center font-medium text-accent underline">
+            {name}
+          </Link>
+        ))}
+      </nav>
+      {data.prices_waiting > 0 && (
+        <p className="mb-5">
+          <Mark tone="accent">{data.prices_waiting === 1 ? "A price change waits" : `${data.prices_waiting} price changes wait`} for the Owner</Mark>
+        </p>
+      )}
+      <Problem error={sort.error} />
       {data.categories.length === 0 && <p className="text-quiet">Start with a category, such as Starters. Then add its dishes.</p>}
       {data.categories.map((category, i) => {
         const dishIds = category.dishes.map((dish) => dish.id);
@@ -42,6 +54,12 @@ export function MenuScreen() {
             <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
               <h2>{category.name}</h2>
               {category.gst_rate && <Mark tone="quiet">GST {Number(category.gst_rate)}%</Mark>}
+              {category.for_guests === false && <Mark tone="quiet">Only for staff</Mark>}
+              {category.served_from && (
+                <Mark tone="quiet">
+                  {category.served_from.slice(0, 5)} to {category.served_until!.slice(0, 5)}
+                </Mark>
+              )}
               <span className="ml-auto flex gap-1">
                 <Mover name={category.name} first={i === 0} last={i === data.categories.length - 1} busy={sort.isPending} onMove={(by) => move("menu/order", categoryIds, i, by)} />
                 <Button onClick={() => setEditing(category)} aria-label={`Edit the category ${category.name}`}>
@@ -60,7 +78,8 @@ export function MenuScreen() {
                         {dish.name}
                       </span>
                       <span className="block text-base text-quiet tabular-nums">
-                        {rupees(dish.price)}
+                        {priceTag(dish)}
+                        {dish.is_meal && ` · set meal of ${dish.parts.length}`}
                         {dish.gst_rate && ` · GST ${Number(dish.gst_rate)}%`}
                         {dish.option_groups.length > 0 && ` · ${dish.option_groups.map((group) => group.name).join(", ")}`}
                       </span>
@@ -68,14 +87,7 @@ export function MenuScreen() {
                   </Link>
                   <span className="flex gap-1">
                     {me.permissions.includes("mark_availability") && (
-                      <Button
-                        disabled={available.isPending}
-                        className={dish.is_available ? "" : "border-bad text-bad"}
-                        onClick={() => available.mutate({ id: dish.id, is_available: !dish.is_available })}
-                        aria-label={`${dish.name}: ${dish.is_available ? "mark sold out" : "available again"}`}
-                      >
-                        {dish.is_available ? "Available" : "Sold out"}
-                      </Button>
+                      <SoldOutButton dish={dish} />
                     )}
                     <Mover name={dish.name} first={j === 0} last={j === dishIds.length - 1} busy={sort.isPending} onMove={(by) => move(`menu/categories/${category.id}/order`, dishIds, j, by)} />
                   </span>
@@ -113,7 +125,7 @@ function Mover({ name, first, last, busy, onMove }: { name: string; first: boole
 
 function CategoryForm({ category, onClose }: { category: Category | null; onClose: () => void }) {
   const save = useAct((values: Record<string, string>) => {
-    const body = { name: values.name, gst_rate: values.gst_rate || null };
+    const body = { name: values.name, gst_rate: values.gst_rate || null, for_guests: "for_guests" in values, served_from: values.served_from || null, served_until: values.served_until || null };
     return category ? call("PUT", `menu/categories/${category.id}`, body) : post("menu/categories", body);
   }, onClose);
   const remove = useAct(() => post(`menu/categories/${category!.id}/remove`), onClose);
@@ -122,6 +134,12 @@ function CategoryForm({ category, onClose }: { category: Category | null; onClos
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
         <Field label="Name" name="name" defaultValue={category?.name} autoComplete="off" maxLength={80} error={save.error} />
         <Field label="GST rate in percent (optional)" name="gst_rate" inputMode="decimal" defaultValue={category?.gst_rate ? Number(category.gst_rate) : ""} error={save.error} hint="Leave empty to use the restaurant’s rate." />
+        <Check name="for_guests" label="Guests see it" hint="On the website and on their phones. Without it, only staff can order from it." defaultChecked={category?.for_guests ?? true} />
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Daily from" name="served_from" type="time" defaultValue={category?.served_from?.slice(0, 5)} error={save.error} />
+          <Field label="Daily until" name="served_until" type="time" defaultValue={category?.served_until?.slice(0, 5)} error={save.error} />
+        </div>
+        <p className="-mt-2 text-base text-quiet">For example breakfast. Outside these hours guests cannot order it. Staff still can.</p>
         <Problem error={save.error ?? remove.error} />
         {category && (
           <button type="button" className="min-h-11 justify-self-start text-bad underline" disabled={remove.isPending} onClick={() => remove.mutate()}>
@@ -134,32 +152,83 @@ function CategoryForm({ category, onClose }: { category: Category | null; onClos
   );
 }
 
-type Group = { key: string; name: string; pick_min: string; pick_max: string; options: { key: string; name: string; price: string }[] };
-const newOption = () => ({ key: crypto.randomUUID(), name: "", price: "" });
+export type Group = { key: string; id?: number; name: string; pick_min: string; pick_max: string; options: { key: string; id?: number; name: string; price: string }[] };
+const newOption = () => ({ key: newKey(), name: "", price: "" });
+export const newGroup = (): Group => ({ key: newKey(), name: "", pick_min: "0", pick_max: "1", options: [newOption(), newOption()] });
+export const groupToEdit = (group: OptionGroup): Group => ({
+  key: String(group.id),
+  id: group.id,
+  name: group.name,
+  pick_min: String(group.pick_min),
+  pick_max: String(group.pick_max),
+  options: group.options.map((option) => ({ key: String(option.id), id: option.id, name: option.name, price: inRupees(option.price) })),
+});
+export const groupToSave = (group: Group) => ({
+  id: group.id,
+  name: group.name,
+  pick_min: Number(group.pick_min),
+  pick_max: Number(group.pick_max),
+  options: group.options.filter((option) => option.name.trim()).map((option) => ({ id: option.id, name: option.name, price: option.price ? paise(option.price) : 0 })),
+});
+
+/** One question with its answers. */
+export function GroupFields({ group, bad, onChange, children }: { group: Group; bad: boolean; onChange: (group: Group) => void; children?: ReactNode }) {
+  const change = (part: Partial<Group>) => onChange({ ...group, ...part });
+  return (
+    <fieldset className={`mb-4 rounded-lg border p-4 ${bad ? "border-bad" : "border-line"}`}>
+      <legend className="sr-only">{group.name || "New question"}</legend>
+      <div className="grid gap-4 sm:grid-cols-[1fr_7rem_7rem]">
+        <Field label="Question" name={`_question_${group.key}`} value={group.name} maxLength={60} placeholder="Size" onChange={(event) => change({ name: event.target.value })} />
+        <Field label="At least" name={`_min_${group.key}`} type="number" min={0} max={20} value={group.pick_min} onChange={(event) => change({ pick_min: event.target.value })} />
+        <Field label="At most" name={`_max_${group.key}`} type="number" min={1} max={20} value={group.pick_max} onChange={(event) => change({ pick_max: event.target.value })} />
+      </div>
+      <p className="mt-1 mb-3 text-base text-quiet">The waiter sees: {howMany(Number(group.pick_min), Number(group.pick_max))}.</p>
+      {group.options.map((option, i) => {
+        const set = (part: Partial<typeof option>) => change({ options: group.options.map((one) => (one === option ? { ...one, ...part } : one)) });
+        return (
+          <div key={option.key} className="mb-2 grid grid-cols-[1fr_7rem_auto] gap-2">
+            <input className="control" aria-label={`Answer ${i + 1}`} placeholder="Answer" maxLength={60} value={option.name} onChange={(event) => set({ name: event.target.value })} />
+            <input className="control" aria-label={`Extra price for answer ${i + 1}`} placeholder="+ ₹0" inputMode="decimal" value={option.price} onChange={(event) => set({ price: event.target.value })} />
+            <Button className="!px-3" aria-label={`Remove answer ${i + 1}`} disabled={group.options.length === 1} onClick={() => change({ options: group.options.filter((one) => one !== option) })}>
+              ×
+            </Button>
+          </div>
+        );
+      })}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button onClick={() => change({ options: [...group.options, newOption()] })}>Add an answer</Button>
+        {children}
+      </div>
+    </fieldset>
+  );
+}
 
 export function DishForm() {
   const { dishId } = useParams();
-  const { data, error } = useLive<Menu>("menu/edit");
+  const { data, error } = useLive<MenuToEdit>("menu/edit");
   if (!data) return <Loading error={error} />;
   const dish = data.categories.flatMap((category) => category.dishes).find((one) => one.id === Number(dishId));
   if (!dish && dishId !== "new") return <PageHead title="This dish is no longer on the menu" />;
-  return <EditDish key={dishId} dish={dish} categories={data.categories} />;
+  return <EditDish key={dishId} dish={dish} menu={data} />;
 }
 
-function EditDish({ dish, categories }: { dish?: Dish; categories: Category[] }) {
+const TIMES = ["served_from", "served_until", "season_from", "season_until"];
+const YES_NO = ["is_vegan", "is_halal", "is_gluten_free"];
+const number = (value: string | undefined) => (value ? Number(value) : null);
+
+function EditDish({ dish, menu }: { dish?: Dish; menu: MenuToEdit }) {
+  const { categories } = menu;
   const go = useNavigate();
+  const me = useMe();
   const [search] = useSearchParams();
   const [photo, setPhoto] = useState<File | null>(null);
-  const [groups, setGroups] = useState<Group[]>(
-    () =>
-      dish?.option_groups.map((group) => ({
-        key: String(group.id),
-        name: group.name,
-        pick_min: String(group.pick_min),
-        pick_max: String(group.pick_max),
-        options: group.options.map((option) => ({ key: String(option.id), name: option.name, price: inRupees(option.price) })),
-      })) ?? [],
-  );
+  const [groups, setGroups] = useState<Group[]>(() => dish?.option_groups.filter((group) => !group.is_shared).map(groupToEdit) ?? []);
+  const [shared, setShared] = useState<number[]>(() => dish?.option_groups.filter((group) => group.is_shared).map((group) => group.id) ?? []);
+  const [sold, setSold] = useState<"whole" | "half" | "kilo">(dish?.per_kilo ? "kilo" : dish && dish.half_price !== null ? "half" : "whole");
+  const [isMeal, setIsMeal] = useState(dish?.is_meal ?? false);
+  const [pick, setPick] = useState(dish ? dish.picks_max !== null : false);
+  const [parts, setParts] = useState<{ dish_id: number; quantity: number }[]>(() => dish?.parts.map(({ dish_id, quantity }) => ({ dish_id, quantity })) ?? []);
+  const [asked, setAsked] = useState("");
   const save = useAct(
     async (values: Record<string, string>) => {
       const body = {
@@ -167,20 +236,35 @@ function EditDish({ dish, categories }: { dish?: Dish; categories: Category[] })
         name: values.name,
         description: values.description,
         price: paise(values.price),
+        half_price: sold === "half" ? paise(values.half_price) : null,
+        per_kilo: sold === "kilo",
         food_type: values.food_type,
         gst_rate: values.gst_rate || null,
-        option_groups: groups.map((group) => ({
-          name: group.name,
-          pick_min: Number(group.pick_min),
-          pick_max: Number(group.pick_max),
-          options: group.options.filter((option) => option.name.trim()).map((option) => ({ name: option.name, price: option.price ? paise(option.price) : 0 })),
-        })),
+        supply: values.supply,
+        hsn: values.hsn,
+        ...Object.fromEntries(YES_NO.map((name) => [name, name in values])),
+        spice: Number(values.spice),
+        calories: number(values.calories),
+        prep_minutes: number(values.prep_minutes),
+        cost_price: values.cost_price ? paise(values.cost_price) : null,
+        code: values.code,
+        barcode: values.barcode,
+        course_id: number(values.course_id),
+        station_id: number(values.station_id),
+        is_meal: isMeal,
+        parts: isMeal ? parts : [],
+        picks_min: isMeal && pick ? Number(values.picks_min) : null,
+        picks_max: isMeal && pick ? Number(values.picks_max) : null,
+        shared_group_ids: shared,
+        ...Object.fromEntries(TIMES.map((name) => [name, values[name] || null])),
+        option_groups: groups.map(groupToSave),
       };
-      const saved = dish ? await call<Dish>("PUT", `menu/dishes/${dish.id}`, body) : await post<Dish>("menu/dishes", body);
-      if (!photo) return true;
+      const saved = dish ? await call<Saved>("PUT", `menu/dishes/${dish.id}`, body) : await post<Saved>("menu/dishes", body);
+      if (saved.price_asked) setAsked(saved.price_asked);
+      if (!photo) return !saved.price_asked;
       try {
         await call("PUT", `menu/dishes/${saved.id}/photo`, photo);
-        return true;
+        return !saved.price_asked;
       } catch (problem) {
         // The dish itself is saved, so do not add it a second time: go on from the saved one.
         if (dish) throw problem;
@@ -192,7 +276,8 @@ function EditDish({ dish, categories }: { dish?: Dish; categories: Category[] })
   );
   const remove = useAct(() => post(`menu/dishes/${dish!.id}/remove`), () => go("/menu"));
   const dropPhoto = useAct(() => post(`menu/dishes/${dish!.id}/photo/remove`));
-  const change = (key: string, part: Partial<Group>) => setGroups(groups.map((group) => (group.key === key ? { ...group, ...part } : group)));
+  // Of what can stand in a set meal: no other meals, nothing by weight and nothing that asks a question.
+  const fits = categories.flatMap((category) => category.dishes).filter((one) => one.id !== dish?.id && !one.is_meal && !one.per_kilo && !one.option_groups.some((group) => group.pick_min));
   const badOptions = save.error?.fields.option_groups;
   return (
     <>
@@ -208,7 +293,26 @@ function EditDish({ dish, categories }: { dish?: Dish; categories: Category[] })
         <div className="sm:col-span-2">
           <Field label="Description (optional)" name="description" defaultValue={dish?.description} autoComplete="off" maxLength={500} error={save.error} hint="Guests read this on the menu." />
         </div>
-        <MoneyField label="Price in rupees" name="price" defaultValue={inRupees(dish?.price)} error={save.error} hint="Before GST." />
+        <div className="sm:col-span-2">
+          <Segments
+            label="How it is sold"
+            value={sold}
+            onChange={setSold}
+            options={[
+              { value: "whole", name: "One size" },
+              { value: "half", name: "Whole and half" },
+              { value: "kilo", name: "By weight" },
+            ]}
+          />
+        </div>
+        <MoneyField
+          label={{ whole: "Price in rupees", half: "Price of a whole portion", kilo: "Price of a kilo" }[sold]}
+          name="price"
+          defaultValue={inRupees(dish?.price)}
+          error={save.error}
+          hint={menu.prices_need_owner && dish && me.role !== "owner" ? "Before GST. The Owner approves a new price first." : "Before GST."}
+        />
+        {sold === "half" && <MoneyField label="Price of half a portion" name="half_price" defaultValue={inRupees(dish?.half_price)} error={save.error} />}
         <Choice label="Category" name="category_id" defaultValue={dish?.category_id ?? search.get("category") ?? categories[0]?.id} error={save.error}>
           {categories.map((category) => (
             <option key={category.id} value={category.id}>
@@ -237,6 +341,115 @@ function EditDish({ dish, categories }: { dish?: Dish; categories: Category[] })
           </div>
         </fieldset>
         <Field label="GST rate in percent (optional)" name="gst_rate" inputMode="decimal" defaultValue={dish?.gst_rate ? Number(dish.gst_rate) : ""} error={save.error} hint="Leave empty to use the category’s rate." />
+        {menu.courses.length > 0 && (
+          <Choice label="Course" name="course_id" defaultValue={dish?.course_id ?? ""} error={save.error} hint="Later courses wait until the waiter sends them.">
+            <option value="">At once</option>
+            {menu.courses.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
+            ))}
+          </Choice>
+        )}
+        {menu.stations.length > 0 && (
+          <Choice label="Kitchen station" name="station_id" defaultValue={dish?.station_id ?? ""} error={save.error}>
+            <option value="">Any station</option>
+            {menu.stations.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
+            ))}
+          </Choice>
+        )}
+
+        <Choice label="How hot" name="spice" defaultValue={dish?.spice ?? 0} error={save.error}>
+          {SPICE.map((name, level) => (
+            <option key={level} value={level}>
+              {name || "Say nothing"}
+            </option>
+          ))}
+        </Choice>
+        <div>
+          <Check name="is_vegan" label="Vegan" hint="No milk, ghee, eggs or honey either." defaultChecked={dish?.is_vegan} />
+          <Check name="is_halal" label="Halal" defaultChecked={dish?.is_halal} />
+          <Check name="is_gluten_free" label="Gluten-free" defaultChecked={dish?.is_gluten_free} />
+        </div>
+        <details className="sm:col-span-2" open={Boolean(dish?.served_from || dish?.season_from) || undefined}>
+          <summary className="min-h-11 py-2 font-medium text-accent">Only at certain times</summary>
+          <p className="mb-3 text-quiet">Outside these times guests cannot order it. Staff still can.</p>
+          <div className="grid gap-4 sm:grid-cols-4">
+            <Field label="Daily from" name="served_from" type="time" defaultValue={dish?.served_from?.slice(0, 5)} error={save.error} />
+            <Field label="Daily until" name="served_until" type="time" defaultValue={dish?.served_until?.slice(0, 5)} error={save.error} />
+            <Field label="Season from" name="season_from" type="date" defaultValue={dish?.season_from ?? ""} error={save.error} />
+            <Field label="Season until" name="season_until" type="date" defaultValue={dish?.season_until ?? ""} error={save.error} />
+          </div>
+        </details>
+
+        <details className="sm:col-span-2" open={Boolean(dish && (dish.code || dish.barcode || dish.hsn || dish.cost_price || dish.prep_minutes || dish.calories || (dish.supply ?? "taxable") !== "taxable")) || undefined}>
+          <summary className="min-h-11 py-2 font-medium text-accent">Codes, cost and tax details</summary>
+          <div className="grid gap-4 pt-1 sm:grid-cols-3">
+            <Field label="Short code" name="code" defaultValue={dish?.code} maxLength={30} autoComplete="off" error={save.error} hint="Finds the dish fast." />
+            <Field label="Barcode" name="barcode" defaultValue={dish?.barcode} maxLength={40} autoComplete="off" error={save.error} />
+            <Field label="HSN or SAC code" name="hsn" defaultValue={dish?.hsn} maxLength={8} inputMode="numeric" autoComplete="off" error={save.error} hint="Printed on the bill. 4, 6 or 8 digits." />
+            <MoneyField label="What it costs you" name="cost_price" defaultValue={inRupees(dish?.cost_price)} error={save.error} hint="Only seen here and in reports." />
+            <Field label="Minutes to make" name="prep_minutes" type="number" min={1} max={600} defaultValue={dish?.prep_minutes ?? undefined} error={save.error} />
+            <Field label="Calories" name="calories" type="number" min={0} max={9999} defaultValue={dish?.calories ?? undefined} error={save.error} hint="Guests see it." />
+            <div className="sm:col-span-2">
+              <Choice label="GST treatment" name="supply" defaultValue={dish?.supply ?? "taxable"} error={save.error}>
+                <option value="taxable">Taxable</option>
+                <option value="nil">Nil-rated</option>
+                <option value="exempt">Exempt</option>
+                <option value="outside">Outside GST</option>
+              </Choice>
+            </div>
+          </div>
+        </details>
+
+        <div className="sm:col-span-2">
+          <Check label="This is a set meal" hint="It has one price and is made of other dishes, such as a thali. The kitchen sees each dish." checked={isMeal} disabled={sold === "kilo"} onChange={(event) => setIsMeal(event.target.checked)} />
+          {isMeal && (
+            <fieldset className={`mt-2 rounded-lg border p-4 ${save.error?.fields.parts ? "border-bad" : "border-line"}`}>
+              <legend className="px-1 font-semibold">Dishes in this meal</legend>
+              <ul className="divide-y divide-line">
+                {parts.map((part) => (
+                  <li key={part.dish_id} className="flex min-h-12 flex-wrap items-center justify-between gap-3 py-1.5">
+                    {categories.flatMap((category) => category.dishes).find((one) => one.id === part.dish_id)?.name}
+                    <span className="flex gap-2">
+                      {!pick && (
+                        <Stepper
+                          label={`portions of dish ${part.dish_id}`}
+                          max={20}
+                          value={part.quantity}
+                          onChange={(quantity) => setParts(parts.map((one) => (one === part ? { ...one, quantity } : one)))}
+                        />
+                      )}
+                      <Button className="!px-3" aria-label="Take this dish out" onClick={() => setParts(parts.filter((one) => one !== part))}>
+                        ×
+                      </Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <Choice label="Add a dish" name="_add_part" value="" onChange={(event) => event.target.value && setParts([...parts, { dish_id: Number(event.target.value), quantity: 1 }])}>
+                <option value="">Choose a dish</option>
+                {fits
+                  .filter((one) => !parts.some((part) => part.dish_id === one.id))
+                  .map((one) => (
+                    <option key={one.id} value={one.id}>
+                      {one.name}
+                    </option>
+                  ))}
+              </Choice>
+              <Check label="The guest picks from these dishes" checked={pick} onChange={(event) => setPick(event.target.checked)} />
+              {pick && (
+                <div className="grid grid-cols-2 gap-4">
+                  <Field label="At least" name="picks_min" type="number" min={0} max={20} defaultValue={dish?.picks_min ?? 1} error={save.error} />
+                  <Field label="At most" name="picks_max" type="number" min={1} max={20} defaultValue={dish?.picks_max ?? 1} error={save.error} />
+                </div>
+              )}
+            </fieldset>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
           {photo ? <PhotoPreview file={photo} /> : dish?.photo && <DishPhoto dish={dish} className="size-28" />}
@@ -255,43 +468,40 @@ function EditDish({ dish, categories }: { dish?: Dish; categories: Category[] })
         <div className="sm:col-span-2">
           <Section
             title="Choices for the guest"
-            side={<Button onClick={() => setGroups([...groups, { key: crypto.randomUUID(), name: "", pick_min: "0", pick_max: "1", options: [newOption(), newOption()] }])}>Add a question</Button>}
+            side={<Button onClick={() => setGroups([...groups, newGroup()])}>Add a question</Button>}
           >
-            {groups.length === 0 && <p className="text-quiet">None. Add a question such as “Size” or “Extras” if guests can choose.</p>}
+            {menu.groups.length > 0 && (
+              <div className="mb-4">
+                <p className="font-medium">Shared with other dishes</p>
+                {menu.groups.map((group) => (
+                  <Check
+                    key={group.id}
+                    label={group.name}
+                    hint={group.options.map((option) => option.name).join(", ")}
+                    checked={shared.includes(group.id)}
+                    onChange={() => setShared(shared.includes(group.id) ? shared.filter((id) => id !== group.id) : [...shared, group.id])}
+                  />
+                ))}
+              </div>
+            )}
+            {groups.length === 0 && <p className="text-quiet">None of its own. Add a question such as “Size” or “Extras” if guests can choose.</p>}
             {groups.map((group) => (
-              <fieldset key={group.key} className={`mb-4 rounded-lg border p-4 ${badOptions === group.name ? "border-bad" : "border-line"}`}>
-                <legend className="sr-only">{group.name || "New question"}</legend>
-                <div className="grid gap-4 sm:grid-cols-[1fr_7rem_7rem]">
-                  <Field label="Question" name={`_question_${group.key}`} value={group.name} maxLength={60} placeholder="Size" onChange={(event) => change(group.key, { name: event.target.value })} />
-                  <Field label="At least" name={`_min_${group.key}`} type="number" min={0} max={20} value={group.pick_min} onChange={(event) => change(group.key, { pick_min: event.target.value })} />
-                  <Field label="At most" name={`_max_${group.key}`} type="number" min={1} max={20} value={group.pick_max} onChange={(event) => change(group.key, { pick_max: event.target.value })} />
-                </div>
-                <p className="mt-1 mb-3 text-base text-quiet">The waiter sees: {howMany(Number(group.pick_min), Number(group.pick_max))}.</p>
-                {group.options.map((option, i) => {
-                  const set = (part: Partial<typeof option>) => change(group.key, { options: group.options.map((one) => (one === option ? { ...one, ...part } : one)) });
-                  return (
-                    <div key={option.key} className="mb-2 grid grid-cols-[1fr_7rem_auto] gap-2">
-                      <input className="control" aria-label={`Answer ${i + 1}`} placeholder="Answer" maxLength={60} value={option.name} onChange={(event) => set({ name: event.target.value })} />
-                      <input className="control" aria-label={`Extra price for answer ${i + 1}`} placeholder="+ ₹0" inputMode="decimal" value={option.price} onChange={(event) => set({ price: event.target.value })} />
-                      <Button className="!px-3" aria-label={`Remove answer ${i + 1}`} disabled={group.options.length === 1} onClick={() => change(group.key, { options: group.options.filter((one) => one !== option) })}>
-                        ×
-                      </Button>
-                    </div>
-                  );
-                })}
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button onClick={() => change(group.key, { options: [...group.options, newOption()] })}>Add an answer</Button>
-                  <Button kind="danger" onClick={() => setGroups(groups.filter((one) => one !== group))}>
-                    Remove this question
-                  </Button>
-                </div>
-              </fieldset>
+              <GroupFields key={group.key} group={group} bad={badOptions === group.name} onChange={(next) => setGroups(groups.map((one) => (one === group ? next : one)))}>
+                <Button kind="danger" onClick={() => setGroups(groups.filter((one) => one !== group))}>
+                  Remove this question
+                </Button>
+              </GroupFields>
             ))}
           </Section>
         </div>
 
         <div className="grid gap-4 sm:col-span-2">
           <Problem error={save.error ?? remove.error ?? dropPhoto.error} />
+          {asked && (
+            <p role="status" className="rounded-md border border-accent px-3 py-2">
+              Saved, except the price. The Owner is asked: {asked}.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" kind="main" disabled={save.isPending}>
               {dish ? "Save" : "Add to the menu"}
@@ -309,34 +519,9 @@ function EditDish({ dish, categories }: { dish?: Dish; categories: Category[] })
   );
 }
 
+type Saved = Dish & { price_asked: string | null };
+
 function PhotoPreview({ file }: { file: File }) {
   const [url] = useState(() => URL.createObjectURL(file));
   return <img src={url} alt="The photo you chose" className="size-28 rounded-md object-cover" />;
-}
-
-/** To print and put on the tables. Guests scan it to read the menu; they cannot order with it. */
-export function QrScreen() {
-  const address = `${location.origin}/menu`;
-  return (
-    <>
-      <div className="print:hidden">
-        <PageHead title="QR code">
-          <Button kind="main" onClick={() => print()}>
-            Print
-          </Button>
-        </PageHead>
-        <p className="mb-6 max-w-xl text-quiet">
-          Guests scan this to open your menu on their phone, without an account. It always shows today’s prices and what is sold out. It leads to{" "}
-          <a href="/menu" target="_blank" className="break-all text-accent underline" rel="noreferrer">
-            {address}
-          </a>
-          .
-        </p>
-      </div>
-      <figure className="w-72 rounded-lg bg-white p-6 text-center text-black print:mx-auto print:w-[12cm]">
-        <img src="/api/menu/qr.svg" alt={`QR code for ${address}`} className="w-full" />
-        <figcaption className="mt-3 text-xl font-semibold">Scan to see our menu</figcaption>
-      </figure>
-    </>
-  );
 }

@@ -5,13 +5,14 @@ import { type Alert, ApiError, call } from "./api";
 import { queries } from "./session";
 
 /** Data that other people change too. It loads again as soon as anything changes on the server. */
-export function useLive<T>(path: string, { keep = false, on = true } = {}) {
+export function useLive<T>(path: string, { keep = false, on = true, every = 0 } = {}) {
   return useQuery<T, ApiError>({
     queryKey: ["live", path],
     enabled: on,
     // Loading again by itself is not the person using the app, so it does not keep them signed in.
     queryFn: () => call<T>("GET", path, undefined, queries.getQueryData(["live", path]) !== undefined),
     placeholderData: keep ? keepPreviousData : undefined,
+    refetchInterval: every ? every * 1000 : false,
   });
 }
 

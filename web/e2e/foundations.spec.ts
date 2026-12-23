@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
-import { look, PASSWORD, signIn, visit } from "./people";
+import { go, look, PASSWORD, signIn, visit } from "./people";
 
 const setupCode = execFileSync(
   process.env.PYTHON ?? "python",
@@ -31,14 +31,16 @@ async function addPerson(page: Page, name: string, username: string, role?: stri
 /** A mail server for one message: answers just enough SMTP, then hands back the link in the mail. */
 function nextEmailedLink() {
   return new Promise<string>((resolve, reject) => {
-    // Python looks up the computer's own name before it sends, which can take many seconds on a build server
-    setTimeout(() => reject(new Error("No email arrived")), 30_000);
+    const heard: string[] = [];
+    setTimeout(() => reject(new Error(`No email arrived. The mail server heard: ${JSON.stringify(heard)}`)), 8000);
     const server = createServer((socket) => {
+      heard.push("a connection");
       let mail = "";
       let reading = false;
       socket.write("220 test\r\n");
       socket.on("data", (chunk) => {
         const text = chunk.toString();
+        heard.push(text);
         if (!reading) {
           reading = /^data/i.test(text);
           socket.write(reading ? "354 go\r\n" : /^quit/i.test(text) ? "221 bye\r\n" : "250 ok\r\n");
@@ -74,7 +76,7 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await look(o, "home-owner");
 
   // Restaurant details, with a mistake first
-  await o.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Restaurant" }).click();
+  await go(o, "Restaurant");
   await o.getByLabel("GST registration").selectOption("regular");
   await o.getByLabel("GSTIN").fill("27AAPFU0939F1ZX");
   await o.getByRole("button", { name: "Save details" }).click();
@@ -86,7 +88,7 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await look(o, "restaurant");
 
   // The Owner adds a Manager, and can add nobody else
-  await o.getByRole("link", { name: "Team" }).click();
+  await go(o, "Team");
   await o.getByRole("button", { name: "Add a Manager" }).click();
   await expect(o.getByLabel("Role").locator("option")).toHaveText(["Manager"]);
   await o.getByRole("button", { name: "Close" }).click();
@@ -106,7 +108,7 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await m.goto("/staff/roles");
   await expect(m.getByRole("heading", { name: "Nothing here" })).toBeVisible();
 
-  await m.getByRole("link", { name: "Team" }).click();
+  await go(m, "Team");
   await addPerson(m, "Meera Iyer", "meera", "Cashier");
   const waiterPassword = await addPerson(m, "Ravi Kumar", "ravi", "Waiter");
   await addPerson(m, "Farah Khan", "farah", "Chef");
@@ -124,7 +126,7 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await chooseOwnPassword(w, waiterPassword);
   await expect(w.getByRole("heading", { name: "Tables" })).toBeVisible();
   await w.getByRole("button", { name: "More" }).click();
-  await expect(w.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Tables", "Orders", "My requests"]);
+  await expect(w.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Tables", "Orders", "Dine-in Ordering", "Bookings", "My requests", "My work"]);
   await look(w, "phone-menu-waiter");
   await w.getByRole("link", { name: "Ravi Kumar" }).click();
   await w.getByLabel("Phone").fill("+91 98765 43210");
@@ -148,18 +150,18 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await expect(w.getByRole("alert")).toHaveText("That username and password do not match.");
 
   // The Owner gives Managers the audit log, which works without signing in again
-  await o.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Roles" }).click();
+  await go(o, "Roles");
   const managerCard = o.getByRole("region", { name: "Manager" });
   await managerCard.getByLabel("Read the audit log").click();
   await expect(managerCard.getByLabel("Read the audit log")).toBeChecked();
   await expect(o.getByRole("region", { name: "Owner" }).getByLabel("Manage staff accounts")).toBeDisabled();
   await look(o, "roles");
   await m.reload();
-  await m.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit log" }).click();
+  await go(m, "Audit log");
   await expect(m.getByText("Reason: Left the restaurant")).toBeVisible();
 
   // The Owner reads and filters the log
-  await o.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit log" }).click();
+  await go(o, "Audit log");
   await look(o, "audit");
   await o.getByLabel("Action").selectOption({ label: "Added a staff account" });
   await expect(o.getByRole("listitem").filter({ hasText: "Added a staff account" })).toHaveCount(5);
@@ -186,6 +188,7 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await expect(o.getByText("Saved", { exact: true })).toBeVisible();
   await o.getByRole("button", { name: "Sign out" }).click();
   await o.getByRole("link", { name: "Forgot your password?" }).click();
+  await expect(o.getByRole("heading", { name: "Reset your password" })).toBeVisible(); // the page before has a "Username" too
   const link = nextEmailedLink();
   await o.getByLabel("Username").fill("asha");
   await o.getByRole("button", { name: "Email me a link" }).click();

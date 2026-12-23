@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import type { DayReport } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
-import { Actions, Button, dayName, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, rupees, Section, when } from "../ui";
+import { Actions, Button, dayName, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Ranked, rupees, Section, when } from "../ui";
 import { CancelledTable, Collected, DiscountTables, OrderFigures, RefundTable, Revenue } from "./Reports";
 import { ClosedTills } from "./Till";
 
@@ -68,6 +68,11 @@ export function DayScreen() {
       <Section title="Tills">
         <ClosedTills tills={data.tills.filter((till) => till.status === "closed")} />
       </Section>
+      {data.expenses.total > 0 && (
+        <Section title={`Expenses, ${rupees(data.expenses.total)}`}>
+          <Ranked rows={data.expenses.categories.map((row) => ({ name: row.name, value: row.amount }))} />
+        </Section>
+      )}
       <Section title="Discounts">
         <DiscountTables discounts={data.discounts} />
       </Section>

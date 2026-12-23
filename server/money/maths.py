@@ -3,7 +3,7 @@
 1. Each dish: price times quantity, less its own discount.
 2. Discounts on the whole bill are shared over the dishes, so each GST rate gets its fair part.
 3. GST on the total of each rate, half CGST and half SGST (or all IGST).
-4. A service charge, only when the guest agreed. It is a voluntary extra: no GST on it and not part of the sale.
+4. A service charge, a percentage or a fixed amount, only when the guest agreed. It is a voluntary extra: no GST on it and not part of the sale.
 5. The total, rounded to a whole rupee when the restaurant wants that.
 """
 
@@ -35,7 +35,7 @@ def share(total, weights):
 class Item:
     amount: int  # price times quantity
     rate: Decimal  # GST percent; 0 when the restaurant charges none
-    discounts: list = field(default_factory=list)  # (percent or None, amount or None)
+    discounts: list = field(default_factory=list)  # (percent or None, amount or None, the most it takes off or None)
     discount: int = 0  # worked out: this dish's own discounts
     taxable: int = 0  # worked out: after every discount
 
@@ -69,14 +69,14 @@ class Result:
 def take_off(left, discounts):
     """Applies discounts one after another. Each percentage is of the starting amount, and it never goes below zero."""
     start, taken = left, []
-    for percent, amount in discounts:
-        off = min(left, part_of(start, percent) if percent is not None else amount)
+    for percent, amount, *most in discounts:
+        off = min(left, part_of(start, percent) if percent is not None else amount, *(m for m in most if m is not None))
         left -= off
         taken.append(off)
     return taken
 
 
-def work_out(items, bill_discounts=(), *, split="cgst_sgst", service_percent=0, round_to_rupee=False):
+def work_out(items, bill_discounts=(), *, split="cgst_sgst", service_percent=0, service_amount=0, round_to_rupee=False):
     item_discounts = []
     for item in items:
         taken = take_off(item.amount, item.discounts)
@@ -97,7 +97,7 @@ def work_out(items, bill_discounts=(), *, split="cgst_sgst", service_percent=0, 
             half = part_of(base, Decimal(rate) / 2)
             taxes.append(Tax(rate, base, cgst=half, sgst=half))
 
-    service_charge = part_of(taxable, service_percent)
+    service_charge = part_of(taxable, service_percent) + service_amount
     exact = taxable + sum(tax.cgst + tax.sgst + tax.igst for tax in taxes) + service_charge
     total = rounded(Decimal(exact) / 100) * 100 if round_to_rupee else exact
     return Result(

@@ -1,0 +1,475 @@
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { call } from "../api";
+import { useAct, useLive } from "../live";
+import { type Period, PeriodPicker, thisWeek } from "../period";
+import { useMe } from "../session";
+import { linkLook, SheetLinks, SheetUpload } from "../sheet";
+import { amount, cost, type Named, num, type StockItem, useStock } from "../stock";
+import { Button, Check, Choice, dayName, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, rupees, Section, Segments, when } from "../ui";
+import { NameList } from "./MenuTools";
+
+export type Move = {
+  id: number;
+  at: string;
+  item_id: number;
+  item: string;
+  unit: string;
+  kind: string;
+  kind_name: string;
+  amount: string;
+  balance: string;
+  why: string;
+  by: string;
+  places: { name: string; amount: string }[];
+  source: { text: string; to: string } | null;
+  cost?: string | null;
+  value?: string | null;
+};
+
+const useManages = () => useMe().permissions.includes("manage_stock");
+const mainLink = "inline-flex min-h-11 items-center rounded-md border border-accent bg-accent px-4 font-medium text-on-accent hover:brightness-110";
+
+/** Everything in stock. What runs low comes first. */
+export function StockScreen() {
+  const manages = useManages();
+  const [show, setShow] = useState<"all" | "low" | "off">("all");
+  const [text, setText] = useState("");
+  const { data, error } = useStock(show === "off" ? "?switched_off=true" : "");
+  if (!data) return <Loading error={error} />;
+  const wanted = text.trim().toLowerCase();
+  const items = data.items.filter((item) => (show !== "low" || item.is_low) && (!wanted || `${item.name} ${item.code} ${item.group}`.toLowerCase().includes(wanted)));
+  const groups = [...new Set(items.map((item) => item.group))].toSorted((a, b) => Number(!a) - Number(!b) || a.localeCompare(b));
+  const value = data.items.reduce((sum, item) => sum + (item.value ?? 0), 0);
+  const withCosts = data.items.some((item) => "cost" in item);
+  return (
+    <>
+      <PageHead title="Stock">
+        <div className="flex flex-wrap gap-2">
+          <Link to="/stock/moves" className={linkLook}>
+            All moves
+          </Link>
+          {manages && (
+            <>
+              <Link to="/stock/setup" className={linkLook}>
+                Places and rules
+              </Link>
+              <Link to="/stock/new" className={mainLink}>
+                Add an item
+              </Link>
+            </>
+          )}
+        </div>
+      </PageHead>
+      {data.expiring > 0 && (
+        <p className="mb-4">
+          <Link to="/stock/expiring" className="text-accent underline">
+            {data.expiring} {data.expiring === 1 ? "batch" : "batches"} to use soon, or past the use-by date
+          </Link>
+        </p>
+      )}
+      <div className="mb-6 flex flex-wrap items-end gap-3">
+        <Segments
+          label="Which items"
+          value={show}
+          onChange={setShow}
+          options={[{ value: "all", name: "All" }, { value: "low", name: "Low", count: data.low }, ...(manages ? [{ value: "off" as const, name: "Switched off" }] : [])]}
+        />
+        <input type="search" aria-label="Find an item" placeholder="Find an item" className="control max-w-60" value={text} onChange={(event) => setText(event.target.value)} />
+        {withCosts && show === "all" && <p className="ml-auto text-quiet">Worth {rupees(value)}</p>}
+      </div>
+      {!data.items.length && show === "all" && (
+        <p className="text-quiet">
+          Nothing is in stock yet. {manages ? "Add the items one by one, or upload a file with all of them under Places and rules." : "The Manager adds the items."}
+        </p>
+      )}
+      {data.items.length > 0 && !items.length && <p className="text-quiet">{show === "low" ? "Nothing runs low." : "No item fits."}</p>}
+      {groups.map((group) => (
+        <Section key={group} title={group || (groups.length > 1 ? "Without a group" : "Items")}>
+          <Rows
+            head={["Item", "In stock", "Lowest", ...(withCosts ? ["Cost of one", "Worth"] : [])]}
+            right={[1, 2, 3, 4]}
+            rows={items
+              .filter((item) => item.group === group)
+              .map((item) => [
+                <Link key="name" to={`/stock/${item.id}`} className="font-medium underline decoration-line underline-offset-4">
+                  {item.name}
+                </Link>,
+                <span key="hand" className={Number(item.on_hand) < 0 ? "text-bad" : ""}>
+                  {item.is_low && <Mark tone="accent">Low</Mark>} {amount(item.on_hand, item.unit)}
+                </span>,
+                item.lowest === null ? "" : num(item.lowest),
+                ...(withCosts ? [cost(item.cost), item.value == null ? "" : rupees(item.value)] : []),
+              ])}
+          />
+        </Section>
+      ))}
+    </>
+  );
+}
+
+type Detail = StockItem & { batches: { id: number; number: string; use_by: string | null; came_in: string; left: string }[]; used_in: string[]; moves: Move[] };
+
+export function StockItemScreen() {
+  const { itemId } = useParams();
+  const manages = useManages();
+  const { data: item, error } = useLive<Detail>(`stock/items/${itemId}`);
+  const stock = useStock();
+  const [editing, setEditing] = useState(false);
+  if (!item || !stock.data) return <Loading error={error ?? stock.error} />;
+  if (editing) return <ItemForm item={item} onDone={() => setEditing(false)} />;
+  const places = item.placed.map((row) => `${stock.data.places.find((place) => place.id === row.place_id)?.name ?? "Elsewhere"} ${amount(row.amount, item.unit)}`);
+  const loose = Number(item.on_hand) - item.placed.reduce((sum, row) => sum + Number(row.amount), 0);
+  return (
+    <>
+      <PageHead title={item.name}>{manages && <Button onClick={() => setEditing(true)}>Change</Button>}</PageHead>
+      <p className={`text-4xl font-semibold ${Number(item.on_hand) < 0 ? "text-bad" : ""}`}>
+        {amount(item.on_hand, item.unit)} {item.is_low && <Mark tone="accent">Low</Mark>} {!item.is_active && <Mark tone="quiet">Switched off</Mark>}
+      </p>
+      {Number(item.on_hand) < 0 && <p className="text-bad">More was sold than was written down as received. Count it to put it right.</p>}
+      <div className="mt-2 mb-8 grid gap-1 text-quiet">
+        {places.length > 0 && <p>{[...places, ...(loose > 0.0005 ? [`${amount(loose, item.unit)} without a place`] : [])].join(", ")}</p>}
+        {(item.lowest !== null || item.fill_to !== null) && (
+          <p>
+            {item.lowest !== null && `Lowest ${amount(item.lowest, item.unit)}. `}
+            {item.fill_to !== null && `Filled up to ${amount(item.fill_to, item.unit)}.`}
+          </p>
+        )}
+        {"cost" in item && <p>{item.cost == null ? "Its cost is not known yet. Receive it with a price." : `${cost(item.cost)} for one ${item.unit}, on average.`}</p>}
+        {item.used_in.length > 0 && <p>Used in {item.used_in.join(", ")}.</p>}
+      </div>
+      {item.batches.length > 0 && (
+        <Section title="Batches">
+          <Rows
+            head={["Batch", "Use by", "Came in", "Left"]}
+            right={[3]}
+            rows={item.batches.map((batch) => [batch.number || "No number", batch.use_by ? dayName(batch.use_by) : "No date", dayName(batch.came_in), amount(batch.left, item.unit)])}
+          />
+        </Section>
+      )}
+      <Section
+        title="Moves"
+        side={
+          <Link to={`/stock/moves?item=${item.id}`} className="text-accent underline">
+            All moves of this item
+          </Link>
+        }
+      >
+        <MoveTable moves={item.moves} alone />
+      </Section>
+    </>
+  );
+}
+
+export function MoveTable({ moves, alone }: { moves: Move[]; alone?: boolean }) {
+  const withValue = moves.some((move) => "value" in move);
+  return (
+    <Rows
+      head={["When", ...(alone ? [] : ["Item"]), "What", "Amount", "Afterwards", ...(withValue ? ["Value"] : []), "Why", "By"]}
+      right={alone ? [2, 3, ...(withValue ? [4] : [])] : [3, 4, ...(withValue ? [5] : [])]}
+      empty="Nothing moved in this time."
+      rows={moves.map((move) => [
+        when(move.at),
+        ...(alone
+          ? []
+          : [
+              <Link key="item" to={`/stock/${move.item_id}`} className="underline decoration-line underline-offset-4">
+                {move.item}
+              </Link>,
+            ]),
+        <>
+          {move.source?.to ? (
+            <Link to={move.source.to} className="underline decoration-line underline-offset-4">
+              {move.kind_name}
+            </Link>
+          ) : (
+            move.kind_name
+          )}
+          {move.kind === "move" && <span className="block text-base text-quiet">{move.places.map((place) => `${place.name} ${Number(place.amount) > 0 ? "+" : ""}${num(place.amount)}`).join(", ")}</span>}
+        </>,
+        move.kind === "move" ? "" : `${Number(move.amount) > 0 ? "+" : ""}${amount(move.amount, move.unit)}`,
+        amount(move.balance, move.unit),
+        ...(withValue ? [move.value == null || !Number(move.value) ? "" : rupees(Math.round(Number(move.value)))] : []),
+        move.why || (move.source?.text ?? ""),
+        move.by,
+      ])}
+    />
+  );
+}
+
+export function MovesScreen() {
+  const manages = useManages();
+  const [period, setPeriod] = useState<Period>(thisWeek);
+  const [filters, setFilters] = useState({ item_id: new URLSearchParams(location.search).get("item") ?? "", kind: "", place_id: "" });
+  const [page, setPage] = useState(1);
+  const stock = useStock();
+  const query = new URLSearchParams(Object.entries({ since: period.since, until: period.until, ...filters }).filter(([, value]) => value)).toString();
+  const { data, error } = useLive<{ rows: Move[]; more: boolean; kinds: { value: string; name: string }[] }>(`stock/moves?${query}&page=${page}`, { keep: true });
+  const change = (part: Partial<typeof filters>) => {
+    setFilters({ ...filters, ...part });
+    setPage(1);
+  };
+  return (
+    <>
+      <PageHead title="Every move">{manages && <SheetLinks all="stock/files/moves" query={query.replace("kind=", "move_kind=")} />}</PageHead>
+      <PeriodPicker
+        value={period}
+        error={error}
+        onChange={(next) => {
+          setPeriod(next);
+          setPage(1);
+        }}
+      />
+      <div className="mb-6 grid max-w-3xl gap-3 sm:grid-cols-3">
+        <Choice label="Item" name="item_id" value={filters.item_id} onChange={(event) => change({ item_id: event.target.value })}>
+          <option value="">Every item</option>
+          {stock.data?.items.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Choice>
+        <Choice label="What" name="kind" value={filters.kind} onChange={(event) => change({ kind: event.target.value })}>
+          <option value="">Everything</option>
+          {data?.kinds.map((kind) => (
+            <option key={kind.value} value={kind.value}>
+              {kind.name}
+            </option>
+          ))}
+        </Choice>
+        <Choice label="Place" name="place_id" value={filters.place_id} onChange={(event) => change({ place_id: event.target.value })}>
+          <option value="">Every place</option>
+          {stock.data?.places.map((place) => (
+            <option key={place.id} value={place.id}>
+              {place.name}
+            </option>
+          ))}
+        </Choice>
+      </div>
+      {data ? <MoveTable moves={data.rows} /> : <Loading error={error} />}
+      <Pages page={page} more={data?.more} onChange={setPage} />
+    </>
+  );
+}
+
+export function Pages({ page, more, onChange }: { page: number; more?: boolean; onChange: (page: number) => void }) {
+  if (page === 1 && !more) return null;
+  return (
+    <div className="mt-4 flex gap-2">
+      <Button disabled={page === 1} onClick={() => onChange(page - 1)}>
+        Newer
+      </Button>
+      <Button disabled={!more} onClick={() => onChange(page + 1)}>
+        Older
+      </Button>
+    </div>
+  );
+}
+
+export function ExpiringScreen() {
+  const writes = useMe().permissions.includes("record_stock");
+  const { data, error } = useLive<{ days: number; batches: { id: number; item_id: number; item: string; unit: string; number: string; use_by: string; left: string; is_past: boolean }[] }>("stock/expiring");
+  if (!data) return <Loading error={error} />;
+  return (
+    <>
+      <PageHead title="Use soon" />
+      <p className="mb-5 text-quiet">What is past its use-by date, and what reaches it within {data.days === 1 ? "a day" : `${data.days} days`}. The batch with the earliest date is used first.</p>
+      <Rows
+        head={["Item", "Batch", "Use by", "Left", ...(writes ? [""] : [])]}
+        right={[3]}
+        empty="Nothing has to be used soon."
+        rows={data.batches.map((batch) => [
+          <Link key="item" to={`/stock/${batch.item_id}`} className="font-medium underline decoration-line underline-offset-4">
+            {batch.item}
+          </Link>,
+          batch.number || "No number",
+          <span key="by" className={batch.is_past ? "text-bad" : ""}>
+            {dayName(batch.use_by)} {batch.is_past && <Mark tone="bad">Past its date</Mark>}
+          </span>,
+          amount(batch.left, batch.unit),
+          ...(writes
+            ? [
+                <Link key="waste" to="/stock-log/new/waste" state={{ item_id: batch.item_id, batch_id: batch.id, batch: batch.number, amount: String(Number(batch.left)), why: batch.is_past ? "expired" : "spoiled" }} className="text-accent underline">
+                  Throw away
+                </Link>,
+              ]
+            : []),
+        ])}
+      />
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- adding and changing an item */
+
+export function NewItemScreen() {
+  const go = useNavigate();
+  return <ItemForm onDone={(item) => go(item ? `/stock/${item.id}` : "/stock", { replace: true })} />;
+}
+
+function ItemForm({ item, onDone }: { item?: StockItem; onDone: (item?: StockItem) => void }) {
+  const stock = useStock();
+  const [unit, setUnit] = useState(item?.unit ?? "kg");
+  const [made, setMade] = useState(item?.is_made ?? false);
+  const [packs, setPacks] = useState((item?.packs ?? []).map((pack, i) => ({ key: i, ...pack })));
+  const save = useAct((values: Record<string, string>) => {
+    const { is_active, is_made, place_id, supplier_id, lowest, fill_to, look_above, keeps_days, ...rest } = values;
+    const body = {
+      ...rest,
+      unit,
+      packs: packs.filter((pack) => pack.name.trim()).map(({ name, amount }) => ({ name, amount: amount || "0" })),
+      place_id: Number(place_id) || null,
+      supplier_id: Number(supplier_id) || null,
+      lowest: lowest || null,
+      fill_to: fill_to || null,
+      look_above: look_above || null,
+      keeps_days: keeps_days ? Number(keeps_days) : null,
+      is_made: made,
+      is_active: item ? is_active === "on" : true,
+    };
+    return item ? call<StockItem>("PUT", `stock/items/${item.id}`, body) : post<StockItem>("stock/items", body);
+  }, onDone);
+  if (!stock.data) return <Loading error={stock.error} />;
+  const { places, suppliers, built_in_units, items } = stock.data;
+  const pick = (name: string, label: string, rows: Named[], value: number | null | undefined, none: string) => (
+    <Choice label={label} name={name} defaultValue={value ?? ""} error={save.error}>
+      <option value="">{none}</option>
+      {rows.map((row) => (
+        <option key={row.id} value={row.id}>
+          {row.name}
+        </option>
+      ))}
+    </Choice>
+  );
+  return (
+    <>
+      <PageHead title={item ? item.name : "Add a stock item"} />
+      <Form className="grid max-w-3xl gap-5" onSubmit={(values) => save.mutate(values)}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Name" name="name" defaultValue={item?.name} maxLength={120} autoComplete="off" error={save.error} autoFocus={!item} />
+          <Field label="Code (optional)" name="code" defaultValue={item?.code} maxLength={30} autoComplete="off" error={save.error} />
+          <Choice label="Kept in" name="unit" value={unit} onChange={(event) => setUnit(event.target.value)} error={save.error} hint="Every amount is added up in this unit. You can still type 250 g of something kept in kg.">
+            {built_in_units.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </Choice>
+          <Field label="Group (optional)" name="group" defaultValue={item?.group} maxLength={60} list="stock-groups" autoComplete="off" hint="For example: Dairy." error={save.error} />
+          <datalist id="stock-groups">
+            {[...new Set(items.map((one) => one.group))].filter(Boolean).map((group) => (
+              <option key={group} value={group} />
+            ))}
+          </datalist>
+        </div>
+        <fieldset>
+          <legend className="mb-1 font-medium">Packs it comes in</legend>
+          <div className="grid gap-2">
+            {packs.map((pack, i) => {
+              const change = (part: Partial<typeof pack>) => setPacks(packs.map((one) => (one.key === pack.key ? { ...one, ...part } : one)));
+              return (
+                <div key={pack.key} className="flex flex-wrap items-center gap-2">
+                  <span>1</span>
+                  <input className="control !w-32" aria-label={`Name of pack ${i + 1}`} placeholder="bag" maxLength={30} value={pack.name} onChange={(event) => change({ name: event.target.value })} />
+                  <span>is</span>
+                  <input className="control !w-28" aria-label={`Size of pack ${i + 1}`} placeholder="25" inputMode="decimal" value={pack.amount} onChange={(event) => change({ amount: event.target.value })} />
+                  <span>{unit}</span>
+                  <Button className="!px-3" aria-label={`Remove pack ${i + 1}`} onClick={() => setPacks(packs.filter((one) => one.key !== pack.key))}>
+                    ×
+                  </Button>
+                </div>
+              );
+            })}
+            <Button className="justify-self-start" onClick={() => setPacks([...packs, { key: Date.now(), name: "", amount: "" }])}>
+              Add a pack
+            </Button>
+            {save.error?.fields.packs && <p className="text-bad">{save.error.fields.packs}</p>}
+          </div>
+        </fieldset>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={`Lowest amount, ${unit}`} name="lowest" defaultValue={item?.lowest ? num(item.lowest).replace(/,/g, "") : ""} inputMode="decimal" autoComplete="off" hint="You get a message when it falls to this." error={save.error} />
+          <Field label={`Fill up to, ${unit}`} name="fill_to" defaultValue={item?.fill_to ? num(item.fill_to).replace(/,/g, "") : ""} inputMode="decimal" autoComplete="off" hint="The shopping list buys this much." error={save.error} />
+          {pick("place_id", "Usual place", places, item?.place_id, "None")}
+          {pick("supplier_id", "Usual supplier", suppliers, item?.supplier_id, "None")}
+          <Field
+            label={`Waste to look at above, ${unit}`}
+            name="look_above"
+            defaultValue={item?.look_above ? num(item.look_above).replace(/,/g, "") : ""}
+            inputMode="decimal"
+            autoComplete="off"
+            hint="More waste than this waits for your look. Empty means never."
+            error={save.error}
+          />
+          {made && <Field label="Keeps for how many days" name="keeps_days" type="number" min={0} max={3650} defaultValue={item?.keeps_days ?? undefined} hint="Sets the use-by date of a new batch." error={save.error} />}
+        </div>
+        <div>
+          <Check label="Made here" hint="Such as gravy or dough. It gets a recipe, and the kitchen writes down each batch." checked={made} onChange={(event) => setMade(event.target.checked)} />
+          {save.error?.fields.is_made && <p className="text-bad">{save.error.fields.is_made}</p>}
+          {item && <Check name="is_active" label="In use" hint="Switch it off instead of deleting it. Its history stays." defaultChecked={item.is_active} />}
+        </div>
+        <Problem error={save.error} />
+        <div className="flex gap-2">
+          <Button type="submit" kind="main" disabled={save.isPending}>
+            Save
+          </Button>
+          <Button onClick={() => onDone()}>Back</Button>
+        </div>
+      </Form>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- places, rules and the file */
+
+type StockRules = { use_soon_days: number; price_rise_percent: string; batch_costs: boolean };
+
+export function StockSetupScreen() {
+  const stock = useStock();
+  const rules = useLive<StockRules>("stock/rules");
+  const [saved, setSaved] = useState(false);
+  const save = useAct((values: Record<string, string>) => call("PUT", "stock/rules", { use_soon_days: Number(values.use_soon_days), price_rise_percent: values.price_rise_percent || "0", batch_costs: "batch_costs" in values }), () => setSaved(true));
+  if (!stock.data || !rules.data) return <Loading error={stock.error ?? rules.error} />;
+  return (
+    <>
+      <PageHead title="Places and rules">
+        <Link to="/stock" className="text-accent underline">
+          Back to the stock
+        </Link>
+      </PageHead>
+      <div className="grid max-w-3xl gap-2">
+        <Section title="Places">
+          <p className="mb-3 text-quiet">Where things are kept, such as Cold room or Bar. You can leave this empty. A place with something in it cannot be removed.</p>
+          <NameList path="stock/places" rows={stock.data.places} what="place" />
+        </Section>
+        <Section title="Rules">
+          <Form className="grid gap-4 sm:grid-cols-2" onSubmit={(values) => save.mutate(values)}>
+            <Field label="List what to use within how many days" name="use_soon_days" type="number" min={0} max={365} defaultValue={rules.data.use_soon_days} error={save.error} />
+            <Field label="A price stands out when it rises more than, %" name="price_rise_percent" inputMode="decimal" defaultValue={rules.data.price_rise_percent} error={save.error} />
+            <div className="sm:col-span-2">
+              <Check
+                name="batch_costs"
+                label="Count labour, gas and packing in what a batch costs"
+                hint="A batch then needs the cost of every ingredient before it can be posted."
+                defaultChecked={rules.data.batch_costs}
+              />
+            </div>
+            <Problem error={save.error} />
+            <div className="flex items-center gap-3 sm:col-span-2">
+              <Button type="submit" kind="main" disabled={save.isPending}>
+                Save
+              </Button>
+              {saved && !save.isPending && (
+                <span role="status" className="text-good">
+                  Saved.
+                </span>
+              )}
+            </div>
+          </Form>
+        </Section>
+        <Section title="All items as a file">
+          <SheetLinks all="stock/files/items" empty="stock/files/empty.xlsx" />
+          <p className="my-4 text-quiet">Upload a file to add or change many items at once. First you see what would change. An opening amount counts only for an item without a history.</p>
+          <SheetUpload path="stock/file" thing="Item" label="Save the items" />
+        </Section>
+      </div>
+    </>
+  );
+}

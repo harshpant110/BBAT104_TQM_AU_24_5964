@@ -4,6 +4,7 @@ import re
 
 from django.test import Client
 
+from guests.visitors import Guest
 from people.access import SignedIn
 from people.models import RoleGrant, Staff
 from people.permissions import PERMISSIONS, Role
@@ -15,82 +16,203 @@ PUBLIC = {
     ("GET", "/session"),
     ("POST", "/setup"),
     ("POST", "/sign-in"),
+    ("POST", "/sign-in/pin"),
     ("POST", "/password/forgot"),
     ("POST", "/password/reset"),
 }
-ANY_STAFF = {("POST", "/sign-out"), ("POST", "/me/password"), ("PUT", "/me"), ("GET", "/pulse"), ("GET", "/alerts")}
+# What guests use without a staff account. The Guest gate lets everybody in and says whose phone and account it is.
+GUEST = """
+    GET /site, GET /site/menu, GET /site/screens/{code}, POST /site/quote, GET /site/booking-times, POST /site/bookings, GET /site/bookings/{code},
+    POST /site/bookings/{code}/cancel, GET /site/tables/{code}, POST /site/tables/{code}/join, GET /site/orders, POST /site/takeaway,
+    GET /site/orders/{int:order_id}, POST /site/orders/{int:order_id}/send, POST /site/orders/{int:order_id}/cancel,
+    POST /site/orders/{int:order_id}/call, POST /site/orders/{int:order_id}/ask-bill, POST /site/orders/{int:order_id}/pay,
+    POST /site/orders/{int:order_id}/rate, GET /site/orders/{int:order_id}/invoice.pdf, GET /site/bills/{token}, POST /site/bills/{token}/pay,
+    GET /site/practice/{key}, POST /site/practice/{key}, POST /site/issues, GET /site/issues, POST /site/account, POST /site/account/sign-in,
+    POST /site/account/sign-out, POST /site/account/forgot, POST /site/account/reset, POST /site/no-more/{token}
+"""
+# What a guest needs their own account for.
+CUSTOMER = "GET /site/account, PUT /site/account, POST /site/account/password, POST /site/account/delete"
+GUEST, CUSTOMER = ({tuple(call.split()) for call in calls.split(",")} for calls in (GUEST, CUSTOMER))
+# The payment providers. Their message is signed, and only makes us ask them back.
+PUBLIC.add(("POST", "/pay/message/{provider}"))
+ANY_STAFF = {("POST", "/sign-out"), ("POST", "/me/password"), ("PUT", "/me"), ("GET", "/pulse"), ("GET", "/alerts")} | {
+    ("POST", f"/me/{path}") for path in ("pin", "two-step/start", "two-step", "two-step/off")
+}
 # Every other call, by the permission that opens it. Where several are named, any one is enough.
 GUARDED = {
     "manage_team": [
         "GET /team", "POST /team", "PUT /team/{int:member_id}", "POST /team/{int:member_id}/password",
-        "POST /team/{int:member_id}/switch-off", "POST /team/{int:member_id}/switch-on",
+        "POST /team/{int:member_id}/switch-off", "POST /team/{int:member_id}/switch-on", "PUT /departments",
+        "POST /team/{int:member_id}/two-step/reset", "GET /shared-devices", "POST /shared-devices", "POST /shared-devices/{int:device_id}/stop",
     ],
-    "edit_roles": ["GET /roles", "PUT /roles/{role}", "GET /emergency", "POST /emergency", "POST /emergency/end"],
+    "edit_roles": ["GET /roles", "PUT /roles/{role}", "GET /emergency", "POST /emergency", "POST /emergency/end",
+        "GET /team/{int:member_id}/rights", "PUT /team/{int:member_id}/rights"],
+    "keep_time": [
+        "GET /my-work", "POST /clock/in", "POST /clock/break", "POST /clock/out", "POST /my-times", "POST /my-leave", "POST /my-leave/{int:leave_id}/take-back",
+    ],
+    "plan_staff": [
+        "GET /staff-now", "GET /staff-times", "POST /staff-times", "PUT /staff-times/{int:stint_id}", "POST /staff-times/{int:stint_id}/remove",
+        "POST /leave/{int:leave_id}/decide", "GET /shifts", "POST /shifts", "PUT /shifts/{int:planned_id}", "POST /shifts/{int:planned_id}/remove",
+    ],
+    "pay_wages": [
+        "GET /wages", "PUT /wages/people/{int:person_id}", "POST /wages/runs", "GET /wages/runs/{int:run_id}", "PUT /wages/runs/{int:run_id}",
+        "DELETE /wages/runs/{int:run_id}", "PUT /wages/runs/{int:run_id}/people/{int:person_id}", "POST /wages/runs/{int:run_id}/finish",
+        "POST /wages/runs/{int:run_id}/reopen", "POST /wages/runs/{int:run_id}/pay", "GET /wages/runs/{int:run_id}/file.{kind}",
+        "GET /wages/runs/{int:run_id}/payslips/{int:person_id}.pdf",
+    ],
     "view_audit_log": ["GET /audit"],
-    "edit_restaurant": ["GET /restaurant", "PUT /restaurant", "GET /backups/last"],
+    "edit_restaurant": ["GET /restaurant", "PUT /restaurant", "GET /backups", "PUT /backups", "POST /backups/now", "POST /backups/link", "GET /backups/file", "POST /backups/restore", "PUT /backups/outside",
+        "GET /guest-rules", "PUT /guest-rules"],
+    "edit_website": [
+        "GET /website", "PUT /website", "GET /opening", "PUT /opening/week", "POST /opening/days", "DELETE /opening/days/{int:day_id}",
+        "POST /opening/closures", "DELETE /opening/closures/{int:closure_id}", "GET /site-photos", "POST /site-photos/add/{place}",
+        "PUT /site-photos/{int:photo_id}", "DELETE /site-photos/{int:photo_id}", "POST /site-photos/sort",
+        "GET /customer-screens/setup", "PUT /customer-screens/rules", "POST /customer-screens", "PUT /customer-screens/{int:screen_id}",
+        "POST /customer-screens/{int:screen_id}/new-address", "DELETE /customer-screens/{int:screen_id}", "POST /adverts/picture", "POST /adverts/video",
+        "PUT /adverts/{int:advert_id}", "DELETE /adverts/{int:advert_id}", "POST /adverts/sort",
+    ],
+    "take_payments edit_website": ["GET /customer-screens"],
+    "read_feedback": ["GET /ratings", "GET /issues", "POST /issues/{int:issue_id}/solve"],
+    "take_orders take_payments read_feedback": ["POST /issues"],
+    "manage_bookings take_orders": ["GET /bookings"],
+    "manage_bookings": [
+        "GET /bookings/free-tables", "POST /bookings", "PUT /bookings/{int:booking_id}", "POST /bookings/{int:booking_id}/answer",
+        "POST /bookings/{int:booking_id}/end", "GET /bookings/{int:booking_id}/deposit", "PUT /bookings/{int:booking_id}/deposit",
+        "POST /bookings/{int:booking_id}/deposit/payments",
+    ],
+    "handle_guest_orders": ["GET /guest-orders", "POST /guest-orders/pause"],
+    "handle_guest_orders take_orders manage_orders": [
+        "POST /tickets/{int:ticket_id}/answer", "GET /orders/{int:order_id}/phones", "POST /orders/{int:order_id}/phones/reset",
+    ],
+    "declare_allergens": ["GET /allergens", "PUT /allergens/{int:dish_id}"],
     "edit_service_settings": ["GET /service-settings", "PUT /service-settings"],
     "manage_menu": [
         "GET /menu/edit", "POST /menu/categories", "PUT /menu/categories/{int:category_id}",
         "POST /menu/categories/{int:category_id}/remove", "PUT /menu/order", "PUT /menu/categories/{int:category_id}/order",
         "POST /menu/dishes", "PUT /menu/dishes/{int:dish_id}", "POST /menu/dishes/{int:dish_id}/remove",
-        "PUT /menu/dishes/{int:dish_id}/photo", "POST /menu/dishes/{int:dish_id}/photo/remove",
+        "PUT /menu/dishes/{int:dish_id}/photo", "POST /menu/dishes/{int:dish_id}/photo/remove", "POST /menu/prices",
+        "PUT /menu/courses", "PUT /menu/stations", "POST /menu/groups", "PUT /menu/groups/{int:group_id}", "POST /menu/groups/{int:group_id}/remove",
+        "GET /menu/file.{kind}", "POST /menu/file",
     ],
-    "manage_menu edit_restaurant": ["GET /menu/qr.svg"],
     "take_orders manage_menu": ["GET /menu"],
     "mark_availability": ["GET /dishes", "PUT /dishes/{int:dish_id}/availability"],
     "take_orders watch_service manage_tables": ["GET /tables"],
     "manage_tables": [
-        "POST /tables", "PUT /tables/{int:table_id}", "POST /tables/{int:table_id}/remove", "POST /tables/{int:table_id}/block",
-        "POST /tables/{int:table_id}/unblock", "POST /tables/assign",
+        "POST /tables", "PUT /tables/{int:table_id}", "POST /tables/{int:table_id}/remove", "POST /tables/assign",
+        "POST /tables/{int:table_id}/new-code", "POST /tables/many", "PUT /tables/many", "POST /tables/many/remove", "GET /layouts", "POST /layouts",
+        "PUT /layouts/{int:layout_id}", "POST /layouts/{int:layout_id}/use", "POST /layouts/{int:layout_id}/remove",
     ],
-    "manage_tables manage_orders watch_service": ["GET /waiters"],
-    "take_orders watch_service manage_orders": ["GET /orders", "GET /orders/{int:order_id}"],
-    "take_orders": ["POST /orders", "POST /orders/{int:order_id}/ask-to-cancel", "GET /reports/mine"],
-    "take_orders manage_orders": [
-        "POST /orders/{int:order_id}/send", "POST /orders/{int:order_id}/serve", "POST /orders/{int:order_id}/ask-bill",
-        "POST /orders/{int:order_id}/cancel",
+    "take_orders manage_tables": ["POST /tables/{int:table_id}/hold"],
+    "take_orders manage_bookings": [
+        "GET /waiting", "POST /waiting", "PUT /waiting/{int:waiting_id}", "POST /waiting/{int:waiting_id}/left",
+    ],
+    "manage_tables edit_website": ["GET /table-cards"],
+    "manage_tables manage_orders watch_service take_orders": ["GET /waiters"],
+    "take_orders watch_service manage_orders handle_guest_orders": ["GET /orders", "GET /orders/find", "GET /orders/{int:order_id}"],
+    "take_orders": ["POST /orders", "POST /bookings/{int:booking_id}/seat", "POST /orders/{int:order_id}/ask-to-cancel", "GET /reports/mine",
+        "POST /quick-orders", "POST /quick-orders/sum", "POST /waiting/{int:waiting_id}/seat", "POST /orders/{int:order_id}/ask-to-move",
+        "POST /orders/{int:order_id}/ask-to-hand-over"],
+    "take_orders manage_orders handle_guest_orders take_payments": [
+        "POST /orders/{int:order_id}/split", "POST /orders/{int:order_id}/move-dishes", "POST /orders/{int:order_id}/join",
+    ],
+    "work_kitchen take_orders manage_orders handle_guest_orders": ["POST /tickets/{int:ticket_id}/talk", "POST /talks/{int:talk_id}/answer"],
+    "take_orders manage_orders handle_guest_orders": [
+        "POST /orders/{int:order_id}/called", "POST /orders/{int:order_id}/send", "POST /orders/{int:order_id}/serve", "POST /orders/{int:order_id}/ask-bill",
+        "POST /orders/{int:order_id}/cancel", "POST /tickets/{int:ticket_id}/release", "POST /tickets/{int:ticket_id}/plan",
+        "PUT /orders/{int:order_id}/allergies",
     ],
     "manage_orders": [
         "POST /orders/{int:order_id}/cancel-dishes", "POST /orders/{int:order_id}/waiter", "POST /orders/{int:order_id}/table",
     ],
     "watch_service": ["GET /today"],
     "work_kitchen": ["GET /kitchen", "POST /kitchen/tickets/{int:ticket_id}/move", "POST /kitchen/lines/{int:line_id}/move"],
-    "work_kitchen manage_orders": ["GET /kitchen/tickets/{int:ticket_id}", "GET /kitchen/tickets/{int:ticket_id}/slip.pdf"],
+    "work_kitchen manage_orders": ["GET /kitchen/report", "GET /kitchen/prep-list", "POST /kitchen/tickets/{int:ticket_id}/refuse", "GET /kitchen/tickets/{int:ticket_id}", "GET /kitchen/tickets/{int:ticket_id}/slip.pdf"],
     "take_payments": [
         "GET /billing", "POST /orders/{int:order_id}/bill", "POST /bills/{int:bill_id}/take-over", "PUT /bills/{int:bill_id}",
-        "POST /bills/{int:bill_id}/issue", "POST /bills/{int:bill_id}/payments",
+        "POST /bills/{int:bill_id}/issue", "POST /bills/{int:bill_id}/payments", "GET /bills/{int:bill_id}/upi-code", "PUT /customer-screens/{int:screen_id}/show",
         "GET /till", "POST /till/open", "POST /till/cash", "POST /till/count",
+        "GET /bills/{int:bill_id}/guest-link", "POST /online-payments/{int:page_id}/ask", "POST /bills/{int:bill_id}/pay-later", "POST /bills/{int:bill_id}/voucher",
     ],
     "take_payments cancel_bills": ["POST /bills/{int:bill_id}/cancel"],
     "take_payments see_sales": [
         "GET /bills", "GET /bills/{int:bill_id}", "GET /bills/{int:bill_id}/invoice.pdf", "GET /refunds/{int:refund_id}/credit-note.pdf",
+        "GET /online-payments", "GET /owed",
     ],
-    "give_discounts": ["POST /bills/{int:bill_id}/discounts", "POST /bills/{int:bill_id}/discounts/{int:discount_id}/remove"],
-    "give_refunds": ["POST /bills/{int:bill_id}/refunds"],
+    "give_discounts": ["POST /bills/{int:bill_id}/discounts"],
+    "give_discounts take_payments": ["POST /bills/{int:bill_id}/discounts/{int:discount_id}/remove"],
+    "see_customers": [
+        "GET /customers", "GET /customers/find", "GET /customers/rules", "POST /customers", "GET /customers/{int:customer_id}", "PUT /customers/{int:customer_id}",
+        "POST /customers/{int:customer_id}/friend", "PUT /orders/{int:order_id}/customer", "GET /gift-cards", "POST /gift-cards", "GET /gift-cards/{int:card_id}/slip.pdf",
+    ],
+    "see_customers take_payments": ["POST /gift-cards/look"],
+    "manage_offers": [
+        "POST /customers/{int:customer_id}/join", "POST /customers/{int:customer_id}/delete", "POST /customers/{int:customer_id}/points",
+        "GET /vouchers", "POST /vouchers", "PUT /vouchers/{int:voucher_id}", "GET /happy-hours", "POST /happy-hours", "PUT /happy-hours/{int:hour_id}",
+        "PUT /gift-cards/{int:card_id}", "GET /letters", "POST /letters", "GET /letters/{int:letter_id}/list.{kind}",
+    ],
+    "give_refunds": ["POST /bookings/{int:booking_id}/deposit/refunds", "POST /bills/{int:bill_id}/refunds", "POST /online-payments/{int:page_id}/solve"],
     "take_orders take_payments approve_requests": [
         "GET /approvals/mine", "GET /approvers", "POST /approvals/{int:approval_id}/withdraw",
     ],
     "approve_requests": [
-        "GET /approvals", "POST /approvals/{int:approval_id}/decide", "POST /me/pin", "POST /tills/counts/{int:count_id}/decide",
-        "GET /refund-limit", "POST /refund-limit/ask",
+        "GET /approvals", "POST /approvals/{int:approval_id}/decide", "POST /tills/counts/{int:count_id}/decide",
+        "GET /refund-limit", "POST /refund-limit/ask", "POST /expenses/{int:expense_id}/void", "GET /expenses/setup", "PUT /expenses/setup",
     ],
-    "approve_requests see_sales": ["GET /tills", "GET /days", "GET /days/{day}"],
-    "take_payments approve_requests see_sales": ["GET /tills/{int:shift_id}/report.pdf"],
+    "approve_requests see_sales": ["GET /home", "PUT /home", "GET /tills", "GET /days", "GET /days/{day}"],
+    "take_payments approve_requests see_sales": ["GET /tills/{int:shift_id}/report.pdf", "GET /tills/{int:shift_id}/settlement.{kind}"],
+    "record_expenses": ["POST /expenses", "POST /petty-cash/put-in", "POST /petty-cash/count"],
+    "record_expenses approve_requests see_sales": ["GET /expenses", "GET /petty-cash"],
+    "see_profit": [
+        "GET /budgets", "PUT /budgets", "GET /profit", "GET /balance", "GET /journal.{kind}", "GET /bank", "POST /bank/file",
+        "POST /bank/{int:line_id}/match", "POST /bank/{int:line_id}/set-aside",
+    ],
     "close_day": ["POST /days/{day}/close", "POST /days/{day}/ask-to-reopen"],
-    "see_sales": ["GET /reports/sales", "GET /reports/orders"],
-    "edit_money_rules": ["GET /money-rules", "PUT /money-rules", "PUT /money-rules/people/{int:staff_id}"],
+    "see_sales": ["GET /reports/sales"],
+    "see_sales see_profit edit_money_rules": ["GET /reports", "GET /reports/view/{code}"],
+    "export_reports": ["GET /audit/file.{kind}",
+        "GET /reports/files/{code}.{kind}", "GET /report-mails", "POST /report-mails", "PUT /report-mails/{int:mail_id}", "DELETE /report-mails/{int:mail_id}",
+        "POST /report-mails/{int:mail_id}/send",
+    ],
+    "see_stock": [
+        "GET /stock/items", "GET /stock/items/{int:item_id}", "GET /stock/moves", "GET /stock/expiring", "GET /stock/recipes",
+        "GET /stock/recipes/{kind}/{int:thing_id}", "GET /stock/entries", "GET /stock/entries/{int:entry_id}",
+        "GET /stock/report", "GET /stock/production",
+    ],
+    "record_stock": [
+        "POST /stock/entries", "PUT /stock/entries/{int:entry_id}", "POST /stock/entries/{int:entry_id}/post", "POST /stock/entries/{int:entry_id}/drop",
+        "POST /stock/entries/{int:entry_id}/quality", "PUT /stock/entries/{int:entry_id}/photo", "GET /stock/wanted", "POST /stock/wanted",
+    ],
+    "manage_stock": [
+        "POST /stock/items", "PUT /stock/items/{int:item_id}", "PUT /stock/places",
+        "GET /stock/files/{what}.{kind}", "POST /stock/file", "GET /stock/rules", "PUT /stock/rules", "PUT /stock/recipes/{kind}/{int:thing_id}",
+        "POST /stock/recipes/not-tracked", "POST /stock/entries/{int:entry_id}/undo", "POST /stock/entries/{int:entry_id}/look",
+        "GET /suppliers", "POST /suppliers", "PUT /suppliers/{int:supplier_id}", "POST /stock/wanted/{int:wanted_id}/decide",
+        "GET /stock/offers", "POST /stock/offers", "POST /stock/offers/{int:offer_id}/accept", "POST /stock/offers/{int:offer_id}/close",
+        "GET /stock/purchases", "GET /stock/purchases/{int:purchase_id}", "POST /stock/purchases", "PUT /stock/purchases/{int:purchase_id}",
+        "POST /stock/purchases/{int:purchase_id}/move", "GET /stock/deliveries", "GET /stock/deliveries/{int:delivery_id}", "POST /stock/deliveries",
+        "POST /stock/deliveries/{int:delivery_id}/send-back", "GET /stock/invoices", "GET /stock/invoices/{int:invoice_id}", "POST /stock/invoices",
+        "POST /stock/invoices/read", "POST /stock/invoices/{int:invoice_id}/pay", "POST /stock/invoices/{int:invoice_id}/cancel",
+        "POST /stock/invoice-payments/{int:payment_id}/take-back", "GET /stock/price-check", "GET /stock/shopping-list",
+    ],
+    "manage_stock see_sales": ["GET /stock/food-cost"],
+    "give_refunds manage_stock": ["GET /stock/sold/{int:order_id}", "POST /stock/came-back"],
+    "edit_money_rules": ["GET /money-rules", "PUT /money-rules", "PUT /money-rules/people/{int:staff_id}", "GET /payment-provider", "PUT /payment-provider",
+        "PUT /payment-provider/keys", "GET /watch-rules", "PUT /watch-rules", "POST /unusual/seen", "GET /points-rules", "PUT /points-rules"],
 }  # fmt: skip
 GUARDED = {tuple(call.split(" ")): tuple(who.split(" ")) for who, calls in GUARDED.items() for call in calls}
 
 # Who starts with what. Read this table before you change it: it is the whole security policy on one page.
 STARTING = {
-    Role.OWNER: "manage_team edit_roles edit_restaurant view_audit_log watch_service approve_requests see_sales edit_money_rules",
+    Role.OWNER: "manage_team edit_roles edit_restaurant view_audit_log watch_service approve_requests see_sales edit_money_rules "
+    "edit_website read_feedback see_stock see_profit export_reports plan_staff pay_wages",
     Role.MANAGER: "manage_team watch_service take_orders manage_orders manage_tables manage_menu mark_availability "
-    "edit_service_settings give_discounts give_refunds cancel_bills approve_requests close_day see_sales",
-    Role.CASHIER: "watch_service take_orders take_payments give_discounts give_refunds",
-    Role.WAITER: "take_orders",
-    Role.CHEF: "work_kitchen mark_availability",
-    Role.KITCHEN: "work_kitchen mark_availability",
+    "edit_service_settings give_discounts give_refunds cancel_bills approve_requests close_day see_sales "
+    "handle_guest_orders manage_bookings declare_allergens edit_website read_feedback see_stock record_stock manage_stock record_expenses keep_time plan_staff "
+    "see_customers manage_offers",
+    Role.CASHIER: "watch_service take_orders take_payments give_discounts give_refunds handle_guest_orders manage_bookings record_expenses keep_time see_customers",
+    Role.WAITER: "take_orders keep_time",
+    Role.CHEF: "work_kitchen mark_availability declare_allergens see_stock record_stock keep_time",
+    Role.KITCHEN: "work_kitchen mark_availability see_stock record_stock keep_time",
 }
 
 
@@ -106,10 +228,13 @@ def operations():
 class GateTests(ApiTestCase):
     def test_every_call_is_on_exactly_one_list(self):
         found = dict(operations())
-        self.assertEqual(set(found), PUBLIC | ANY_STAFF | set(GUARDED))
+        self.assertEqual(set(found), PUBLIC | GUEST | CUSTOMER | ANY_STAFF | set(GUARDED))
         for key, gate in found.items():
             if key in PUBLIC:
                 self.assertIsNone(gate, key)
+            elif key in GUEST | CUSTOMER:
+                self.assertIsInstance(gate, Guest, key)
+                self.assertEqual(gate.signed_in, key in CUSTOMER, key)
             else:
                 self.assertIsInstance(gate, SignedIn, key)
                 self.assertEqual(set(gate.any_of), set(GUARDED.get(key, ())), key)
@@ -117,7 +242,7 @@ class GateTests(ApiTestCase):
     def paths(self):
         spare = Staff.objects.filter(username="spare").first() or make_staff(Role.CHEF, "spare")
         for (method, path), any_of in GUARDED.items():
-            path = path.replace("{int:member_id}", str(spare.id)).replace("{role}", "waiter").replace("{day}", "2026-01-05")
+            path = path.replace("{int:member_id}", str(spare.id)).replace("{role}", "waiter").replace("{day}", "2026-01-05").replace("{place}", "food").replace("{kind}", "csv").replace("{what}", "report")
             yield method.lower(), re.sub(r"{int:\w+}", "987654", path).lstrip("/"), any_of
 
     def test_each_role_reaches_only_what_it_was_granted(self):
@@ -135,6 +260,16 @@ class GateTests(ApiTestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.call(Client(), method, path).status_code, 401)
 
+    def test_a_customer_account_opens_no_staff_call_and_the_other_way_round(self):
+        body = {"name": "Asha", "phone": "9876543210", "password": "Tamarind-river-41", "agree": True}
+        customer = Client()
+        self.assertEqual(self.call(customer, "post", "site/account", body).status_code, 200)
+        for method, path, _ in self.paths():
+            self.assertEqual(self.call(customer, method, path).status_code, 401, path)
+        for role in Role:
+            for method, path in CUSTOMER:
+                self.assertEqual(self.call(self.client_for(role), method.lower(), path.lstrip("/")).json()["code"], "customer_signed_out")
+
     def test_starting_grants(self):
         held = {(g.role, g.permission) for g in RoleGrant.objects.all()}
         self.assertEqual(held, {(role, code) for role, codes in STARTING.items() for code in codes.split()})
@@ -149,7 +284,8 @@ class GateTests(ApiTestCase):
 
     def test_writes_need_the_csrf_token(self):
         client = self.client_for(Role.OWNER, enforce_csrf_checks=True)
-        for method, path in [("post", "sign-in"), ("post", "setup"), ("post", "sign-out"), ("put", "restaurant"), ("post", "team")]:
+        for method, path in [("post", "sign-in"), ("post", "setup"), ("post", "sign-out"), ("put", "restaurant"), ("post", "team"), ("post", "site/account"),
+            ("post", "site/bookings"), ("post", "site/takeaway")]:  # fmt: skip
             with self.subTest(path=path):
                 self.assertEqual(self.call(client, method, path).status_code, 403)
         token = client.get("/api/session").json()["csrf"]

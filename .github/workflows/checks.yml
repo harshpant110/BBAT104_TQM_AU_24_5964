@@ -45,11 +45,6 @@ jobs:
       - name: Build the staff app
         working-directory: web
         run: npm ci && npm run build
-      - name: Give this computer a name it can look up at once
-        run: |
-          time python -c "import socket; print(socket.getfqdn())"
-          echo "127.0.1.1 $(hostname)" | sudo tee --append /etc/hosts
-          time python -c "import socket; print(socket.getfqdn())"
       - name: Browser walkthrough
         working-directory: web
         run: npx playwright install --with-deps chromium && npm run e2e
@@ -72,7 +67,7 @@ jobs:
       - name: Make a backup and put it back the way the README says
         run: |
           timeout 60 sh -c 'until ls backups/*.dump; do sleep 1; done'
-          docker compose stop app backup
+          docker compose stop app clock backup
           docker compose run --rm --no-deps --entrypoint bash backup /backup.sh restore "$(ls backups | tail -1)"
           docker compose up --detach --wait
           curl --fail --silent http://localhost:8000/health

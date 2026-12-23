@@ -3,6 +3,7 @@
 import io
 from pathlib import Path
 
+import segno
 from django.http import HttpResponse
 from django.utils import timezone
 from reportlab.lib.units import mm
@@ -11,17 +12,20 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
+from restaurant.models import Restaurant
 from restaurant.words import percent, rupees
+from service.models import Supply
 
+from . import upi
 from .maths import share
-from .models import Method
+from .models import BY_HAND, Method
 
 # shortcut: this font has Latin letters and ₹ only, add an Indic font when dish names are written in other scripts
 for name in ("Regular", "Bold"):
     pdfmetrics.registerFont(TTFont(name, Path(__file__).parent / "fonts" / f"AnekLatin-{name}.ttf"))
 
 WIDTH, EDGE = 80 * mm, 5 * mm
-ROOM = WIDTH - 2 * EDGE
+ROOM, CODE = WIDTH - 2 * EDGE, 34 * mm
 
 
 class Slip:
@@ -45,8 +49,12 @@ class Slip:
     def rule(self):
         self.rows.append(None)
 
+    def code(self, link):
+        """A QR code, 34 mm wide in the middle."""
+        self.rows.append([bytes(row) for row in segno.make(link, error="m").matrix])
+
     def pdf(self, title):
-        height = sum(3 * mm if row is None else row[3] * 1.35 for row in self.rows) + 2 * EDGE
+        height = sum(3 * mm if row is None else CODE + 2 * mm if isinstance(row, list) else row[3] * 1.35 for row in self.rows) + 2 * EDGE
         out = io.BytesIO()
         canvas = Canvas(out, pagesize=(WIDTH, height))
         canvas.setTitle(title)
@@ -56,6 +64,14 @@ class Slip:
                 y -= 3 * mm
                 canvas.setLineWidth(0.5)
                 canvas.line(EDGE, y + 1.2 * mm, WIDTH - EDGE, y + 1.2 * mm)
+                continue
+            if isinstance(row, list):
+                dot = CODE / len(row)
+                for down, line in enumerate(row):
+                    for along, dark in enumerate(line):
+                        if dark:
+                            canvas.rect((WIDTH - CODE) / 2 + along * dot, y - (down + 1) * dot, dot * 1.02, dot * 1.02, stroke=0, fill=1)
+                y -= CODE + 2 * mm
                 continue
             left, right, font, size, centre = row
             y -= size * 1.35
@@ -112,6 +128,19 @@ def credited_taxes(refund):
     return rows
 
 
+def pay_code(slip, bill):
+    """What is still owed, to pay with any UPI app."""
+    from .bills import money_on
+
+    due = money_on(bill).due if bill.status == "issued" else 0
+    link = upi.link(due, str(bill))
+    if link:
+        slip.rule()
+        slip.text(f"Scan to pay {rupees(due)} by UPI", bold=True, centre=True)
+        slip.code(link)
+        slip.text(Restaurant.current().upi_address, size=8, centre=True)
+
+
 def invoice(bill, *, hide_customer=False, download=False):
     slip, seller = Slip(), bill.seller
     if seller["gst_status"] == "composition":
@@ -123,17 +152,23 @@ def invoice(bill, *, hide_customer=False, download=False):
     slip.pair("Number", bill.number, bold=True)
     slip.pair("Date", moment(bill.issued_at))
     slip.pair("Order", f"{bill.order_id}, {bill.order.place}")
-    slip.pair("Cashier", bill.issued_by.full_name)
+    if bill.issued_by:
+        slip.pair("Cashier", bill.issued_by.full_name)
     if not hide_customer:
         for label, value in (("Customer", bill.customer_name), ("Phone", bill.customer_phone), ("Customer GSTIN", bill.customer_gstin)):
             if value:
                 slip.pair(label, value)
     slip.rule()
+    usual = seller.get("hsn", "996331")
     for line in bill.lines.all():
         slip.pair(f"{line.quantity} × {line.name}", rupees(line.amount))
         extras = ", ".join(option["name"] for option in line.options)
         if extras:
             slip.text(f"   {extras}", size=8)
+        about = [line.hsn] if line.hsn and line.hsn != usual else []
+        about += [Supply(line.supply).label] if seller["gst_status"] == "regular" and line.supply != Supply.TAXABLE else []
+        if about:
+            slip.text(f"   {', '.join(about)}", size=8)
         if line.discount:
             slip.pair("   Discount", rupees(-line.discount), size=8)
     slip.rule()
@@ -160,7 +195,10 @@ def invoice(bill, *, hide_customer=False, download=False):
     for refund in bill.refunds.all():
         slip.pair(f"Given back{', credit note ' + refund.credit_note if refund.credit_note else ''}", rupees(-refund.amount))
     if taxes:
-        slip.text("SAC 996331, restaurant service. Reverse charge: no.", size=8)
+        if seller.get("state"):
+            slip.text(f"Place of supply: {seller['state']}", size=8)
+        slip.text(f"{'SAC 996331, restaurant service' if usual == '996331' else f'HSN/SAC {usual}'}. Reverse charge: no.", size=8)
+    pay_code(slip, bill)
     if seller["footer"]:
         slip.text(seller["footer"], centre=True)
     return answer(slip, f"{title} {bill.number}", download)
@@ -191,6 +229,19 @@ def credit_note(refund, *, hide_customer=False, download=False):
     return answer(slip, f"Credit note {refund.credit_note}", download)
 
 
+def gift_card(card, code, download=False):
+    slip, name = Slip(), Restaurant.current().name
+    slip.text(name, bold=True, size=14, centre=True)
+    slip.text("Gift card", bold=True, size=11, centre=True)
+    slip.rule()
+    slip.text(rupees(card.value), bold=True, size=20, centre=True)
+    slip.text(code, bold=True, size=14, centre=True)
+    slip.rule()
+    slip.text("Give this code when you pay. Keep it safe: whoever has it can use it.", centre=True)
+    slip.text(f"Made on {moment(card.at)}", size=8, centre=True)
+    return answer(slip, f"Gift card {card.ending}", download)
+
+
 def kitchen_ticket(ticket):
     """For the kitchen: what, how many, how, and where. No prices."""
     slip = Slip()
@@ -199,6 +250,12 @@ def kitchen_ticket(ticket):
     if ticket["is_priority"]:
         slip.text("PRIORITY", bold=True, size=14, centre=True)
     slip.text(moment(ticket["sent_at"]), centre=True)
+    if ticket["station"]:
+        slip.text(ticket["station"], bold=True, size=11, centre=True)
+    if ticket["note"]:
+        slip.text(f"Note: {ticket['note']}", bold=True, size=11)
+    if ticket["allergy"]:
+        slip.text(f"ALLERGY: {ticket['allergy']}", bold=True, size=12)
     slip.rule()
     for line in ticket["lines"]:
         if line["status"] == "cancelled":
@@ -206,8 +263,12 @@ def kitchen_ticket(ticket):
         slip.text(f"{line['quantity']} × {line['name']}", bold=True, size=12)
         if line["options"]:
             slip.text("   " + ", ".join(line["options"]), size=10)
+        if line["seat"] or line["meal"]:
+            slip.text("   " + ", ".join(filter(None, (line["seat"] and f"Seat {line['seat']}", line["meal"] and f"part of {line['meal']}"))), size=10)
         if line["note"]:
             slip.text(f"   Note: {line['note']}", size=10)
+        if line["allergy"] and line["allergy"] != ticket["allergy"]:
+            slip.text(f"   ALLERGY: {line['allergy']}", bold=True, size=11)
     return answer(slip, f"KOT {ticket['number']}", False)
 
 
@@ -220,7 +281,7 @@ def till_report(row, restaurant_name, download=False):
     if row["closed_at"]:
         slip.pair("Closed", moment(row["closed_at"]))
     slip.rule()
-    for method in Method:
+    for method in BY_HAND:
         figures = row["by_method"][method.value]
         slip.pair(f"{method.label}, {figures['count']} payment{'' if figures['count'] == 1 else 's'}", rupees(figures["taken"]))
         if figures["tips"]:

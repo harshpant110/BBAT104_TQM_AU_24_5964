@@ -1,6 +1,8 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { type AuditPage, call } from "../api";
+import { useMe } from "../session";
+import { SheetLinks } from "../sheet";
 import { Button, Choice, Field, Loading, PageHead, Problem, when } from "../ui";
 
 export function AuditLog() {
@@ -24,11 +26,13 @@ export function AuditLog() {
     });
   }
 
+  const takes = useMe().permissions.includes("export_reports");
+  const wanted = new URLSearchParams([...filters].filter(([name]) => name !== "page")).toString();
   if (!log.data) return <Loading error={log.error} />;
   const { entries, more, actions, people } = log.data;
   return (
     <>
-      <PageHead title="Audit log" />
+      <PageHead title="Audit log">{takes && <SheetLinks all="audit/file" query={wanted} />}</PageHead>
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Choice label="Action" name="action" value={filters.get("action") ?? ""} onChange={(e) => change("action", e.target.value)}>
           <option value="">Everything</option>

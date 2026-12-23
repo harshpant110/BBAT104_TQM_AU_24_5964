@@ -1,49 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { look, signIn, visit } from "./people";
+import { ask, go, look, plate, signIn, visit } from "./people";
 
-/** For filling the menu quickly. Everything a person would do by hand is done by hand at least once below. */
-async function ask<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
-  return page.evaluate(
-    async ([method, path, body]) => {
-      const { csrf } = await (await fetch("/api/session")).json();
-      const response = await fetch(`/api/${path}`, { method: method as string, headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(body) });
-      if (!response.ok) throw new Error(`${path}: ${await response.text()}`);
-      return response.json();
-    },
-    [method, path, body] as const,
-  );
-}
-
-/** A drawing of a plate from above, so the menu has photos. */
-async function plate(page: Page, food: string, second: string, wide = 900) {
-  const data = await page.evaluate(
-    ([food, second, wide]) => {
-      const canvas = Object.assign(document.createElement("canvas"), { width: wide as number, height: 700 });
-      const pen = canvas.getContext("2d")!;
-      const disc = (x: number, y: number, r: number, colour: string) => {
-        pen.fillStyle = colour;
-        pen.beginPath();
-        pen.arc(x, y, r, 0, 7);
-        pen.fill();
-      };
-      const x = (wide as number) / 2;
-      pen.fillStyle = "#3b2a1e";
-      pen.fillRect(0, 0, wide as number, 700);
-      disc(x, 350, 300, "#efe6d4");
-      disc(x, 350, 240, "#d9ccb2");
-      disc(x, 350, 215, food as string);
-      for (let i = 0; i < 60; i++) disc(x + Math.cos(i * 2.4) * i * 3.2, 350 + Math.sin(i * 2.4) * i * 3.2, 8 + (i % 5) * 4, i % 3 ? (second as string) : "#6f8f3a");
-      return canvas.toDataURL("image/jpeg", 0.9).split(",")[1]!;
-    },
-    [food, second, wide] as const,
-  );
-  return { name: "plate.jpg", mimeType: "image/jpeg", buffer: Buffer.from(data, "base64") };
-}
-
-async function go(page: Page, name: string) {
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).click();
-  await expect(page.getByRole("heading", { level: 1, name, exact: true })).toBeVisible();
-}
 const dialog = (page: Page): Locator => page.getByRole("dialog");
 const LIVE = { timeout: 2500 }; // everyone sees a change within about two seconds (ALL-012)
 
@@ -98,7 +55,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await expect(m.getByRole("region", { name: "Starters" }).getByRole("listitem").nth(1)).toContainText("Hara bhara kebab");
     await expect(m.locator("main img")).toHaveCount(6);
     await look(m, "menu");
-    await go(m, "QR code");
+    await go(m, "QR codes");
     await look(m, "menu-qr");
   });
 
@@ -123,12 +80,12 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await m.getByRole("button", { name: "Block the table" }).click();
     await expect(m.getByText("Blocked: Broken chair")).toBeVisible();
     await go(m, "Service");
-    await m.getByLabel("Service charge").fill("5");
+    await m.getByLabel("Service charge, in percent").fill("5");
     await m.getByRole("button", { name: "Save" }).click();
     await expect(m.getByText("Saved")).toBeVisible();
     await look(m, "service-settings");
     await m.getByRole("link", { name: "Vikram Shah" }).click();
-    await m.getByLabel("Your password").fill("Tamarind-river-41");
+    await m.getByRole("region", { name: "PIN" }).getByLabel("Your password").fill("Tamarind-river-41");
     await m.getByLabel("New PIN").fill("4826");
     await m.getByRole("button", { name: "Save PIN" }).click();
     await expect(m.getByText("You have a PIN")).toBeVisible();
@@ -145,7 +102,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await dialog(o).getByRole("button", { name: "Save" }).click();
     await expect(o.getByText("Up to 10%")).toBeVisible();
     await o.getByLabel("Refund limit").fill("100");
-    await o.getByRole("button", { name: "Save" }).click();
+    await o.getByRole("region", { name: "Limits for everyone" }).getByRole("button", { name: "Save", exact: true }).click();
     await expect(o.getByText("Saved")).toBeVisible();
     await look(o, "money-rules");
   });
@@ -220,6 +177,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await w.getByRole("button", { name: "Add dishes" }).click();
     await go(c, "Sold out");
     await c.getByRole("button", { name: "Butter chicken: mark sold out" }).click();
+    await dialog(c).getByRole("button", { name: "Until someone changes it" }).click();
     await expect(c.getByText("1 dish is sold out")).toBeVisible();
     await expect(w.getByRole("listitem").filter({ hasText: "Butter chicken" }).getByText("Sold out")).toBeVisible(LIVE);
     await look(c, "sold-out");
@@ -245,6 +203,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await expect(c.getByRole("region", { name: "Ready" }).getByRole("article")).toHaveCount(2);
 
     // A waiter cannot cancel what is cooked; a Manager has to agree
+    await w.getByRole("button", { name: "Change the order" }).click();
     await w.getByRole("button", { name: "Cancel dishes" }).click();
     await w.getByRole("button", { name: "One more, Fresh lime soda to cancel" }).click();
     await w.getByLabel("Reason").fill("Guest changed their mind");
@@ -289,7 +248,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await expect(k.getByRole("button", { name: /^Issue the bill/ })).toBeDisabled();
     await m.getByRole("button", { name: /^Approve: 20% off/ }).click();
     await expect(k.getByText("(20%)")).toBeVisible(LIVE);
-    await k.getByLabel("The guests agreed to a 5% service charge").click();
+    await k.getByLabel("The guests agreed to a service charge of 5%").click();
     await expect(k.getByText("Service charge 5%, voluntary")).toBeVisible();
     await look(k, "bill-draft");
     // 810.50 − 26 = 784.50, − 156.90 = 627.60; GST 31.38; service 31.38; together 690.36
@@ -376,11 +335,33 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await go(m, "Orders");
     await m.getByRole("link", { name: /Omar/ }).click();
     await look(m, "order-manager");
+    await m.getByRole("button", { name: "Change the order" }).click();
     await m.getByRole("button", { name: "Cancel order" }).click();
     await m.getByLabel("Reason").fill("Guest left");
     await m.getByRole("button", { name: "Cancel the order" }).click();
     await expect(m.getByText("Cancelled: Guest left")).toBeVisible();
     await expect(c.getByRole("article", { name: /Omar|Takeaway/ })).toHaveCount(0, LIVE);
+  });
+
+  await test.step("Dine-in Ordering: a whole order on one screen, paid by UPI", async () => {
+    await go(k, "Dine-in Ordering");
+    await k.getByLabel("Where").selectOption({ label: "Table G2, 8 seats, Garden" });
+    await k.getByRole("button", { name: "Add Dal makhani" }).click();
+    await k.getByRole("button", { name: "Add Tandoori roti" }).click();
+    await look(k, "quick-order");
+    await k.getByRole("button", { name: "Take the payment" }).click();
+    await expect(dialog(k).getByRole("button", { name: "Cash" })).toHaveCount(0);
+    await expect(dialog(k)).toContainText("₹305"); // 260 + 30, 5% GST, rounded to a rupee
+    await look(k, "quick-pay");
+    await k.getByRole("button", { name: "₹305 received by UPI" }).click();
+    await expect(k.getByRole("heading", { name: "Paid, ₹305" })).toBeVisible();
+    await k.getByRole("link", { name: "Open the order" }).click();
+    await expect(k.locator("header").getByText("Paid")).toBeVisible();
+    const id = Number(new URL(k.url()).pathname.split("/").at(-1));
+    const { tickets } = await ask<{ tickets: { id: number }[] }>(k, "POST", `orders/${id}/serve`, {});
+    await ask(c, "POST", `kitchen/tickets/${tickets[0]!.id}/move`, { to: "ready" });
+    await k.getByRole("button", { name: /^All 2 served/ }).click();
+    await expect(k.getByText("Completed")).toBeVisible();
   });
 
   await test.step("The till is counted, sent back once and approved", async () => {
@@ -407,7 +388,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
 
   await test.step("The Manager looks at the day and closes it", async () => {
     await go(m, "Today");
-    await expect(m.getByRole("region", { name: "Revenue" })).toContainText("₹");
+    await expect(m.getByRole("region", { name: "Revenue", exact: true })).toContainText("₹");
     await look(m, "today-manager");
     await go(m, "Days");
     await look(m, "days");
@@ -428,13 +409,15 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     // 627.60 sold, less a refund of 150 of which part was GST and service charge
     const shown = await revenue.locator("p").first().innerText();
     await look(o, "reports-sales");
-    for (const part of ["GST", "Discounts", "Refunds and cancelled", "Orders"]) {
-      await o.getByRole("group", { name: "Which report" }).getByRole("button", { name: part }).click();
+    const reports = o.getByRole("navigation", { name: "Reports" });
+    for (const part of ["GST in total", "Discounts", "Refunds and cancelled bills", "Waiters"]) {
+      await reports.getByRole("button", { name: part, exact: true }).click();
+      await expect(o.getByRole("heading", { name: part, exact: true })).toBeVisible();
       await expect(o.getByRole("table").first()).toBeVisible();
       await look(o, `reports-${part.split(" ")[0]!.toLowerCase()}`);
     }
     await o.getByRole("button", { name: "Last 12 months" }).click();
-    await o.getByRole("group", { name: "Which report" }).getByRole("button", { name: "Sales" }).click();
+    await reports.getByRole("button", { name: "Overview" }).click();
     await expect(o.getByRole("table").last()).toContainText("Month");
     await expect(revenue.locator("p").first()).toHaveText(shown);
     await look(o, "reports-months");
@@ -448,7 +431,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await o.getByRole("button", { name: /^Approve: Reopen/ }).click();
     await expect(o.getByText("Nothing is waiting for you.")).toBeVisible();
     await go(o, "Today");
-    await expect(o.getByRole("region", { name: "Revenue" })).toContainText(shown); // one figure everywhere
+    await expect(o.getByRole("region", { name: "Revenue", exact: true })).toContainText(shown); // one figure everywhere
     await look(o, "today-owner");
 
     // Emergency access adds screens at once and takes them away again
@@ -473,7 +456,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await look(guest.page, "phone-public-menu");
     const phones: [Page, string, string[]][] = [
       [m, "manager", ["today", "tables", "tables/setup", "orders", "orders/1", "approvals", "tills", "days", "menu", "menu/dish/1", "service", "bills", "bills/1", "sold-out", "qr"]],
-      [k, "cashier", ["billing", "till", "requests"]],
+      [k, "cashier", ["billing", "till", "requests", "quick"]],
       [c, "chef", ["kitchen", "sold-out"]],
       [o, "owner", ["reports", "money-rules", "emergency", "restaurant"]],
     ];

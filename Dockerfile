@@ -14,7 +14,8 @@ COPY server/ ./
 COPY --from=web /src/server/webapp ./webapp
 # These two values exist only for this step; the real ones come from .env when the app starts.
 RUN SECRET_KEY=only-while-collecting-static-files-0123456789abcdef POSTGRES_PASSWORD=none python manage.py collectstatic --noinput
-RUN useradd --system app
+# The number is the one that deploy/backup.sh gives the copies to.
+RUN useradd --system --uid 10001 app
 USER app
 EXPOSE 8000
 HEALTHCHECK --start-period=60s --interval=15s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]

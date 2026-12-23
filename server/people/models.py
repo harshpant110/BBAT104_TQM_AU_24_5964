@@ -9,6 +9,18 @@ from django.utils import timezone
 from .permissions import LENDABLE, LOOKS_AFTER, PERMISSIONS, Role
 
 
+class Department(models.Model):
+    """A name for people who work together, such as Bar or Service. The Manager makes them."""
+
+    name = models.CharField(max_length=60, unique=True)
+
+    class Meta:
+        ordering = [Lower("name")]
+
+    def __str__(self):
+        return self.name
+
+
 class StaffManager(BaseUserManager):
     def get_by_natural_key(self, username):
         return self.get(username=username.lower())
@@ -22,13 +34,19 @@ class Staff(AbstractBaseUser):
     role = models.CharField(max_length=20, choices=Role)
     phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
+    department = models.ForeignKey(Department, null=True, on_delete=models.SET_NULL, related_name="people")
     is_active = models.BooleanField(default=True)
     must_change_password = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     # What this person may take off a bill alone. 0% means every discount needs approval.
     discount_percent_limit = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     discount_amount_limit = models.PositiveIntegerField(null=True)  # paise; empty means the percentage alone decides
-    pin = models.CharField(max_length=128, blank=True)  # hashed; lets an approver say yes on someone else's screen
+    home = models.JSONField(default=dict)  # how they arranged their first page
+    pin = models.CharField(max_length=128, blank=True)  # hashed; signs in on a shared device, and lets an approver say yes on someone else's screen
+    pin_wrong = models.PositiveSmallIntegerField(default=0)
+    pin_locked_until = models.DateTimeField(null=True)
+    two_step = models.CharField(max_length=200, blank=True)  # the locked secret of their code app; empty: password only
+    two_step_used = models.BigIntegerField(default=0)  # the last code that was used, so nobody can use it again
 
     objects = StaffManager()
 
@@ -51,6 +69,14 @@ class Staff(AbstractBaseUser):
     def permissions(self):
         held = RoleGrant.objects.filter(role=self.role).values_list("permission", flat=True)
         mine = {code for code in held if code in PERMISSIONS and self.role in PERMISSIONS[code].allowed}
+        now = timezone.now()
+        for own in self.own_rights.all():
+            if own.until and own.until <= now:
+                continue
+            if not own.gives:
+                mine.discard(own.permission)
+            elif own.permission in PERMISSIONS and self.role in PERMISSIONS[own.permission].allowed:
+                mine.add(own.permission)
         if self.role == Role.OWNER:
             for lent in EmergencyAccess.active().filter(owner=self):
                 mine |= set(lent.permissions) & set(LENDABLE)
@@ -69,6 +95,32 @@ class RoleGrant(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["role", "permission"], name="role_grant_once")]
+
+
+class PersonGrant(models.Model):
+    """One right that one person has more, or less, than their role. The Owner decides."""
+
+    person = models.ForeignKey(Staff, on_delete=models.CASCADE, related_name="own_rights")
+    permission = models.CharField(max_length=60)
+    gives = models.BooleanField()  # off: it is taken away
+    until = models.DateTimeField(null=True)  # empty: until someone changes it
+
+    class Meta:
+        ordering = ["permission"]
+        constraints = [models.UniqueConstraint(fields=["person", "permission"], name="person_grant_once")]
+
+
+class SharedDevice(models.Model):
+    """A tablet or computer in the restaurant on which people sign in with their PIN. A cookie on it holds the key."""
+
+    name = models.CharField(max_length=60)
+    key_hash = models.CharField(max_length=64, unique=True)
+    made_by = models.ForeignKey(Staff, on_delete=models.PROTECT, related_name="+")
+    made_at = models.DateTimeField(auto_now_add=True)
+    used_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = [Lower("name"), "id"]
 
 
 class EmergencyAccess(models.Model):

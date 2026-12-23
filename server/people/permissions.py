@@ -56,14 +56,36 @@ PERMISSIONS = {
     "manage_orders": Permission(
         "Change anyone's order", "Cancel, move to another table, or give to another waiter.", frozenset({MANAGER})
     ),
+    "handle_guest_orders": Permission(
+        "Handle website orders", "Accept or decline them, hand them over, and pause online ordering.", frozenset({MANAGER, CASHIER, WAITER})
+    ),
+    "see_customers": Permission(
+        "Look after customers", "Names, phone numbers, visits, points and credit of regular guests. The Owner never sees them.", frozenset({MANAGER, CASHIER})
+    ),
+    "manage_offers": Permission(
+        "Manage offers", "Vouchers, happy hours, gift cards as presents, points by hand, messages to customers, joining and deleting records.", frozenset({MANAGER})
+    ),
+    "manage_bookings": Permission(
+        "Take and change bookings", "With the guests' names and phone numbers. Without it, waiters see the bookings of their own tables.",
+        frozenset({MANAGER, CASHIER, WAITER}),
+    ),
     "manage_tables": Permission("Manage tables", "Add, edit and block tables, and assign waiters.", frozenset({MANAGER})),
     "manage_menu": Permission("Edit the menu", "Categories, dishes, prices, options, photos and GST rates.", frozenset({MANAGER})),
     "mark_availability": Permission(
         "Mark dishes sold out", "Sold-out dishes cannot be ordered until someone marks them available.", frozenset({MANAGER, CHEF, KITCHEN})
     ),
+    "declare_allergens": Permission(
+        "Declare allergens", "What each dish and option contains. Guests read it on the menu.", frozenset({MANAGER, CHEF})
+    ),
     "work_kitchen": Permission("Use the kitchen screen", "Accept tickets and mark dishes ready.", frozenset({MANAGER, CHEF, KITCHEN})),
     "edit_service_settings": Permission(
         "Edit service settings", "Service charge, rounding and the kitchen time target.", frozenset({MANAGER})
+    ),
+    # Stock
+    "see_stock": Permission("See the stock", "What is there, what runs low, and recipes. Costs only with buying or reports.", frozenset({OWNER, MANAGER, CHEF, KITCHEN})),
+    "record_stock": Permission("Write down waste and production", "Also moves between places, and asking for goods.", frozenset({MANAGER, CHEF, KITCHEN})),
+    "manage_stock": Permission(
+        "Manage stock and buying", "Items, recipes, counts, corrections, suppliers, orders and supplier invoices.", frozenset({MANAGER, CHEF})
     ),
     # Money
     "take_payments": Permission("Bill and take payments", "Make bills, take payments and run their own till.", frozenset({MANAGER, CASHIER})),
@@ -77,6 +99,16 @@ PERMISSIONS = {
     "approve_requests": Permission(
         "Approve requests and till counts", "Never their own.", frozenset({OWNER, MANAGER}), OWNER_ONLY
     ),
+    "record_expenses": Permission(
+        "Write down expenses", "Also the petty cash box. What a cashier writes down waits for a Manager, up to the limit you set.",
+        frozenset({OWNER, MANAGER, CASHIER}),
+    ),
+    "see_profit": Permission(
+        "See profit and loss", "Also budgets, the balance sheet, the bank statement check and the accountant's journal.", OWNER_ONLY, OWNER_ONLY
+    ),
+    "export_reports": Permission(
+        "Download reports", "Every report they can see, as a spreadsheet or PDF, and by email.", frozenset({OWNER, MANAGER}), OWNER_ONLY
+    ),
     "close_day": Permission("Close the day", "After every till is counted and approved.", frozenset({MANAGER})),
     "see_sales": Permission("See sales and reports", "Revenue, GST, payments, discounts and refunds.", frozenset({OWNER, MANAGER}), OWNER_ONLY),
     "edit_money_rules": Permission(
@@ -89,9 +121,22 @@ PERMISSIONS = {
         frozenset({OWNER, MANAGER}),
         OWNER_ONLY,
     ),
+    "keep_time": Permission(
+        "Clock in and see their own work", "Also their shifts, their figures, and asking for leave.", frozenset({MANAGER, CASHIER, WAITER, CHEF, KITCHEN})
+    ),
+    "plan_staff": Permission(
+        "Plan shifts and look after working times", "Who is in, corrections of times, and leave.", frozenset({OWNER, MANAGER})
+    ),
+    "pay_wages": Permission("Work out and pay wages", "Everyone's pay. Always the Owner, and only the Owner.", OWNER_ONLY, OWNER_ONLY),
     "edit_roles": Permission("Change what each role can do", "Always the Owner, and only the Owner.", OWNER_ONLY, OWNER_ONLY),
     "edit_restaurant": Permission(
-        "Edit restaurant details", "Name, address, opening hours, GST registration and invoice text.", OWNER_ONLY, OWNER_ONLY
+        "Edit restaurant details", "Name, address, logo, GST registration, invoice text, and what guests can do online.", OWNER_ONLY, OWNER_ONLY
+    ),
+    "edit_website": Permission(
+        "Edit the website", "Words, photos, opening hours, special days and closures.", frozenset({OWNER, MANAGER}), OWNER_ONLY
+    ),
+    "read_feedback": Permission(
+        "Read ratings and solve complaints", "The Owner sees them without names or phone numbers.", frozenset({OWNER, MANAGER}), OWNER_ONLY
     ),
     "view_audit_log": Permission("Read the audit log", "See who did what, and when.", frozenset({OWNER, MANAGER}), OWNER_ONLY),
 }

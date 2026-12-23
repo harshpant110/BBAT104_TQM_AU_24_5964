@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { type ApiError, call, type Session } from "../api";
 import { setSession, useMe, useSession } from "../session";
@@ -44,16 +44,32 @@ export function SetUp() {
 
 export function SignIn() {
   const session = useSession().data;
+  const [byPassword, setByPassword] = useState(false);
   const signIn = useEntry<Session>("sign-in", setSession);
+  // The password was right: the second step asks for the code, and keeps what was typed.
+  const [needsCode, setNeedsCode] = useState(false);
+  if (session?.shared_device?.people.length && !byPassword) return <PinDoor device={session.shared_device} onPassword={() => setByPassword(true)} />;
+  const problem = signIn.error?.code === "code_needed" ? null : signIn.error;
   return (
     <Door title="Staff sign-in">
-      <Form className="grid gap-4" onSubmit={(values) => signIn.mutate(values)}>
-        <Field label="Username" name="username" autoComplete="username" autoCapitalize="none" autoFocus error={signIn.error} />
-        <Field label="Password" name="password" type="password" autoComplete="current-password" error={signIn.error} />
-        <Problem error={signIn.error} />
+      <Form className="grid gap-4" onSubmit={(values) => signIn.mutate(values, { onError: (error) => error.code === "code_needed" && setNeedsCode(true) })}>
+        <Field label="Username" name="username" autoComplete="username" autoCapitalize="none" autoFocus readOnly={needsCode} error={problem} />
+        <Field label="Password" name="password" type="password" autoComplete="current-password" readOnly={needsCode} error={problem} />
+        {needsCode && <CodeField autoFocus error={problem} />}
+        <Problem error={problem} />
         <Button kind="main" type="submit" disabled={signIn.isPending}>
           Sign in
         </Button>
+        {needsCode && (
+          <Button
+            onClick={() => {
+              setNeedsCode(false);
+              signIn.reset();
+            }}
+          >
+            Somebody else
+          </Button>
+        )}
       </Form>
       {session?.email_reset ? (
         <Link to="/forgot" className="text-accent underline">
@@ -62,6 +78,54 @@ export function SignIn() {
       ) : (
         <p className="text-quiet">Forgot your password? Ask your Manager, or the Owner if you are a Manager.</p>
       )}
+    </Door>
+  );
+}
+
+export function CodeField(props: { autoFocus?: boolean; error: ApiError | null }) {
+  return <Field label="Code from your app" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} hint="6 digits. They change every 30 seconds." {...props} />;
+}
+
+/** On a device that several people use: tap your name, type your PIN. */
+function PinDoor({ device, onPassword }: { device: NonNullable<Session["shared_device"]>; onPassword: () => void }) {
+  const [who, setWho] = useState<(typeof device.people)[number] | null>(null);
+  const enter = useEntry<Session>("sign-in/pin", setSession);
+  if (!who) {
+    return (
+      <Door title="Who are you?" lead={device.name}>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {device.people.map((one) => (
+            <li key={one.id}>
+              <Button className="w-full text-left" onClick={() => setWho(one)}>
+                <span className="block">{one.name}</span>
+                <span className="block text-base font-normal text-quiet">{one.role_name}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+        <button type="button" className="min-h-11 justify-self-start text-accent underline" onClick={onPassword}>
+          Sign in with a password
+        </button>
+      </Door>
+    );
+  }
+  return (
+    <Door title={who.name} lead={device.name}>
+      <Form key={enter.failureCount} className="grid gap-4" onSubmit={({ pin }) => enter.mutate({ person_id: String(who.id), pin: pin ?? "" })}>
+        <Field label="Your PIN" name="pin" type="password" inputMode="numeric" autoComplete="off" maxLength={8} autoFocus error={enter.error} />
+        {enter.error && !enter.error.fields.pin && <Problem error={enter.error} />}
+        <Button kind="main" type="submit" disabled={enter.isPending}>
+          Sign in
+        </Button>
+        <Button
+          onClick={() => {
+            enter.reset();
+            setWho(null);
+          }}
+        >
+          Not {who.name}
+        </Button>
+      </Form>
     </Door>
   );
 }

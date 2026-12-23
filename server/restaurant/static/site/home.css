@@ -1,9 +1,0 @@
-:root { color-scheme: dark; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #101511; color: #e8ede6; font: 1.05rem/1.6 "Segoe UI", system-ui, sans-serif; }
-main { padding: 2rem; max-width: 34rem; text-align: center; }
-h1 { font-size: clamp(2rem, 8vw, 3.4rem); line-height: 1.1; margin: 0 0 1rem; text-wrap: balance; }
-p { margin: .25rem 0; }
-a { color: #e9b949; }
-.quiet { color: #9aa89b; margin-top: 1.5rem; }
-.staff { display: inline-block; margin-top: 1.5rem; padding: .7rem 1.4rem; border: 1px solid #e9b949; border-radius: .5rem; text-decoration: none; }
-.staff:focus-visible, .staff:hover { background: #e9b949; color: #101511; }

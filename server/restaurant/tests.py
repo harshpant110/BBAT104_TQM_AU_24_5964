@@ -1,12 +1,18 @@
 """Restaurant details (MGR-015)."""
 
+from datetime import timedelta
+from unittest import mock
+
 from django.test import Client, SimpleTestCase
+from django.utils import timezone
 
 from people.models import AuditEntry
 from people.permissions import Role
 from people.tests.helpers import ApiTestCase
 
 from .gstin import is_valid_gstin
+from .hours import Hours, at
+from .models import Restaurant
 
 
 class GstinTests(SimpleTestCase):
@@ -23,7 +29,7 @@ class RestaurantTests(ApiTestCase):
         saved = self.call(owner, "put", "restaurant", body)
         self.assertEqual(saved.json()["gstin"], "27AAPFU0939F1ZV", saved.content)
         self.assertEqual(self.call(owner, "get", "restaurant").json(), saved.json())
-        self.assertContains(Client().get("/"), "Neem &amp; Clay")
+        self.assertEqual(Client().get("/api/site").json()["name"], "Neem & Clay")
         self.assertEqual(AuditEntry.objects.get().details["name"], ["Test Kitchen", "Neem & Clay"])
 
     def test_mistakes_are_explained_field_by_field(self):
@@ -38,4 +44,50 @@ class RestaurantTests(ApiTestCase):
 
     def test_the_public_pages_work(self):
         self.assertEqual(Client().get("/health").json(), {"status": "ok"})
-        self.assertContains(Client().get("/"), "Test Kitchen")
+        with mock.patch("restaurant.views.built_page", return_value="<head><title>x</title></head>"):
+            home = Client().get("/").content.decode()
+            self.assertIn("<title>Test Kitchen</title>", home)
+            self.assertIn("application/ld+json", home)
+            private = Client().get("/booking/secret-code")
+            self.assertContains(private, "noindex")
+            self.assertNotContains(private, "ld+json")
+            self.assertEqual(Client().get("/no-such-page").status_code, 404)
+        self.assertContains(Client().get("/robots.txt"), "Disallow: /staff")
+        self.assertContains(Client().get("/sitemap.xml"), "/menu</loc>")
+
+    def test_a_name_cannot_break_out_of_the_page(self):
+        Restaurant.objects.update(name="</script><script>alert(1)</script>", tagline='"><img src=x>')
+        with mock.patch("restaurant.views.built_page", return_value="<title>x</title>"):
+            home = Client().get("/").content.decode()
+        self.assertNotIn("<script>alert", home)
+        self.assertNotIn("<img", home)
+
+    def test_opening_hours_special_days_and_closures(self):
+        manager, today = self.client_for(Role.MANAGER), timezone.localdate()
+        every_day = [[["11:00", "15:00"], ["18:00", "01:00"]]] * 7
+        bad = [[["11:00", "15:00"], ["14:00", "16:00"]]] + [[]] * 6
+        self.assertEqual(self.call(manager, "put", "opening/week", {"opening_hours": bad}).status_code, 422)
+        self.assertEqual(self.call(manager, "put", "opening/week", {"opening_hours": every_day}).status_code, 200)
+        day = today + timedelta(days=3)
+        self.call(manager, "post", "opening/days", {"day": str(day), "hours": [["12:00", "14:00"]], "note": "Festival"})
+        self.call(manager, "post", "opening/closures", {"first": str(day + timedelta(days=1)), "last": str(day + timedelta(days=2))})
+        book = Hours(today, today + timedelta(days=7))
+        self.assertEqual([book.slots(day + timedelta(days=n)) for n in (0, 1, 3)], [[["12:00", "14:00"]], [], every_day[0]])
+        late = at(day - timedelta(days=1), "18:00") + timedelta(hours=6)  # midnight: still the evening before
+        self.assertEqual(book.open_period(late)[1], at(day, "01:00"))
+        self.assertIsNone(book.open_period(at(day, "11:30")))
+        # A closure wins over special hours
+        self.call(manager, "post", "opening/closures", {"first": str(day), "last": str(day), "note": "Repairs"})
+        self.assertEqual(Hours(day, day).slots(day), [])
+        found = Client().get("/api/site").json()
+        self.assertEqual(len(found["closures"]), 2)
+        self.assertEqual(self.call(self.client_for(Role.CASHIER), "get", "opening").status_code, 403)
+
+    def test_the_website_takes_only_https_links(self):
+        manager = self.client_for(Role.MANAGER)
+        for url in ("javascript:alert(1)", "http://example.com", "https://x", "https://a b.com"):
+            self.assertEqual(self.call(manager, "put", "website", {"links": [{"name": "Us", "url": url}]}).status_code, 422, url)
+        good = {"tagline": "Home food", "links": [{"name": "Reviews", "url": "https://example.com/us"}]}
+        self.assertEqual(self.call(manager, "put", "website", good).status_code, 200)
+        site = Client().get("/api/site").json()
+        self.assertEqual((site["tagline"], site["links"]), (good["tagline"], good["links"]))
