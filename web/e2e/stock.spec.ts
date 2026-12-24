@@ -16,7 +16,7 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   type Named = { id: number; name: string };
   const { categories } = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
   const add = (name: string, price: number) => ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name, price, food_type: "veg" });
@@ -282,6 +282,21 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
     await o.getByRole("button", { name: "Food cost" }).click();
     await expect(o.getByText("Butter paneer")).toBeVisible();
     await look(o, "stock-report-owner");
+  });
+
+  await test.step("A sweet made here gets a new price next to what the batch cost", async () => {
+    const jamun = await add("Gulab jamun", 9000);
+    const made = await ask<Named>(m, "POST", "stock/items", { name: "Gulab jamun", unit: "piece", is_made: true });
+    const { items } = await ask<{ items: Named[] }>(m, "GET", "stock/items");
+    const butter = items.find((item) => item.name === "Butter")!;
+    await ask(m, "PUT", `stock/recipes/dish/${jamun.id}`, { way: "item", lines: [{ item_id: made.id, amount: "2" }] });
+    const batch = await ask<Named>(m, "POST", "stock/entries", { key: crypto.randomUUID(), kind: "production", post: true, lines: [{ item_id: butter.id, amount: "0.2" }, { item_id: made.id, amount: "20", is_made: true }] });
+    await m.goto(`/staff/stock-log/${batch.id}`);
+    await expect(m.getByText(/Gulab jamun is on the menu for ₹90. One portion of this batch cost ₹/)).toBeVisible();
+    await m.getByLabel("New price of Gulab jamun").fill("110");
+    await look(m, "production-price");
+    await m.getByRole("button", { name: "Save the price" }).click();
+    await expect(m.getByText(/Gulab jamun is on the menu for ₹110/)).toBeVisible();
   });
 
   expect([...manager.problems, ...chef.problems, ...owner.problems]).toEqual([]);

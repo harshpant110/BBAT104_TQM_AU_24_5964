@@ -28,7 +28,7 @@ from restaurant.words import rupees, whatsapp
 from service.api import order_dict
 
 from . import ledger, letters, records
-from .models import GiftCard, Letter, Move
+from .models import GiftCard, KeptLetter, Letter, Move
 
 router = Router()
 SEES, OFFERS, RULES = needs("see_customers"), needs("manage_offers"), needs("edit_money_rules")
@@ -435,7 +435,7 @@ class LetterIn(Schema):
 
 def letter_dict(letter):
     return {
-        "id": letter.id, "group": letter.get_group_display(), "way": letter.way, "way_name": letter.get_way_display(), "subject": letter.subject, "text": letter.text,
+        "id": letter.id, "group": letter.get_group_display(), "group_code": letter.group, "way": letter.way, "way_name": letter.get_way_display(), "subject": letter.subject, "text": letter.text,
         "at": letter.at, "by": letter.by.full_name, "people": letter.people, "sent": letter.sent, "failed": letter.failed,
     }  # fmt: skip
 
@@ -448,11 +448,34 @@ def list_letters(request):
     )
     return {
         "letters": [letter_dict(row) for row in rows[:50]],
+        "kept": list(KeptLetter.objects.values("id", "name", "group", "way", "subject", "text")),
         "groups": [
             {"code": group.value, "name": group.label, **{way.value: letters.people_in(group, way).count() for way in Letter.Way}} for group in Letter.Group
         ],
         "email_works": bool(settings.EMAIL_HOST), "can_take_list": request.user.can("export_reports"), "most": letters.MOST_PEOPLE,
     }  # fmt: skip
+
+
+class KeptLetterIn(LetterIn):
+    name: Limited(60, 2)
+
+
+@router.post("/letters/kept", auth=OFFERS)
+def keep_letter(request, data: KeptLetterIn):
+    """The same name again replaces what was kept under it."""
+    if KeptLetter.objects.exclude(name=data.name).count() >= 50:
+        raise Problem(409, "enough", "There are 50 kept messages already. Remove one first.")
+    kept, _ = KeptLetter.objects.update_or_create(name=data.name, defaults=data.dict(exclude={"name"}))
+    record(request, "letter_kept", subject=kept)
+    return list_letters(request)
+
+
+@router.delete("/letters/kept/{int:kept_id}", auth=OFFERS)
+def drop_kept_letter(request, kept_id: int):
+    kept = get_object_or_404(KeptLetter, pk=kept_id)
+    record(request, "letter_kept", subject=kept, removed=True)
+    kept.delete()
+    return list_letters(request)
 
 
 @router.post("/letters", auth=OFFERS)

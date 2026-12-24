@@ -6,7 +6,7 @@ import { Saved } from "./Rules";
 import { t } from "../words";
 
 type Screen = { id: number; name: string; is_on: boolean; seen_at: string | null; link: string; qr: string };
-type Advert = { id: number; kind: "picture" | "video"; url: string; text: string; seconds: number; screen_id: number | null; first_day: string | null; last_day: string | null; is_on: boolean };
+type Advert = { id: number; kind: "picture" | "video"; url: string; text: string; seconds: number; fills: boolean; screen_id: number | null; first_day: string | null; last_day: string | null; is_on: boolean };
 type Setup = { screens: Screen[]; adverts: Advert[]; rules: { screen_idle_seconds: number; screen_thanks_seconds: number } };
 
 /** The screens that face the guests at the tills, and what they show while nobody orders. */
@@ -36,6 +36,7 @@ export function CustomerScreensScreen() {
         {t("A tablet or monitor beside the till that faces the guests. It shows the order while it is typed, the total with the UPI code, and a thank-you. The cashier says under My account which screen stands beside their till.")}
       </p>
       <Section title={t("Screens")}>
+        <p className="mb-3 max-w-2xl text-quiet">{t("Touch the screen once after you open it. Then it rings when a payment has arrived.")}</p>
         {data.screens.length === 0 ? (
           <p className="text-quiet">{t("No screen yet.")}</p>
         ) : (
@@ -55,7 +56,7 @@ export function CustomerScreensScreen() {
         )}
       </Section>
       <Section title={t("Pictures and videos")}>
-        <p className="mb-3 max-w-2xl text-quiet">{t("They play one after the other while nobody orders. Videos up to 25 MB, MP4 or WebM, always without sound.")}</p>
+        <p className="mb-3 max-w-2xl text-quiet">{t("They play one after the other while nobody orders. Videos up to 60 MB, MP4 or WebM, always without sound.")}</p>
         <label className="mb-4 inline-flex min-h-11 cursor-pointer items-center rounded-md border border-line px-4 font-medium hover:bg-raised has-focus-visible:outline-2">
           {add.isPending ? t("Adding…") : t("Add pictures or videos")}
           <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple disabled={add.isPending} onChange={(event) => { add.mutate([...(event.target.files ?? [])]); event.target.value = ""; }} />
@@ -140,7 +141,7 @@ function ScreenForm({ screen, onClose }: { screen: Screen | null; onClose: () =>
 function AdvertForm({ advert, screens, onClose }: { advert: Advert; screens: Screen[]; onClose: () => void }) {
   const save = useAct(
     ({ text, screen_id, first_day, last_day, seconds, ...values }: Record<string, string>) =>
-      call("PUT", `adverts/${advert.id}`, { text, screen_id: Number(screen_id) || null, first_day: first_day || null, last_day: last_day || null, seconds: seconds ?? advert.seconds, is_on: "is_on" in values }),
+      call("PUT", `adverts/${advert.id}`, { text, screen_id: Number(screen_id) || null, first_day: first_day || null, last_day: last_day || null, seconds: seconds ?? advert.seconds, fills: "fills" in values, is_on: "is_on" in values }),
     onClose,
   );
   const remove = useAct(() => call("DELETE", `adverts/${advert.id}`), onClose);
@@ -161,6 +162,7 @@ function AdvertForm({ advert, screens, onClose }: { advert: Advert; screens: Scr
           <Field label={t("Last day (optional)")} name="last_day" type="date" defaultValue={advert.last_day ?? ""} error={save.error} />
         </div>
         {advert.kind === "picture" && <Field label={t("Seconds")} name="seconds" type="number" min={3} max={120} defaultValue={advert.seconds} error={save.error} />}
+        <Check name="fills" label={t("Fill the whole screen")} hint={t("Edges that do not fit are cut off. Without this all of it shows, with black beside it.")} defaultChecked={advert.fills} />
         <Check name="is_on" label={t("Play it")} defaultChecked={advert.is_on} />
         <Problem error={save.error ?? remove.error} />
         <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />

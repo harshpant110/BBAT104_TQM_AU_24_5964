@@ -236,8 +236,9 @@ def list_bank(request, which: Literal["open", "matched", "aside", "in"] = "open"
     until = until or Restaurant.current().day_of()
     since, until = period(since or until.replace(month=1, day=1), until)
     rows = list(bank.lines(which, since, until)[:301])
+    fits = bank.fitting(rows[:300]) if which == "open" else {}
     return {
-        "lines": [bank.line_dict(line, suggest=which == "open") for line in rows[:300]], "more": len(rows) > 300,
+        "lines": [bank.line_dict(line, fits.get(line.id, ())) for line in rows[:300]], "more": len(rows) > 300,
         "open": bank.open_lines().count(), "loaded": BankLine.objects.count(), "days_apart": bank.DAYS_APART,
     }  # fmt: skip
 

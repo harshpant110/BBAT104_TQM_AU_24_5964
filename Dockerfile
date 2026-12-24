@@ -8,6 +8,8 @@ RUN npm run build
 FROM python:3.13-slim
 ENV PYTHONUNBUFFERED=1
 WORKDIR /app
+# Pillow joins Hindi letters with it when it draws a slip for a printer.
+RUN apt-get update && apt-get install --yes --no-install-recommends libfribidi0 && rm -rf /var/lib/apt/lists/*
 COPY server/requirements.txt ./
 RUN pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
 COPY server/ ./

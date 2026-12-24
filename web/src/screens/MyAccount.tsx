@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type ApiError, call, type Session } from "../api";
 import { setSession, useMe } from "../session";
 import { type Beside, besideThis, putBeside } from "../beside";
@@ -8,6 +8,7 @@ import { isSoundOn, ring } from "../sound";
 import { usePrinters } from "../printing";
 import { Button, Check, Choice, Field, Form, PageHead, Problem } from "../ui";
 import { CodeField } from "./Entrance";
+import { ThisPhone } from "./Phones";
 import { Saved } from "./Rules";
 import { LANGUAGES } from "../language";
 import { language, said, t } from "../words";
@@ -98,6 +99,8 @@ export function MyAccount() {
         {(me.role !== "owner" || me.permissions.includes("approve_requests")) && <Pin />}
         <CodeApp />
 
+        <ThisPhone />
+
         <fieldset>
           <legend className="mb-3 text-xl font-semibold">{t("Colours on this device")}</legend>
           <div className="flex gap-6">
@@ -130,30 +133,51 @@ function CodeApp() {
   const me = useMe();
   const [shown, setShown] = useState<{ secret: string; link: string; qr: string } | null>(null);
   const start = useMutation<{ secret: string; link: string; qr: string }, ApiError, Record<string, string>>({ mutationFn: (values) => call("POST", "me/two-step/start", values), onSuccess: setShown });
-  const finish = useMutation<Session, ApiError, Record<string, string>>({
-    mutationFn: ({ code }) => call("POST", me.two_step ? "me/two-step/off" : "me/two-step", { code: code?.replaceAll(" ", "") }),
-    onSuccess: (session) => {
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const finish = useMutation<Session & { recovery_codes?: string[] }, ApiError, { code: string; path: string }>({
+    mutationFn: ({ code, path }) => call("POST", `me/two-step${path}`, { code: code.replaceAll(" ", "") }),
+    onSuccess: ({ recovery_codes, ...session }) => {
       setSession(session);
+      setCodes(recovery_codes ?? null);
       setShown(null);
       start.reset();
     },
   });
+  const paths = useRef("/off");
   return (
     <section aria-labelledby="two-step">
       <h2 id="two-step" className="mb-1">
         {t("Code app")}
       </h2>
-      {me.two_step ? (
-        <Form className="grid gap-4" onSubmit={(values) => finish.mutate(values)}>
+      {codes ? (
+        <div className="grid gap-4">
+          <p>{t("Write these down or print them, and keep them away from your phone. With one of them you get in when the phone is lost. Each works once, and they are never shown again.")}</p>
+          <ul className="grid max-w-sm grid-cols-2 gap-2 font-mono text-lg">
+            {codes.map((code) => (
+              <li key={code}>{code}</li>
+            ))}
+          </ul>
+          <Button kind="main" className="justify-self-start" onClick={() => setCodes(null)}>
+            {t("I have kept them")}
+          </Button>
+        </div>
+      ) : me.two_step ? (
+        <Form className="grid gap-4" onSubmit={({ code }) => finish.mutate({ code: code ?? "", path: paths.current })}>
           <p className="text-quiet">{t("Signing in asks for your password and a code from your app. If you lose the phone, {the}", { the: me.role === "owner" ? t("the code app can be switched off on the server (see the README).") : t("ask {a} to reset it.", { a: me.role === "manager" ? t("the Owner") : t("a Manager") }) })}</p>
+          <p className={me.recovery_left < 3 ? "text-accent" : ""}>{t("{n} recovery codes left.", { n: me.recovery_left })}</p>
           <CodeField error={finish.error} />
           <Problem error={finish.error} />
-          <Button type="submit" className="justify-self-start" disabled={finish.isPending}>
-            {t("Switch it off")}
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" disabled={finish.isPending} onClick={() => (paths.current = "/codes")}>
+              {t("New recovery codes")}
+            </Button>
+            <Button type="submit" disabled={finish.isPending} onClick={() => (paths.current = "/off")}>
+              {t("Switch it off")}
+            </Button>
+          </div>
         </Form>
       ) : shown ? (
-        <Form className="grid gap-4" onSubmit={(values) => finish.mutate(values)}>
+        <Form className="grid gap-4" onSubmit={({ code }) => finish.mutate({ code: code ?? "", path: "" })}>
           <p>{t("Scan this with an authenticator app, then type the code that it shows.")}</p>
           <img src={shown.qr} alt={t("QR code for your authenticator app")} className="w-56 rounded-md" />
           <p className="text-quiet">
@@ -163,7 +187,7 @@ function CodeApp() {
             </a>
             {t(", or type this key:")} <span className="font-mono wrap-anywhere">{shown.secret}</span>
           </p>
-          <CodeField autoFocus error={finish.error} />
+          <CodeField autoFocus onlyApp error={finish.error} />
           <Problem error={finish.error} />
           <Button type="submit" kind="main" className="justify-self-start" disabled={finish.isPending}>
             {t("Switch it on")}

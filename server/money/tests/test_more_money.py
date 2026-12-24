@@ -167,6 +167,11 @@ class HandOverTests(MoneyTestCase):
         self.assertIsNone(self.ok(noor, "get", "till")["handed_over"])
         self.assertEqual(Shift.objects.filter(follows=None).count(), 1)
 
+    def test_a_bill_of_a_cancelled_order_is_not_open_any_more(self):
+        bill = self.draft()
+        self.ok(self.manager, "post", f"orders/{bill['order']['id']}/cancel", {"reason": "They left"})
+        self.assertEqual(self.ok(self.cashier, "get", "till")["open_bills"], [])
+
     def test_the_settlement_as_a_spreadsheet(self):
         self.ok(self.cashier, "post", "till/open", {"opening_cash": 50000})
         bill = self.draft()

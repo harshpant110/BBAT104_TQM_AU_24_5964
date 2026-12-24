@@ -13,6 +13,21 @@ export type OnBill = { id: number; name: string; points: number; worth: number; 
 export const pointsText = (points: number) => t(points === 1 ? "{points} point" : "{points} points", { points: points.toLocaleString("en-IN") });
 const holds = (one: Customer) => [one.phone || one.email, one.points > 0 && pointsText(one.points), one.credit > 0 && t("{credit} credit", { credit: rupees(one.credit) })].filter(Boolean).join(", ");
 
+/** Calls the guest, or opens WhatsApp with a message that only has to be sent. */
+export function Reach({ phone, whatsapp }: { phone: string; whatsapp: string }) {
+  if (!phone) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-4">
+      <a href={`tel:${phone.replace(/[^+\d]/g, "")}`} className="underline">
+        {phone}
+      </a>
+      <a href={whatsapp} target="_blank" rel="noreferrer" className="underline">
+        WhatsApp
+      </a>
+    </span>
+  );
+}
+
 /** Known guests who fit what is typed, from the third letter or digit on. */
 export function Matches({ text, onPick, empty }: { text: string; onPick: (customer: Customer) => void; empty?: boolean }) {
   const typed = text.trim();

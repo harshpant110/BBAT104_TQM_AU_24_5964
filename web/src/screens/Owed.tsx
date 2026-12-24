@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { useLive } from "../live";
+import { type Method, newKey } from "../api";
+import { useAct, useLive } from "../live";
+import { paidHere, usePrinterHere } from "../printing";
+import { useMe } from "../session";
 import { linkLook } from "../sheet";
-import { dayName, Field, Loading, Mark, PageHead, Rows, rupees, Segments } from "../ui";
+import { Actions, Button, BY_HAND, Choice, dayName, Dialog, Field, Form, inRupees, Loading, Mark, METHODS, MoneyField, PageHead, paise, post, Problem, Rows, rupees, Segments, when } from "../ui";
 import { said, t } from "../words";
 
 type State = "" | "unpaid" | "part_paid" | "paid";
@@ -17,17 +20,33 @@ type Owed = {
     owed: number;
     /** Opens WhatsApp with the message written. */
     reminder: string;
-    bills: { id: number; number: string; day: string; place: string; total: number; received: number; due: number; on_account: boolean }[];
+    bills: OwedBill[];
   }[];
 };
+type OwedBill = {
+  id: number;
+  number: string;
+  day: string;
+  place: string;
+  total: number;
+  received: number;
+  due: number;
+  on_account: boolean;
+  payments: { id: number; at: string; method: Method; amount: number; by: string }[];
+};
 
-/** Bills that are not fully paid, by guest. Collecting is an ordinary payment on the bill. */
+/** Bills that are not fully paid, by guest, with what was paid already. */
 export function OwedScreen() {
   const [state, setState] = useState<State>("");
   const [since, setSince] = useState("");
   const [until, setUntil] = useState("");
   const [text, setText] = useState("");
+  const [who, setWho] = useState("");
+  const [paying, setPaying] = useState<OwedBill | null>(null);
+  const takes = useMe().permissions.includes("take_payments");
   const { data, error } = useLive<Owed>(`owed?${new URLSearchParams({ state, text, ...(since && { since }), ...(until && { until }) })}`, { keep: true });
+  const nameOf = (person: Owed["people"][number]) => person.name || person.phone || t("Without a name");
+  const people = data?.people.filter((person) => !who || String(person.key) === who) ?? [];
   return (
     <>
       <PageHead title={t("Money owed")} />
@@ -44,6 +63,16 @@ export function OwedScreen() {
           ]}
         />
         <Field label={t("Name, phone or bill")} name="text" value={text} maxLength={60} autoComplete="off" onChange={(event) => setText(event.target.value)} />
+        {(who || (data?.people.length ?? 0) > 1) && (
+          <Choice label={t("One guest")} name="who" value={who} onChange={(event) => setWho(event.target.value)}>
+            <option value="">{t("Everybody")}</option>
+            {data?.people.map((person) => (
+              <option key={person.key} value={person.key}>
+                {nameOf(person)}
+              </option>
+            ))}
+          </Choice>
+        )}
         <Field label={t("From")} name="since" type="date" value={since} onChange={(event) => setSince(event.target.value)} error={error} />
         <Field label={t("Until")} name="until" type="date" value={until} onChange={(event) => setUntil(event.target.value)} />
       </div>
@@ -56,8 +85,8 @@ export function OwedScreen() {
               <strong>{rupees(data.owed)}</strong> {t("is owed{known}.", { known: data.known > 0 && t(" by {known} known {guests}", { known: data.known, guests: data.known === 1 ? t("guest") : t("guests") }) })}
             </p>
           )}
-          {data.people.length === 0 && <p className="text-quiet">{t("No such bills.")}</p>}
-          {data.people.map((person) => (
+          {people.length === 0 && <p className="text-quiet">{t("No such bills.")}</p>}
+          {people.map((person) => (
             <section key={person.key} aria-label={person.name || t("Without a name")} className="mb-8">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <h2>
@@ -83,16 +112,69 @@ export function OwedScreen() {
                   dayName(bill.day),
                   said(bill.place),
                   rupees(bill.total),
-                  rupees(bill.received),
+                  <span key="paid">
+                    {rupees(bill.received)}
+                    {bill.payments.map((payment) => (
+                      <span key={payment.id} className="block text-base text-quiet">
+                        {t("{amount}, {method}, {at}", { amount: rupees(payment.amount), method: said(METHODS[payment.method]), at: when(payment.at) })}
+                      </span>
+                    ))}
+                  </span>,
                   rupees(bill.due),
-                  bill.on_account && <Mark key="later">{t("Pays later")}</Mark>,
+                  <span key="do" className="flex flex-wrap items-center justify-end gap-2">
+                    {bill.on_account && <Mark>{t("Pays later")}</Mark>}
+                    {takes && bill.due > 0 && (
+                      <Button aria-label={t("Record a payment for {number}", { number: bill.number })} onClick={() => setPaying(bill)}>
+                        {t("Record a payment")}
+                      </Button>
+                    )}
+                  </span>,
                 ])}
               />
             </section>
           ))}
         </>
       )}
+      {paying && <Collect bill={paying} onClose={() => setPaying(null)} />}
     </>
+  );
+}
+
+/** The guest pays an old bill, or a part of it. Whoever takes the money takes the bill over. */
+function Collect({ bill, onClose }: { bill: OwedBill; onClose: () => void }) {
+  const [key] = useState(newKey);
+  const printer = usePrinterHere();
+  const pay = useAct(
+    async (values: Record<string, string>) => {
+      await post(`bills/${bill.id}/take-over`);
+      return post(`bills/${bill.id}/payments`, { key, method: values.method, amount: paise(values.amount), tip: 0, tendered: null, reference: values.reference, gift_code: "" });
+    },
+    () => {
+      paidHere(bill.id, printer);
+      onClose();
+    },
+  );
+  return (
+    <Dialog title={t("Payment for {number}", { number: bill.number })} onClose={onClose}>
+      <Form className="grid gap-4" onSubmit={(values) => pay.mutate(values)}>
+        <Choice label={t("Paid by")} name="method" defaultValue="upi" error={pay.error}>
+          {BY_HAND.map((method) => (
+            <option key={method} value={method}>
+              {said(METHODS[method])}
+            </option>
+          ))}
+        </Choice>
+        <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(bill.due)} error={pay.error} hint={t("{due} is still open.", { due: rupees(bill.due) })} />
+        <Field label={t("Reference (optional)")} name="reference" autoComplete="off" maxLength={60} error={pay.error} />
+        <Problem error={pay.error} />
+        {pay.error?.code === "no_till" && (
+          <Link to="/till" className="text-accent underline">
+            {t("Open your till")}
+          </Link>
+        )}
+        <Actions onClose={onClose} busy={pay.isPending} label={t("The money is here")} />
+      </Form>
+    </Dialog>
   );
 }
 

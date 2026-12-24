@@ -1,0 +1,15 @@
+{
+ "name": "The Saffron Table",
+ "country": "India",
+ "currency": "INR",
+ "time_zone": "Asia/Kolkata",
+ "address": null,
+ "phone": null,
+ "email": null,
+ "social_links": null,
+ "map_position": null,
+ "website_texts": {"short_line": "North Indian kitchen, tandoor and slow-cooked curries", "about": "The Saffron Table serves North Indian cooking from a charcoal tandoor and a kitchen that slow-cooks its dals and curries through the day. Breads are made to order, biryanis are sealed and finished on dum, and desserts are made in house. This is a demonstration restaurant created for the RestroFlow demo: the menu, photos and figures are illustrative.", "booking_note": "Tables can be booked online for up to 8 guests. For larger groups, ask the restaurant.", "takeaway_note": "Order online and collect at the counter. We will tell you when it is ready."},
+ "opening_hours": {"Monday": [{"from": "12:00", "to": "15:30"}, {"from": "19:00", "to": "23:00"}], "Tuesday": [{"from": "12:00", "to": "15:30"}, {"from": "19:00", "to": "23:00"}], "Wednesday": [{"from": "12:00", "to": "15:30"}, {"from": "19:00", "to": "23:00"}], "Thursday": [{"from": "12:00", "to": "15:30"}, {"from": "19:00", "to": "23:00"}], "Friday": [{"from": "12:00", "to": "15:30"}, {"from": "19:00", "to": "23:00"}], "Saturday": [{"from": "12:00", "to": "15:30"}, {"from": "19:00", "to": "23:00"}], "Sunday": [{"from": "12:00", "to": "15:30"}, {"from": "19:00", "to": "23:00"}]},
+ "gst": {"registered": false, "legal_name": "The Saffron Table (demo)", "gst_number": null, "default_service_code": "996331", "rate_noted_on_every_dish_percent": 5, "gst_charged_on_bills": false},
+ "settings": {"guest_points": {"rupees_spent_per_point": 100, "value_of_one_point": 100}, "largest_discount_staff_may_give_percent": 20, "discount_needs_a_reason": true, "cash_needs_an_open_till": true, "every_refund_and_every_cancelled_order_with_dishes_needs_a_manager": true, "website_takeaway_on": true, "website_booking_on": true, "smallest_takeaway_order": 0, "staff_open_a_table_before_guests_order_from_their_phone": true, "website_orders_need_staff_to_accept": true, "bookings_need_staff_to_accept": true, "booking_emails_on": true, "booking_reminder_on": true, "booking_reminder_hours_before": 24, "service_charge": 0, "recommend_a_friend_on": false, "self_order_screen": {"eat_here": true, "takeaway": true}, "receipt_paper_width_mm": 80, "kitchen_uses": "screens"}
+}

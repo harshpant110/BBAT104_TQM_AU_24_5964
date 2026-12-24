@@ -11,22 +11,38 @@ from django.utils import timezone
 from reportlab.lib.units import mm
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfbase.ttfonts import TTFont, shapeStr
 from reportlab.pdfgen.canvas import Canvas
 
+from restaurant.gstin import STATES
 from restaurant.models import Restaurant
 from restaurant.words import percent, rupees
 from service.models import Supply
 
 from . import upi
 from .maths import share
-from .models import BY_HAND, Method
+from .models import BY_HAND, Bill, Method
 
-# shortcut: this font has Latin letters and ₹ only, add an Indic font when dish names are written in other scripts
-for name in ("Regular", "Bold"):
-    font = TTFont(name, Path(__file__).parent / "fonts" / f"AnekLatin-{name}.ttf")
-    font.face.name = f"AnekLatin-{name}".encode()  # both files carry the same name inside, and reportlab would take the first for both
+# shortcut: Latin and Devanagari letters only (English, Hindi, Marathi), add the Anek font of another script when somebody writes in it
+for name, file in (("Regular", "AnekLatin-Regular"), ("Bold", "AnekLatin-Bold"), ("HindiRegular", "AnekDevanagari-Regular"), ("HindiBold", "AnekDevanagari-Bold")):
+    font = TTFont(name, Path(__file__).parent / "fonts" / f"{file}.ttf")
+    font.face.name = file.encode()  # the files of a family carry the same name inside, and reportlab would take the first for all
     pdfmetrics.registerFont(font)
+
+
+def fitting(text, font):
+    """The font that has the letters of this text. That of Hindi has the plain Latin ones too."""
+    return f"Hindi{font}" if any("\u0900" <= letter <= "\u097f" for letter in text) else font
+
+
+def is_joined(font):
+    return font.startswith("Hindi")
+
+
+def joined(text, font, size):
+    """Hindi letters change with what stands beside them. The canvas of reportlab does not see to that by itself."""
+    return shapeStr(text, font, size) if text and is_joined(font) else text
+
 
 WIDTH, EDGE = 80 * mm, 5 * mm
 ROOM = WIDTH - 2 * EDGE
@@ -47,10 +63,10 @@ class Slip:
         self.said = []
 
     def text(self, text, *, bold=False, size=9, centre=False):
-        self.said.append(("text", str(text), "", "Bold" if bold else "Regular", size, centre))
+        self.said.append(("text", str(text), "", fitting(str(text), "Bold" if bold else "Regular"), size, centre))
 
     def pair(self, left, right, *, bold=False, size=9):
-        self.said.append(("pair", str(left), str(right), "Bold" if bold else "Regular", size, False))
+        self.said.append(("pair", str(left), str(right), fitting(f"{left}{right}", "Bold" if bold else "Regular"), size, False))
 
     def rule(self):
         self.said.append(("rule",))
@@ -102,10 +118,10 @@ class Slip:
             y -= size * 1.35
             canvas.setFont(font, size)
             if centre:
-                canvas.drawCentredString(WIDTH / 2, y + size * 0.35, left)
+                canvas.drawCentredString(WIDTH / 2, y + size * 0.35, joined(left, font, size))
             else:
-                canvas.drawString(EDGE, y + size * 0.35, left)
-                canvas.drawRightString(WIDTH - EDGE, y + size * 0.35, right)
+                canvas.drawString(EDGE, y + size * 0.35, joined(left, font, size))
+                canvas.drawRightString(WIDTH - EDGE, y + size * 0.35, joined(right, font, size))
         canvas.save()
         return out.getvalue()
 
@@ -129,6 +145,17 @@ def heading(slip, seller):
     for part in (seller["address"], seller["phone"] and f"Phone {seller['phone']}", seller["gstin"] and f"GSTIN {seller['gstin']}"):
         if part:
             slip.text(part, centre=True)
+
+
+def buyer(slip, bill, with_phone=True):
+    state = bill.customer_gstin[:2]
+    rows = (
+        ("Customer", bill.customer_name), ("Legal name", bill.customer_firm), ("Phone", bill.customer_phone if with_phone else ""), ("Customer GSTIN", bill.customer_gstin),
+        ("State", f"{STATES[state]} ({state})" if state in STATES else ""),
+    )  # fmt: skip
+    for label, value in rows:
+        if value:
+            slip.pair(label, value)
 
 
 def tax_rows(slip, taxes):
@@ -182,13 +209,13 @@ def invoice(bill, *, hide_customer=False, copy=0):
         slip.text(f"Copy {copy}", bold=True, centre=True)
     slip.pair("Number", bill.number, bold=True)
     slip.pair("Date", moment(bill.issued_at))
+    if bill.paid_offline_at:
+        slip.pair("Paid", moment(bill.paid_offline_at))  # without a connection: the bill was made when that was back
     slip.pair("Order", f"{bill.order_id}, {bill.order.place}")
     if bill.issued_by:
         slip.pair("Cashier", bill.issued_by.full_name)
     if not hide_customer:
-        for label, value in (("Customer", bill.customer_name), ("Phone", bill.customer_phone), ("Customer GSTIN", bill.customer_gstin)):
-            if value:
-                slip.pair(label, value)
+        buyer(slip, bill)
     slip.rule()
     usual = seller.get("hsn", "996331")
     for line in bill.lines.all():
@@ -208,7 +235,7 @@ def invoice(bill, *, hide_customer=False, copy=0):
         slip.pair("Discounts", rupees(-bill.discount))
     taxes = list(bill.taxes.all())
     if taxes:
-        slip.pair("Taxable value", rupees(bill.taxable))
+        slip.pair("Taxable value, without GST" if bill.gst_inside else "Taxable value", rupees(bill.taxable))
     tax_rows(slip, [(t.rate, t.taxable, t.cgst, t.sgst, t.igst) for t in taxes])
     if bill.service_charge:
         slip.pair("Service charge (voluntary)", rupees(bill.service_charge))
@@ -237,6 +264,41 @@ def invoice(bill, *, hide_customer=False, copy=0):
     return slip
 
 
+def so_far(order):
+    """For the guests to look at while the order is still open: what they had and what it comes to now. No number, no tax invoice."""
+    from .bills import work_out_draft
+
+    restaurant, bill = Restaurant.current(), order.bills.filter(status="draft").first() or Bill(order=order)
+    lines, sums, _ = work_out_draft(bill)
+    slip = Slip(f"Order {order.id} so far")
+    slip.text(restaurant.name, bold=True, size=14, centre=True)
+    slip.text("Your bill so far", bold=True, size=11, centre=True)
+    slip.text("Not a tax invoice. That comes when you pay.", size=8, centre=True)
+    slip.rule()
+    slip.pair("Order", f"{order.id}, {order.place}")
+    slip.pair("Time", moment(timezone.now()))
+    slip.rule()
+    for line, item in zip(lines, sums.items, strict=True):
+        slip.pair(f"{line.quantity} × {line.name}", rupees(line.amount))
+        if line.options:
+            slip.text("   " + ", ".join(option["name"] for option in line.options), size=8)
+        if item.discount:
+            slip.pair("   Discount", rupees(-item.discount), size=8)
+    slip.rule()
+    slip.pair("Dishes", rupees(sums.items_total))
+    if sums.discount:
+        slip.pair("Discounts", rupees(-sums.discount))
+    if sums.gst_inside:
+        slip.pair("Taxable value, without GST", rupees(sums.taxable))
+    tax_rows(slip, [(t.rate, t.taxable, t.cgst, t.sgst, t.igst) for t in sums.taxes])
+    if sums.service_charge:
+        slip.pair("Service charge (voluntary)", rupees(sums.service_charge))
+    if sums.rounding:
+        slip.pair("Rounding", rupees(sums.rounding))
+    slip.pair("Total so far", rupees(sums.total), bold=True, size=13)
+    return slip
+
+
 def credit_note(refund, *, hide_customer=False):
     slip, bill = Slip(f"Credit note {refund.credit_note}"), refund.bill
     heading(slip, bill.seller)
@@ -246,16 +308,14 @@ def credit_note(refund, *, hide_customer=False):
     slip.pair("Date", moment(refund.at))
     slip.pair("For bill", f"{bill.number}, {timezone.localtime(bill.issued_at):%d %b %Y}")
     if not hide_customer:
-        for label, value in (("Customer", bill.customer_name), ("Customer GSTIN", bill.customer_gstin)):
-            if value:
-                slip.pair(label, value)
+        buyer(slip, bill, with_phone=False)
     slip.rule()
     slip.pair("Taxable value" if refund.tax else "Value", rupees(refund.taxable))
     if refund.tax:
         tax_rows(slip, credited_taxes(refund))
     other = refund.amount - refund.taxable - refund.tax
     if other:
-        slip.pair("Service charge", rupees(other))
+        slip.pair("Service charge and rounding" if bill.service_charge else "Rounding", rupees(other))
     slip.pair("Given back", rupees(refund.amount), bold=True, size=13)
     slip.pair("By", Method(refund.method).label)
     slip.text(f"Reason: {refund.reason}")
@@ -330,6 +390,23 @@ def kitchen_ticket(ticket, copy=0):
         if line["allergy"] and line["allergy"] != ticket["allergy"]:
             slip.text(f"   ALLERGY: {line['allergy']}", bold=True, size=11)
     slip.code(order_link(ticket["order_id"]), 18)
+    return slip
+
+
+def cancelled_dishes(ticket, at):
+    """For the kitchen: what of a printed ticket nobody wants any more."""
+    slip = Slip(f"KOT {ticket['number']} cancelled")
+    slip.text("CANCELLED", bold=True, size=18, centre=True)
+    slip.text(f"KOT {ticket['number']}", bold=True, size=14, centre=True)
+    slip.text(ticket["place"], bold=True, size=14, centre=True)
+    slip.text(moment(at), centre=True)
+    if ticket["station"]:
+        slip.text(ticket["station"], bold=True, size=11, centre=True)
+    slip.rule()
+    for line in ticket["lines"]:
+        slip.text(f"{line['quantity']} × {line['name']}", bold=True, size=12)
+        if line["options"]:
+            slip.text("   " + ", ".join(line["options"]), size=10)
     return slip
 
 

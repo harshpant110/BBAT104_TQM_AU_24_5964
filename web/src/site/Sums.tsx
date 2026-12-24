@@ -2,10 +2,11 @@ import { rupees, Sum } from "../ui";
 import { t } from "../words";
 import type { Sums } from "./data";
 
-/** Prices before GST, then every tax by itself, then what it comes to. */
+/** The dishes, then every tax by itself, then what it comes to. */
 export function SumsTable({ sums, paid = 0, due }: { sums: Sums; paid?: number; due?: number }) {
   const parts: [string, string][] = [[t("Dishes"), rupees(sums.dishes)]];
   if (sums.discount) parts.push([t("Discount"), rupees(-sums.discount)]);
+  if (sums.taxable !== null) parts.push([t("Without GST"), rupees(sums.taxable)]);
   for (const tax of sums.taxes) {
     const half = Number(tax.rate) / 2;
     if (tax.igst) parts.push([t("IGST {rate}%", { rate: Number(tax.rate) }), rupees(tax.igst)]);

@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { call, newKey, type Person } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
-import { linkLook } from "../sheet";
+import { PrintButton } from "../browse";
+import { linkLook, SheetLinks } from "../sheet";
 import { amount, cost, type Line, Lines, newLine, num, PlacePick, sent, Small, type Stock, type StockItem, useStock } from "../stock";
 import { Actions, Button, Check, Choice, dayName, Dialog, Field, Form, inRupees, Loading, Mark, MoneyField, PageHead, paise, post, Problem, Rows, rupees, Section, Segments, Sum, type Tone, when } from "../ui";
 import { Pages } from "./Stock";
@@ -48,6 +49,7 @@ export type Entry = {
   dish_id: number | null;
   dish: string;
   portions: number | null;
+  in_batch: boolean;
   look: "" | "waiting" | "fine" | "refused";
   look_note: string;
   looked_by: Person | null;
@@ -71,7 +73,10 @@ export type Entry = {
   costs?: Record<string, number>;
   cost?: string;
   each?: { item: string; unit: string; cost: string | null }[];
+  sold_as?: SoldAs[];
 };
+
+type SoldAs = { dish_id: number; dish: string; price: number; cost: number | null };
 
 const KINDS: { value: Kind; name: string; title: string; manager?: boolean }[] = [
   { value: "waste", name: t("Waste"), title: t("Write down waste") },
@@ -92,6 +97,12 @@ const WHY = [
   ["other", t("Other")],
 ] as const;
 
+const SHIFTS = [
+  ["Morning", t("Morning")],
+  ["Afternoon", t("Afternoon")],
+  ["Evening", t("Evening")],
+] as const;
+
 function State({ entry }: { entry: Entry }) {
   if (entry.look === "waiting") return <Mark tone="accent">{t("Waits for a look")}</Mark>;
   const tone: Record<Entry["status"], Tone> = { draft: "accent", posted: "good", undone: "quiet" };
@@ -106,12 +117,20 @@ export function StockLogScreen() {
   const [kind, setKind] = useState<"" | Kind>("");
   const [status, setStatus] = useState("");
   const [text, setText] = useState("");
+  const [more, setMore] = useState({ since: "", until: "", why: "", shift: "", item_id: "", place_id: "" });
   const [page, setPage] = useState(1);
-  const query = new URLSearchParams(Object.entries({ kind, status, text, page: String(page) }).filter(([, value]) => value));
+  const stock = useStock();
+  const asked = new URLSearchParams(Object.entries({ kind, status, text, ...more }).filter(([, value]) => value));
+  const query = new URLSearchParams([...asked, ["page", String(page)]]);
+  const change = (part: Partial<typeof more>) => {
+    setMore({ ...more, ...part });
+    setPage(1);
+  };
+  const many = Object.values(more).filter(Boolean).length;
   const { data, error } = useLive<{ rows: Entry[]; more: boolean }>(`stock/entries?${query}`, { keep: true });
   return (
     <>
-      <PageHead title={t("Waste and production")} />
+      <PageHead title={t("Waste and production")}>{may.includes("manage_stock") && <SheetLinks all="stock/entries/file" query={asked.toString()} />}</PageHead>
       {may.includes("record_stock") && (
         <div className="mb-6 flex flex-wrap gap-2">
           {KINDS.filter((one) => !one.manager || may.includes("manage_stock")).map((one, i) => (
@@ -149,6 +168,45 @@ export function StockLogScreen() {
         </Small>
         <input type="search" aria-label={t("Find an entry")} placeholder={t("Item or note")} className="control max-w-52" value={text} onChange={(event) => setText(event.target.value)} />
       </div>
+      <details className="mb-5" open={many > 0 || undefined}>
+        <summary className="min-h-11 py-2 text-accent">{many ? t("More filters ({many} set)", { many }) : t("More filters")}</summary>
+        <div className="grid items-end gap-3 sm:grid-cols-3">
+          <Field label={t("From")} name="since" type="date" value={more.since} onChange={(event) => change({ since: event.target.value })} />
+          <Field label={t("Until")} name="until" type="date" value={more.until} onChange={(event) => change({ until: event.target.value })} />
+          <Choice label={t("Reason of waste")} name="why" value={more.why} onChange={(event) => change({ why: event.target.value })}>
+            <option value="">{t("Every reason")}</option>
+            {WHY.map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </Choice>
+          <Choice label={t("Item")} name="item_id" value={more.item_id} onChange={(event) => change({ item_id: event.target.value })}>
+            <option value="">{t("Every item")}</option>
+            {stock.data?.items.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Choice>
+          <Choice label={t("Place")} name="place_id" value={more.place_id} onChange={(event) => change({ place_id: event.target.value })}>
+            <option value="">{t("Every place")}</option>
+            {stock.data?.places.map((place) => (
+              <option key={place.id} value={place.id}>
+                {place.name}
+              </option>
+            ))}
+          </Choice>
+          <Choice label={t("Shift")} name="shift" value={more.shift} onChange={(event) => change({ shift: event.target.value })}>
+            <option value="">{t("Every shift")}</option>
+            {SHIFTS.map(([value, name]) => (
+              <option key={value} value={value}>
+                {name}
+              </option>
+            ))}
+          </Choice>
+        </div>
+      </details>
       {!data ? (
         <Loading error={error} />
       ) : (
@@ -173,7 +231,7 @@ export function StockLogScreen() {
           ))}
         </ul>
       )}
-      {data && !data.rows.length && <p className="text-quiet">{t("Nothing is written down yet.")}</p>}
+      {data && !data.rows.length && <p className="text-quiet">{asked.size ? t("No entry fits.") : t("Nothing is written down yet.")}</p>}
       <Pages page={page} more={data?.more} onChange={setPage} />
     </>
   );
@@ -212,6 +270,7 @@ export function EntryScreen() {
             {entry.portions} × {entry.dish}
           </p>
         )}
+        {entry.in_batch && <p>{t("A batch counted this already, so the stock stays as it was.")}</p>}
         {entry.place && <p>{t("In {place}", { place: said(entry.place) })}</p>}
         {entry.note && <p>“{entry.note}”</p>}
         {entry.undone_by && (
@@ -273,6 +332,9 @@ export function EntryScreen() {
                   ]}
                 />
               </div>
+              {entry.sold_as?.map((sold) => (
+                <NewPrice key={`${sold.dish_id}-${sold.price}`} sold={sold} />
+              ))}
             </Section>
           )}
           {entry.status !== "draft" && (
@@ -321,7 +383,8 @@ export function EntryScreen() {
       {entry.photo && <img src={entry.photo} alt={t("What was thrown away")} className="mb-6 max-h-96 rounded-lg" />}
       {entry.kind === "waste" && entry.status !== "undone" && !entry.photo && entry.can_change === false && may.includes("record_stock") && <AddPhoto entry={entry} />}
       <Problem error={send.error ?? drop.error} />
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap gap-2 print:hidden">
+        {entry.kind === "production" && <PrintButton />}
         {entry.status === "draft" && entry.can_change && (
           <>
             {(!["count", "correction"].includes(entry.kind) || manages) && (
@@ -373,6 +436,31 @@ function AddPhoto({ entry }: { entry: Entry }) {
       <Field label={t("Add a photo")} name="photo" type="file" accept="image/jpeg,image/png,image/webp" disabled={add.isPending} onChange={(event) => event.target.files?.[0] && add.mutate(event.target.files[0])} />
       <Problem error={add.error} />
     </div>
+  );
+}
+
+/** The menu price never moves by itself. Whoever runs the menu can type a new one next to the cost. */
+function NewPrice({ sold }: { sold: SoldAs }) {
+  const [asked, setAsked] = useState("");
+  const save = useAct(
+    (price: number | null) => call<{ price_asked: string | null }>("PUT", `menu/dishes/${sold.dish_id}/price`, { price }),
+    (done) => setAsked(done.price_asked ?? ""),
+  );
+  return (
+    <Form className="mt-4 grid max-w-sm gap-3 border-t border-line pt-4" onSubmit={({ price }) => save.mutate(paise(price))}>
+      <p>{sold.cost === null ? t("{dish} is on the menu for {price}.", { dish: sold.dish, price: rupees(sold.price) }) : t("{dish} is on the menu for {price}. One portion of this batch cost {cost}.", { dish: sold.dish, price: rupees(sold.price), cost: rupees(sold.cost) })}</p>
+      <div className="flex items-end gap-2">
+        <MoneyField label={t("New price of {dish}", { dish: sold.dish })} name="price" defaultValue={inRupees(sold.price)} error={save.error} />
+        <Button type="submit" disabled={save.isPending}>
+          {t("Save the price")}
+        </Button>
+      </div>
+      {asked && (
+        <p role="status" className="rounded-md border border-accent px-3 py-2">
+          {t("The Owner is asked: {asked}.", { asked })}
+        </p>
+      )}
+    </Form>
   );
 }
 
@@ -452,9 +540,10 @@ function EntryForm({ kind, title, stock, old }: { kind: Kind; title: string; sto
   const [placeId, setPlaceId] = useState<number | null>(old?.place_id ?? null);
   const [toId, setToId] = useState<number | null>(old?.lines[0]?.to_place_id ?? null);
   // A batch that someone chose on another screen
-  const from = useLocation().state as { item_id: number; batch_id: number; batch: string; amount: string; why: string } | null;
+  const from = useLocation().state as { item_id?: number; batch_id?: number; batch?: string; amount?: string; why?: string; from?: string; used?: { item_id: number; amount: string }[] } | null;
   const [used, setUsed] = useState<Line[]>(() => {
     if (old) return old.lines.filter((line) => !line.is_made).flatMap(toLine(stock.items));
+    if (from?.used) return from.used.flatMap((row) => stock.items.filter((one) => one.id === row.item_id).map((item) => newLine(item, { amount: plain(row.amount) })));
     const item = from && stock.items.find((one) => one.id === from.item_id);
     return item ? [newLine(item, { amount: from.amount, batch_id: from.batch_id, batch_number: from.batch })] : [];
   });
@@ -474,6 +563,7 @@ function EntryForm({ kind, title, stock, old }: { kind: Kind; title: string; sto
         why: values.why ?? "",
         dish_id: ofDish ? Number(values.dish_id) || null : null,
         portions: ofDish ? Number(values.portions) || null : null,
+        in_batch: values.in_batch === "on",
         costs: { labour: money("labour"), energy: money("energy"), packing: money("packing"), recovered: money("recovered") },
         lines: ofDish
           ? []
@@ -532,6 +622,7 @@ function EntryForm({ kind, title, stock, old }: { kind: Kind; title: string; sto
             />
           </>
         )}
+        {kind === "waste" && <Check name="in_batch" label={t("Already part of a batch")} hint={t("What a batch used has left the stock with it. Then this only says what was lost, and takes nothing out again.")} defaultChecked={old?.in_batch} />}
         {ofDish && (
           <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
             <Choice label={t("Dish")} name="dish_id" key={dishes.length} defaultValue={old?.dish_id ?? ""} error={save.error} hint={t("Its recipe says what it took. Dishes without a recipe are not in this list.")}>
@@ -589,12 +680,12 @@ function EntryForm({ kind, title, stock, old }: { kind: Kind; title: string; sto
         )}
         {kind === "production" && "cost" in (items[0] ?? {}) && <Costs old={old} />}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={kind === "correction" ? t("Why") : t("Note (optional)")} name="note" defaultValue={old?.note} maxLength={500} autoComplete="off" error={save.error} />
+          <Field label={kind === "correction" ? t("Why") : t("Note (optional)")} name="note" defaultValue={old?.note ?? from?.from} maxLength={500} autoComplete="off" error={save.error} />
           {(kind === "waste" || kind === "production") && <Field label={t("Shift (optional)")} name="shift" defaultValue={old?.shift} maxLength={30} list="shifts" autoComplete="off" error={save.error} />}
           <datalist id="shifts">
-            <option value="Morning" />
-            <option value="Afternoon" />
-            <option value="Evening" />
+            {SHIFTS.map(([value]) => (
+              <option key={value} value={value} />
+            ))}
           </datalist>
           {["waste", "production", "correction"].includes(kind) && stock.places.length > 0 && <PlacePick label={kind === "production" ? t("Where it is kept now") : t("Place")} places={stock.places} value={placeId} onChange={setPlaceId} none={t("Not said")} />}
         </div>
@@ -616,11 +707,19 @@ function EntryForm({ kind, title, stock, old }: { kind: Kind; title: string; sto
   );
 }
 
-type RecipeOf = { makes: string; lines: { item_id: number; amount: string; unit: string }[] };
+type RecipeOf = { makes: string; lines: { item_id: number; amount: string; unit: string }[]; kept: (RecipeOf & { id: number; name: string; version: number; is_used: boolean; is_retired: boolean })[] };
+
+/** One of each name, as it is now. The one in use stands first. */
+export const newest = <K extends { name: string; version: number; is_used: boolean; is_retired: boolean }>(kept: K[]) =>
+  kept.filter((one) => !one.is_retired && !kept.some((other) => other.name === one.name && other.version > one.version)).toSorted((a, b) => Number(b.is_used) - Number(a.is_used));
 
 function Made({ lines, items, onChange, onRecipe }: { lines: Line[]; items: StockItem[]; onChange: (lines: Line[]) => void; onRecipe: (lines: Line[]) => void }) {
-  const fill = useAct(async (line: Line) => {
-    const recipe = await call<RecipeOf>("GET", `stock/recipes/item/${line.item.id}`);
+  const [choice, setChoice] = useState<{ line: Line; kept: RecipeOf["kept"] } | null>(null);
+  const fill = useAct(async ({ line, by }: { line: Line; by?: RecipeOf }) => {
+    const recipe = by ?? (await call<RecipeOf>("GET", `stock/recipes/item/${line.item.id}`));
+    const ways = by ? [] : newest(recipe.kept);
+    if (ways.length > 1) return setChoice({ line, kept: ways });
+    setChoice(null);
     const factor = Number(line.item.units.find((unit) => unit.name === line.unit)!.factor);
     const times = (Number(line.planned) * factor) / Number(recipe.makes);
     onRecipe(
@@ -653,7 +752,7 @@ function Made({ lines, items, onChange, onRecipe }: { lines: Line[]; items: Stoc
               <Small label={t("Planned")}>
                 <input className="control !w-24" inputMode="decimal" autoComplete="off" value={String(line.planned ?? "")} onChange={(event) => change({ planned: event.target.value })} />
               </Small>
-              <Button disabled={!Number(line.planned) || fill.isPending} onClick={() => fill.mutate(line)}>
+              <Button disabled={!Number(line.planned) || fill.isPending} onClick={() => fill.mutate({ line })}>
                 {t("Fill in the recipe")}
               </Button>
               <Small label={t("Batch number")}>
@@ -672,6 +771,20 @@ function Made({ lines, items, onChange, onRecipe }: { lines: Line[]; items: Stoc
         }}
       />
       <Problem error={fill.error} />
+      {choice && (
+        <Dialog title={t("Which recipe?")} onClose={() => setChoice(null)}>
+          <div className="grid gap-2">
+            {choice.kept.map((one) => (
+              <Button key={one.id} kind={one.is_used ? "main" : "plain"} onClick={() => fill.mutate({ line: choice.line, by: one })}>
+                {t("{name}, makes {makes}", { name: one.name, makes: amount(one.makes, choice.line.item.unit) })}
+              </Button>
+            ))}
+            <Button className="mt-3" onClick={() => setChoice(null)}>
+              {t("Close")}
+            </Button>
+          </div>
+        </Dialog>
+      )}
     </section>
   );
 }

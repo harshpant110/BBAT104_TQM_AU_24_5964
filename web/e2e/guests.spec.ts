@@ -13,6 +13,7 @@ async function guest(browser: Browser, path = "/", size: "phone" | "desktop" = "
 }
 
 test("guests: website, booking, takeaway, and ordering and paying at the table", async ({ browser }) => {
+  test.setTimeout(150_000);
   const manager = await visit(browser);
   const m = manager.page;
   const owner = await visit(browser);
@@ -24,7 +25,7 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
   const cashier = await visit(browser);
   const k = cashier.page;
   await Promise.all([signIn(m, "vikram"), signIn(o, "asha"), signIn(w, "ravi"), signIn(c, "farah"), signIn(k, "meera")]);
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
   await test.step("A menu with everything a guest asks about", async () => {
     const menu: Record<string, [string, number, string, string, string, string, object?][]> = {
@@ -169,6 +170,14 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await dialog(m).getByRole("button", { name: "Save" }).click();
     await expect(m.getByRole("button", { name: /Anna Thomas/ })).toContainText("4 guests");
     await look(m, "bookings");
+    await m.getByLabel("Name, phone or table").fill("");
+    await m.getByRole("button", { name: "Month", exact: true }).click();
+    const month = m.getByRole("region", { name: "Bookings of the month" });
+    await expect(month).toBeVisible();
+    if (!(await month.getByRole("button", { name: /: 1 booking, 4 guests/ }).isVisible())) await month.getByRole("button", { name: "The month after" }).click(); // tomorrow may be the 1st
+    await look(m, "bookings-month");
+    await month.getByRole("button", { name: /: 1 booking, 4 guests/ }).click();
+    await expect(m.getByRole("button", { name: /Anna Thomas/ })).toBeVisible();
     // The Owner sees that there is a booking, and never whose it is.
     await expect(o.getByRole("navigation", { name: "Main" })).not.toContainText("Bookings");
   });
@@ -230,10 +239,24 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await go(m, "QR codes");
     await look(m, "table-cards");
     const link = (await ask<{ tables: { name: string; link: string }[] }>(m, "GET", "table-cards")).tables.find((one) => one.name === "2")!.link;
-    const ben = await guest(browser, new URL(link).pathname);
+    const ben = await guest(browser);
     const b = ben.page;
+    // A browser that reads codes, with a picture in place of the camera. The first code is not one of a table.
+    await b.addInitScript((link) => {
+      const codes = ["https://example.com/menu", link];
+      const reads = class { detect = async () => [{ rawValue: codes.length > 1 ? codes.shift() : codes[0] }]; };
+      Object.assign(window, { BarcodeDetector: reads });
+      const picture = document.createElement("canvas");
+      setInterval(() => picture.getContext("2d")!.fillRect(0, 0, 9, 9), 50); // a camera never stands still
+      Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => picture.captureStream() } });
+    }, link);
+    await b.reload();
+    await b.getByRole("link", { name: "Scan the code" }).click();
+    await look(b, "site-phone-scan");
+    await b.getByRole("button", { name: "Open the camera" }).click();
     await expect(b.getByText("Your waiter opens the table for you")).toBeVisible();
     await look(b, "site-phone-table-closed");
+    await w.goto("/staff/tables");
     await w.getByRole("button", { name: /^2/ }).click();
     await w.getByRole("button", { name: "Seat guests and order" }).click();
     await w.goBack();

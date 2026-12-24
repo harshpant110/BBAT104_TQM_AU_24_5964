@@ -1,0 +1,23 @@
+{
+ "rooms": [
+  {"position": 1, "name": "Main Dining"},
+  {"position": 2, "name": "Terrace"}
+ ],
+ "tables": [
+  {"room": "Main Dining", "number": "1", "seats": 2, "shape": "square", "left": 40, "top": 40, "width": 80, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "2", "seats": 2, "shape": "square", "left": 180, "top": 40, "width": 80, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "3", "seats": 4, "shape": "square", "left": 320, "top": 40, "width": 80, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "4", "seats": 4, "shape": "square", "left": 460, "top": 40, "width": 80, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "5", "seats": 4, "shape": "square", "left": 600, "top": 40, "width": 80, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "6", "seats": 4, "shape": "square", "left": 40, "top": 180, "width": 80, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "7", "seats": 6, "shape": "rectangle", "left": 180, "top": 180, "width": 140, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "8", "seats": 6, "shape": "rectangle", "left": 320, "top": 180, "width": 140, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "9", "seats": 4, "shape": "square", "left": 460, "top": 180, "width": 80, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Main Dining", "number": "10", "seats": 8, "shape": "rectangle", "left": 600, "top": 180, "width": 140, "height": 80, "usual_waiter": "waiter"},
+  {"room": "Terrace", "number": "11", "seats": 2, "shape": "square", "left": 40, "top": 40, "width": 80, "height": 80, "usual_waiter": null},
+  {"room": "Terrace", "number": "12", "seats": 4, "shape": "square", "left": 180, "top": 40, "width": 80, "height": 80, "usual_waiter": null},
+  {"room": "Terrace", "number": "13", "seats": 4, "shape": "square", "left": 320, "top": 40, "width": 80, "height": 80, "usual_waiter": null},
+  {"room": "Terrace", "number": "14", "seats": 6, "shape": "rectangle", "left": 460, "top": 40, "width": 140, "height": 80, "usual_waiter": null}
+ ],
+ "position_unit": "steps on a plan about 760 wide and 260 high, measured from the top left corner"
+}

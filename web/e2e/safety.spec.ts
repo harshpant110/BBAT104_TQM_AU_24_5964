@@ -24,7 +24,7 @@ test("safety: a code app, a PIN on a shared tablet, the audit log as a file, and
   await test.step("A cashier adds a code app and signs in with it", async () => {
     const { page: c, problems } = await visit(browser, "phone");
     await signIn(c, "meera");
-    await expect(c.getByRole("navigation", { name: "Quick" })).toBeVisible();
+    await expect(c.getByRole("navigation", { name: "Quick", exact: true })).toBeVisible();
     await c.goto("/staff/me");
     const section = c.getByRole("region", { name: "Code app" });
     await section.getByLabel("Your password").fill(PASSWORD);
@@ -34,6 +34,10 @@ test("safety: a code app, a PIN on a shared tablet, the audit log as a file, and
     await look(c, "code-app");
     await section.getByLabel("Code from your app").fill(codeOf(key, step() - 1)); // an older one still counts, so the next one is new
     await section.getByRole("button", { name: "Switch it on" }).click();
+    await expect(section.getByRole("listitem")).toHaveCount(10);
+    const onPaper = await section.getByRole("listitem").first().innerText();
+    await look(c, "recovery-codes");
+    await section.getByRole("button", { name: "I have kept them" }).click();
     await expect(section.getByRole("button", { name: "Switch it off" })).toBeVisible();
     await c.context().clearCookies();
     await c.goto("/staff/");
@@ -42,14 +46,25 @@ test("safety: a code app, a PIN on a shared tablet, the audit log as a file, and
     await look(c, "sign-in-code");
     await c.getByLabel("Code from your app").fill(codeOf(key, step()));
     await c.getByRole("button", { name: "Sign in" }).click();
-    await expect(c.getByRole("navigation", { name: "Quick" })).toBeVisible();
+    await expect(c.getByRole("navigation", { name: "Quick", exact: true })).toBeVisible();
+
+    // The phone is gone: one of the codes on paper, once.
+    await c.context().clearCookies();
+    await c.goto("/staff/");
+    await signIn(c, "meera");
+    await c.getByRole("button", { name: "Without the phone: use a recovery code" }).click();
+    await c.getByLabel("Recovery code").fill(onPaper);
+    await c.getByRole("button", { name: "Sign in" }).click();
+    await expect(c.getByRole("navigation", { name: "Quick", exact: true })).toBeVisible();
+    await c.goto("/staff/me");
+    await expect(c.getByText("9 recovery codes left.")).toBeVisible();
     expect(problems).toEqual([]);
   });
 
   await test.step("A tablet is shared, and a waiter signs in with a PIN", async () => {
     const own = await visit(browser, "phone");
     await signIn(own.page, "ravi");
-    await expect(own.page.getByRole("navigation", { name: "Quick" })).toBeVisible();
+    await expect(own.page.getByRole("navigation", { name: "Quick", exact: true })).toBeVisible();
     await own.page.goto("/staff/me");
     const pin = own.page.getByRole("region", { name: "PIN" });
     await pin.getByLabel("Your password").fill(PASSWORD);
@@ -95,7 +110,8 @@ test("safety: a code app, a PIN on a shared tablet, the audit log as a file, and
     writeFileSync(join(copies, "restroflow-20261220-030000.dump"), "a copy");
     await go(o, "Backups");
     await expect(o.getByText("There is no good copy of your data yet.")).toBeVisible();
-    await o.getByLabel("How often").selectOption({ label: "Every week" });
+    await o.getByLabel("How often").selectOption({ label: "On a day of the week" });
+    await o.getByLabel("Day", { exact: true }).selectOption({ label: "Sunday" });
     await o.getByLabel("How many to keep").fill("8");
     await o.getByRole("button", { name: "Save", exact: true }).click();
     await expect(o.getByText("Saved")).toBeVisible();

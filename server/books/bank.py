@@ -1,7 +1,7 @@
 """Checking the bank statement: does every amount that went out belong to something written down here?"""
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 from django.db import transaction
@@ -95,19 +95,21 @@ def loose_payments():
     return InvoicePayment.objects.filter(way__in=by_bank, amount__gt=0, taken_back=None, bank_line=None).select_related("invoice__supplier")
 
 
-def near(rows, day):
-    apart = timedelta(days=DAYS_APART)
-    return rows.filter(day__range=(day - apart, day + apart))
-
-
-def fitting(line):
-    return [*near(loose_expenses().filter(amount=-line.amount), line.day), *near(loose_payments().filter(amount=-line.amount), line.day)]
+def fitting(lines):
+    """{line id: [the costs it can be]}, looked up once for all lines."""
+    if not lines:
+        return {}
+    days, apart, costs = [line.day for line in lines], timedelta(days=DAYS_APART), defaultdict(list)
+    for rows in (loose_expenses(), loose_payments()):
+        for one in rows.filter(day__range=(min(days) - apart, max(days) + apart)):
+            costs[-one.amount].append(one)
+    return {line.id: [one for one in costs[line.amount] if abs(one.day - line.day) <= apart] for line in lines}
 
 
 def match_the_clear_ones():
     """Only where one line and one cost fit each other and nothing else. The rest is for a person."""
     lines = list(open_lines().order_by("day", "id"))
-    fits = {line.id: fitting(line) for line in lines}
+    fits = fitting(lines)
     wanted = Counter((type(one), one.pk) for found in fits.values() for one in found)
     matched = 0
     for line in lines:
@@ -125,11 +127,11 @@ def cost_dict(one):
     return {"kind": "payment", "id": one.id, "day": one.day, "amount": one.amount, "name": one.invoice.supplier.name, "note": f"Invoice {one.invoice.number}"}
 
 
-def line_dict(line, suggest=False):
+def line_dict(line, suggestions=()):
     match = line.expense or line.payment
     return {
         "id": line.id, "day": line.day, "text": line.text, "amount": line.amount, "is_set_aside": line.is_set_aside,
-        "match": cost_dict(match) if match else None, "suggestions": [cost_dict(one) for one in fitting(line)] if suggest else [],
+        "match": cost_dict(match) if match else None, "suggestions": [cost_dict(one) for one in suggestions],
     }  # fmt: skip
 
 

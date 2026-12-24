@@ -4,7 +4,7 @@ import { useAct, useLive } from "../live";
 import { Actions, Button, Check, Choice, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, when } from "../ui";
 import { t } from "../words";
 
-type Buzzer = { id: number; table_id: number; table: string; way: "asks" | "station"; address: string; code: string; is_on: boolean; state: "ringing" | "ready" | "lost"; seen_at: string | null; link: string; qr: string };
+type Buzzer = { id: number; table_id: number; table: string; name: string; number: string; way: "asks" | "station"; address: string; code: string; is_on: boolean; state: "ringing" | "ready" | "lost"; seen_at: string | null; link: string; qr: string };
 type Setup = { buzzers: Buzzer[]; tables: { id: number; name: string }[] };
 
 /** What rings on a table when its food is ready. */
@@ -33,7 +33,7 @@ export function BuzzersScreen() {
           {data.buzzers.map((buzzer) => (
             <li key={buzzer.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <span>
-                <span className="font-semibold">{t("Table {table}", { table: buzzer.table })}</span>{" "}
+                <span className="font-semibold">{t("Table {table}", { table: buzzer.table })}</span> {[buzzer.number && t("No. {number}", { number: buzzer.number }), buzzer.name].filter(Boolean).join(", ")}{" "}
                 {!buzzer.is_on ? <Mark tone="quiet">{t("Off")}</Mark> : buzzer.state === "ringing" ? <Mark tone="accent">{t("Ringing")}</Mark> : buzzer.state === "lost" ? <Mark tone={buzzer.seen_at ? "bad" : "quiet"}>{buzzer.seen_at ? t("Does not answer") : t("Not connected yet")}</Mark> : <Mark tone="good">{t("Ready")}</Mark>}
                 <span className="block text-base text-quiet">
                   {buzzer.way === "station" ? t("Base station at {address}", { address: buzzer.address }) : t("Asks by itself")}
@@ -61,7 +61,7 @@ function BuzzerForm({ buzzer, tables, onClose, onAdded }: { buzzer: Buzzer | nul
   const [way, setWay] = useState(buzzer?.way ?? "asks");
   const save = useAct(
     (values: Record<string, string>) => {
-      const body = { table_id: Number(values.table_id), way, address: values.address ?? "", is_on: !buzzer || "is_on" in values };
+      const body = { table_id: Number(values.table_id), name: values.name, number: values.number, way, address: values.address ?? "", is_on: !buzzer || "is_on" in values };
       return buzzer ? call<Setup>("PUT", `buzzers/${buzzer.id}`, body) : post<Setup>("buzzers", body);
     },
     (found) => (buzzer ? onClose() : onAdded(Math.max(...found.buzzers.map((one) => one.id)))), // a new one has a code to show
@@ -99,6 +99,10 @@ function BuzzerForm({ buzzer, tables, onClose, onAdded }: { buzzer: Buzzer | nul
             </option>
           ))}
         </Choice>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label={t("Number on it (optional)")} name="number" defaultValue={buzzer?.number} maxLength={10} autoComplete="off" error={save.error} />
+          <Field label={t("Name (optional)")} name="name" defaultValue={buzzer?.name} maxLength={40} autoComplete="off" error={save.error} />
+        </div>
         <Choice label={t("Kind")} name="way" value={way} onChange={(event) => setWay(event.target.value as "asks" | "station")}>
           <option value="asks">{t("A phone, a tablet or a device with Wi-Fi")}</option>
           <option value="station">{t("A buzzer that hangs on a base station")}</option>

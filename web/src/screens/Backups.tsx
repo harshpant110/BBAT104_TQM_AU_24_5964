@@ -8,7 +8,7 @@ import { locale, said, t } from "../words";
 type Copy = { file: string; at: string; size: number; is_checked: boolean; by_hand: boolean; outside_at: string | null };
 type Outside = { address: string; region: string; bucket: string; folder: string; key_id: string; is_on: boolean; tried_at: string | null; problem: string };
 type State = {
-  rules: { backup_every: number; backup_hour: number; backup_keep: number };
+  rules: { backup_every: number; backup_weekday: number | null; backup_monthday: number | null; backup_hour: number; backup_keep: number };
   copies: Copy[];
   last_good: string | null;
   last_failed: string | null;
@@ -27,10 +27,12 @@ export function BackupsScreen() {
   const { data, error } = useLive<State>("backups", { every: 5 });
   const [open, setOpen] = useState<{ what: "take" | "restore"; copy: Copy } | { what: "outside" } | null>(null);
   const make = useAct(() => post("backups/now"));
+  const [how, setHow] = useState<"days" | "weekday" | "monthday" | null>(null);
   const save = useAct((values: Record<string, string>) => call("PUT", "backups", values));
   if (!data) return <Loading error={error} />;
   const close = () => setOpen(null);
   const { job, outside, rules } = data;
+  const kind = how ?? (rules.backup_weekday ? "weekday" : rules.backup_monthday ? "monthday" : "days");
   return (
     <>
       <PageHead title={t("Backups")}>
@@ -91,13 +93,38 @@ export function BackupsScreen() {
         <Section title={t("When")}>
           <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
             <div className="grid grid-cols-2 gap-4">
-              <Choice label={t("How often")} name="backup_every" defaultValue={rules.backup_every} error={save.error}>
-                {Array.from({ length: 31 }, (_, i) => i + 1).map((days) => (
-                  <option key={days} value={days}>
-                    {days === 1 ? t("Every day") : days === 7 ? t("Every week") : days === 30 ? t("Every month (30 days)") : t("Every {days} days", { days })}
-                  </option>
-                ))}
+              <Choice label={t("How often")} name="how" value={kind} onChange={(event) => setHow(event.target.value as "days" | "weekday" | "monthday")}>
+                <option value="days">{t("Every so many days")}</option>
+                <option value="weekday">{t("On a day of the week")}</option>
+                <option value="monthday">{t("On a day of the month")}</option>
               </Choice>
+              {kind === "days" && (
+                <Choice label={t("Days")} name="backup_every" defaultValue={rules.backup_every} error={save.error}>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((days) => (
+                    <option key={days} value={days}>
+                      {days === 1 ? t("Every day") : t("Every {days} days", { days })}
+                    </option>
+                  ))}
+                </Choice>
+              )}
+              {kind === "weekday" && (
+                <Choice label={t("Day")} name="backup_weekday" defaultValue={rules.backup_weekday ?? 1} error={save.error}>
+                  {Array.from({ length: 7 }, (_, i) => i + 1).map((day) => (
+                    <option key={day} value={day}>
+                      {new Date(2026, 0, 4 + day).toLocaleDateString(locale, { weekday: "long" })}
+                    </option>
+                  ))}
+                </Choice>
+              )}
+              {kind === "monthday" && (
+                <Choice label={t("Day")} name="backup_monthday" defaultValue={rules.backup_monthday ?? 1} error={save.error} hint={t("In a shorter month, its last day.")}>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
+                    <option key={day} value={day}>
+                      {day}
+                    </option>
+                  ))}
+                </Choice>
+              )}
               <Choice label={t("At")} name="backup_hour" defaultValue={rules.backup_hour} error={save.error} hint={t("Best at night.")}>
                 {Array.from({ length: 24 }, (_, h) => (
                   <option key={h} value={h}>

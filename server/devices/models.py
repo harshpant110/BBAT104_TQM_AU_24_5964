@@ -47,6 +47,7 @@ class Advert(models.Model):
     first_day = models.DateField(null=True)
     last_day = models.DateField(null=True)
     seconds = models.PositiveSmallIntegerField(default=8)  # a video plays to its end
+    fills = models.BooleanField(default=False)  # the whole screen, even when its edges are cut off
     position = models.PositiveSmallIntegerField(default=0)
     is_on = models.BooleanField(default=True)
 
@@ -92,10 +93,13 @@ class PrintJob(models.Model):
 
     class Kind(models.TextChoices):
         TICKET = "ticket", "Kitchen ticket"
+        GONE = "gone", "Cancelled dishes"
         BILL = "bill", "Bill"
         NUMBER = "number", "Order number"
+        SO_FAR = "so_far", "Bill so far"
         DRAWER = "drawer", "Cash drawer"
         TEST = "test", "Test print"
+        SAMPLE = "sample", "Sample kitchen ticket"
 
     class Status(models.TextChoices):
         WAITING = "waiting", "Waiting"
@@ -111,6 +115,7 @@ class PrintJob(models.Model):
     bill = models.ForeignKey("money.Bill", null=True, on_delete=models.CASCADE, related_name="+")
     order = models.ForeignKey("service.Order", null=True, on_delete=models.CASCADE, related_name="+")
     copy = models.PositiveSmallIntegerField(default=0)  # 0: the first one
+    dishes = models.JSONField(default=list)  # the lines that a slip about cancelled dishes names
     status = models.CharField(max_length=10, choices=Status, default=Status.WAITING)
     tries = models.PositiveSmallIntegerField(default=0)
     next_try_at = models.DateTimeField(auto_now_add=True)
@@ -132,6 +137,8 @@ class Buzzer(models.Model):
         STATION = "station", "Hangs on a base station"
 
     table = models.OneToOneField(Table, on_delete=models.PROTECT, related_name="buzzer")
+    name = models.CharField(max_length=40, blank=True)
+    number = models.CharField(max_length=10, blank=True)  # printed on it
     way = models.CharField(max_length=10, choices=Way)
     address = models.CharField(max_length=30, blank=True)  # of its base station
     code = models.CharField(max_length=32, unique=True, default=new_code)  # it shows this, and messages to a base station are signed with it
@@ -146,4 +153,5 @@ class Buzzer(models.Model):
         ordering = ["table__name", "id"]
 
     def __str__(self):
-        return f"Buzzer of table {self.table.name}"
+        own = " ".join(filter(None, (self.number, self.name)))
+        return f"Buzzer {own} of table {self.table.name}" if own else f"Buzzer of table {self.table.name}"

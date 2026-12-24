@@ -4,7 +4,7 @@ A system for running one restaurant: staff, menu, tables, orders, kitchen, billi
 
 This branch is a new program written from an empty folder. It shares no code or history with the other branches of this repository, and it must never be merged with them. Read [how it was made](docs/how-it-was-made.md) before you work on it.
 
-**Ready now:** staff accounts, roles and audit log ([stage 0](docs/stage-0.md)); menu, tables, orders, kitchen and the QR menu ([stage 1](docs/stage-1.md)); GST bills, payments, discounts, refunds, till, day closing, reports and backups ([stage 2](docs/stage-2.md)); the restaurant's website, bookings, takeaway, table ordering and online payment ([stage 3](docs/stage-3.md)); set meals, courses, kitchen stations, split bills, floor plans, a waiting list, stock, recipes, buying, expenses, reports, working times, wages, and customers with points, vouchers and gift cards ([stage 4](docs/stage-4.md)). Backups to storage outside, a code app and PINs for sign-in, booking deposits, UPI codes, a customer screen, receipt printers, a kiosk, scanning, table buzzers, allergen versions, equipment, documents, notes, table tags, connections for other software and delivery apps, 20 languages for guests, and English and Hindi for the staff ([stage 5](docs/stage-5.md)). **Next:** a phone app and selling offline. The rules behind it all are in [docs/rules.md](docs/rules.md).
+**Ready now:** staff accounts, roles and audit log ([stage 0](docs/stage-0.md)); menu, tables, orders, kitchen and the QR menu ([stage 1](docs/stage-1.md)); GST bills, payments, discounts, refunds, till, day closing, reports and backups ([stage 2](docs/stage-2.md)); the restaurant's website, bookings, takeaway, table ordering and online payment ([stage 3](docs/stage-3.md)); set meals, courses, kitchen stations, split bills, floor plans, a waiting list, stock, recipes, buying, expenses, reports, working times, wages, and customers with points, vouchers and gift cards ([stage 4](docs/stage-4.md)). Backups to storage outside, a code app and PINs for sign-in, booking deposits, UPI codes, a customer screen, receipt printers, a kiosk, scanning, table buzzers, allergen versions, equipment, documents, notes, table tags, connections for other software and delivery apps, 20 languages for guests, English and Hindi for the staff, the app on phones, and selling without a connection ([stage 5](docs/stage-5.md)). Every screen was compared with those of the older system, and what was less here was added ([stage 6](docs/stage-6.md)). The rules behind it all are in [docs/rules.md](docs/rules.md).
 
 ## Run it
 
@@ -27,6 +27,14 @@ Open <http://localhost:8000/staff/>, enter the setup code and create the Owner. 
 
 5. For guests: the Manager writes the **Website** and its opening hours, and the Owner decides under **Online ordering** what guests can do. Everything there is off at first.
 
+**To look around first**, fill the empty system with an example restaurant that has been working for three weeks, right after the start and before you type in anything of your own:
+
+```sh
+docker compose exec app python manage.py fill_demo
+```
+
+It asks for a password for `owner` and all the staff. It cannot be taken out again, so real work starts with a new database. What is in it: [docs/demo.md](docs/demo.md).
+
 Guests see the website at <http://localhost:8000/>. The codes to print for the tables are under **QR codes**. The containers and database have their own name (`restroflow-scratch`), so the older system can keep running beside it.
 
 To update: `git pull`, then the same `docker compose up` command. The database updates itself.
@@ -43,7 +51,23 @@ Point your domain at the server, set `PUBLIC_URL=https://your-domain` in `.env` 
 
 ### The clock
 
-The container `clock` does what has to happen by itself every minute: it asks the payment provider about open payments, sends booking emails, ends unpaid online orders and brings back dishes that were sold out for a while. If it stops, nothing is lost, but these things wait until it runs again.
+The container `clock` does what has to happen by itself every minute: it asks the payment provider about open payments, sends booking emails, ends unpaid online orders and brings back dishes that were sold out for a while. If it stops, nothing is lost, but these things wait until it runs again. The kitchen, payments, messages, emails and copies each have a turn of their own, so a mail server that does not answer never holds up a ticket, and one item that goes wrong never stops the others. The reason is then in `docker compose logs clock`.
+
+### The app on phones
+
+The staff screens install as an app from your own address, without an app store. A Manager opens **Staff, Phones** and shows the code there: on Android choose “Install app” in the menu of Chrome, on an iPhone tap Share in Safari and then “Add to Home Screen”. Whoever wants messages while the app is closed switches them on under **My account**.
+
+Both need an `https` address, see above. The container `phones` sends the messages through the services of Google, Apple, Mozilla and Microsoft, so the server needs the internet for them. They cannot read them: each message is locked for the one phone that gets it.
+
+A lost phone is blocked on the same screen. It is signed out at once.
+
+### When the connection breaks
+
+The staff screens then say so, with a link to **Go on without a connection**. There a cashier sells from the menu, collects, gives money back, notes expenses and counts the till, and the kitchen moves its tickets. Everything is kept on that device and sent by itself once the server answers again. What the server refuses stays there with the reason.
+
+- A device can do this after its person was signed in and connected on it for a few seconds. Opening the app while there is no connection needs an `https` address; without one, an open page still goes on.
+- Do not clear the browser's data while something is waiting there. It exists only on that device. On an iPhone put the app on the home screen, because Safari deletes what a website stored after seven days without use.
+- If the server itself stands in the restaurant, only the devices that lose the Wi-Fi are concerned. When the internet breaks, everything inside goes on as usual.
 
 ### Printers
 
@@ -77,7 +101,7 @@ The same without the screens:
 ```sh
 docker compose exec backup bash /backup.sh once      # make a copy now
 ls backups
-docker compose stop app clock printing backup
+docker compose stop app clock printing phones backup
 docker compose run --rm --no-deps --entrypoint bash backup /backup.sh restore THE_FILE.dump
 docker compose up --detach --wait
 ```
@@ -110,6 +134,9 @@ Never run `docker compose down --volumes`: it deletes the database.
 | `server/devices` | Customer screens, printers and table buzzers |
 | `server/office` | Equipment, documents and everybody's notes |
 | `server/connections` | Keys for other software, messages to other systems, orders from delivery apps |
+| `server/phones` | Phones of the staff: the app, messages on them, blocking a lost one |
+| `server/offline` | What a device takes along for working without a connection, and what it brings back |
+| `server/demo` | The example restaurant for `fill_demo` |
 | `web/src` | The staff app (React), and the website in `web/src/site` |
 | `deploy` | Backup and restore, and a printer by USB |
 | `docs` | Rules, stages, how it was made |

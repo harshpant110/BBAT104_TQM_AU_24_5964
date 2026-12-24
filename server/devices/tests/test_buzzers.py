@@ -178,8 +178,9 @@ class SetupTests(BuzzerCase):
     def test_a_manager_sets_them_up(self):
         for nobody in (self.cashier, self.waiter, self.chef, self.owner):
             self.no("not_allowed", nobody, "post", "buzzers", self.body())
-        found = self.ok(self.manager, "post", "buzzers", self.body())["buzzers"][0]
+        found = self.ok(self.manager, "post", "buzzers", self.body(name="Window", number="17"))["buzzers"][0]
         self.assertIn(f"/buzzer/{found['code']}", found["link"])
+        self.assertEqual((found["name"], found["number"]), ("Window", "17"))
         self.no("check_fields", self.manager, "post", "buzzers", self.body())  # one for each table
         self.no("buzzer_lost", self.manager, "post", f"buzzers/{found['id']}/test")
         buzzer = Buzzer.objects.get()
@@ -192,7 +193,7 @@ class SetupTests(BuzzerCase):
         self.assertEqual(AuditEntry.objects.filter(action="buzzers_changed").count(), 3)
 
     def test_only_base_stations_inside_the_building(self):
-        for wrong in ("", "example.com", "8.8.8.8", "127.0.0.1", "169.254.169.254", "192.168.1.60:5432", "192.168.1.60/x", "192.168.1.60:80/x"):
+        for wrong in ("", "example.com", "8.8.8.8", "127.0.0.1", "169.254.169.254", "192.168.1.60:5432", "192.168.1.60:²", "192.168.1.60/x", "192.168.1.60:80/x"):
             self.no("check_fields", self.manager, "post", "buzzers", self.body(way="station", address=wrong))
         found = self.ok(self.manager, "post", "buzzers", self.body(way="station", address="192.168.1.60"))
         self.assertEqual(found["buzzers"][0]["address"], "192.168.1.60:80")

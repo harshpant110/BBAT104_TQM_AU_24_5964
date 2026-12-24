@@ -8,7 +8,7 @@ test("kiosk: a guest orders alone, pays at the counter, and leaves nothing behin
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   let menu = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
   menu = await ask(m, "POST", "menu/categories", { name: "Drinks" });
   const [mains, drinks] = menu.categories.map((category) => category.id);

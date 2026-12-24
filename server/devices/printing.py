@@ -34,7 +34,7 @@ Way, Kind, Status = Printer.Way, PrintJob.Kind, PrintJob.Status
 BY_SERVER = [Way.NETWORK, Way.USB]
 IN_KITCHEN = ["new", "accepted", "cooking"]
 # Nobody waits longer than this for the paper. A drawer that opens late would stand open alone.
-PATIENCE = {Kind.BILL: timedelta(minutes=10), Kind.NUMBER: timedelta(minutes=2), Kind.TEST: timedelta(minutes=2), Kind.DRAWER: timedelta(seconds=30)}
+PATIENCE = {Kind.BILL: timedelta(minutes=10), Kind.SO_FAR: timedelta(minutes=10), Kind.GONE: timedelta(minutes=10), Kind.NUMBER: timedelta(minutes=2), Kind.TEST: timedelta(minutes=2), Kind.SAMPLE: timedelta(minutes=2), Kind.DRAWER: timedelta(seconds=30)}
 HANDED_OUT = timedelta(minutes=1)  # no word after this long: nobody knows if it was printed
 PORTS = range(9100, 9110)  # where receipt printers listen
 
@@ -68,6 +68,15 @@ def ticket_is_in(ticket):
     PrintJob.objects.bulk_create(
         [PrintJob(printer=p, kind=Kind.TICKET, key=f"ticket {ticket.id} on {p.id}", ticket=ticket) for p in kitchen_printers(ticket)], ignore_conflicts=True
     )
+
+
+def dishes_are_gone(lines):
+    """Dishes on a ticket that was printed already were cancelled: the same printers say so on paper, or somebody cooks them."""
+    for ticket_id in dict.fromkeys(line.ticket_id for line in lines):
+        gone = [line.id for line in lines if line.ticket_id == ticket_id]
+        out = PrintJob.objects.filter(kind=Kind.TICKET, ticket=ticket_id, printer__is_on=True).exclude(status__in=[Status.WAITING, Status.DROPPED])
+        for printer in Printer.objects.filter(id__in=out.values("printer")):
+            add_job(printer, Kind.GONE, f"gone {gone[0]} on {printer.id}", ticket_id=ticket_id, dishes=gone)
 
 
 def number_is_in(order):
@@ -150,21 +159,40 @@ def test_slip(printer):
     slip.text("Test print", bold=True, size=11, centre=True)
     slip.rule()
     slip.pair("Printer", printer.name)
-    slip.pair("Paper", f"{printer.paper} mm")
+    slip.pair("Paper", "80 mm, wide edges" if printer.paper == 72 else f"{printer.paper} mm")
     slip.pair("Time", pdf.moment(timezone.now()))
     slip.rule()
     slip.pair("Both edges can be read", "₹1,234.50")
     return slip
 
 
+def sample_ticket(printer):
+    """A kitchen ticket as the cooks will see it, of an order that does not exist."""
+    station = printer.stations.first()
+    dish = {"status": "new", "options": [], "note": "", "seat": None, "meal": "", "allergy": ""}
+    ticket = {
+        "number": 0, "order_id": 0, "place": "Table 0", "is_priority": False, "sent_at": timezone.now(), "station": station.name if station else "",
+        "note": "This is only a sample", "allergy": "Peanuts",
+        "lines": [{**dish, "name": "Masala dosa", "quantity": 2, "options": ["Extra chutney"], "note": "Crisp"}, {**dish, "name": "Filter coffee", "quantity": 1, "seat": 2}],
+    }  # fmt: skip
+    return pdf.kitchen_ticket(ticket)
+
+
 def paper(job):
     """The slip of a job, or nothing when it only opens the drawer."""
     if job.kind == Kind.TICKET:
         return pdf.kitchen_ticket(ticket_dict(TICKETS.get(pk=job.ticket_id)), job.copy)
+    if job.kind == Kind.GONE:
+        ticket = ticket_dict(TICKETS.get(pk=job.ticket_id))
+        return pdf.cancelled_dishes({**ticket, "lines": [line for line in ticket["lines"] if line["id"] in job.dishes]}, job.made_at)
     if job.kind == Kind.BILL:
         return pdf.invoice(job.bill, hide_customer=bool(job.made_by and job.made_by.role == Role.OWNER), copy=job.copy)
     if job.kind == Kind.NUMBER:
         return pdf.order_number(job.order, work_out_draft(Bill(order=job.order, pk=0))[1].total)
+    if job.kind == Kind.SO_FAR:
+        return pdf.so_far(job.order)
+    if job.kind == Kind.SAMPLE:
+        return sample_ticket(job.printer)
     return test_slip(job.printer) if job.kind == Kind.TEST else None
 
 
@@ -189,7 +217,7 @@ def check_address(way, address):
             return "", "Write its address as numbers, such as 192.168.1.50."
         if not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
             return "", "This is not an address inside your own network."
-        if port and (not port.isdigit() or int(port) not in PORTS):
+        if port and (not port.isdecimal() or int(port) not in PORTS):
             return "", "The number after the colon is 9100 for almost every printer, and at most 9109."
         return f"{ip}:{port or 9100}", ""
     if way == Way.USB:
@@ -295,6 +323,10 @@ def printing_alerts(user):
 def title(job):
     if job.kind == Kind.TICKET:
         return f"KOT {job.ticket.number}"
+    if job.kind == Kind.GONE:
+        return f"The cancelled dishes of KOT {job.ticket.number}"
     if job.kind == Kind.NUMBER:
         return f"Number of order {job.order_id}"
+    if job.kind == Kind.SO_FAR:
+        return f"The bill so far of order {job.order_id}"
     return f"Bill {job.bill.number}" if job.kind == Kind.BILL else job.get_kind_display()

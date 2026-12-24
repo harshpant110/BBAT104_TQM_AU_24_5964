@@ -1,4 +1,5 @@
 import io
+import time
 import uuid
 from datetime import timedelta
 from decimal import Decimal
@@ -7,6 +8,7 @@ from unittest import mock
 from django.db import DatabaseError, transaction
 from django.utils import timezone
 
+from books.models import BankLine
 from money.tests.base import RaceCase
 from people.permissions import Role
 from stock.models import InvoicePayment, Item, Purchase, Supplier
@@ -196,6 +198,20 @@ class InvoiceTests(BuyingTests):
         self.assertEqual(found, wanted)
         nothing = self.ok(self.manager, "post", "stock/invoices/read", {"text": "Hello there"})
         self.assertEqual(set(nothing.values()) - {None, "", 0}, set())
+        began = time.monotonic()  # the text of a PDF can have very long gaps
+        gaps = self.ok(self.manager, "post", "stock/invoices/read", {"text": "Invoice" + " " * 9000 + "\n" * 9000 + "Total: 1,200.00"})
+        self.assertEqual(gaps["total"], 120000)
+        self.assertLess(time.monotonic() - began, 2)
+
+    def test_a_payment_on_the_bank_statement_is_not_taken_back(self):
+        invoice = self.invoice(100000)
+        self.ok(self.manager, "post", f"stock/invoices/{invoice['id']}/pay", self.pay_body(60000, "bank"))
+        payment = InvoicePayment.objects.get()
+        line = BankLine.objects.create(day=payment.day, text="GREEN FARM", amount=-60000, payment=payment, nth=1)
+        path, body = f"stock/invoice-payments/{payment.id}/take-back", {"key": str(uuid.uuid4()), "reason": "Paid another one"}
+        self.no("on_statement", self.manager, "post", path, body)
+        self.ok(self.owner, "post", f"bank/{line.id}/match", {"kind": ""})
+        self.assertEqual(self.ok(self.manager, "post", path, body)["left"], 100000)
 
 
 class FigureTests(BuyingTests):

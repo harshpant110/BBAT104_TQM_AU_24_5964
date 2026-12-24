@@ -13,10 +13,10 @@ LIST = SERVER.parent / "web" / "scripts" / "staff-texts.json"
 # Papers, files, emails and what only guests read stay English here; guests have scripts/guest-texts.json.
 ELSEWHERE = re.compile(
     r"/(tests|migrations|management)/|/test_|money/pdf|/mail\.py|books/journal|restroflow/(settings|test)|restaurant/views|reports/tables"
-    r"|guests/(api|kiosk|visitors)\.py|devices/(dots|commands)|/apps\.py"
+    r"|guests/(api|kiosk|visitors)\.py|devices/(dots|commands)|/apps\.py|/demo/"
 )
 NOT_SAID = {"execute", "exception", "warning", "error", "info", "RunSQL", "compile", "sub", "HttpResponse", "stringWidth", "setFont", "getenv", "get", "uuid5", "locked", "opened", "pair", "Slip", "ImproperlyConfigured", "RawSQL", "check_password", "make_password"}
-CODE = re.compile(r"[<>\\\n]|SELECT|Content-|Cache-Control|Authorization|Accept-Ranges|User-agent|^https?://\S+$|no-store|^[A-Za-z]+-[A-Z][a-z]+$|^(Lax|Strict|Bearer|Regular|Bold)\b")
+CODE = re.compile(r"[<>\\\n]|SELECT|Content-|Cache-Control|Authorization|Accept-Ranges|User-agent|^https?://\S+$|no-store|^[A-Za-z]+-[A-Z][a-z]+$|^(Lax|Strict|Bearer|Regular|Bold|vapid)\b")
 
 
 FROM_DJANGO = ["This password is too short. It must contain at least {n} characters.", "The password is too similar to the {what}.", "username", "full name", "email"]

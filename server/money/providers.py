@@ -245,9 +245,11 @@ class Stripe(Provider):
         return {"succeeded": "done", "failed": "failed", "canceled": "failed"}.get(status, "accepted")
 
     def page_in_message(self, headers, body):
-        parts = dict(part.split("=", 1) for part in headers.get("Stripe-Signature", "").split(",") if "=" in part)
-        mine = signed(self.keys["hook_secret"], f"{parts.get('t', '')}.".encode() + body).hexdigest()
-        if not hmac.compare_digest(mine, parts.get("v1", "")):
+        parts = [part.split("=", 1) for part in headers.get("Stripe-Signature", "").split(",") if "=" in part]
+        at = next((value for name, value in parts if name == "t"), "")
+        mine = signed(self.keys["hook_secret"], f"{at}.".encode() + body).hexdigest()
+        # While its secret is being replaced, Stripe signs with the old and the new one.
+        if not any(name == "v1" and hmac.compare_digest(mine, value) for name, value in parts):
             raise Refused("Wrong signature.")
         return json.loads(body).get("data", {}).get("object", {}).get("id", "")
 

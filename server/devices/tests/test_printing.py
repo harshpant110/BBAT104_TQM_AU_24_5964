@@ -10,14 +10,15 @@ from datetime import timedelta
 
 from django.test import Client
 from django.utils import timezone
-from PIL import Image
+from PIL import Image, ImageFont
 from reportlab.pdfbase import pdfmetrics
 
 from devices import dots, printing
 from devices.models import Printer, PrintJob
 from guests.management.commands.housekeeping import tidy_up
-from money.pdf import Slip
+from money.pdf import Slip, joined
 from money.tests.base import MoneyTestCase, RaceCase
+from people.models import AuditEntry
 from restaurant.models import Restaurant
 from service.models import Dish, OrderLine, Station, Ticket
 
@@ -154,6 +155,28 @@ class TicketTests(PrintCase):
         self.ok(self.waiter, "post", f"tickets/{Ticket.objects.get().id}/release")
         self.assertEqual(len(self.states()), 1)
 
+    def test_cancelled_dishes_come_out_too_when_their_ticket_was_printed(self):
+        kitchen, second = self.printer(for_tickets=True), self.printer("Second", for_tickets=True)
+        order = self.send(self.open(), (self.dal, 3), (self.roti, 1))
+        cancel = lambda line, quantity: self.ok(self.manager, "post", f"orders/{order['id']}/cancel-dishes", {"items": [{"line_id": line, "quantity": quantity}], "reason": "Wrong dish"})  # noqa: E731
+        dal, roti = OrderLine.objects.order_by("id")
+        cancel(roti.id, 1)  # nothing is on paper yet, so the ticket itself comes out without it
+        self.assertEqual(len(self.states()), 2)
+        self.work()
+        kitchen.fake.got = b""
+        Printer.objects.filter(pk=second.pk).update(is_on=False)
+        cancel(dal.id, 2)
+        self.assertEqual(self.states(kind="gone"), [("Kitchen", "The cancelled dishes of KOT 1", 0, "waiting")])
+        said = [part[1] for part in printing.paper(PrintJob.objects.get(kind="gone")).said if len(part) > 1]
+        self.assertIn("CANCELLED", said)
+        self.assertIn("2 × Dal", said)
+        self.assertFalse(any("Roti" in text for text in said))
+        self.work()
+        self.assertEqual(kitchen.fake.got.count(dots.CUT), 1)
+        OrderLine.objects.filter(status="new").update(status="served")
+        self.ok(self.manager, "post", f"orders/{order['id']}/cancel", {"reason": "They left"})  # eaten: the kitchen has nothing to stop
+        self.assertEqual(len(self.states(kind="gone")), 1)
+
     def test_without_a_kitchen_nothing_prints(self):
         self.printer(for_tickets=True)
         Restaurant.objects.update(no_kitchen=True)
@@ -162,6 +185,18 @@ class TicketTests(PrintCase):
 
 
 class FaultTests(PrintCase):
+    def test_a_waiter_prints_the_sums_so_far_at_the_counter(self):
+        self.printer("Till", for_bills=True)
+        order = self.open()
+        printer = self.ok(self.waiter, "get", "printers")["printers"][0]
+        body = {"printer_id": printer["id"], "key": str(uuid.uuid4())}
+        self.no("nothing_ordered", self.waiter, "post", f"orders/{order['id']}/print-so-far", body)
+        self.send(order, (self.dal, 1))
+        for _ in range(2):  # a double tap prints once
+            self.ok(self.waiter, "post", f"orders/{order['id']}/print-so-far", body)
+        self.work()
+        self.assertEqual([(row[0], row[3]) for row in self.states(kind="so_far")], [("Till", "done")])
+
     def test_a_printer_that_is_off_never_stops_an_order_and_catches_up(self):
         printer = self.printer(for_tickets=True)
         address, _ = printer.address, printer.fake.close()
@@ -277,6 +312,24 @@ class TillTests(PrintCase):
         self.assertEqual(printer.fake.got.count(dots.KICK), 1)
         self.assertEqual([title for _, title, *_ in self.states()], [f"Bill {bill['number']}", "Cash drawer"])
 
+    def test_the_drawer_for_cash_that_goes_another_way_and_by_hand(self):
+        printer = self.printer("Till", for_bills=True, has_drawer=True)
+        drawer = lambda by_hand=False: self.ok(self.cashier, "post", f"printers/{printer.id}/drawer", {"by_hand": by_hand})["opens"]  # noqa: E731
+        self.ok(self.cashier, "post", "till/open", {"opening_cash": 50000})
+        self.assertFalse(drawer())
+        self.ok(self.cashier, "post", "till/cash", {"key": str(uuid.uuid4()), "is_out": False, "amount": 10000, "reason": "Change"})
+        self.assertTrue(drawer() and drawer())
+        self.assertEqual(PrintJob.objects.count(), 1)
+        bill = self.pay(self.issue(self.draft((self.dal, 1))), method="upi")
+        self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(1000))
+        drawer()
+        self.assertEqual(PrintJob.objects.count(), 1)  # not for a refund by UPI
+        self.assertTrue(drawer(by_hand=True))
+        self.assertEqual(PrintJob.objects.count(), 2)
+        self.assertEqual(AuditEntry.objects.filter(action="drawer_opened").count(), 1)
+        Printer.objects.update(has_drawer=False)
+        self.no("no_drawer", self.cashier, "post", f"printers/{printer.id}/drawer", {"by_hand": True})
+
     def test_the_receipt_by_itself_once_it_is_paid(self):
         printer = self.printer("Till", for_bills=True, receipt_by_itself=True, has_drawer=True)
         self.ok(self.cashier, "post", "till/open", {"opening_cash": 0})
@@ -305,7 +358,7 @@ class SetUpTests(PrintCase):
 
     def test_only_printers_inside_the_building(self):
         self.assertEqual(self.ok(self.manager, "post", "printers", self.body())["printers"][0]["address"], "192.168.1.50:9100")
-        for address in ("8.8.8.8", "127.0.0.1", "169.254.169.254", "0.0.0.0", "db", "192.168.1.50:5432", "192.168.1.50:x", "::1", "192.168.1", ""):
+        for address in ("8.8.8.8", "127.0.0.1", "169.254.169.254", "0.0.0.0", "db", "192.168.1.50:5432", "192.168.1.50:x", "192.168.1.50:²", "::1", "192.168.1", ""):
             with self.subTest(address=address):
                 self.assertIn("address", self.no("check_fields", self.manager, "post", "printers", self.body(name="Other", address=address))["fields"])
         for address in ("/dev/sda", "/dev/usb/lp0/../../sda", "/dev/usb/lp12"):
@@ -318,6 +371,18 @@ class SetUpTests(PrintCase):
         self.assertEqual((found["name"], found["paper"], found["address"]), ("Pass", 58, "10.0.0.9:9101"))
         self.assertEqual(self.ok(self.manager, "post", f"printers/{printer.id}/test")["jobs"][0]["title"], "Test print")
         self.assertEqual(self.ok(self.manager, "delete", f"printers/{printer.id}")["printers"], [])
+
+    def test_a_sample_and_the_drawer(self):
+        printer = self.printer(has_drawer=False, paper=72)  # wide paper with wide edges
+        self.no("no_drawer", self.manager, "post", f"printers/{printer.id}/test?what=drawer")
+        self.assertEqual(self.ok(self.manager, "post", f"printers/{printer.id}/test?what=sample")["jobs"][0]["title"], "Sample kitchen ticket")
+        self.assertIn("Masala dosa", str(printing.sample_ticket(printer).__dict__))
+        self.work()
+        self.assertEqual(pictures(printer.fake.got).width, 512)
+        Printer.objects.update(has_drawer=True)
+        self.no("not_allowed", self.waiter, "post", f"printers/{printer.id}/test?what=drawer")
+        self.ok(self.manager, "post", f"printers/{printer.id}/test?what=drawer")
+        self.assertEqual(AuditEntry.objects.filter(action="drawer_opened").count(), 1)
 
     def test_nobody_sees_the_secret(self):
         printer = self.printer(way="windows", address="EPSON")
@@ -427,10 +492,21 @@ class PaperTests(PrintCase):
     def test_letters_it_cannot_print_are_reported(self):
         self.printer(for_tickets=True)
         self.send(self.open(), (self.dal, 1))
-        OrderLine.objects.update(name="दाल Café")
+        OrderLine.objects.update(name="दाल பருப்பு Café")
         self.work()
-        self.assertEqual(PrintJob.objects.get().missing, "दाल")
-        self.assertEqual(self.ok(self.manager, "get", "printers/setup")["jobs"][0]["missing"], "दाल")
+        self.assertEqual(PrintJob.objects.get().missing, "பரு்")
+        self.assertEqual(self.ok(self.manager, "get", "printers/setup")["jobs"][0]["missing"], "பரு்")
+
+    def test_hindi_comes_out_joined(self):
+        """In बिना the sign for i stands before the letter it follows in the text, so the drawing differs from the letters one by one."""
+        slip = Slip("Hindi")
+        slip.text("बिना प्याज")
+        self.assertEqual(dots.missing_letters(slip), "")
+        apart = ImageFont.truetype(pdfmetrics.getFont("HindiRegular").face.filename, 25, layout_engine=ImageFont.Layout.BASIC)
+        whole = ImageFont.truetype(pdfmetrics.getFont("HindiRegular").face.filename, 25)
+        self.assertNotEqual(bytes(whole.getmask("बिना")), bytes(apart.getmask("बिना")))
+        self.assertEqual(joined("बिना", "HindiRegular", 9)[0], "\u093f")  # and the same on the PDF
+        self.assertTrue(slip.pdf().startswith(b"%PDF"))
 
 
 class PrintRaceTests(RaceCase):

@@ -150,7 +150,7 @@ class TableOrderTests(GuestTestCase):
         self.assertEqual(AuditEntry.objects.filter(action="guest_order_declined").count(), 1)
 
     def test_the_menu_guests_get(self):
-        now = timezone.localtime()
+        now = timezone.localtime().replace(microsecond=0)
         self.dal.served_from = (now + timedelta(hours=2)).time()
         self.dal.served_until = (now + timedelta(hours=3)).time()
         self.dal.save()
@@ -161,6 +161,12 @@ class TableOrderTests(GuestTestCase):
         names = lambda: [d["name"] for c in self.ok(self.guest, "get", "site/menu")["categories"] for d in c["dishes"]]  # noqa: E731
         self.assertEqual(names(), ["Lassi"])
         self.assertEqual(self.more(order, (self.dal, 1)).json()["code"], "sold_out")
+        # The website also shows what is served at another hour, but nothing out of its season.
+        found = {d["name"]: d for c in self.ok(self.guest, "get", "site/menu?later=true")["categories"] for d in c["dishes"]}
+        self.assertEqual(sorted(found), ["Dal", "Lassi"])
+        self.assertEqual((found["Dal"]["is_available"], found["Dal"]["served"]),
+                         (False, [f"{self.dal.served_from:%H:%M:%S}", f"{self.dal.served_until:%H:%M:%S}"]))
+        self.assertNotIn("served", found["Lassi"])
         self.send(order, (self.dal, 1))  # staff still can
         self.dal.category.for_guests = False
         self.dal.category.save()

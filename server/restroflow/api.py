@@ -1,3 +1,6 @@
+import logging
+
+from django.db import IntegrityError, OperationalError
 from django.http import Http404
 from ninja import NinjaAPI
 from ninja.errors import AuthenticationError, ValidationError
@@ -20,6 +23,8 @@ from office.notes import router as notes_router
 from office.papers import router as papers_router
 from people.api import router as people_router
 from people.doors import router as doors_router
+from offline.api import router as offline_router
+from phones.api import router as phones_router
 from regulars.api import router as regulars_router
 from reports.api import router as reports_router
 from restaurant.api import router as restaurant_router
@@ -34,6 +39,8 @@ from stock.api import router as stock_router
 from stock.buying_api import router as buying_router
 
 from .pulse import router as pulse_router
+
+log = logging.getLogger(__name__)
 
 # Every call needs a signed-in person unless it says auth=None. A test lists the calls that do.
 api = NinjaAPI(title="RestroFlow", auth=SignedIn(), docs_url=None, openapi_url=None)
@@ -65,6 +72,8 @@ api.add_router("", notes_router)
 api.add_router("", connections_router)
 api.add_router("", keys_router)
 api.add_router("", platforms_router)
+api.add_router("", phones_router)
+api.add_router("", offline_router)
 api.add_router("", pulse_router)
 
 
@@ -85,6 +94,14 @@ def on_signed_out(request, error):
 @api.exception_handler(Http404)
 def on_missing(request, error):
     return answer(request, 404, "not_found", "That was not found.")
+
+
+@api.exception_handler(IntegrityError)
+@api.exception_handler(OperationalError)
+def on_clash(request, error):
+    """Two people, or two taps, did the same at the same moment, or the database is starting. Nothing was saved, and a second try helps."""
+    log.exception("%s %s failed in the database", request.method, request.path)
+    return answer(request, 503, "server", "That did not work. Please try again.")
 
 
 FIELD_MESSAGES = {

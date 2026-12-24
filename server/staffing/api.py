@@ -10,7 +10,7 @@ from pydantic import Field
 from money.api import period
 from people.access import needs
 from people.audit import record
-from people.fields import Day, Limited, Moment, Paise, Reason, SomePaise, Text
+from people.fields import Day, Limited, Moment, Reason, SomePaise, Text
 from people.models import Staff
 from people.permissions import Role
 from reports.catalog import waiter_figures
@@ -327,14 +327,19 @@ def drop_run(request, run_id: int):
     return {"removed": True}
 
 
+class ExtraIn(Schema):
+    kind: Literal[tuple(wages.EXTRAS)]
+    amount: Annotated[int, Field(gt=0, le=100_000_000, strict=True)]
+    note: Limited(100) = ""
+
+
 class LineIn(Schema):
-    amount: Annotated[int, Field(ge=-100_000_000, le=100_000_000, strict=True)]  # paise more or less; nothing takes it away
-    note: Text = ""
+    extras: Annotated[list[ExtraIn], Field(max_length=12)]
 
 
 @router.put("/wages/runs/{int:run_id}/people/{int:person_id}", auth=PAYS)
 def correct_line(request, run_id: int, person_id: int, data: LineIn):
-    return run_state(wages.correct(request, run_id, person_id, data.amount, data.note))
+    return run_state(wages.correct(request, run_id, person_id, data.dict()["extras"]))
 
 
 @router.post("/wages/runs/{int:run_id}/finish", auth=PAYS)
@@ -360,7 +365,7 @@ def pay_run(request, run_id: int, data: PaidIn):
 
 # ---------------------------------------------------------------- files
 
-PARTS = [("base", "Pay", 1), ("overtime", "Overtime", 1), ("unpaid", "Days without pay", -1), ("late", "Lateness", -1), ("tips", "Tips", 1), ("correction", "Correction", 1), ("total", "To pay", 1)]
+PARTS = [("base", "Pay", 1), ("overtime", "Overtime", 1), ("unpaid", "Days without pay", -1), ("late", "Lateness", -1), ("tips", "Tips", 1)]
 
 
 @router.get("/wages/runs/{int:run_id}/file.{kind}", auth=PAYS)
@@ -368,10 +373,13 @@ def download_run(request, run_id: int, kind: Literal["csv", "xlsx"]):
     run = get_object_or_404(PayRun, pk=run_id)
     rows = [
         [line["person"].full_name, line["person"].get_role_display(), line["facts"]["worked_days"], round(line["facts"]["seconds"] / 3600, 2), round(line["facts"]["overtime_seconds"] / 3600, 2),
-         *(line[name] * sign for name, _, sign in PARTS), line["note"]]
+         *(line[name] * sign for name, _, sign in PARTS),
+         *(sum(one["amount"] * sign for one in line["facts"]["extras"] if one["kind"] == kind) for kind, (_, sign) in wages.EXTRAS.items()),
+         line["total"], ", ".join(filter(None, (one["note"] for one in line["facts"]["extras"])))]
         for line in wages.lines_of(run)
     ]  # fmt: skip
-    head = [("Person", "text"), ("Role", "text"), ("Days worked", "number"), ("Hours", "number"), ("Hours of overtime", "number"), *((name, "money") for _, name, _ in PARTS), ("Note", "text")]
+    head = [("Person", "text"), ("Role", "text"), ("Days worked", "number"), ("Hours", "number"), ("Hours of overtime", "number"), *((name, "money") for _, name, _ in PARTS),
+            *((name, "money") for name, _ in wages.EXTRAS.values()), ("To pay", "money"), ("Note", "text")]  # fmt: skip
     record(request, "report_taken", subject=run, file=kind)
     name = f"wages-{run.since}-to-{run.until}" + ("-draft" if run.status == "draft" else "")
     return download(name, sheets(Made([], [Table("Wages", head, rows)])), kind)
@@ -381,6 +389,7 @@ def download_run(request, run_id: int, kind: Literal["csv", "xlsx"]):
 def download_payslip(request, run_id: int, person_id: int):
     run = get_object_or_404(PayRun.objects.exclude(status="draft"), pk=run_id)
     line = get_object_or_404(run.lines.select_related("person"), person=person_id)
+    extras = next(one["facts"]["extras"] for one in wages.lines_of(run) if one["person"].id == person_id)
     facts, restaurant = line.facts, Restaurant.current()
     agreed = f"{rupees(facts['amount'])} for {'a month' if facts['kind'] == 'month' else 'an hour'}"
     worked = [
@@ -388,7 +397,8 @@ def download_payslip(request, run_id: int, person_id: int):
         ("Hours of overtime", f"{facts['overtime_seconds'] / 3600:.2f}, paid {facts['overtime_factor']} times"), ("Days of leave", str(facts["leave_days"])),
         ("Days without pay", str(facts["unpaid_days"])), ("Missed shifts", str(facts["missed_days"])), ("Late", f"{facts['late']} times, {facts['late_minutes']} minutes"),
     ]  # fmt: skip
-    money = [[name + (f": {line.note}" if part == "correction" else ""), getattr(line, part) * sign] for part, name, sign in PARTS[:-1] if getattr(line, part)]
+    money = [[name, getattr(line, part) * sign] for part, name, sign in PARTS if getattr(line, part)]
+    money += [[wages.EXTRAS[one["kind"]][0] + (f": {one['note']}" if one["note"] else ""), one["amount"] * wages.EXTRAS[one["kind"]][1]] for one in extras]
     paid = f"Paid on {run.paid_on:%d %b %Y}, {run.get_way_display()}{f', {run.reference}' if run.reference else ''}." if run.status == "paid" else "Not paid yet."
     made = Made([], [Table("Pay", [("What", "text"), ("Amount", "money")], money, ["To pay", line.total]), Table("Worked", [("What", "text"), ("", "text")], [list(row) for row in worked if not row[1].startswith("0")])], paid)
     under = f"{restaurant.name}, {line.person.get_role_display()}, {run.since:%d %b %Y} to {run.until:%d %b %Y}"

@@ -38,9 +38,12 @@ export default defineConfig({
     { name: "office", testMatch: "office.spec.ts", use: { baseURL: "http://localhost:8086" } },
     { name: "connections", testMatch: "connections.spec.ts", use: { baseURL: "http://localhost:8085" } },
     { name: "languages", testMatch: "languages.spec.ts", use: { baseURL: "http://localhost:8084" } },
+    // The small browser of the other walkthroughs never shows messages.
+    { name: "phones", testMatch: "phones.spec.ts", use: { baseURL: "http://localhost:8083", channel: "chromium" } },
+    { name: "offline", testMatch: "offline.spec.ts", use: { baseURL: "http://localhost:8082" } },
     { name: "guests", testMatch: "guests.spec.ts", use: { baseURL: "http://localhost:8096" } },
   ],
-  webServer: [server("foundations", 8099), server("service", 8097), server("floor", 8095, "service"), server("stock", 8094, "service"), server("money", 8093, "service"), server("staff", 8092, "service"), server("customers", 8091, "service"), server("safety", 8090, "service"), server("paying", 8089, "service"), server("devices", 8088, "service"), server("kiosk", 8087, "service"), server("office", 8086, "service"), server("connections", 8085, "service"), server("languages", 8084, "service"), server("guests", 8096)].filter(
+  webServer: [server("foundations", 8099), server("service", 8097), server("floor", 8095, "service"), server("stock", 8094, "service"), server("money", 8093, "service"), server("staff", 8092, "service"), server("customers", 8091, "service"), server("safety", 8090, "service"), server("paying", 8089, "service"), server("devices", 8088, "service"), server("kiosk", 8087, "service"), server("office", 8086, "service"), server("connections", 8085, "service"), server("languages", 8084, "service"), server("phones", 8083, "service"), server("offline", 8082, "service"), server("guests", 8096)].filter(
     ({ env }) => !process.env.ONLY || process.env.ONLY.split(" ").includes(env.POSTGRES_DB.replace("walkthrough_", "")), // ONLY="money stock" starts just those servers
   ),
 });

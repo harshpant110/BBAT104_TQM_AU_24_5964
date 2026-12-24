@@ -54,7 +54,7 @@ def state(buzzer):
 def on_tables():
     """For the kitchen: which tables can be called."""
     return [
-        {"id": b.id, "table_id": b.table_id, "state": state(b), "ticket_id": b.ticket_id if is_ringing(b) else None}
+        {"id": b.id, "table_id": b.table_id, "number": b.number, "state": state(b), "ticket_id": b.ticket_id if is_ringing(b) else None}
         for b in Buzzer.objects.filter(is_on=True, table__is_active=True).select_related("ticket__order")
     ]
 
@@ -165,7 +165,7 @@ def check_address(address):
         return "", "Write its address as numbers, such as 192.168.1.60."
     if not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
         return "", "This is not an address inside your own network."
-    if port and (not port.isdigit() or int(port) not in PORTS):
+    if port and (not port.isdecimal() or int(port) not in PORTS):
         return "", "The number after the colon is 80, or from 8080 to 8089."
     return f"{ip}:{port or 80}", ""
 
@@ -176,7 +176,7 @@ def everything():
     return {
         "buzzers": [
             {
-                "id": b.id, "table_id": b.table_id, "table": b.table.name, "way": b.way, "address": b.address, "code": b.code, "is_on": b.is_on, "state": state(b),
+                "id": b.id, "table_id": b.table_id, "table": b.table.name, "name": b.name, "number": b.number, "way": b.way, "address": b.address, "code": b.code, "is_on": b.is_on, "state": state(b),
                 "seen_at": b.seen_at, "link": links[b.id], "qr": qr_code(links[b.id]),
             }
             for b in buzzers
@@ -187,6 +187,8 @@ def everything():
 
 class BuzzerIn(Schema):
     table_id: int
+    name: Limited(40) = ""
+    number: Limited(10) = ""
     way: Literal["asks", "station"]
     address: Limited(30) = ""
     is_on: bool = True
@@ -198,6 +200,7 @@ def keep(request, buzzer, data):
         raise Problem(422, "check_fields", "Check the marked fields.", {"address": wrong})
     buzzer.table = get_object_or_404(Table, pk=data.table_id, is_active=True)
     buzzer.way, buzzer.address, buzzer.is_on, buzzer.ring_until = data.way, address, data.is_on, None
+    buzzer.name, buzzer.number = data.name, data.number
     try:
         with transaction.atomic():
             buzzer.save()

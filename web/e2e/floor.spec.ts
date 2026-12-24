@@ -8,7 +8,7 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
   await test.step("Courses, stations and shared questions", async () => {
     for (const name of ["Starters", "Mains", "Meals"]) await ask(m, "POST", "menu/categories", { name });
@@ -150,6 +150,7 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
     await m.getByLabel("Note").fill("Mrs Nair, 8 pm");
     await m.getByRole("button", { name: "Keep the table" }).click();
     await expect(m.getByText("Kept: Mrs Nair, 8 pm")).toBeVisible();
+    await w.goto("/staff/tables");
     await w.getByRole("button", { name: /^T4/ }).click();
     await dialog(w).getByRole("button", { name: "Needs cleaning" }).click();
     await expect(m.getByText("Needs cleaning")).toBeVisible(LIVE);

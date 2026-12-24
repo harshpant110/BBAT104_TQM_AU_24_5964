@@ -74,7 +74,7 @@ export function TakeawayPage({ site }: { site: Site }) {
           <p className="text-quiet">
             {site.takeaway_note || t("You collect your order at the restaurant.")} {site.pay_online ? t("You pay by UPI or card on the next page.") : t("You pay when you collect it.")}
           </p>
-          {missing > 0 && <p className="text-bad">{t("Takeaway starts at {amount} before GST. Add {missing} more.", { amount: rupees(site.smallest_takeaway), missing: rupees(missing) })}</p>}
+          {missing > 0 && <p className="text-bad">{t(site.tax.inside ? "Takeaway starts at {amount}. Add {missing} more." : "Takeaway starts at {amount} before GST. Add {missing} more.", { amount: rupees(site.smallest_takeaway), missing: rupees(missing) })}</p>}
           {basket.unsure ? <Unsure /> : <Problem error={order.error} />}
           <Button type="submit" kind="main" className="justify-self-start text-lg" disabled={order.isPending || !quote.data || missing > 0}>
             {order.isPending ? t("Sending…") : quote.data ? t("Order for {total}", { total: rupees(quote.data.total) }) : t("Order")}

@@ -141,7 +141,7 @@ def take_in(request, save, skip_problems):
         book = Book([item.id for item, _, _ in opening], request.user)
         for item, amount, cost in opening:
             if amount:
-                book.put(item.id, Kind.COUNT, amount, cost=cost, place_id=item.place_id, why="Opening amount from a file")
+                book.put(item.id, Kind.OPENING, amount, cost=cost, place_id=item.place_id, why="Opening amount from a file")
             else:
                 book.items[item.id].cost = cost
         book.save()

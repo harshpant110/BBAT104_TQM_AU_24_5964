@@ -14,6 +14,7 @@ from openpyxl.utils import get_column_letter
 from people.access import Problem
 
 MOST_BYTES, MOST_LINES, MOST_COLUMNS = 2 * 1024 * 1024, 2000, 60
+MOST_ROWS = 50_000  # in one file that somebody takes
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -97,6 +98,13 @@ def cell_value(value):
     if isinstance(value, datetime):
         return timezone.localtime(value).replace(tzinfo=None, microsecond=0)
     return harmless(value)
+
+
+def every_row(found):
+    """The rows for a file, or a clear no. A list that is quietly cut looks whole, and its sums are wrong."""
+    if found[: MOST_ROWS + 1].count() > MOST_ROWS:
+        raise Problem(422, "too_long", f"This is more than {MOST_ROWS:,} lines. Choose fewer days.")
+    return found
 
 
 def download(name, sheets, kind):

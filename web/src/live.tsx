@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { type Alert, ApiError, call } from "./api";
+import { type Alert, ApiError, call, type Session } from "./api";
+import { keepPack, sendKept, tellKept, usePack } from "./kept";
 import { queries } from "./session";
 import { ring } from "./sound";
 import { said, t } from "./words";
@@ -37,6 +38,8 @@ export function useAct<V = void, T = unknown>(run: (values: V) => Promise<T>, do
 
 /** Asks the server about once a second whether anything changed. Shows its children once it knows where it stands. */
 export function Live({ children }: { children: ReactNode }) {
+  const pack = usePack();
+  const { pathname } = useLocation();
   const [state, setState] = useState<"starting" | "on" | "off">("starting");
   useEffect(() => {
     let version: number | null = null;
@@ -51,6 +54,8 @@ export function Live({ children }: { children: ReactNode }) {
         version = pulse.version;
         failed = 0;
         setState("on");
+        const session = queries.getQueryData<Session>(["session"]);
+        if (session?.me) void sendKept(session.me.id).then(() => (void tellKept(), keepPack(session, pulse.version)));
       } catch (error) {
         if (over) return;
         if (error instanceof ApiError && error.code === "signed_out") refresh();
@@ -68,7 +73,12 @@ export function Live({ children }: { children: ReactNode }) {
     <>
       {state === "off" && (
         <p role="alert" className="sticky top-0 z-30 bg-bad px-4 py-2 text-center font-medium text-ground">
-          {t("No connection. What you see may be old, and nothing is sent.")}
+          {pathname === "/offline" ? t("No connection.") : t("No connection. What you see may be old, and nothing is sent.")}{" "}
+          {pack && pathname !== "/offline" && (
+            <Link to="/offline" className="whitespace-nowrap underline">
+              {t("Go on without a connection")}
+            </Link>
+          )}
         </p>
       )}
       {state !== "starting" && children}

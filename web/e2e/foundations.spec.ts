@@ -72,7 +72,7 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await look(o, "setup");
   await o.getByLabel("Setup code").fill(setupCode);
   await o.getByRole("button", { name: "Create the Owner account" }).click();
-  await expect(o.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(o.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await look(o, "home-owner");
 
   // Restaurant details, with a mistake first
@@ -103,7 +103,7 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await expect(m.getByRole("heading", { name: "Choose your own password" })).toBeVisible();
   await look(m, "choose-password");
   await chooseOwnPassword(m, managerPassword);
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(m.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit log" })).toHaveCount(0);
   await m.goto("/staff/roles");
   await expect(m.getByRole("heading", { name: "Nothing here" })).toBeVisible();
@@ -124,12 +124,12 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await look(w, "phone-sign-in");
   await signIn(w, "ravi", waiterPassword);
   await chooseOwnPassword(w, waiterPassword);
-  await expect(w.getByRole("heading", { name: "Tables" })).toBeVisible();
+  await expect(w.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await w.getByRole("button", { name: "More" }).click();
-  await expect(w.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Tables", "Orders", "Dine-in Ordering", "Bookings", "My requests", "My work"]);
+  await expect(w.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Today", "Tables", "Orders", "Dine-in Ordering", "Bookings", "Menu card", "My requests", "My work"]);
   await look(w, "phone-menu-waiter");
   await w.getByRole("link", { name: "Ravi Kumar" }).click();
-  await w.getByLabel("Phone").fill("+91 98765 43210");
+  await w.getByLabel("Phone (optional)").fill("+91 98765 43210");
   await w.getByRole("button", { name: "Save details" }).click();
   await expect(w.getByText("Saved", { exact: true })).toBeVisible();
   await w.getByLabel("Light").check();
@@ -203,7 +203,7 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   }
   await o.goto("/staff/");
   await signIn(o, "asha", "Cardamom-harbour-52");
-  await expect(o.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(o.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await o.getByRole("button", { name: "Sign out" }).click();
   await expect(o.getByRole("heading", { name: "Staff sign-in" })).toBeVisible();
   await o.goto("/");

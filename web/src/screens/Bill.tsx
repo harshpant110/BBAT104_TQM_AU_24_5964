@@ -4,7 +4,8 @@ import { type Approval, type Bill, call, type Method, newKey, type Upi } from ".
 import { useCustomerScreen } from "../beside";
 import { CustomerOnBill } from "../customers";
 import { useAct, useLive } from "../live";
-import { paidHere, PrintBill, usePrinterHere } from "../printing";
+import { paidHere, PrintBill, PrintSoFar, useDrawer, usePrinterHere } from "../printing";
+import { Reason, Usual } from "../ready";
 import { useMe } from "../session";
 import { OnTheSpot, onTheSpot } from "../OnTheSpot";
 import { Actions, Button, BY_HAND, Check, Choice, Dialog, Field, Form, inRupees, Loading, Mark, METHODS, MoneyField, NOT_MONEY, PageHead, paise, PdfLink, post, Problem, rupees, Section, Segments, Stepper, UpiCode, USUAL, when } from "../ui";
@@ -64,6 +65,12 @@ export function BillScreen() {
           {bill.status === "issued" && bill.due > 0 && mine && <TakePayment key={bill.payments.length + bill.refunds.length} bill={bill} payers={payers} setPayers={setPayers} onNow={setNow} />}
           {bill.on_account_at && bill.due > 0 && <p className="mb-6">{t("Pays later, since {on_account_at}.", { on_account_at: when(bill.on_account_at) })}</p>}
           {bill.status === "cancelled" && <p className="mb-6">{t("Cancelled: {cancel_reason}", { cancel_reason: bill.cancel_reason })}</p>}
+          {draft && can("take_payments") && (
+            <div className="mb-8 flex flex-wrap gap-2">
+              <PrintSoFar orderId={bill.order.id} />
+              <Button onClick={() => setDoing({ what: "phone" })}>{t("Show it on a phone")}</Button>
+            </div>
+          )}
           {!draft && (
             <div className="mb-8 flex flex-wrap gap-2">
               <PrintBill billId={bill.id} />
@@ -205,7 +212,7 @@ export function BillScreen() {
 function OnPhone({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const { data, error } = useLive<{ link: string; qr: string }>(`bills/${bill.id}/guest-link`);
   return (
-    <Dialog title={t("Bill {number} on a phone", { number: bill.number })} onClose={onClose}>
+    <Dialog title={bill.number ? t("Bill {number} on a phone", { number: bill.number }) : t("The sums so far, on a phone")} onClose={onClose}>
       {data ? (
         <div className="grid justify-items-center gap-4 text-center">
           <img src={data.qr} alt={t("Code to scan for this bill")} className="w-64 rounded-lg bg-white p-3" />
@@ -270,12 +277,14 @@ function Paper({ bill, onDiscount }: { bill: Bill; onDiscount?: (line: Bill["lin
           {bill.number}
           <br />
           {bill.issued_at && when(bill.issued_at)}
+          {bill.paid_offline_at && <span className="block">{t("Paid {when}, without a connection", { when: when(bill.paid_offline_at) })}</span>}
         </span>
       </p>
-      {(bill.customer_name || bill.customer_gstin) && (
+      {(bill.customer_name || bill.customer_gstin || bill.customer_firm) && (
         <p className="mb-3 text-base">
           {bill.customer_name} {bill.customer_phone}
-          {bill.customer_gstin && <span className="block">{t("GSTIN {customer_gstin}", { customer_gstin: bill.customer_gstin })}</span>}
+          {bill.customer_firm && <span className="block">{bill.customer_firm}</span>}
+          {bill.customer_gstin && <span className="block">{[t("GSTIN {customer_gstin}", { customer_gstin: bill.customer_gstin }), bill.customer_state].filter(Boolean).join(", ")}</span>}
         </p>
       )}
       <ul className="border-y border-ground/30 py-2">
@@ -311,6 +320,12 @@ function Paper({ bill, onDiscount }: { bill: Bill; onDiscount?: (line: Bill["lin
           <div className={row}>
             <dt>{t("Discounts")}</dt>
             <dd className="tabular-nums">−{rupees(figures.discount)}</dd>
+          </div>
+        )}
+        {figures.gst_inside > 0 && (
+          <div className={row}>
+            <dt>{t("Without the GST inside the prices")}</dt>
+            <dd className="tabular-nums">{rupees(figures.taxable)}</dd>
           </div>
         )}
         {bill.taxes.flatMap((tax) =>
@@ -358,11 +373,12 @@ function Prepare({ bill, waiting, onDiscount }: { bill: Bill; waiting: boolean; 
       customer_name: values.customer_name,
       customer_phone: values.customer_phone,
       customer_gstin: values.customer_gstin,
+      customer_firm: values.customer_firm,
       with_service_charge: bill.with_service_charge,
     }),
   );
   const charge = useAct((on: boolean) =>
-    call("PUT", `bills/${bill.id}`, { customer_name: bill.customer_name, customer_phone: bill.customer_phone, customer_gstin: bill.customer_gstin, with_service_charge: on }),
+    call("PUT", `bills/${bill.id}`, { customer_name: bill.customer_name, customer_phone: bill.customer_phone, customer_gstin: bill.customer_gstin, customer_firm: bill.customer_firm, with_service_charge: on }),
   );
   const issue = useAct(() => post(`bills/${bill.id}/issue`, { total: bill.figures.total }));
   const unserved = bill.lines.filter((line) => line.status !== "served").length;
@@ -378,11 +394,12 @@ function Prepare({ bill, waiting, onDiscount }: { bill: Bill; waiting: boolean; 
         />
       )}
       <details open={Boolean(bill.customer_name || bill.customer_gstin) || undefined}>
-        <summary className="min-h-11 py-2 font-medium text-accent">{t("Guest’s name, phone or GSTIN on the bill")}</summary>
+        <summary className="min-h-11 py-2 font-medium text-accent">{t("Guest’s name, phone or firm on the bill")}</summary>
         <Form className="mt-2 grid gap-4 sm:grid-cols-2" onSubmit={(values) => save.mutate(values)}>
           <Field label={t("Name")} name="customer_name" defaultValue={bill.customer_name} autoComplete="off" error={save.error} />
           <Field label={t("Phone")} name="customer_phone" type="tel" defaultValue={bill.customer_phone} autoComplete="off" error={save.error} />
-          <Field label={t("GSTIN")} name="customer_gstin" defaultValue={bill.customer_gstin} maxLength={15} autoCapitalize="characters" autoComplete="off" error={save.error} />
+          <Field label={t("GSTIN")} name="customer_gstin" defaultValue={bill.customer_gstin} maxLength={15} autoCapitalize="characters" autoComplete="off" error={save.error} hint={bill.customer_state && t("State: {state}", { state: bill.customer_state })} />
+          <Field label={t("Legal name of the firm")} name="customer_firm" defaultValue={bill.customer_firm} maxLength={120} autoComplete="off" error={save.error} />
           <div className="flex items-end gap-3">
             <Button type="submit" disabled={save.isPending}>
               {t("Put on the bill")}
@@ -570,11 +587,12 @@ function PayLater({ bill }: { bill: Bill }) {
 
 function DiscountForm({ bill, line, onClose }: { bill: Bill; line?: Bill["lines"][number]; onClose: () => void }) {
   const [by, setBy] = useState<"percent" | "amount">("percent");
+  const [value, setValue] = useState("");
   const give = useAct(
     (values: Record<string, string>) =>
       post<Answer>(`bills/${bill.id}/discounts`, {
         line_id: line?.id ?? null,
-        [by]: by === "percent" ? values.percent : paise(values.amount),
+        [by]: by === "percent" ? value : paise(value),
         reason: values.reason,
         ...onTheSpot(values),
       }),
@@ -586,18 +604,24 @@ function DiscountForm({ bill, line, onClose }: { bill: Bill; line?: Bill["lines"
         <Segments
           label={t("Discount as")}
           value={by}
-          onChange={setBy}
+          onChange={(next) => {
+            setBy(next);
+            setValue("");
+          }}
           options={[
             { value: "percent", name: t("Percentage") },
             { value: "amount", name: t("Rupees") },
           ]}
         />
-        {by === "percent" ? (
-          <Field key="percent" label={t("Percentage off")} name="percent" inputMode="decimal" autoComplete="off" error={give.error} />
-        ) : (
-          <MoneyField key="amount" label={t("Rupees off")} name="amount" error={give.error} />
-        )}
-        <Field label={t("Reason")} name="reason" autoComplete="off" error={give.error} />
+        <div className="grid gap-2">
+          {by === "percent" ? (
+            <Field key="percent" label={t("Percentage off")} name="percent" inputMode="decimal" autoComplete="off" value={value} onChange={(event) => setValue(event.target.value)} error={give.error} />
+          ) : (
+            <MoneyField key="amount" label={t("Rupees off")} name="amount" value={value} onChange={(event) => setValue(event.target.value)} error={give.error} />
+          )}
+          <Usual options={(by === "percent" ? ["5", "10", "15", "20"] : ["10", "20", "50", "100"]).map((n) => ({ value: n, name: by === "percent" ? `${n}%` : `₹${n}` }))} onPick={setValue} />
+        </div>
+        <Reason usual={[t("Regular guest"), t("Long wait"), t("Problem with a dish"), t("Festival offer"), t("Staff meal")]} error={give.error} />
         <OnTheSpot error={give.error} />
         <Problem error={give.error} />
         <Actions onClose={onClose} busy={give.isPending} label={t("Give the discount")} />
@@ -620,10 +644,14 @@ function RefundForm({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const lowers = chosen ?? paid;
   const [asCredit, setAsCredit] = useState(false);
   const canCredit = lowers && bill.customer && !NOT_MONEY.includes(method);
+  const openDrawer = useDrawer();
   const give = useAct(
     (values: Record<string, string>) =>
       post<Answer>(`bills/${bill.id}/refunds`, { key, method, amount: paise(values.amount), lowers_bill: lowers, as_credit: Boolean(canCredit && asCredit), reason: values.reason, ...onTheSpot(values) }),
-    onClose,
+    () => {
+      openDrawer();
+      onClose();
+    },
   );
   return (
     <Dialog title={t("Give money back")} onClose={onClose}>
@@ -649,7 +677,7 @@ function RefundForm({ bill, onClose }: { bill: Bill; onClose: () => void }) {
             onChange={(event) => setAsCredit(event.target.checked)}
           />
         )}
-        <Field label={t("Reason")} name="reason" autoComplete="off" error={give.error} />
+        <Reason usual={lowers ? [t("Problem with a dish"), t("A dish never came"), t("Charged too much")] : [t("Wrong way of paying"), t("Wrong amount"), t("Recorded twice")]} error={give.error} />
         <OnTheSpot error={give.error} />
         <Problem error={give.error} />
         <Actions onClose={onClose} busy={give.isPending} label={t("Give money back")} kind="danger" />
@@ -666,7 +694,7 @@ function CancelForm({ bill, direct, onClose }: { bill: Bill; direct: boolean; on
         <p className="text-quiet">
           {t("The number stays used and the bill stays in the records. The order can be changed and billed again.{direct}", { direct: !direct && t(" A Manager has to agree first.") })}
         </p>
-        <Field label={t("Reason")} name="reason" autoComplete="off" error={cancel.error} />
+        <Reason usual={[t("Wrong dishes on it"), t("Wrong table"), t("A discount was forgotten"), t("The guests want separate bills")]} error={cancel.error} />
         {!direct && <OnTheSpot error={cancel.error} />}
         <Problem error={cancel.error} />
         <Actions onClose={onClose} busy={cancel.isPending} label={direct ? t("Cancel the bill") : t("Ask to cancel")} kind="danger" />

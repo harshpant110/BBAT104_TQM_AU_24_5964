@@ -41,7 +41,7 @@ from .models import Advert, Clip, CustomerScreen
 router = Router()
 KEPT = timedelta(minutes=3)  # a UPI code stays this long, also when the cashier goes on with something else
 STALE = timedelta(minutes=30)  # a till that was switched off leaves nothing behind for longer
-MOST_SCREENS, MOST_ADVERTS, CLIP_LIMIT = 20, 40, 25 * 1024 * 1024
+MOST_SCREENS, MOST_ADVERTS, CLIP_LIMIT = 20, 40, 60 * 1024 * 1024
 
 # ---------------------------------------------------------------- what the till sends
 
@@ -111,10 +111,7 @@ def now_on(screen, restaurant):
     amount = min(shows["amount"], 2 * bill.due) or bill.due  # with a tip it can be a little more
     return {
         "kind": "bill", "lines": [line_dict(line) for line in bill.lines.all()], "due": bill.due, "upi": upi.code(amount, str(bill)),
-        "sums": {
-            "dishes": bill.items_total, "discount": bill.discount, "service_charge": bill.service_charge, "rounding": bill.rounding, "total": bill.total,
-            "taxes": [{"rate": f"{t.rate:f}", "cgst": t.cgst, "sgst": t.sgst, "igst": t.igst} for t in bill.taxes.all()],
-        },
+        "sums": sums_dict(bill),
     }  # fmt: skip
 
 
@@ -138,7 +135,7 @@ def read_screen(request, code: str):
 
 def advert_dict(a):
     url = photo_url(a) if a.photo_id else f"/menu/clip/{a.clip_id}.{a.clip.kind}"
-    return {"id": a.id, "kind": "picture" if a.photo_id else "video", "url": url, "text": a.text, "seconds": a.seconds}
+    return {"id": a.id, "kind": "picture" if a.photo_id else "video", "url": url, "text": a.text, "seconds": a.seconds, "fills": a.fills}
 
 
 @cache_control(public=True, max_age=31536000, immutable=True)
@@ -271,7 +268,7 @@ def add_video(request):
     refuse_too_many()
     raw = request.read(CLIP_LIMIT + 1)
     if len(raw) > CLIP_LIMIT:
-        raise Problem(413, "too_big", "This video is over 25 MB. Make it shorter or smaller.")
+        raise Problem(413, "too_big", "This video is over 60 MB. Make it shorter or smaller.")
     kind = Clip.Kind.MP4 if raw[4:8] == b"ftyp" else Clip.Kind.WEBM if raw[:4] == b"\x1a\x45\xdf\xa3" else None
     if not kind:
         raise Problem(422, "not_a_video", "This file is not a video we can show. Use MP4 or WebM.")
@@ -287,6 +284,7 @@ class AdvertIn(Schema):
     first_day: Day | None = None
     last_day: Day | None = None
     seconds: Annotated[int, Field(ge=3, le=120)] = 8
+    fills: bool = False
     is_on: bool = True
 
 

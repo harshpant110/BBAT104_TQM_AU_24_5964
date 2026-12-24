@@ -105,6 +105,22 @@ class Letter(models.Model):
         return f"Message {self.id}"
 
 
+class KeptLetter(models.Model):
+    """A message to write again: with its group, to be looked at and sent whenever it fits."""
+
+    name = models.CharField(max_length=60)
+    group = models.CharField(max_length=10, choices=Letter.Group)
+    way = models.CharField(max_length=10, choices=Letter.Way)
+    subject = models.CharField(max_length=120, blank=True)
+    text = models.CharField(max_length=600)
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self):
+        return self.name
+
+
 class Recipient(models.Model):
     letter = models.ForeignKey(Letter, on_delete=models.CASCADE, related_name="recipients")
     customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name="letters")

@@ -115,6 +115,7 @@ def expense_refused(request, approval):
 
 def back_in_the_box(expense, person, why):
     if expense.paid_from == Source.BOX:
+        in_the_box(lock=True)  # whoever counts it right now counts with or without this, never half
         BoxEntry.objects.create(kind="back", amount=expense.amount, expense=expense, note=why, day=Restaurant.current().day_of(), by=person)
 
 
@@ -145,20 +146,24 @@ def void_expense(request, expense_id, reason):
 
 @transaction.atomic
 def put_in_the_box(request, key, amount, note):
+    day = open_day()  # the day first and then the box, like everywhere
+    in_the_box(lock=True)
     if not BoxEntry.objects.filter(key=key).exists():
-        BoxEntry.objects.create(key=key, kind="put_in", amount=amount, note=note, day=open_day(), by=request.user)
+        BoxEntry.objects.create(key=key, kind="put_in", amount=amount, note=note, day=day, by=request.user)
         record(request, "box_filled", subject="Petty cash box", reason=note, amount=rupees(amount))
 
 
 @transaction.atomic
 def count_the_box(request, key, counted, note):
     """What is really there. A difference becomes a line of its own."""
+    day = open_day()
+    held = in_the_box(lock=True)
     if BoxEntry.objects.filter(key=key).exists():
         return
-    difference = counted - in_the_box(lock=True)
+    difference = counted - held
     if difference and len(note) < 3:
         raise Problem(422, "no_reason", f"It should be {rupees(counted - difference)}. Write what you know about the difference.", {"note": "Say why."})
-    BoxEntry.objects.create(key=key, kind="count", amount=difference, counted=counted, note=note, day=open_day(), by=request.user)
+    BoxEntry.objects.create(key=key, kind="count", amount=difference, counted=counted, note=note, day=day, by=request.user)
     record(request, "box_counted", subject="Petty cash box", reason=note, counted=rupees(counted), difference=rupees(difference))
 
 

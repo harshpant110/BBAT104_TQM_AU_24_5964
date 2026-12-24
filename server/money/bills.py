@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from people.access import Problem
 from people.audit import record
+from people.permissions import Role
 from regulars import ledger
 from restaurant.gstin import STATES
 from restaurant.models import GstStatus, Restaurant, next_number
@@ -24,8 +25,8 @@ from service.orders import cancel_lines, close_if_finished
 from stock.recipes import sell
 
 from . import deposits, online
-from .approvals import Kind, ask, when_approved
-from .maths import Item, share, work_out
+from .approvals import Kind, ask, refund_for_the_owner, refuse_for_the_owner, when_approved
+from .maths import Item, rounded, work_out
 from .models import NOT_MONEY, Bill, BillLine, BillTax, Discount, HappyHour, Method, OnlineRefund, Payment, Refund, Voucher
 from .till import needs_cash, open_day, shift_for, total
 
@@ -75,6 +76,13 @@ def rate_of(line, restaurant):
     return restaurant.gst_rate
 
 
+def before_gst(price, dish, restaurant):
+    """What stays of a menu price once GST is out of it, to set against what a dish costs."""
+    if not restaurant.prices_with_gst:
+        return price
+    return rounded(Decimal(price) * 100 / (100 + rate_of(OrderLine(dish=dish), restaurant)))
+
+
 def work_out_lines(lines, discounts=(), with_service_charge=False):
     restaurant = Restaurant.current()
     return work_out(
@@ -84,6 +92,7 @@ def work_out_lines(lines, discounts=(), with_service_charge=False):
         service_percent=restaurant.service_charge_percent if with_service_charge else 0,
         service_amount=restaurant.service_charge_amount if with_service_charge else 0,
         round_to_rupee=restaurant.round_to_rupee,
+        inside=restaurant.prices_with_gst,
     )
 
 
@@ -130,11 +139,11 @@ def runs(hour, moment):
     return (today in hour.days and at >= hour.starts) or ((today - 1) % 7 in hour.days and at < hour.ends)
 
 
-def happy_now(order=None):
+def happy_now(order=None, at=None):
     """The happy hours that are on, as discounts that are not saved. Takeaway from outside keeps the price the guest agreed to."""
     if order and order.source in (Order.Source.WEBSITE, Order.Source.SOFTWARE, Order.Source.PLATFORM):
         return []
-    now = timezone.localtime()
+    now = timezone.localtime(at)
     return [Discount(happy_hour=h, percent=h.percent, amount=h.amount, reason=h.name) for h in HappyHour.objects.filter(is_on=True) if runs(h, now)]
 
 
@@ -182,8 +191,9 @@ def enter_voucher(request, bill_id, code):
 
 
 @transaction.atomic
-def start_bill(order_id, cashier):
-    """The first cashier to open an order for billing gets it. Everyone else is told who has it. No cashier: a guest pays online."""
+def start_bill(order_id, cashier, at=None):
+    """The first cashier to open an order for billing gets it. Everyone else is told who has it. No cashier: a guest pays online.
+    The happy hours are those of now, or of the moment a device last knew when it had no connection."""
     order = get_object_or_404(Order.objects.select_for_update(of=("self",)), pk=order_id)
     bill = order.bills.exclude(status=Status.CANCELLED).first()
     if bill and bill.status == Status.ISSUED:
@@ -195,7 +205,7 @@ def start_bill(order_id, cashier):
     if not order.lines.exclude(status=OrderLine.Status.CANCELLED).exists():
         raise Problem(409, "nothing_ordered", "Nothing has been ordered yet.")
     bill = Bill.objects.create(order=order, cashier=cashier, customer_name=order.guest_name, customer_phone=order.guest_phone)
-    for happy in happy_now(order):
+    for happy in happy_now(order, at):
         happy.bill, happy.given_by = bill, cashier
         happy.save()
     return bill
@@ -247,6 +257,18 @@ def over_limit(person, items_total, unapproved):
     return unapproved * 100 > items_total * person.discount_percent_limit
 
 
+def refuse_over_ceiling(items_total, by_hand):
+    most = Restaurant.current().most_discount_percent
+    if most is not None and by_hand * 100 > items_total * most:
+        raise Problem(409, "over_ceiling", f"The Owner allows at most {percent_text(most)} off a bill, for everybody.")
+
+
+def for_the_owner(items_total, by_hand):
+    """Whether what people took off a bill together is so much that only the Owner may agree."""
+    above = Restaurant.current().owner_approves_discount_percent
+    return above is not None and by_hand * 100 > items_total * above
+
+
 @transaction.atomic
 def give_discount(request, bill_id, *, line_id, percent, amount, reason, approver=None):
     """Applies a discount, or asks for approval when it is above this person's own limit. Returns the request, if any."""
@@ -259,23 +281,22 @@ def give_discount(request, bill_id, *, line_id, percent, amount, reason, approve
     off = next(value for d, value in came_to if d is discount)
     if not off:
         raise Problem(422, "no_discount", "This takes nothing off the bill.")
-    most, by_hand = Restaurant.current().most_discount_percent, sum(value for d, value in came_to if not d.offer)
-    if most is not None and by_hand * 100 > result.items_total * most:
-        raise Problem(409, "over_ceiling", f"The Owner allows at most {percent_text(most)} off a bill, for everybody.")
+    by_hand = sum(value for d, value in came_to if not d.offer)
+    refuse_over_ceiling(result.items_total, by_hand)
     if len(reason) < 3 and Restaurant.current().discount_needs_reason:
         raise Problem(422, "no_reason", "Say why you are giving this discount.", {"reason": "At least 3 letters."})
     unapproved = sum(value for d, value in came_to if d.approval_id is None and not d.offer)
-    if not over_limit(request.user, result.items_total, unapproved):
+    needs_owner = for_the_owner(result.items_total, by_hand)
+    if not needs_owner and not over_limit(request.user, result.items_total, unapproved):
         discount.save()
         record(request, "discount_given", subject=bill, reason=reason, amount=rupees(off), on=line.name if line else "the whole bill")
         return None
-    owner_above = Restaurant.current().owner_approves_discount_percent
     what = percent_text(percent) if percent is not None else rupees(amount)
     return ask(
         request, Kind.DISCOUNT, bill=bill, reason=reason, amount=off, approver=approver,
         summary=f"{what} off {line.name if line else 'the bill'} for {bill.order} ({rupees(off)} of {rupees(result.items_total)})",
         details={"line": line_id, "percent": str(percent) if percent is not None else None, "amount": amount},
-        needs_owner=owner_above is not None and by_hand * 100 > result.items_total * owner_above,
+        needs_owner=needs_owner,
     )  # fmt: skip
 
 
@@ -289,6 +310,12 @@ def apply_discount(request, approval):
         bill=bill, line_id=wanted["line"], percent=wanted["percent"], amount=wanted["amount"], reason=approval.reason,
         given_by=approval.asked_by, approval=approval,
     )  # fmt: skip
+    # What was asked for alone may be too much together with what came on the bill since.
+    _, result, came_to = work_out_draft(bill)
+    by_hand = sum(value for d, value in came_to if not d.offer)
+    refuse_over_ceiling(result.items_total, by_hand)
+    if for_the_owner(result.items_total, by_hand) and approval.decided_by.role != Role.OWNER:
+        raise Problem(403, "needs_owner", "Together with the other discounts this is above the limit for Managers. The Owner must decide.")
 
 
 @transaction.atomic
@@ -349,15 +376,19 @@ def make_issued(request, bill, expected_total, person):
             refused = why_not(Voucher.objects.select_for_update().get(pk=discount.voucher_id), result.items_total)
             if refused:
                 raise Problem(409, "voucher_refused", f"{refused} Take it off the bill.")
+    by_hand = sum(value for d, value in came_to if not d.offer)
+    refuse_over_ceiling(result.items_total, by_hand)  # dishes may have been cancelled since
     for giver in {d.given_by for d, _ in came_to if not d.offer}:
         unapproved = sum(value for d, value in came_to if d.given_by == giver and d.approval_id is None and not d.offer)
         if over_limit(giver, result.items_total, unapproved):
             raise Problem(409, "over_limit", f"A discount is now above {giver}'s limit. Remove it and ask for approval.")
+    if for_the_owner(result.items_total, by_hand) and not any(d.approval and d.approval.decided_by.role == Role.OWNER for d, _ in came_to):
+        raise Problem(409, "over_limit", "The discounts are now above the limit for Managers. Remove one and ask for approval again.")
 
     restaurant = Restaurant.current()
     bill.day, bill.issued_at, bill.issued_by = open_day(), timezone.now(), person
     bill.status, bill.number, bill.seller = Status.ISSUED, series(), seller(restaurant)
-    for field in ("items_total", "discount", "taxable", "service_charge", "rounding", "total"):
+    for field in ("items_total", "discount", "gst_inside", "taxable", "service_charge", "rounding", "total"):
         setattr(bill, field, getattr(result, field))
     bill.cgst, bill.sgst, bill.igst = (result.tax(name) for name in ("cgst", "sgst", "igst"))
     # The rows go in first: the database accepts them only while the bill is a draft.
@@ -476,7 +507,12 @@ def check_refund(bill, method, amount, lowers_bill, as_credit=False):
         if method in NOT_MONEY or not lowers_bill:
             raise Problem(409, "no_credit", "Only a refund of money can become store credit.")
         ledger.customer_of(bill.order)
-    return money
+
+
+def given_back(bill):
+    """What went back on this bill, and what the provider is still sending. Points are not money: they have no part in the limits."""
+    on_its_way = OnlineRefund.objects.filter(online__payment__bill=bill, refund=None).exclude(status="failed")
+    return total(bill.refunds.exclude(method=Method.POINTS)) + total(on_its_way)
 
 
 @transaction.atomic
@@ -486,10 +522,9 @@ def refund(request, bill_id, *, key, method, amount, lowers_bill, reason, as_cre
     bill = bill_to_change(user, bill_id, Status.ISSUED, anyone=True)
     if Refund.objects.filter(key=key).exists() or OnlineRefund.objects.filter(key=key).exists():
         return None
-    money = check_refund(bill, method, amount, lowers_bill, as_credit)
-    # Points are not money: they have no part in what a cashier may give back.
-    so_far = money.refunded - total(bill.refunds.filter(method=Method.POINTS)) + (0 if method == Method.POINTS else amount)
-    needs_owner = restaurant.owner_approves_refund is not None and so_far > restaurant.owner_approves_refund
+    check_refund(bill, method, amount, lowers_bill, as_credit)
+    so_far = given_back(bill) + (0 if method == Method.POINTS else amount)
+    needs_owner = refund_for_the_owner(so_far)
     # A Manager's own refund goes through directly; a cashier's only up to the limit the Owner set.
     if not needs_owner and (user.can("approve_requests") or so_far <= restaurant.refund_limit):
         make_refund(request, bill, user, key, method, amount, lowers_bill, reason, as_credit)
@@ -507,6 +542,7 @@ def refund_approved(request, approval):
     wanted = approval.details
     as_credit = wanted.get("as_credit", False)
     check_refund(bill, wanted["method"], approval.amount, wanted["lowers_bill"], as_credit)
+    refuse_for_the_owner(approval, given_back(bill) + (0 if wanted["method"] == Method.POINTS else approval.amount))
     make_refund(
         request, bill, approval.asked_by, wanted["key"], wanted["method"], approval.amount, wanted["lowers_bill"], approval.reason, as_credit, approval
     )
@@ -521,11 +557,19 @@ def make_refund(request, bill, person, key, method, amount, lowers_bill, reason,
     return write_refund(request, bill, person, key, method, amount, lowers_bill, reason, approval)
 
 
+def credited(bill, amount):
+    """How much of a refund was sale and how much GST. It is worked out over all credit notes of the bill together,
+    so that several small ones come to the same as one large one, and a bill that went back completely leaves nothing behind."""
+    before = bill.refunds.filter(lowers_bill=True).aggregate(amount=Sum("amount"), taxable=Sum("taxable"), tax=Sum("tax"))
+    so_far = (before["amount"] or 0) + amount
+    return [max(0, rounded(Decimal(part * so_far) / bill.total) - (before[name] or 0)) for name, part in (("taxable", bill.taxable), ("tax", bill.tax))]
+
+
 def write_refund(request, bill, person, key, method, amount, lowers_bill, reason, approval=None, instead_of=""):
     day, shift = open_day(), shift_for(person, method)
     if method == Method.CASH:
         needs_cash(shift, amount)
-    taxable, tax, _ = share(amount, [bill.taxable, bill.tax, bill.service_charge]) if lowers_bill else (0, 0, 0)
+    taxable, tax = credited(bill, amount) if lowers_bill else (0, 0)
     refund = Refund.objects.create(
         key=key, bill=bill, method=method, instead_of=instead_of, amount=amount, lowers_bill=lowers_bill, credit_note=series("CN") if lowers_bill else "",
         taxable=taxable, tax=tax, reason=reason, approval=approval, shift=shift, day=day, by=person,

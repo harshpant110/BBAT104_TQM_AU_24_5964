@@ -66,6 +66,22 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Messages on the phones of the staff who switched them on.
+  phones:
+    build: .
+    command: ["python", "manage.py", "phones"]
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: restroflow
+      POSTGRES_USER: restroflow
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
   # Copies of the database in ./backups, each one restored into a spare database and compared to prove that it works.
   backup:
     image: postgres:18

@@ -2,11 +2,13 @@
 
 import base64
 import hmac
+import re
 import secrets
 import time
 from urllib.parse import quote
 
-from django.utils.crypto import constant_time_compare
+from django.db import transaction
+from django.utils.crypto import constant_time_compare, salted_hmac
 
 from restroflow.secret import locked, opened
 
@@ -16,6 +18,10 @@ from .audit import record
 from .models import Staff
 
 LOCK = "two-step"
+
+
+LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"  # no 0/o or 1/l/i, because someone reads it out loud or from paper
+RECOVERY = 10  # codes, and letters in each
 
 
 def new_secret():
@@ -44,6 +50,9 @@ def require(request, person, code):
     key = f"code:{person.id}"
     if limits.too_many(key, 5):
         raise Problem(429, "too_many_tries", "Too many wrong codes. Wait 15 minutes, then try again.")
+    code = re.sub(r"[\s-]", "", code).lower()
+    if len(code) == RECOVERY and use_recovery(request, person, code):
+        return limits.forget(key)
     secret = opened(LOCK, person.two_step)
     if secret is None:
         raise Problem(409, "two_step_lost", "Your code app no longer fits this server. Ask your Manager or the Owner to reset it.")
@@ -56,11 +65,35 @@ def require(request, person, code):
     limits.forget(key)
 
 
+def mark(code):
+    return salted_hmac("people.recovery", code).hexdigest()
+
+
+@transaction.atomic
+def use_recovery(request, person, code):
+    """A code from paper, for when the phone is gone. It works once."""
+    now = Staff.objects.select_for_update().get(pk=person.pk)
+    if mark(code) not in now.recovery:
+        return False
+    now.recovery = person.recovery = [one for one in now.recovery if one != mark(code)]
+    now.save(update_fields=["recovery"])
+    record(request, "recovery_code_used", subject=person, left=len(now.recovery))
+    return True
+
+
+def new_recovery(person):
+    """New codes in place of all earlier ones. They are shown this once: only their marks are kept."""
+    codes = ["".join(secrets.choice(LETTERS) for _ in range(RECOVERY)) for _ in range(RECOVERY)]
+    person.recovery = [mark(code) for code in codes]
+    person.save(update_fields=["recovery"])
+    return [f"{code[:5]}-{code[5:]}" for code in codes]
+
+
 def switch_on(person, secret, step):
     person.two_step, person.two_step_used = locked(LOCK, secret), step
     person.save(update_fields=["two_step", "two_step_used"])
 
 
 def switch_off(person):
-    person.two_step = ""
-    person.save(update_fields=["two_step"])
+    person.two_step, person.recovery = "", []
+    person.save(update_fields=["two_step", "recovery"])

@@ -4,7 +4,9 @@ from unittest import mock
 from django.utils import timezone
 
 from guests.management.commands.housekeeping import run_once
+from money.api import alerts_for
 from office.models import Note
+from office.notes import write_notes
 from people.permissions import Role
 from service.tests.base import ServiceTestCase
 
@@ -51,6 +53,14 @@ class NoteTests(ServiceTestCase):
         with mock.patch("django.utils.timezone.now", return_value=timezone.now() + timedelta(days=15)):
             run_once()
         self.assertEqual(set(Note.objects.values_list("person__role", flat=True)) - {Role.MANAGER, Role.OWNER}, set())
+
+    def test_one_person_whose_news_fails_does_not_silence_the_others(self):
+        self.ready()
+        real = alerts_for
+        with mock.patch("office.notes.alerts_for", side_effect=lambda person: 1 / 0 if person.role == Role.OWNER else real(person)):
+            with self.assertLogs("restroflow.clock", "ERROR"):
+                write_notes()
+        self.assertTrue(Note.objects.filter(person__role=Role.WAITER, kind="ready").exists())
 
     def test_a_planned_order_that_is_due(self):
         order = self.open()

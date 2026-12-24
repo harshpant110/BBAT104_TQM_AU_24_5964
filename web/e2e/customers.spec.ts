@@ -10,7 +10,7 @@ test("customers: points, a friend, vouchers, happy hours, gift cards, store cred
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   const { categories } = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
   const thali = await ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name: "Thali", price: 100000, food_type: "veg" });
 

@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { loadWords } from "./language";
+import { startPhone } from "./phone";
 import { queries } from "./session";
 import "./style.css";
 
@@ -19,4 +20,5 @@ async function start() {
     </StrictMode>,
   );
 }
+startPhone();
 void start();

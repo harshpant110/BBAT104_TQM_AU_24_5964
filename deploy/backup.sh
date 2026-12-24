@@ -104,9 +104,16 @@ work() {
         fi
         ask --command "UPDATE restaurant_backupjob SET done_at = now(), problem = '$problem' WHERE id = $id"
     elif [ -n "$(ask --command "
-        WITH rule AS (SELECT coalesce(max(backup_every), 1) AS every, coalesce(max(backup_hour), 3) AS hour FROM restaurant_restaurant),
-             last AS (SELECT max(at) FILTER (WHERE is_good) AS good, max(at) FILTER (WHERE NOT is_good) AS bad FROM restaurant_backup)
-        SELECT 1 FROM rule, last WHERE (good IS NULL OR now() >= good::date + every + make_time(hour, 0, 0)) AND (bad IS NULL OR bad < now() - interval '1 hour')")" ]; then
+        WITH rule AS (SELECT coalesce(max(backup_every), 1) AS every, coalesce(max(backup_hour), 3) AS hour, max(backup_weekday) AS weekday, max(backup_monthday) AS monthday FROM restaurant_restaurant),
+             last AS (SELECT max(at) FILTER (WHERE is_good) AS good, max(at) FILTER (WHERE NOT is_good) AS bad FROM restaurant_backup),
+             -- The last day on which the hour of the copy has come, and the days of the month before and of this one that were asked for.
+             today AS (SELECT (now() - make_interval(hours => hour))::date AS day FROM rule),
+             months AS (SELECT least(first + monthday - 1, (first + interval '1 month')::date - 1) AS day FROM rule, today, LATERAL (VALUES (date_trunc('month', day)::date), ((date_trunc('month', day) - interval '1 month')::date)) AS starts(first)),
+             planned AS (SELECT CASE
+                 WHEN weekday IS NOT NULL THEN today.day - (extract(isodow FROM today.day)::int - weekday + 7) % 7
+                 WHEN monthday IS NOT NULL THEN (SELECT max(months.day) FROM months WHERE months.day <= today.day)
+                 END + make_time(hour, 0, 0) AS at FROM rule, today)
+        SELECT 1 FROM rule, last, planned WHERE (good IS NULL OR CASE WHEN planned.at IS NULL THEN now() >= good::date + every + make_time(hour, 0, 0) ELSE good < planned.at END) AND (bad IS NULL OR bad < now() - interval '1 hour')")" ]; then
         once false
     fi
 }

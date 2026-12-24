@@ -126,18 +126,28 @@ export function NoteIssue({ orderId, onClose }: { orderId?: number; onClose: () 
 function RatingList() {
   const [stars, setStars] = useState(0);
   const [page, setPage] = useState(1);
-  const { data, error } = useLive<Ratings>(`ratings?page=${page}${stars ? `&stars=${stars}` : ""}`, { keep: true });
+  const [days, setDays] = useState({ since: "", until: "" });
+  const asked = new URLSearchParams(Object.entries({ page: String(page), stars: stars ? String(stars) : "", ...days }).filter(([, value]) => value));
+  const { data, error } = useLive<Ratings>(`ratings?${asked}`, { keep: true });
+  const choose = (part: Partial<typeof days>) => {
+    setDays({ ...days, ...part });
+    setPage(1);
+  };
   if (!data) return <Loading error={error} />;
   const most = Math.max(1, ...data.spread.map((row) => row.count));
   return (
     <>
+      <div className="mb-6 grid max-w-md grid-cols-2 gap-4">
+        <Field label={t("From")} name="since" type="date" value={days.since} onChange={(event) => choose({ since: event.target.value })} />
+        <Field label={t("Until")} name="until" type="date" value={days.until} onChange={(event) => choose({ until: event.target.value })} />
+      </div>
       <div className="mb-8 grid items-center gap-8 md:grid-cols-[auto_1fr]">
         <p>
           <span className="block text-5xl font-semibold tabular-nums">{data.all.average ?? "–"}</span>
           <span className="block text-quiet">
             {t("of 5, from {count} {ratings}", { count: data.all.count, ratings: data.all.count === 1 ? t("rating") : t("ratings") })}
           </span>
-          {data.recent.average !== null && <span className="block text-quiet">{t("{average} in the last 30 days", { average: data.recent.average })}</span>}
+          {!days.since && !days.until && data.recent.average !== null && <span className="block text-quiet">{t("{average} in the last 30 days", { average: data.recent.average })}</span>}
         </p>
         <ul className="grid max-w-md gap-1">
           {data.spread.map((row) => (
@@ -163,7 +173,7 @@ function RatingList() {
           ))}
         </ul>
       </div>
-      {data.ratings.length === 0 && <p className="text-quiet">{t("No ratings yet. Guests can give one after they paid.")}</p>}
+      {data.ratings.length === 0 && <p className="text-quiet">{days.since || days.until || stars ? t("No ratings on these days.") : t("No ratings yet. Guests can give one after they paid.")}</p>}
       <ul className="divide-y divide-line">
         {data.ratings.map((rating) => (
           <li key={rating.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-3">

@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { call } from "../api";
+import { call, newKey } from "../api";
 import { useAct, useLive } from "../live";
 import { type Period, PeriodPicker, thisWeek } from "../period";
+import { Reason } from "../ready";
 import { useMe } from "../session";
 import { linkLook, SheetLinks, SheetUpload } from "../sheet";
 import { amount, cost, type Named, num, type StockItem, useStock } from "../stock";
-import { Button, Check, Choice, dayName, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, rupees, Section, Segments, when } from "../ui";
+import { Actions, Button, Check, Choice, dayName, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, rupees, Section, Segments, when } from "../ui";
 import { NameList } from "./MenuTools";
 import { said, t } from "../words";
 
@@ -34,12 +35,14 @@ const mainLink = "inline-flex min-h-11 items-center rounded-md border border-acc
 /** Everything in stock. What runs low comes first. */
 export function StockScreen() {
   const manages = useManages();
-  const [show, setShow] = useState<"all" | "low" | "off">("all");
+  const [show, setShow] = useState<"all" | "in" | "low" | "out" | "off">("all");
+  const [correcting, setCorrecting] = useState<StockItem | null>(null);
   const [text, setText] = useState("");
   const { data, error } = useStock(show === "off" ? "?switched_off=true" : "");
   if (!data) return <Loading error={error} />;
   const wanted = text.trim().toLowerCase();
-  const items = data.items.filter((item) => (show !== "low" || item.is_low) && (!wanted || `${item.name} ${item.code} ${item.group}`.toLowerCase().includes(wanted)));
+  const tests = { all: () => true, off: () => true, in: (item: StockItem) => Number(item.on_hand) > 0, low: (item: StockItem) => item.is_low, out: (item: StockItem) => Number(item.on_hand) <= 0 };
+  const items = data.items.filter((item) => tests[show](item) && (!wanted || `${item.name} ${item.code} ${item.group}`.toLowerCase().includes(wanted)));
   const groups = [...new Set(items.map((item) => item.group))].toSorted((a, b) => Number(!a) - Number(!b) || a.localeCompare(b));
   const value = data.items.reduce((sum, item) => sum + (item.value ?? 0), 0);
   const withCosts = data.items.some((item) => "cost" in item);
@@ -74,7 +77,9 @@ export function StockScreen() {
           label={t("Which items")}
           value={show}
           onChange={setShow}
-          options={[{ value: "all", name: t("All") }, { value: "low", name: t("Low"), count: data.low }, ...(manages ? [{ value: "off" as const, name: t("Switched off") }] : [])]}
+          options={[{ value: "all", name: t("All") },
+            ...([["in", t("In stock")], ["low", t("Low")], ["out", t("Ran out")]] as const).map(([value, name]) => ({ value, name, count: show === "off" ? undefined : data.items.filter(tests[value]).length })),
+            ...(manages ? [{ value: "off" as const, name: t("Switched off") }] : [])]}
         />
         <input type="search" aria-label={t("Find an item")} placeholder={t("Find an item")} className="control max-w-60" value={text} onChange={(event) => setText(event.target.value)} />
         {withCosts && show === "all" && <p className="ml-auto text-quiet">{t("Worth {value}", { value: rupees(value) })}</p>}
@@ -84,12 +89,12 @@ export function StockScreen() {
           {t("Nothing is in stock yet. {the}", { the: manages ? t("Add the items one by one, or upload a file with all of them under Places and rules.") : t("The Manager adds the items.") })}
         </p>
       )}
-      {data.items.length > 0 && !items.length && <p className="text-quiet">{show === "low" ? t("Nothing runs low.") : t("No item fits.")}</p>}
+      {data.items.length > 0 && !items.length && <p className="text-quiet">{show === "low" && !wanted ? t("Nothing runs low.") : t("No item fits.")}</p>}
       {groups.map((group) => (
         <Section key={group} title={group || (groups.length > 1 ? t("Without a group") : t("Items"))}>
           <Rows
-            head={[t("Item"), t("In stock"), t("Lowest"), ...(withCosts ? [t("Cost of one"), t("Worth")] : [])]}
-            right={[1, 2, 3, 4]}
+            head={[t("Item"), t("In stock"), t("Lowest"), ...(withCosts ? [t("Cost of one"), t("Worth")] : []), t("Last change"), ...(manages ? [""] : [])]}
+            right={withCosts ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4]}
             rows={items
               .filter((item) => item.group === group)
               .map((item) => [
@@ -101,11 +106,43 @@ export function StockScreen() {
                 </span>,
                 item.lowest === null ? "" : num(item.lowest),
                 ...(withCosts ? [cost(item.cost), item.value == null ? "" : rupees(item.value)] : []),
+                <span key="last" className="text-base text-quiet">{item.last_at ? when(item.last_at) : ""}</span>,
+                ...(manages && item.is_active
+                  ? [
+                      <button key="correct" type="button" className="text-accent underline" aria-label={t("Correct {name}", { name: item.name })} onClick={() => setCorrecting(item)}>
+                        {t("Correct")}
+                      </button>,
+                    ]
+                  : manages ? [""] : []),
               ])}
           />
         </Section>
       ))}
+      {correcting && <Correct item={correcting} onClose={() => setCorrecting(null)} />}
     </>
+  );
+}
+
+/** There is more or less of it than the figure says. */
+function Correct({ item, onClose }: { item: StockItem; onClose: () => void }) {
+  const [key] = useState(newKey);
+  const [there, setThere] = useState("");
+  const more = Number(there) - Number(item.on_hand);
+  const known = there.trim() !== "" && Number.isFinite(more);
+  const save = useAct(
+    ({ note }: Record<string, string>) => post("stock/entries", { key, kind: "correction", note, lines: [{ item_id: item.id, amount: String(Number(more.toFixed(3))), unit: item.unit }], post: true }),
+    onClose,
+  );
+  return (
+    <Dialog title={t("Correct {name}", { name: item.name })} onClose={onClose}>
+      <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
+        <p>{t("The list says {on_hand}.", { on_hand: amount(item.on_hand, item.unit) })}</p>
+        <Field label={t("What is really there, {unit}", { unit: item.unit })} name="there" inputMode="decimal" autoComplete="off" value={there} onChange={(event) => setThere(event.target.value)} hint={known && more !== 0 ? `${more > 0 ? "+" : "−"}${amount(Math.abs(more), item.unit)}` : undefined} />
+        <Reason name="note" label={t("Why")} usual={[t("Counted again"), t("Typing mistake"), t("Was never written down")]} error={save.error} />
+        <Problem error={save.error} />
+        <Actions onClose={onClose} busy={save.isPending || !known || !more} label={t("Correct it")} />
+      </Form>
+    </Dialog>
   );
 }
 
@@ -268,12 +305,21 @@ export function Pages({ page, more, onChange }: { page: number; more?: boolean; 
 }
 
 export function ExpiringScreen() {
+  return (
+    <>
+      <PageHead title={t("Use soon")} />
+      <Expiring />
+    </>
+  );
+}
+
+/** Also under the shopping list, so that nobody buys what lies there and spoils. */
+export function Expiring() {
   const writes = useMe().permissions.includes("record_stock");
   const { data, error } = useLive<{ days: number; batches: { id: number; item_id: number; item: string; unit: string; number: string; use_by: string; left: string; is_past: boolean }[] }>("stock/expiring");
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <PageHead title={t("Use soon")} />
       <p className="mb-5 text-quiet">{t("What is past its use-by date, and what reaches it within {a}. The batch with the earliest date is used first.", { a: data.days === 1 ? t("a day") : t("{days} days", { days: data.days }) })}</p>
       <Rows
         head={[t("Item"), t("Batch"), t("Use by"), t("Left"), ...(writes ? [""] : [])]}

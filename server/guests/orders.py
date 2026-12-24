@@ -285,14 +285,14 @@ def stage(order):
 
 
 @transaction.atomic
-def answer_ticket(request, ticket_id, say_yes, reason, skip_payment=False):
-    """Someone looks at what a guest ordered before the kitchen sees it."""
+def answer_ticket(request, ticket_id, say_yes, reason, skip_payment=False, kitchen=False):
+    """Someone looks at what a guest ordered before it is cooked. The kitchen may answer too, but never about the payment."""
     ticket = get_object_or_404(Ticket, pk=ticket_id)
     order = Order.objects.select_for_update(of=("self",)).get(pk=ticket.order_id)
-    if not may_change(request.user, order):
+    if not kitchen and not may_change(request.user, order):
         raise Problem(403, "not_your_order", f"This order belongs to {order.answerer}.")
     ticket = Ticket.objects.select_for_update().get(pk=ticket_id)
-    if ticket.waits_for not in (Wait.STAFF, Wait.PAYMENT) or order.status != Order.Status.OPEN:
+    if ticket.waits_for not in ([Wait.STAFF] if kitchen else [Wait.STAFF, Wait.PAYMENT]) or order.status != Order.Status.OPEN:
         raise Problem(409, "already_decided", "Someone has already answered this order.")
     if not say_yes:
         if len(reason) < 3:

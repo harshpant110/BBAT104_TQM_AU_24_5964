@@ -1,7 +1,8 @@
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { type ApiError, call, type Session } from "../api";
+import { forgetPack } from "../kept";
 import { setSession, useMe, useSession } from "../session";
 import { Button, Field, Form, Problem } from "../ui";
 import { chooseForDevice, LANGUAGES } from "../language";
@@ -57,12 +58,22 @@ export function SignIn() {
   const signIn = useEntry<Session>("sign-in", setSession);
   // The password was right: the second step asks for the code, and keeps what was typed.
   const [needsCode, setNeedsCode] = useState(false);
+  useEffect(() => {
+    if (session?.blocked) forgetPack();
+  }, [session?.blocked]);
+  if (session?.blocked) {
+    return (
+      <Door title={t("This device is blocked")}>
+        <p>{t("A Manager blocked it. Nobody can sign in here until a Manager allows it again.")}</p>
+      </Door>
+    );
+  }
   if (session?.shared_device?.people.length && !byPassword) return <PinDoor device={session.shared_device} onPassword={() => setByPassword(true)} />;
   const problem = signIn.error?.code === "code_needed" ? null : signIn.error;
   return (
     <Door title={t("Staff sign-in")}>
       <Form className="grid gap-4" onSubmit={(values) => signIn.mutate(values, { onError: (error) => error.code === "code_needed" && setNeedsCode(true) })}>
-        <Field label={t("Username")} name="username" autoComplete="username" autoCapitalize="none" autoFocus readOnly={needsCode} error={problem} />
+        <Field label={t("Username, email or phone")} name="username" autoComplete="username" autoCapitalize="none" autoFocus readOnly={needsCode} error={problem} />
         <Field label={t("Password")} name="password" type="password" autoComplete="current-password" readOnly={needsCode} error={problem} />
         {needsCode && <CodeField autoFocus error={problem} />}
         <Problem error={problem} />
@@ -91,8 +102,23 @@ export function SignIn() {
   );
 }
 
-export function CodeField(props: { autoFocus?: boolean; error: ApiError | null }) {
-  return <Field label={t("Code from your app")} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} hint={t("6 digits. They change every 30 seconds.")} {...props} />;
+/** The code from the app or, when the phone is gone, one from paper. */
+export function CodeField({ onlyApp, ...props }: { autoFocus?: boolean; onlyApp?: boolean; error: ApiError | null }) {
+  const [onPaper, setOnPaper] = useState(false);
+  return (
+    <div>
+      {onPaper ? (
+        <Field key="paper" label={t("Recovery code")} name="code" autoComplete="off" autoCapitalize="none" maxLength={14} hint={t("One of the ten you wrote down. Each works once.")} {...props} autoFocus />
+      ) : (
+        <Field key="app" label={t("Code from your app")} name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} hint={t("6 digits. They change every 30 seconds.")} {...props} />
+      )}
+      {!onlyApp && (
+        <button type="button" className="min-h-11 text-accent underline" onClick={() => setOnPaper(!onPaper)}>
+          {onPaper ? t("Use the code from the app") : t("Without the phone: use a recovery code")}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** On a device that several people use: tap your name, type your PIN. */
@@ -147,7 +173,7 @@ export function ForgotPassword() {
         <p role="status">{t("If that account has an email address, a link is on its way. It works for one hour.")}</p>
       ) : (
         <Form className="grid gap-4" onSubmit={(values) => forgot.mutate(values)}>
-          <Field label={t("Username")} name="username" autoComplete="username" autoCapitalize="none" error={forgot.error} />
+          <Field label={t("Username, email or phone")} name="username" autoComplete="username" autoCapitalize="none" error={forgot.error} />
           <Problem error={forgot.error} />
           <Button kind="main" type="submit" disabled={forgot.isPending}>
             {t("Email me a link")}

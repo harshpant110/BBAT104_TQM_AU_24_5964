@@ -39,7 +39,7 @@ export function GuestRulesScreen() {
         ))}
         <div className="my-8 grid gap-4 sm:grid-cols-2">
           <Field label={t("Hours before a booking to remind")} name="reminder_hours" type="number" min={1} max={72} defaultValue={data.reminder_hours} error={save.error} />
-          <MoneyField label={t("Smallest takeaway order")} name="smallest_takeaway" defaultValue={inRupees(data.smallest_takeaway)} error={save.error} hint={t("Before GST. Empty or 0 means any order.")} />
+          <MoneyField label={t("Smallest takeaway order")} name="smallest_takeaway" defaultValue={inRupees(data.smallest_takeaway)} error={save.error} hint={t("At menu prices. Empty or 0 means any order.")} />
         </div>
         <div className="grid gap-4">
           <Problem error={save.error} />

@@ -28,6 +28,15 @@ from .models import Leave, Pay, PayLine, PayRun, Stint
 from .times import facts, lock_wages
 
 LONGEST_RUN = 62  # days
+# What the Owner may add to a line by hand: its name and whether it is more or less.
+EXTRAS = {"allowance": ("Allowance", 1), "bonus": ("Bonus", 1), "more": ("Other pay", 1), "advance": ("Advance paid before", -1), "less": ("Other deduction", -1)}
+
+
+def extras_of(kept):
+    """The lines added by hand, also of wages from before each had its kind."""
+    if "extras" in kept or not kept.get("amount"):
+        return kept.get("extras", [])
+    return [{"kind": "more" if kept["amount"] > 0 else "less", "amount": abs(kept["amount"]), "note": kept.get("note", "")}]
 
 
 def day_pay(pay, day):
@@ -69,9 +78,10 @@ def work_out(since, until, tips="", corrections=None):
                     "kind": pay.kind, "amount": pay.amount, "from": str(first), "until": str(last), "days": len(days), "worked_days": len(worked), "seconds": sum(worked.values()),
                     "overtime_seconds": int(extra), "overtime_factor": f"{float(pay.overtime_factor):g}", "unpaid_days": len(free), "missed_days": len(missed),
                     "late": len(late), "late_minutes": sum(one[1] for one in late), "leave_days": sum(len([d for d in some if first <= d <= last]) for kind, some in theirs.leave.items() if kind != "unpaid"),
+                    "extras": extras_of(own),
                 },
                 "base": base, "overtime": rounded(overtime * pay.overtime_factor), "unpaid": unpaid, "late": late_cost, "tips": 0,
-                "correction": own.get("amount", 0), "note": own.get("note", ""),
+                "correction": own.get("amount", 0), "note": "",
             }
         )  # fmt: skip
     if tips:
@@ -93,7 +103,10 @@ def lines_of(run):
     if run.status == "draft":
         return work_out(run.since, run.until, run.tips, run.corrections)
     names = ("facts", "base", "overtime", "unpaid", "late", "tips", "correction", "note", "total")
-    return [{"person": line.person, **{name: getattr(line, name) for name in names}} for line in run.lines.select_related("person")]
+    found = [{"person": line.person, **{name: getattr(line, name) for name in names}} for line in run.lines.select_related("person")]
+    for line in found:
+        line["facts"].setdefault("extras", extras_of({"amount": line["correction"], "note": line["note"]}))
+    return found
 
 
 def worries(run, lines):
@@ -147,16 +160,20 @@ def save_run(request, *, since, until, tips, run_id=None):
 
 
 @transaction.atomic
-def correct(request, run_id, person_id, amount, note):
+def correct(request, run_id, person_id, extras):
+    """What is added to the wages of one person or taken off them. The new list replaces the one before."""
     run = run_to_change(run_id, "draft")
     person = get_object_or_404(Staff, pk=person_id, pay__isnull=False)
-    if amount and len(note) < 3:
-        raise Problem(422, "say_why", "Say why.", {"note": "It is on the payslip."})
+    for i, one in enumerate(extras):
+        if one["kind"] in ("more", "less") and len(one["note"]) < 3:
+            raise Problem(422, "say_why", "Say what it is for.", {f"note-{i}": "It is on the payslip."})
+    amount = sum(one["amount"] * EXTRAS[one["kind"]][1] for one in extras)
     before = run.corrections.pop(str(person_id), {}).get("amount", 0)
-    if amount:
-        run.corrections[str(person_id)] = {"amount": amount, "note": note}
+    if extras:
+        run.corrections[str(person_id)] = {"amount": amount, "extras": extras}
     run.save(update_fields=["corrections"])
-    record(request, "wages_corrected", subject=person, reason=note, wages=str(run), amount=[rupees(before), rupees(amount)])
+    record(request, "wages_corrected", subject=person, wages=str(run), amount=[rupees(before), rupees(amount)],
+           reason=", ".join(EXTRAS[one["kind"]][0] + (f" ({one['note']})" if one["note"] else "") for one in extras))
     return run
 
 

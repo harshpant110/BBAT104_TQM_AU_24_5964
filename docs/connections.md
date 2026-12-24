@@ -14,6 +14,7 @@ Send the key with every call: `Authorization: Bearer rf_…`. A key does only wh
 | `POST /api/connect/orders` | Make orders | A takeaway order, paid at the counter |
 | `GET /api/connect/booking-times?day=2026-12-24&guests=4` | Make bookings | The times that are free |
 | `POST /api/connect/bookings` | Make bookings | `{"number", "starts_at", "guests", "name", "phone", "email", "note"}` |
+| `GET /api/connect/letters/{id}` | Send messages to customers | The text of a list made under Messages to customers, and who gets it, with names and phone numbers. Whoever said no since then is not in it |
 
 An order:
 
@@ -34,13 +35,13 @@ An order:
 
 ## Messages from us
 
-We send `POST` with JSON to your https address within a minute after something happened: `order_made`, `order_paid`, `order_cancelled` or `booking_made`.
+We send `POST` with JSON to your https address within a minute after something happened: `order_made`, `order_paid`, `order_cancelled`, `booking_made` or `letter_made`.
 
 ```json
 {"id": "5b0f…", "event": "order_paid", "at": "2026-12-24T13:05:11+05:30", "order": {"id": 812, "stage": "collected", "total": 25200, "is_paid": true}}
 ```
 
-There are no names or phone numbers in it. Ask for the order with a key if you need them.
+There are no names or phone numbers in it. Ask for the order with a key if you need them. `letter_made` says that a list for SMS or WhatsApp is there, with its text and how many people are on it; a program with the right key then gets the people and sends the messages.
 
 Any answer from 200 to 299 within five seconds counts as received. We do not follow redirects. After a failure we try again after 1, 5, 30, 120 and 720 minutes with the same `id`, so a message can come twice: keep the ids you have seen.
 

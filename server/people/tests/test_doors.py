@@ -56,7 +56,9 @@ class TwoStepTests(DoorCase):
         self.secret = shown["secret"].replace(" ", "")
         self.assertIn(self.secret, shown["link"])
         with self.later(0):
-            self.assertTrue(self.ok(self.client, "post", "me/two-step", {"code": self.code()})["me"]["two_step"])
+            done = self.ok(self.client, "post", "me/two-step", {"code": self.code()})
+        self.assertTrue(done["me"]["two_step"])
+        self.codes = done["recovery_codes"]
 
     def sign_in(self, code=""):
         return Client(), "post", "sign-in", {"username": "cashier", "password": PASSWORD, "code": code}
@@ -91,6 +93,23 @@ class TwoStepTests(DoorCase):
         self.no("wrong_code", self.client, "post", "me/two-step/off", {"code": "000000"})
         with self.later(60):
             self.assertFalse(self.ok(self.client, "post", "me/two-step/off", {"code": self.code()})["me"]["two_step"])
+        self.ok(*self.sign_in())
+
+    def test_recovery_codes_work_once_each(self):
+        self.switch_on()
+        first, second, third, *_ = self.codes
+        self.assertEqual(len(set(self.codes)), 10)
+        self.assertNotIn(first.replace("-", ""), str(Staff.objects.get(username="cashier").recovery))
+        self.assertEqual(self.ok(*self.sign_in(first.upper()))["me"]["recovery_left"], 9)
+        self.no("wrong_code", *self.sign_in(first))
+        self.assertTrue(AuditEntry.objects.filter(action="recovery_code_used", details__left=9).exists())
+        # New codes end the old ones, and one of them also takes the lost app away.
+        new = self.ok(self.client, "post", "me/two-step/codes", {"code": second})["recovery_codes"]
+        self.no("wrong_code", *self.sign_in(third))
+        self.no("wrong_code", self.client, "post", "me/two-step/codes", {"code": "000000"})
+        me = self.ok(self.client, "post", "me/two-step/off", {"code": new[0]})["me"]
+        self.assertEqual((me["two_step"], me["recovery_left"]), (False, 0))
+        self.no("start_again", self.client, "post", "me/two-step/codes", {"code": new[1]})
         self.ok(*self.sign_in())
 
     def test_someone_who_looks_after_them_can_reset_it(self):

@@ -1,9 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { type ApiError, type Dish, type Menu, newKey, type Order } from "../api";
+import { type ApiError, call, type Dish, type Menu, newKey, type Order } from "../api";
 import { CategoryBar, choicesOf, type Chosen, DishDialog, DishPhoto, hasChoices, priceOf, priceTag, put } from "../dishes";
 import { useAct, useLive } from "../live";
 import { useScanner } from "../scanner";
+import { useMe } from "../session";
 import { Button, Check, Dialog, Field, FoodMark, Loading, PageHead, post, Problem, rupees, Segments, Stepper } from "../ui";
 import { placeOf } from "./Orders";
 import { t } from "../words";
@@ -127,6 +129,24 @@ export function SendProblem({ cart, error }: { cart: Cart; error: ApiError | nul
   );
 }
 
+/** How busy the kitchen is, so that nobody promises too much. */
+function KitchenNow() {
+  const { data } = useLive<{ new: number; cooking: number; ready: number; late: number }>("kitchen/now");
+  if (!data || !(data.new + data.cooking + data.ready)) return null;
+  return (
+    <p className="mb-3 text-base text-quiet">
+      {t("Kitchen: {new} new, {cooking} cooking, {ready} ready", data)}
+      {data.late > 0 && <span className="text-bad">{t(", {late} late", { late: data.late })}</span>}
+    </p>
+  );
+}
+
+/** What each dish costs to make, for who runs the stock. */
+function useCosts(on: boolean) {
+  const { data } = useQuery({ queryKey: ["costs"], queryFn: () => call<{ dishes: { id: number; cost?: string | null }[] }>("GET", "stock/recipes", undefined, true), enabled: on, staleTime: 300_000 });
+  return new Map(data?.dishes.map((dish) => [dish.id, Number(dish.cost ?? 0)]));
+}
+
 type PickerProps = {
   cart: Cart;
   setCart: (cart: Cart) => void;
@@ -136,17 +156,22 @@ type PickerProps = {
   next: string;
   /** Dishes can be given to a seat at the table. */
   seats?: boolean;
+  /** The menu this device took along, for selling without a connection. The kitchen gets nothing then. */
+  own?: Menu;
   foot: (picked: { count: number; total: number }) => ReactNode;
 };
 /** The menu on one side and what is picked on the other. */
-export function Picker({ cart, setCart, head, title, next, seats = false, foot }: PickerProps) {
-  const menu = useLive<Menu>("menu");
+export function Picker({ cart, setCart, head, title, next, seats = false, own, foot }: PickerProps) {
+  const live = useLive<Menu>("menu", { on: !own });
+  const menu = own ? { data: own, error: null } : live;
+  const costs = useCosts(!own && useMe().permissions.includes("manage_stock"));
   const [text, setText] = useState("");
   const [choosing, setChoosing] = useState<Dish | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const dishes = new Map((menu.data?.categories ?? []).flatMap((category) => category.dishes).map((dish) => [dish.id, dish]));
   useScanner((code) => !choosing && addByCode(code));
   if (!menu.data) return <Loading error={menu.error} />;
+  if (reviewing && !cart.items.length) setReviewing(false); // it was sent, or the last dish was taken off
 
   const total = cart.items.reduce((sum, item) => sum + priceOf(dishes.get(item.dish_id), item), 0);
   const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
@@ -198,13 +223,15 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
       </ul>
       {cart.items.length > 0 && (
         <>
-          <Check
-            label={t("Priority")}
-            hint={t("Shown at the top of the kitchen screen.")}
-            disabled={cart.unsure}
-            checked={cart.is_priority}
-            onChange={(event) => setCart({ ...cart, is_priority: event.target.checked })}
-          />
+          {!own && (
+            <Check
+              label={t("Priority")}
+              hint={t("Shown at the top of the kitchen screen.")}
+              disabled={cart.unsure}
+              checked={cart.is_priority}
+              onChange={(event) => setCart({ ...cart, is_priority: event.target.checked })}
+            />
+          )}
           {foot({ count, total })}
         </>
       )}
@@ -215,6 +242,7 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-8">
       <div>
         {head}
+        {!own && <KitchenNow />}
         <div className="sticky top-0 z-5 -mx-4 mb-4 border-b border-line bg-ground px-4 py-2 md:mx-0 md:px-0">
           <input
             type="search"
@@ -236,6 +264,7 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
                 <DishRow
                   key={dish.id}
                   dish={dish}
+                  cost={costs.get(dish.id)}
                   inCart={cart.items.filter((item) => item.dish_id === dish.id).reduce((sum, item) => sum + item.quantity, 0)}
                   busy={cart.unsure}
                   onAdd={() => tap(dish)}
@@ -277,7 +306,7 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
         <DishDialog
           dish={choosing}
           onClose={() => setChoosing(null)}
-          staff={{ courses, seats }}
+          staff={{ courses: own ? [] : courses, seats }}
           onAdd={(chosen) => {
             add(choosing, chosen);
             setChoosing(null);
@@ -288,7 +317,7 @@ export function Picker({ cart, setCart, head, title, next, seats = false, foot }
   );
 }
 
-function DishRow({ dish, inCart, busy, onAdd, onOpen }: { dish: Dish; inCart: number; busy: boolean; onAdd: () => void; onOpen: () => void }) {
+function DishRow({ dish, cost, inCart, busy, onAdd, onOpen }: { dish: Dish; cost?: number; inCart: number; busy: boolean; onAdd: () => void; onOpen: () => void }) {
   const out = !dish.is_available;
   return (
     <li className="flex items-center gap-3 py-2.5">
@@ -305,6 +334,7 @@ function DishRow({ dish, inCart, busy, onAdd, onOpen }: { dish: Dish; inCart: nu
           <span className="block tabular-nums">
             {priceTag(dish)}
             {(dish.option_groups.length > 0 || dish.picks_max !== null) && <span className="text-quiet"> {t("· choices")}</span>}
+            {cost ? <span className="text-base text-quiet"> · {t("costs {cost}", { cost: rupees(Math.round(cost)) })}</span> : null}
           </span>
         </span>
       </button>

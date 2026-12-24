@@ -19,7 +19,7 @@ REVIEWED = {
     "psycopg-binary": "LGPL-3.0-only",
     "lightningcss": "MPL-2.0",  # build tool only, never shipped
 }
-OLD_NAMES = {"Apache Software License": "Apache-2.0", "BSD License": "BSD", "ISC License": "ISC", "MIT License": "MIT"}
+OLD_NAMES = {"Apache Software License": "Apache-2.0", "Apache License 2.0": "Apache-2.0", "BSD License": "BSD", "ISC License": "ISC", "MIT License": "MIT"}
 
 
 def is_allowed(name, licence):
@@ -38,7 +38,7 @@ def python_packages():
         if meta["Name"] == "pip":
             continue
         classifiers = [c.split(" :: ")[-1] for c in meta.get_all("Classifier", []) if c.startswith("License ::")]
-        yield meta["Name"], meta.get("License-Expression") or " AND ".join(OLD_NAMES.get(c, c) for c in classifiers) or meta.get("License", "")
+        yield meta["Name"], meta.get("License-Expression") or " AND ".join(OLD_NAMES.get(c, c) for c in classifiers) or OLD_NAMES.get(meta.get("License"), meta.get("License", ""))
 
 
 def npm_packages():

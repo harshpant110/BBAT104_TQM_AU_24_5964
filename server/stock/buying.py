@@ -300,6 +300,8 @@ def take_back_payment(request, payment_id, key, reason):
     """A payment that was typed wrongly. The wrong one stays, with one below zero beside it."""
     payment = get_object_or_404(InvoicePayment, pk=payment_id)
     invoice = invoice_to_change(payment.invoice_id)
+    if hasattr(payment, "bank_line"):
+        raise Problem(409, "on_statement", "This payment is matched with a line of the bank statement. Undo that first.")
     if payment.amount < 0 or InvoicePayment.objects.filter(takes_back=payment).exists():
         raise Problem(409, "already_decided", "This payment was taken back already.")
     InvoicePayment.objects.create(
@@ -344,6 +346,7 @@ def read_day(text):
 
 def read_invoice(text):
     """Finds the fields in the pasted text of an invoice. It only suggests: a person checks them before anything is saved."""
+    text = re.sub(r"\n\s+", "\n", re.sub(r"[^\S\n]+", " ", text))  # long gaps, as in text from a PDF, would take the searches below for ever
 
     def find(pattern):
         found = re.search(pattern, text, re.IGNORECASE)

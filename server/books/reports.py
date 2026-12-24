@@ -3,7 +3,7 @@
 from collections import defaultdict
 from datetime import timedelta
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 
 from money.deposits import money_in
 from money.models import NOT_MONEY, Bill, Deposit, Payment, Refund
@@ -51,8 +51,14 @@ def profit(since, until, step="month"):
     stock = {"food": food["cost"], "waste": food["waste"], "other": -round(moved)}
     wages, given = wage_costs(since, until), given_away(since, until)
     costs = sum(stock.values()) + expenses["total"] + sum(wages.values()) + sum(given.values())
-    rows = {row["from"]: {"from": row["from"], "revenue": row["revenue"], "food": 0, "wages": 0, "given": 0, "expenses": 0} for row in buckets(since, until, step)}
+    empty = {"extra": 0, "food": 0, "wages": 0, "given": 0, "expenses": 0}
+    rows = {row["from"]: {"from": row["from"], "revenue": row["revenue"], **empty} for row in buckets(since, until, step)}
     days = {"day__range": (since, until)}
+    more = Sum(F("service_charge") + F("rounding"))
+    for row in Bill.objects.filter(status="issued", **days).values("day").order_by("day").annotate(sum=more):
+        rows[start_of(row["day"], since, step)]["extra"] += row["sum"]
+    for row in Refund.objects.filter(lowers_bill=True, **days).values("day").order_by("day").annotate(sum=Sum(F("amount") - F("taxable") - F("tax"))):
+        rows[start_of(row["day"], since, step)]["extra"] -= row["sum"]
     for row in Sold.objects.filter(**days).values("day").order_by("day").annotate(sum=Sum(KEPT_COST)):
         rows[start_of(row["day"], since, step)]["food"] += round(row["sum"] or 0)
     for row in Move.objects.filter(kind__in=[Move.Kind.WASTE, *OTHER_MOVES], **days).values("day").order_by("day").annotate(sum=Sum("value")):
@@ -67,7 +73,7 @@ def profit(since, until, step="month"):
     return {
         "revenue": money["revenue"], "extra": extra, "income": income, **stock, "wages": sum(wages.values()), "given": sum(given.values()), "expenses": expenses, "costs": costs, "profit": income - costs,
         "unknown": food["unknown"],
-        "steps": [{**row, "profit": row["revenue"] - row["food"] - row["wages"] - row["given"] - row["expenses"]} for row in rows.values()],
+        "steps": [{**row, "profit": row["revenue"] + row["extra"] - row["food"] - row["wages"] - row["given"] - row["expenses"]} for row in rows.values()],
     }  # fmt: skip
 
 

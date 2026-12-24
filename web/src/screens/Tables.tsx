@@ -4,7 +4,8 @@ import { call, newKey, type Order, type Person, type Table, type TableOrder, typ
 import { NameAndPhone } from "../customers";
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
-import { Actions, Button, Choice, clock, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Segments, Stepper } from "../ui";
+import { Actions, Button, Choice, clock, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, rupees, Segments, Stepper } from "../ui";
+import { linkLook } from "../sheet";
 import { PlanView } from "./FloorPlan";
 import { t } from "../words";
 
@@ -13,13 +14,34 @@ export type Waiters = { waiters: (Person & { role: string })[] };
 const minutes = (since: string) => Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 60_000));
 export const forHowLong = (since: string) => {
   const m = minutes(since);
-  return m < 60 ? t("{m} min", { m }) : t("{m} h {m2} min", { m: Math.floor(m / 60), m2: m % 60 });
+  if (m < 60) return t("{m} min", { m });
+  return m < 1440 ? t("{m} h {m2} min", { m: Math.floor(m / 60), m2: m % 60 }) : t("{d} d {h} h", { d: Math.floor(m / 1440), h: Math.floor(m / 60) % 24 });
 };
 
 const ordersOf = (table: Table) => (table.order ? [table.order, ...table.more_orders] : []);
 /** What cannot wait, the most urgent first. */
 const isUrgent = ({ called_at, progress, bill_asked, is_billed }: TableOrder) => (called_at ? 4 : progress.waiting ? 3 : progress.ready ? 2 : bill_asked && !is_billed ? 1 : 0);
 const urgency = (table: Table) => Math.max(0, ...ordersOf(table).map(isUrgent));
+const amountOf = (table: Table) => ordersOf(table).reduce((sum, order) => sum + order.total, 0);
+const lastAt = (table: Table) => ordersOf(table).map((order) => order.last_at).toSorted().at(-1) ?? "";
+
+/** Which tables, when somebody looks for one. */
+const SHOW: Record<string, (table: Table) => boolean> = {
+  all: () => true,
+  urgent: (table) => urgency(table) > 0,
+  busy: (table) => table.state === "busy",
+  unbilled: (table) => ordersOf(table).some((order) => !order.is_billed && order.total > 0),
+  billed: (table) => ordersOf(table).some((order) => order.is_billed && !order.is_paid),
+  free: (table) => table.state === "free",
+  kept: (table) => ["booked", "reserved", "cleaning", "blocked"].includes(table.state),
+};
+const byName = (a: Table, b: Table) => a.name.localeCompare(b.name, undefined, { numeric: true });
+/** Other orders than by room, with what needs attention on top. */
+const SORT: Record<string, (a: Table, b: Table) => number> = {
+  name: byName,
+  last: (a, b) => lastAt(b).localeCompare(lastAt(a)) || byName(a, b),
+  amount: (a, b) => amountOf(b) - amountOf(a) || byName(a, b),
+};
 
 export function TablesScreen() {
   const me = useMe();
@@ -29,20 +51,25 @@ export function TablesScreen() {
   const [which, setWhich] = useState<"mine" | "all" | null>(null);
   const [view, setView] = useState<"list" | "plan">(localStorage.getItem("tables") === "plan" ? "plan" : "list");
   const [open, setOpen] = useState<Table | "takeaway" | null>(null);
+  const [look, setLook] = useState({ text: "", show: "all", sort: "" });
   if (!data) return <Loading error={error} />;
 
   const mine = data.tables.filter((table) => table.is_mine || table.order);
   const showSwitch = me.role === "waiter" && mine.length > 0;
-  const shown = showSwitch && which !== "all" ? mine : data.tables;
+  const looked = look.text.trim().toLowerCase();
+  const shown = (showSwitch && which !== "all" ? mine : data.tables).filter(
+    (table) => SHOW[look.show]!(table) && [table.name, table.section, table.waiter?.name, ...ordersOf(table).flatMap((order) => [`#${order.id}`, order.opened_by])].join(" ").toLowerCase().includes(looked),
+  );
   const hasPlan = Object.keys(data.plans).length > 0;
   const onPlan = hasPlan && view === "plan";
-  const urgent = onPlan ? [] : shown.filter(urgency).toSorted((a, b) => urgency(b) - urgency(a));
+  const sorted = !onPlan && SORT[look.sort];
+  const urgent = onPlan || sorted ? [] : shown.filter(urgency).toSorted((a, b) => urgency(b) - urgency(a));
   const rest = shown.filter((table) => !urgent.includes(table));
-  const groups = [
+  const groups = sorted ? [{ name: "", tables: shown.toSorted(sorted) }] : [
     ...(urgent.length ? [{ name: t("Needs attention"), tables: urgent }] : []),
     ...[...new Set(rest.map((table) => table.section))].map((name) => ({ name, tables: rest.filter((table) => table.section === name) })),
   ];
-  const look = (to: "list" | "plan") => {
+  const change = (to: "list" | "plan") => {
     localStorage.setItem("tables", to);
     setView(to);
   };
@@ -67,7 +94,6 @@ export function TablesScreen() {
           )}
         </div>
       </PageHead>
-      {me.role === "waiter" && <MyDay />}
       <div className="mb-5 flex flex-wrap gap-3 empty:hidden">
         {showSwitch && (
           <Segments
@@ -84,7 +110,7 @@ export function TablesScreen() {
           <Segments
             label={t("How to show them")}
             value={view}
-            onChange={look}
+            onChange={change}
             options={[
               { value: "list", name: t("List") },
               { value: "plan", name: t("Floor plan") },
@@ -92,6 +118,30 @@ export function TablesScreen() {
           />
         )}
       </div>
+      <details className="mb-5">
+        <summary className="min-h-11 py-2 font-medium text-accent">{t("Search, filter and sort")}</summary>
+        <div className="mt-2 grid gap-3 sm:grid-cols-3">
+          <Field label={t("Table, room, waiter or order number")} name="text" type="search" value={look.text} onChange={(event) => setLook({ ...look, text: event.target.value })} />
+          <Choice label={t("Show")} name="show" value={look.show} onChange={(event) => setLook({ ...look, show: event.target.value })}>
+            <option value="all">{t("All tables")}</option>
+            <option value="urgent">{t("Needs attention")}</option>
+            <option value="busy">{t("Busy")}</option>
+            <option value="unbilled">{t("No bill yet")}</option>
+            <option value="billed">{t("Billed, not paid")}</option>
+            <option value="free">{t("Free")}</option>
+            <option value="kept">{t("Booked, kept or blocked")}</option>
+          </Choice>
+          {!onPlan && (
+            <Choice label={t("Sort by")} name="sort" value={look.sort} onChange={(event) => setLook({ ...look, sort: event.target.value })}>
+              <option value="">{t("Most urgent first, then by room")}</option>
+              <option value="name">{t("Table number")}</option>
+              <option value="last">{t("Last activity")}</option>
+              <option value="amount">{t("Biggest bill")}</option>
+            </Choice>
+          )}
+        </div>
+      </details>
+      {data.tables.length > 0 && !shown.length && <p className="text-quiet">{t("No table fits.")}</p>}
       {data.tables.length === 0 && <p className="text-quiet">{t("There are no tables yet. {a}", { a: can("manage_tables") ? t("Add them under “Set up tables”.") : t("A Manager adds them.") })}</p>}
       {groups.map((group) => {
         const plan = onPlan ? data.plans[group.name]?.places : undefined;
@@ -106,8 +156,13 @@ export function TablesScreen() {
             )}
             <ul className="grid grid-cols-2 gap-3 empty:hidden sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
               {loose.map((table) => (
-                <li key={table.id}>
+                <li key={table.id} className="relative">
                   <Tile table={table} onOpen={() => setOpen(table)} />
+                  {table.order && (
+                    <button type="button" aria-label={t("More for table {name}", { name: table.name })} className="absolute end-1 bottom-1 size-11 rounded-md text-2xl leading-none text-quiet hover:bg-panel hover:text-ink" onClick={() => setOpen(table)}>
+                      ⋯
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -116,16 +171,6 @@ export function TablesScreen() {
       })}
       {open && <TableDialog key={open === "takeaway" ? 0 : open.id} table={open === "takeaway" ? null : open} onClose={() => setOpen(null)} />}
     </>
-  );
-}
-
-function MyDay() {
-  const { data } = useLive<{ orders: number; open: number; sales: number }>("reports/mine");
-  if (!data?.orders) return null;
-  return (
-    <p className="mb-4 text-quiet">
-      {t("Your day: {orders} {orders2}, ₹{sales} of food and drinks.", { orders: data.orders, orders2: data.orders === 1 ? t("order") : t("orders"), sales: Math.round(data.sales / 100).toLocaleString("en-IN") })}
-    </p>
   );
 }
 
@@ -169,7 +214,12 @@ function Tile({ table, small = false, onOpen }: { table: Table; small?: boolean;
         {table.state === "busy" && !first && <span>{t("Busy")}</span>}
         {first && <OrderStage order={first} />}
         {orders.length > 1 && <span className="block text-base">{t("{orders} bills", { orders: orders.length })}</span>}
-        {!small && <span className="block truncate text-base text-quiet">{table.waiter ? (table.is_mine ? t("Yours") : table.waiter.name) : t("No waiter")}</span>}
+        {!small && first && amountOf(table) > 0 && (
+          <span className="block text-base">
+            <span className="tabular-nums">{rupees(amountOf(table))}</span> <span className="text-quiet">{t("last {last_at} ago", { last_at: forHowLong(lastAt(table)) })}</span>
+          </span>
+        )}
+        {!small && <span className={`block truncate text-base text-quiet ${first ? "pe-10" : ""}`}>{table.waiter ? (table.is_mine ? t("Yours") : table.waiter.name) : t("No waiter")}</span>}
       </span>
     </>
   );
@@ -216,7 +266,73 @@ function OrderStage({ order }: { order: NonNullable<Table["order"]> }) {
   );
 }
 
-/** A table without an order of its own to open, or a new takeaway. */
+/** What people do most for a table, without opening its order first. */
+function TableActions({ order }: { order: TableOrder }) {
+  const { permissions } = useMe();
+  const takes = permissions.includes("take_payments");
+  const serves = permissions.includes("take_orders");
+  const ask = useAct(() => post(`orders/${order.id}/ask-bill`));
+  const to = `/orders/${order.id}`;
+  return (
+    <div className="flex flex-wrap gap-2 px-4 pt-2 pb-3">
+      {serves && !order.is_billed && (
+        <Link to={`${to}/add`} className={linkLook}>
+          {t("Add dishes")}
+        </Link>
+      )}
+      {takes && order.total > 0 ? (
+        <Link to={`/billing/${order.id}`} className={linkLook}>
+          {t("Bill and payment")}
+        </Link>
+      ) : (
+        serves && order.total > 0 && !order.is_billed && !order.bill_asked && (
+          <Button disabled={ask.isPending} onClick={() => ask.mutate()}>
+            {t("Ask for the bill")}
+          </Button>
+        )
+      )}
+      {serves && (
+        <>
+          {!order.is_billed && (
+            <Link to={`${to}?do=join`} className={linkLook}>
+              {t("Join with another table")}
+            </Link>
+          )}
+          <Link to={`${to}?do=table`} className={linkLook}>
+            {t("Move table")}
+          </Link>
+          {!order.is_billed && (
+            <Link to={`${to}?do=phones`} className={linkLook}>
+              {t("Guests’ phones")}
+            </Link>
+          )}
+        </>
+      )}
+      <Problem error={ask.error} />
+    </div>
+  );
+}
+
+/** Which waiter looks after a table, from now on. An open order stays with who has it. */
+export function LooksAfter({ table, waiters, label = t("Who looks after this table") }: { table: Table; waiters?: Waiters["waiters"]; label?: string }) {
+  const assign = useAct((waiter: string) => post("tables/assign", { table_ids: [table.id], waiter_id: waiter ? Number(waiter) : null }));
+  if (!waiters) return null;
+  return (
+    <div className="w-full">
+      <Choice label={label} name="looks_after" value={assign.variables ?? table.waiter?.id ?? ""} disabled={assign.isPending} error={assign.error} onChange={(event) => assign.mutate(event.target.value)}>
+        <option value="">{t("Nobody")}</option>
+        {waiters.map((person) => (
+          <option key={person.id} value={person.id}>
+            {person.name}
+          </option>
+        ))}
+      </Choice>
+      <Problem error={assign.error} />
+    </div>
+  );
+}
+
+/** A table: what stands on it, or how to use it. And a new takeaway. */
 function TableDialog({ table, onClose }: { table: Table | null; onClose: () => void }) {
   const me = useMe();
   const go = useNavigate();
@@ -226,7 +342,7 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
   const [way, setWay] = useState<Order["way"]>("");
   const [customer, setCustomer] = useState<number | null>(null);
   const [holding, setHolding] = useState<keyof typeof HOLD | null>(null);
-  const waiters = useLive<Waiters>("waiters", { on: can("manage_orders") });
+  const waiters = useLive<Waiters>("waiters", { on: can("manage_orders") || can("manage_tables") });
   const open = useAct(
     (values: Record<string, string>) =>
       post<Order>("orders", {
@@ -247,23 +363,29 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
   const title = table ? t("Table {name}", { name: table.name }) : t("New takeaway");
   const orders = table ? ordersOf(table) : [];
   const about = table?.notes && <p className="mb-4 text-quiet">{table.notes}</p>;
-  if (table && orders.length > 1) {
+  if (table && orders.length) {
     return (
       <Dialog title={title} onClose={onClose}>
         {about}
         <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
           {orders.map((order, i) => (
             <li key={order.id}>
-              <Link to={`/orders/${order.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-raised">
+              <Link to={`/orders/${order.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-2 hover:bg-raised">
                 <span className="font-semibold">
-                  {t("Bill {i}", { i: i + 1 })} <span className="font-normal text-quiet">#{order.id}</span>
+                  {orders.length > 1 ? t("Bill {i}", { i: i + 1 }) : t("Open the order")} <span className="font-normal text-quiet">#{order.id}</span>
                 </span>
                 <OrderStage order={order} />
               </Link>
+              <p className="px-4 text-base text-quiet">
+                {t("{total}, last {last_at} ago", { total: rupees(order.total), last_at: forHowLong(order.last_at) })}
+                {order.opened_by && t(", opened by {name}", { name: order.opened_by })}
+              </p>
+              <TableActions order={order} />
             </li>
           ))}
         </ul>
-        <div className="flex justify-end">
+        {can("manage_tables") && <LooksAfter table={table} waiters={waiters.data?.waiters} />}
+        <div className="mt-4 flex justify-end">
           <Button onClick={onClose}>{t("Close")}</Button>
         </div>
       </Dialog>
@@ -348,6 +470,7 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
         <>
           <Button onClick={() => setHolding("reserved")}>{t("Keep")}</Button>
           <Button onClick={() => setHolding("blocked")}>{t("Block")}</Button>
+          <LooksAfter table={table} waiters={waiters.data?.waiters} />
         </>
       )}
       <Problem error={hold.error} />
@@ -391,7 +514,7 @@ function TableDialog({ table, onClose }: { table: Table | null; onClose: () => v
               />
             </>
           )}
-          {waiters.data && (
+          {waiters.data && can("manage_orders") && (
             <Choice label={t("Waiter")} name="waiter_id" key={waiters.data.waiters.length} defaultValue={table?.waiter?.id ?? me.id} error={open.error}>
               {waiters.data.waiters.map((person) => (
                 <option key={person.id} value={person.id}>

@@ -105,6 +105,22 @@ def open_order(request, *, key, kind, table_id=None, waiter_id=None, guests=None
 
 
 @transaction.atomic
+def open_beside(request, order_id, *, key):
+    """One more order at the same table: another round after the bill was issued, or somebody who pays alone."""
+    order = order_to_change(request.user, order_id)
+    already = Order.objects.filter(key=key, opened_by=request.user).first()
+    if already:
+        return already
+    if not order.table_id:
+        raise Problem(409, "no_table_needed", "A takeaway has no table.")
+    return Order.objects.create(
+        key=key, kind=order.kind, table=order.table, waiter=order.waiter, opened_by=request.user, split_from_id=order.split_from_id or order.id,
+        customer=order.customer if order.is_billed else None, guest_name=order.guest_name if order.is_billed else "",
+        guest_phone=order.guest_phone if order.is_billed else "", allergies=order.allergies, day=Restaurant.current().day_of(),
+    )  # fmt: skip
+
+
+@transaction.atomic
 def seat_booking(request, booking_id, *, key, waiter_id=None):
     """The guests of a booking have come: their table opens, and the booking belongs to that order."""
     already = Order.objects.filter(key=key, opened_by=request.user).first()
@@ -217,8 +233,9 @@ def is_on(dish, by_guest, now):
     return dish.is_available and (not by_guest or (dish.is_served(now) and dish.category.is_served(now)))
 
 
-def priced_lines(items, by_guest=False, price=None):
-    """Checks the wanted dishes and copies their names and prices. The lines still need an order and a ticket. `price` can change each price."""
+def priced_lines(items, by_guest=False, price=None, prices=None):
+    """Checks the wanted dishes and copies their names and prices. The lines still need an order and a ticket. `price` can change each price.
+    `prices` is the list of a device that sold without a connection, see offline/models.py."""
     wanted = {item.dish_id for item in items}
     wanted |= set(MealPart.objects.filter(meal__in=wanted).values_list("dish", flat=True))
     # The dishes are locked, so one cannot be marked sold out between this check and the ticket.
@@ -230,6 +247,8 @@ def priced_lines(items, by_guest=False, price=None):
         .select_related("category", "course")
         .prefetch_related("option_groups__options", "shared_groups__options", "parts__dish__course")
     }
+    if prices:
+        prices.put_on(dishes.values())
     courses = {course.id: course for course in Course.objects.filter(is_active=True)}
     now = timezone.localtime()
     lines, sold_out = [], []
@@ -369,13 +388,20 @@ def cancel_lines(request, order, wanted, reason, actor=None):
 
 def take_off(lines, wanted, actor, reason, refused=False):
     """Cancels parts of lines. The dishes of a set meal go with it."""
+    from devices.printing import IN_KITCHEN, dishes_are_gone
+
+    in_kitchen = []
     cancelled = {"status": S.CANCELLED, "cancelled_by": actor, "cancel_reason": reason, "refused": refused}
     for line_id, quantity in wanted.items():
         gone = take_part(lines[line_id], quantity)
         for one in [gone, *gone.parts.all()]:
+            if one.status in IN_KITCHEN and not one.is_meal:
+                in_kitchen.append(one)
             for field, value in cancelled.items():
                 setattr(one, field, value)
             one.save()
+    if not refused:  # what the kitchen refused itself needs no paper
+        dishes_are_gone(in_kitchen)
 
 
 def take_part(line, quantity):
@@ -423,6 +449,13 @@ def cancel_order(request, order_id, reason):
 
 def end_order(order, how, reason, actor=None):
     """Cancels what is left of an order. The caller has checked who may do this, and that nothing is billed or paid."""
+    page = order.online_payments.filter(status="open").first()
+    if page:  # or a guest pays for an order that is cancelled
+        from money.online import close_page
+
+        close_page(page)
+        if page.status in ("paid", "odd"):
+            raise Problem(409, "already_paid", "This order is paid. Give the money back first.")
     left = {line.id: line for line in order.lines.filter(part_of=None).exclude(status=S.CANCELLED)}
     take_off(left, {line.id: line.quantity for line in left.values()}, actor, reason)
     order.status, order.closed_at, order.cancel_reason, order.ended = Order.Status.CANCELLED, timezone.now(), reason, how
@@ -479,8 +512,18 @@ def answer_call(request, order_id):
     return order
 
 
-def search_orders(user, *, status="", waiter=None, table=None, since=None, until=None, text=""):
+OF = {  # ways to look for orders by what they are
+    "dine_in": Q(kind=Order.Kind.DINE_IN),
+    "takeaway": Q(kind=Order.Kind.TAKEAWAY),
+    "online": ~Q(source=Order.Source.STAFF),
+    "staff": Q(source=Order.Source.STAFF),
+}
+
+
+def search_orders(user, *, status="", of="", waiter=None, table=None, since=None, until=None, text=""):
     orders = visible_orders(user)
+    if of:
+        orders = orders.filter(OF[of])
     if status:
         orders = orders.filter(status=status)
     if waiter:

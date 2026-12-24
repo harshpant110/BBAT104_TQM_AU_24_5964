@@ -7,7 +7,9 @@ from decimal import Decimal
 from unittest import mock
 
 from django.core import mail as outbox
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
 from money.models import Bill
@@ -173,6 +175,16 @@ class CatalogTests(ReportCase):
             self.assertEqual((len(table["rows"]), table["count"]), (1, 3))
             self.no("too_long", self.owner, "get", "reports/files/bills.pdf")
 
+    def test_a_list_that_is_too_long_is_refused_and_never_cut(self):
+        self.a_day()
+        with mock.patch("restaurant.sheets.MOST_ROWS", 2):
+            for code in ("bills", "invoices", "moves"):
+                self.no("too_long", self.owner, "get", f"reports/view/{code}")
+            self.no("too_long", self.owner, "get", "audit/file.csv")
+            self.no("too_long", self.manager, "get", "stock/files/moves.csv")
+        with mock.patch("restaurant.sheets.MOST_ROWS", 3):
+            self.assertEqual(self.table("bills", "Bills")["count"], 3)
+
 
 @override_settings(EMAIL_HOST="mail.test", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class MailTests(ReportCase):
@@ -268,7 +280,15 @@ class HomeTests(ReportCase):
         kept = self.ok(self.manager, "get", "home")["mine"]
         self.assertEqual((kept["cards"][0], sorted(kept["cards"]), kept["hidden"]), ("stock", sorted(cards), []))
         self.assertEqual(self.call(self.manager, "put", "home", {**mine, "cards": ["nothing"]}).status_code, 422)
-        self.no("not_allowed", self.waiter, "get", "home")
+
+    def test_who_serves_has_a_first_page_without_the_figures_of_the_house(self):
+        self.a_day()
+        for client in (self.waiter, self.cashier):
+            home = self.ok(client, "get", "home")
+            self.assertEqual((set(home), home["unusual"], home["mine"]["hidden"]), ({"mine", "today", "unusual"}, None, []))
+        self.assertEqual(self.ok(self.manager, "get", "home")["mine"]["hidden"], ["myday", "mytill"])
+        self.no("not_allowed", self.chef, "get", "home")
+        self.assertEqual(set(self.ok(self.cashier, "get", "till")["limits"]), {"discount_percent", "discount_amount", "refund", "cancel"})
 
     def test_unfinished_days_are_compared_fairly(self):
         self.a_day()
@@ -323,6 +343,11 @@ class WatchTests(ReportCase):
             self.assertIn("below the target", self.news()[0]["text"])
         self.paid((self.dal, 3), table=self.t1)
         self.assertIn("reached", self.news()[0]["text"])
+        with CaptureQueriesContext(connection) as short:
+            self.ok(self.owner, "get", "reports/view/unusual")
+        with CaptureQueriesContext(connection) as long:
+            self.ok(self.owner, "get", f"reports/view/unusual?since={today - timedelta(days=700)}")
+        self.assertEqual(len(long), len(short))  # two years ask no more often than one day
 
     def test_expenses_that_rise(self):
         repairs = self.expenses(3, 100000)

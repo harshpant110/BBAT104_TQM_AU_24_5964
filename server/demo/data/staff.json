@@ -1,0 +1,9 @@
+{
+ "staff": [
+  {"username": "manager", "name": "Ananya Rao", "role": "Manager", "email": "manager@gmail.com", "department": null, "phone": null, "pay": null, "start_day": null, "must_choose_own_password_at_first_sign_in": true},
+  {"username": "cashier", "name": "Rohit Verma", "role": "Cashier", "email": "cashier@gmail.com", "department": null, "phone": null, "pay": null, "start_day": null, "must_choose_own_password_at_first_sign_in": true},
+  {"username": "waiter", "name": "Imran Qureshi", "role": "Waiter", "email": "waiter@gmail.com", "department": null, "phone": null, "pay": null, "start_day": null, "must_choose_own_password_at_first_sign_in": true},
+  {"username": "chef", "name": "Meera Iyer", "role": "Chef", "email": "chef@gmail.com", "department": null, "phone": null, "pay": null, "start_day": null, "must_choose_own_password_at_first_sign_in": true},
+  {"username": "kitchenstaff", "name": "Karan Joshi", "role": "Kitchen staff", "email": "kitchenstaff@gmail.com", "department": null, "phone": null, "pay": null, "start_day": null, "must_choose_own_password_at_first_sign_in": true}
+ ]
+}

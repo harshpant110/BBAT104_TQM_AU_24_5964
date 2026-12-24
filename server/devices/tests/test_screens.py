@@ -114,7 +114,7 @@ class AdvertTests(ScreenCase):
         return self.upload("picture", out.getvalue())["adverts"][-1]
 
     def change(self, advert, code=200, **values):
-        body = {field: advert[field] for field in ("text", "screen_id", "first_day", "last_day", "seconds", "is_on")} | values
+        body = {field: advert[field] for field in ("text", "screen_id", "first_day", "last_day", "seconds", "fills", "is_on")} | values
         response = self.call(self.manager, "put", f"adverts/{advert['id']}", body)
         self.assertEqual(response.status_code, code, response.content)
 
@@ -135,6 +135,8 @@ class AdvertTests(ScreenCase):
         other = self.ok(self.manager, "post", "customer-screens", {"name": "Counter 2"})["screens"][1]
         self.change(first, screen_id=other["id"])
         self.assertEqual((self.shown(), self.shown(CustomerScreen.objects.get(pk=other["id"]))), ([second["id"]], [second["id"], first["id"]]))
+        self.change(second, fills=True)
+        self.assertEqual([a["fills"] for a in self.see()["adverts"]], [True])
         self.change(second, is_on=False)
         self.assertEqual(self.shown(), [])
         self.ok(self.manager, "delete", f"customer-screens/{other['id']}")

@@ -1,6 +1,7 @@
 """Copies of all data: the Owner's screen, the storage outside, and the orders to the backup service."""
 
 import hashlib
+import re
 import tempfile
 import threading
 from datetime import UTC, datetime, timedelta
@@ -8,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
+from django.db import connection
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 
@@ -16,7 +19,7 @@ from people.permissions import Role
 from people.tests.helpers import PASSWORD, ApiTestCase
 from reports.watch import news
 from restaurant import backups, outside
-from restaurant.models import Backup, BackupJob, Storage
+from restaurant.models import Backup, BackupJob, Restaurant, Storage
 
 SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 FILE = "restroflow-20261220-030000.dump"
@@ -114,9 +117,41 @@ class ScreenTests(BackupCase):
 
     def test_the_rules(self):
         rules = {"backup_every": 7, "backup_hour": 2, "backup_keep": 10}
-        self.assertEqual(self.ok("put", "backups", rules)["rules"], rules)
+        self.assertEqual(self.ok("put", "backups", rules)["rules"], {**rules, "backup_weekday": None, "backup_monthday": None})
+        for more in ({"backup_weekday": 7}, {"backup_monthday": 31}):
+            self.assertEqual({**self.ok("put", "backups", rules | more)["rules"], **more}, {**rules, "backup_weekday": None, "backup_monthday": None, **more})
+        self.no("check_fields", "put", "backups", rules | {"backup_weekday": 1, "backup_monthday": 1})
         for wrong in ({"backup_every": 0}, {"backup_hour": 24}, {"backup_keep": 0}, {"backup_keep": 61}):
             self.no("check_fields", "put", "backups", rules | wrong)
+
+    def test_when_the_service_makes_a_copy(self):
+        """Runs the question of deploy/backup.sh itself."""
+        script = (settings.BASE_DIR.parent / "deploy" / "backup.sh").read_text()
+        question = re.search(r'elif \[ -n "\$\(ask --command "(.*?)"\)" \]', script, re.S)[1]
+        hour_ago = timezone.localtime() - timedelta(hours=1)
+        if hour_ago.date() != timezone.localdate():
+            self.skipTest("Too close to midnight")
+
+        def is_due(good, **rule):
+            Restaurant.objects.update(**{"backup_every": 1, "backup_weekday": None, "backup_monthday": None, "backup_hour": hour_ago.hour, **rule})
+            Backup.objects.all().delete()
+            Backup.objects.create(at=good, is_good=True, file="x", size=1)
+            with connection.cursor() as cursor:
+                cursor.execute("SET LOCAL TIME ZONE 'Asia/Kolkata'")
+                cursor.execute(question)
+                return bool(cursor.fetchone())
+
+        now, day = timezone.localtime(), hour_ago.isoweekday()
+        tomorrow, yesterday = day % 7 + 1, (day - 2) % 7 + 1
+        for good, rule, answer in (
+            (now - timedelta(days=1), {}, True), (now - timedelta(days=1), {"backup_every": 2}, False), (now, {}, False),
+            (now - timedelta(days=6), {"backup_weekday": day}, True), (now, {"backup_weekday": day}, False),
+            (now - timedelta(days=5), {"backup_weekday": tomorrow}, False), (now - timedelta(days=7), {"backup_weekday": tomorrow}, True),
+            (now, {"backup_weekday": yesterday}, False), (now - timedelta(days=2), {"backup_weekday": yesterday}, True),
+            (now - timedelta(days=1), {"backup_monthday": hour_ago.day}, True), (now, {"backup_monthday": hour_ago.day}, False),
+            (now - timedelta(days=32), {"backup_monthday": 31}, True), (now, {"backup_monthday": 31}, False), (now - timedelta(days=32), {"backup_monthday": 1}, True),
+        ):  # fmt: skip
+            self.assertEqual(is_due(good, **rule), answer, (good, rule))
 
     def test_asking_twice_makes_one_copy(self):
         self.ok("post", "backups/now")

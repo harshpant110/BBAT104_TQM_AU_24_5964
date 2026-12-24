@@ -11,6 +11,7 @@ type Open = { what: "add" | "departments" | "devices" } | { what: "edit" | "pass
 export function TeamScreen() {
   const team = useQuery({ queryKey: ["team"], queryFn: () => call<Team>("GET", "team") });
   const [open, setOpen] = useState<Open>(null);
+  const [group, setGroup] = useState("");
   const setsRights = useMe().permissions.includes("edit_roles");
   if (!team.data) return <Loading error={team.error} />;
 
@@ -30,8 +31,21 @@ export function TeamScreen() {
           )}
         </div>
       </PageHead>
+      {departments.length > 0 && (
+        <div className="mb-4 max-w-xs">
+          <Choice label={t("Show")} name="department" value={group} onChange={(event) => setGroup(event.target.value)}>
+            <option value="">{t("Everybody ({n})", { n: members.length })}</option>
+            {departments.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name} ({members.filter((member) => member.department === one.id).length})
+              </option>
+            ))}
+            <option value="none">{t("Without a department ({n})", { n: members.filter((member) => !member.department).length })}</option>
+          </Choice>
+        </div>
+      )}
       <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
-        {members.map((member) => (
+        {members.filter((member) => !group || String(member.department ?? "none") === group).map((member) => (
           <li key={member.id} className="grid items-center gap-x-6 gap-y-2 px-4 py-3 lg:grid-cols-[1fr_14rem_27rem]">
             <div className="min-w-0">
               <p className={`font-semibold ${member.is_active ? "" : "text-quiet line-through"}`}>{member.full_name}</p>

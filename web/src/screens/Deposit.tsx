@@ -1,8 +1,11 @@
 import { useState } from "react";
+import { Link } from "react-router";
 import { type Approval, call, type Method, newKey } from "../api";
 import { useAct, useLive } from "../live";
 import { OnTheSpot, onTheSpot } from "../OnTheSpot";
+import { useDrawer } from "../printing";
 import { useMe } from "../session";
+import { linkLook } from "../sheet";
 import { Actions, Button, BY_HAND, Choice, Dialog, Field, Form, inRupees, METHODS, MoneyField, paise, post, Problem, rupees, when } from "../ui";
 import { Asked } from "./Approvals";
 import type { Booking } from "./Bookings";
@@ -54,6 +57,11 @@ export function DepositPart({ booking }: { booking: Booking }) {
         {deposit && deposit.due > 0 && <Button onClick={() => setDoing("take")}>{t("Record money received")}</Button>}
         {open && <Button onClick={() => setDoing("ask")}>{deposit ? t("Change the amount") : t("Ask for a deposit")}</Button>}
         {deposit && deposit.held > 0 && me.permissions.includes("give_refunds") && <Button onClick={() => setDoing("back")}>{t("Give it back")}</Button>}
+        {deposit && deposit.held > 0 && booking.order_id && me.permissions.includes("take_payments") && (
+          <Link to={`/billing/${booking.order_id}`} className={linkLook}>
+            {t("Use it on the bill")}
+          </Link>
+        )}
       </div>
       {doing === "ask" && <AskFor booking={booking} deposit={deposit} onClose={close} />}
       {doing === "take" && <Take booking={booking} due={deposit!.due} onClose={close} />}
@@ -89,7 +97,11 @@ function Way({ error }: { error: ReturnType<typeof useAct>["error"] }) {
 
 function Take({ booking, due, onClose }: { booking: Booking; due: number; onClose: () => void }) {
   const [key] = useState(newKey);
-  const take = useAct((values: Record<string, string>) => post(`bookings/${booking.id}/deposit/payments`, { key, method: values.method, amount: paise(values.amount), reference: values.reference }), onClose);
+  const openDrawer = useDrawer();
+  const take = useAct((values: Record<string, string>) => post(`bookings/${booking.id}/deposit/payments`, { key, method: values.method, amount: paise(values.amount), reference: values.reference }), () => {
+    openDrawer();
+    onClose();
+  });
   return (
     <Dialog title={t("Deposit received")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => take.mutate(values)}>
@@ -106,9 +118,13 @@ function Take({ booking, due, onClose }: { booking: Booking; due: number; onClos
 
 function GiveBack({ booking, held, onClose }: { booking: Booking; held: number; onClose: () => void }) {
   const [key] = useState(newKey);
+  const openDrawer = useDrawer();
   const give = useAct(
     (values: Record<string, string>) => post(`bookings/${booking.id}/deposit/refunds`, { key, method: values.method, amount: paise(values.amount), reason: values.reason, ...onTheSpot(values) }),
-    onClose,
+    () => {
+      openDrawer();
+      onClose();
+    },
   );
   return (
     <Dialog title={t("Give the deposit back")} onClose={onClose}>

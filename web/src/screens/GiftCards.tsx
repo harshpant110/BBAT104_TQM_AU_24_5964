@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { call, type Method, newKey } from "../api";
 import { type Customer, Matches } from "../customers";
 import { useAct, useLive } from "../live";
+import { useDrawer } from "../printing";
 import { useMe } from "../session";
 import { Actions, Button, BY_HAND, Choice, dayName, Dialog, Field, Form, Loading, Mark, METHODS, MoneyField, PageHead, paise, PdfLink, post, Problem, Rows, rupees } from "../ui";
 import { dateOf, said, t } from "../words";
@@ -97,10 +98,14 @@ function NewCard({ gives, onClose }: { gives: boolean; onClose: () => void }) {
   const [text, setText] = useState("");
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [made, setMade] = useState<(GiftCard & { code: string }) | null>(null);
+  const openDrawer = useDrawer();
   const make = useAct(
     (values: Record<string, string>) =>
       post<GiftCard & { code: string }>("gift-cards", { key, value: paise(values.value), paid_by: values.paid_by, reference: values.reference ?? "", note: values.note, customer_id: customer?.id ?? null }),
-    setMade,
+    (card) => {
+      openDrawer();
+      setMade(card);
+    },
   );
   if (made) {
     return (

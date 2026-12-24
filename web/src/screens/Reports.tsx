@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { call, type CancelledBill, type Discounts, type Figures, type OrdersReport, type RefundRow, type Sales } from "../api";
 import { useAct, useLive } from "../live";
 import { type Period, PeriodPicker, thisWeek } from "../period";
+import { Browse, PrintButton } from "../browse";
 import { linkLook } from "../sheet";
 import { Actions, Button, Choice, dayName, Dialog, Field, Form, Loading, Mark, METHODS, PageHead, post, Problem, Rows, rupees, Section, Segments, Sum, USUAL, when } from "../ui";
 import { locale, said, t } from "../words";
@@ -23,10 +24,22 @@ function shown(kind: Kind, value: Value): ReactNode {
   if (kind === "money") return rupees(Number(value));
   if (kind === "percent") return `${Number(value)}%`;
   if (kind === "minutes") return t("{value} min", { value });
-  if (kind === "day") return <span className="whitespace-nowrap">{dayName(String(value))}</span>;
+  if (kind === "day") return <Day day={String(value)} />;
   if (kind === "moment") return <span className="whitespace-nowrap">{when(String(value))}</span>;
   return Number(value).toLocaleString(locale, { maximumFractionDigits: 3 });
 }
+
+/** A day leads to its bills. */
+const Day = ({ day, until = day, children }: { day: string; until?: string; children?: ReactNode }) => (
+  <Link to={`/bills?since=${day}&until=${until}`} className="whitespace-nowrap underline decoration-line underline-offset-4">
+    {children ?? dayName(day)}
+  </Link>
+);
+
+/** What a cell is sorted and searched by. */
+const bare = (value: Value): string | number | null => (value === null || typeof value !== "object" ? value : "kind" in value ? bare(value.value) : value.number);
+/** Amounts of stock and percentages travel as text, so that no digit is lost. */
+const plain = (kind: Kind, value: Value) => (RIGHT.includes(kind) && bare(value) !== null && !Number.isNaN(Number(bare(value))) ? Number(bare(value)) : typeof bare(value) === "string" ? said(String(bare(value))) : bare(value));
 
 /** Every report on one page: the overview, and those the server lists for this person. */
 export function ReportsScreen() {
@@ -44,12 +57,12 @@ export function ReportsScreen() {
     <>
       <PageHead title={t("Reports")}>
         {list.data.can_take && (
-          <Link to="/reports/emails" className={linkLook}>
+          <Link to="/reports/emails" className={`${linkLook} print:hidden`}>
             {t("Reports by email")}
           </Link>
         )}
       </PageHead>
-      <div className="grid gap-x-10 lg:grid-cols-[13rem_minmax(0,1fr)]">
+      <div className="grid gap-x-10 print:block lg:grid-cols-[13rem_minmax(0,1fr)]">
         <div className="mb-5 lg:hidden">
           <Choice label={t("Report")} name="report" value={report ? code : ""} onChange={(event) => open(event.target.value)}>
             <option value="">{t("Overview")}</option>
@@ -80,6 +93,9 @@ export function ReportsScreen() {
           ))}
         </nav>
         <div className="min-w-0">
+          <p className="mb-4 hidden print:block">
+            {dayName(period.since)} {t("until")} {dayName(period.until)}
+          </p>
           <PeriodPicker value={period} onChange={setPeriod} />
           {report ? <ReportPart key={code} report={report} days={days} canTake={list.data.can_take} /> : <Overview period={period} days={days} onStep={(step) => setPeriod({ ...period, step })} />}
         </div>
@@ -106,15 +122,15 @@ function ReportPart({ report, days, canTake }: { report: Listed; days: string; c
           <h2>{said(report.name)}</h2>
           <p className="max-w-xl text-quiet">{said(report.help)}</p>
         </div>
-        {canTake && (
-          <div className="flex flex-wrap gap-2 print:hidden">
-            {["Excel", "CSV", "PDF"].map((name) => (
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <PrintButton />
+          {canTake &&
+            ["Excel", "CSV", "PDF"].map((name) => (
               <a key={name} href={`/api/reports/files/${report.code}.${name === "Excel" ? "xlsx" : name.toLowerCase()}?${days}`} className={linkLook}>
                 {name}
               </a>
             ))}
-          </div>
-        )}
+        </div>
       </div>
       {!data ? (
         <Loading error={error} />
@@ -133,11 +149,13 @@ function ReportPart({ report, days, canTake }: { report: Listed; days: string; c
           {data.tables.map((table) => (
             <Section key={table.title} title={said(table.title)}>
               {table.chart && table.rows.length > 1 && <TableBars table={table} />}
-              <Rows
+              <Browse
                 head={table.head.map((column) => said(column.name))}
                 right={table.head.flatMap((column, i) => (RIGHT.includes(column.kind) ? [i] : []))}
                 empty={t("Nothing in this period.")}
-                rows={table.rows.map((row) => row.map((value, i) => shown(table.head[i]!.kind, value)))}
+                rows={table.rows}
+                cells={(row) => row.map((value, i) => shown(table.head[i]!.kind, value))}
+                plain={(row) => row.map((value, i) => plain(table.head[i]!.kind, value))}
                 foot={table.foot?.map((value, i) => shown(table.head[i]!.kind, value))}
               />
               {table.count > table.rows.length && (
@@ -260,6 +278,13 @@ function MailForm({ mail, onClose }: { mail: Mail | null; onClose: () => void })
 
 function SalesPart({ sales, step, onStep }: { sales: Sales; step: Period["step"]; onStep: (step: Period["step"]) => void }) {
   const { figures, steps } = sales;
+  const last = (from: string) => {
+    const day = new Date(`${from}T12:00:00Z`);
+    if (step === "week") day.setUTCDate(day.getUTCDate() + 6);
+    if (step === "month") day.setUTCMonth(day.getUTCMonth() + 1, 0);
+    const end = day.toISOString().slice(0, 10);
+    return end < sales.until ? end : sales.until;
+  };
   const name = (from: string) => (step === "month" ? dayName(from, { month: "short", year: "numeric" }) : dayName(from, { day: "numeric", month: "short" }));
   return (
     <>
@@ -270,6 +295,8 @@ function SalesPart({ sales, step, onStep }: { sales: Sales; step: Period["step"]
       <Section
         title={t("Revenue over time")}
         side={
+          <span className="flex flex-wrap gap-2 print:hidden">
+          <PrintButton />
           <Segments
             label={t("Per")}
             value={step}
@@ -280,13 +307,14 @@ function SalesPart({ sales, step, onStep }: { sales: Sales; step: Period["step"]
               { value: "month", name: t("Month") },
             ]}
           />
+          </span>
         }
       >
         {steps.length > 1 && <Bars rows={steps.map((row) => ({ name: name(row.from), value: row.revenue, more: t("{bills} {bills2}, {collected} collected", { bills: row.bills, bills2: row.bills === 1 ? t("bill") : t("bills"), collected: rupees(row.collected) }) }))} />}
         <Rows
           head={[step === "week" ? t("Week from") : step === "month" ? t("Month") : t("Day"), t("Bills"), t("Revenue"), "GST", t("Collected")]}
           right={[1, 2, 3, 4]}
-          rows={steps.toReversed().map((row) => [name(row.from), row.bills, rupees(row.revenue), rupees(row.gst), rupees(row.collected)])}
+          rows={steps.toReversed().map((row) => [<Day key="day" day={row.from} until={last(row.from)}>{name(row.from)}</Day>, row.bills, rupees(row.revenue), rupees(row.gst), rupees(row.collected)])}
           foot={[t("Total"), figures.bills, rupees(figures.revenue), rupees(figures.gst), rupees(figures.collected)]}
         />
       </Section>
@@ -305,6 +333,7 @@ export function Revenue({ figures }: { figures: Figures }) {
         parts={[
           [t("Dishes at menu price"), rupees(sold.items_total)],
           sold.discount > 0 && [t("Discounts"), `−${rupees(sold.discount)}`],
+          sold.gst_inside > 0 && [t("GST inside the prices"), `−${rupees(sold.gst_inside)}`],
           figures.credit_notes.count > 0 && [t("Refunds on bills"), `−${rupees(figures.credit_notes.taxable)}`],
         ]}
         total={[t("Revenue"), rupees(figures.revenue)]}
@@ -336,10 +365,10 @@ export function Collected({ figures }: { figures: Figures }) {
         {figures.outstanding > 0 ? t("{outstanding} is still to be paid.", { outstanding: rupees(figures.outstanding) }) : t("Every bill is paid.")}
       </p>
       <Rows
-        head={[t("Paid by"), t("Payments"), t("Taken"), t("Given back"), t("Kept")]}
-        right={[1, 2, 3, 4]}
-        rows={money.filter((m) => m.count || m.refunded || USUAL.includes(m.method)).map((m) => [said(m.name), m.count, rupees(m.taken), m.refunded ? rupees(m.refunded) : "", rupees(m.net)])}
-        foot={[t("Total"), money.reduce((sum, m) => sum + m.count, 0), rupees(money.reduce((sum, m) => sum + m.taken, 0)), back ? rupees(back) : "", rupees(figures.collected)]}
+        head={[t("Paid by"), t("Taken"), t("Given back"), t("Kept")]}
+        right={[1, 2, 3]}
+        rows={money.filter((m) => m.count || m.refunded || USUAL.includes(m.method)).map((m) => [<span key="way" className="whitespace-normal">{said(m.name)} {m.count > 0 && <span className="text-base text-quiet">({m.count})</span>}</span>, rupees(m.taken), m.refunded ? rupees(m.refunded) : "", rupees(m.net)])}
+        foot={[`${t("Total")} (${money.reduce((sum, m) => sum + m.count, 0)})`, rupees(money.reduce((sum, m) => sum + m.taken, 0)), back ? rupees(back) : "", rupees(figures.collected)]}
       />
       {other.length > 0 && (
         <div className="mt-6">

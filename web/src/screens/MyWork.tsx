@@ -122,6 +122,12 @@ export function Times({ rows, named, act, empty }: { rows: Stint[]; named?: bool
   );
 }
 
+/** Clock in and out, on another screen than My work. */
+export function ClockCard() {
+  const { data } = useLive<Work>("my-work");
+  return data ? <Clock stint={data.clock} /> : null;
+}
+
 function Clock({ stint }: { stint: Stint | null }) {
   useTick(30_000);
   const [earlier, setEarlier] = useState(false);
@@ -131,12 +137,12 @@ function Clock({ stint }: { stint: Stint | null }) {
   if (seen.stint !== stint) setSeen({ stint, at: Date.now() });
   const minutes = stint ? stint.minutes + (stint.on_break ? 0 : Math.floor((Date.now() - seen.at) / 60_000)) : 0;
   return (
-    <section aria-label={t("Clock")} className="mb-10 rounded-lg border border-line bg-panel p-5">
+    <section aria-label={t("Clock")} className="mb-10 rounded-lg border border-line bg-panel px-5 py-4">
       {stint ? (
-        <>
-          <p className="text-3xl font-semibold">{stint.on_break ? t("On a break") : t("You are in")}</p>
-          <p className="mb-4 text-quiet">
-            {t("Since {started_at}, {minutes} worked so far", { started_at: when(stint.started_at), minutes: hours(minutes) })}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <p className="text-2xl font-semibold">
+            {stint.on_break ? t("On a break") : t("You are in")}
+            <span className="block text-base font-normal text-quiet">{t("Since {started_at}, {minutes} worked so far", { started_at: when(stint.started_at), minutes: hours(minutes) })}</span>
           </p>
           <div className="flex flex-wrap gap-2">
             <Button kind="main" disabled={go.isPending} onClick={() => go.mutate("out")}>
@@ -147,14 +153,14 @@ function Clock({ stint }: { stint: Stint | null }) {
             </Button>
             <Button onClick={() => setEarlier(true)}>{t("I left earlier")}</Button>
           </div>
-        </>
+        </div>
       ) : (
-        <>
-          <p className="mb-4 text-3xl font-semibold">{t("You are not clocked in")}</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+          <p className="text-2xl font-semibold">{t("You are not clocked in")}</p>
           <Button kind="main" disabled={go.isPending} onClick={() => go.mutate("in")}>
             {t("Clock in")}
           </Button>
-        </>
+        </div>
       )}
       <div className="mt-3 empty:hidden">
         <Problem error={go.error} />

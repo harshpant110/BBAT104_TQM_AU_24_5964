@@ -64,6 +64,7 @@ def write(request, entry, fields, lines):
     items = {item.id: item for item in Item.objects.filter(pk__in=[line.item_id for line in lines], is_active=True)}
     entry.made_by_id = entry.made_by_id or user.id
     entry.save()
+    before = {line.item_id: line for line in entry.lines.all()}
     entry.lines.all().delete()
     made = []
     for line in lines:
@@ -80,6 +81,10 @@ def write(request, entry, fields, lines):
                 batch_id=line.batch_id, batch_number=line.batch_number, use_by=line.use_by,
             )
         )  # fmt: skip
+    if entry.kind == Kind.COUNT:
+        for line in made:  # an amount that stays was counted when it was first written down
+            old = before.get(line.item_id)
+            line.counted_at = old.counted_at if old and old.amount == line.amount else timezone.now()
     EntryLine.objects.bulk_create(made)
     if entry.kind == Kind.PRODUCTION:
         expect(entry)
@@ -181,7 +186,7 @@ def post(request, entry_id):
     book.save()
     entry.status, entry.day, entry.number = Status.POSTED, book.day, next_number(f"stock-{book.day}")
     entry.posted_by, entry.posted_at = user, timezone.now()
-    if entry.kind == Kind.WASTE and not user.can("manage_stock"):
+    if entry.kind == Kind.WASTE and not entry.in_batch and not user.can("manage_stock"):
         total = {}
         for line in lines:
             total[line.item] = total.get(line.item, 0) + line.amount
@@ -193,6 +198,8 @@ def post(request, entry_id):
 
 
 def post_waste(entry, lines, book):
+    if entry.in_batch:
+        return  # what the batch used left the stock with it, so this would take it out twice
     for line in lines:
         book.take(line.item_id, MoveKind.WASTE, line.amount, place_id=line.place_id or entry.place_id, batch_id=line.batch_id, why=entry.get_why_display())
 
@@ -210,28 +217,39 @@ def post_move(entry, lines, book):
         book.shift(line.item_id, line.amount, line.place_id, line.to_place_id, why=entry.note)
 
 
+def moved_since(entry, line):
+    """What really came and went after this was counted, here or everywhere. Counts, corrections and undone entries only put figures right."""
+    moves = Move.objects.filter(item=line.item_id, at__gt=line.counted_at or entry.made_at).exclude(kind__in=[MoveKind.COUNT, MoveKind.CORRECTION, MoveKind.OPENING])
+    moves = moves.exclude(entry__kind=Kind.COUNT).exclude(entry__status=Status.UNDONE)
+    if not entry.place_id:
+        return sum(moves.values_list("amount", flat=True), Decimal(0))
+    return sum((Decimal(change) for places in moves.values_list("places", flat=True) for place_id, change in places if place_id == entry.place_id), Decimal(0))
+
+
 def post_count(entry, lines, book):
-    """What was counted is what is there. Items that are not in the list stay as they are.
+    """What was counted is what was there, and what moved since then comes on top. Items that are not in the list stay as they are.
 
     In a place, what is more than expected comes from what had no place yet, before it counts as found.
     """
     for line in lines:
         item, rows = line.item, book.placed[line.item_id]
         on_hand, placed = item.on_hand, sum((row.amount for row in rows.values()), Decimal(0))
+        since = moved_since(entry, line)
         if entry.place_id:
             there = rows[entry.place_id].amount if entry.place_id in rows else Decimal(0)
             loose = max(on_hand, Decimal(0)) - placed
-            known = min(loose, max(line.amount - there, Decimal(0)))
+            here = max(line.amount + since, Decimal(0))
+            known = min(loose, max(here - there, Decimal(0)))
             if known:
                 book.shift(item.id, known, None, entry.place_id, why="Found its place in a count")
-            line.expected, right = there, placed - there + line.amount + loose - known
+            line.expected, right = there - since, placed - there + here + loose - known
         else:
-            line.expected, right = on_hand, line.amount
+            line.expected, right = on_hand - since, line.amount + since
         line.save(update_fields=["expected"])
         if right > on_hand:
             book.put(item.id, MoveKind.COUNT, right - on_hand, place_id=entry.place_id, why=entry.note)
         elif right < on_hand:
-            book.take(item.id, MoveKind.COUNT, on_hand - right, place_id=entry.place_id, why=entry.note)
+            book.take(item.id, MoveKind.COUNT, on_hand - right, place_id=entry.place_id, below_zero=True, why=entry.note)
 
 
 def post_production(entry, lines, book):
@@ -330,10 +348,14 @@ def check_quality(request, entry_id, quality, grade, note):
 
 
 def seen_entries(**filters):
-    """Entries for a list, newest first."""
+    """Entries for a list, newest first. `item` and `place` look at the lines too."""
     found = Entry.objects.select_related("made_by", "posted_by", "undone_by", "looked_by", "checked_by", "place", "dish", "replaces", "replaced_by")
     if text := filters.pop("text", ""):
         found = found.filter(Q(note__icontains=text) | Q(lines__item__name__icontains=text)).distinct()
+    if item := filters.pop("item", None):
+        found = found.filter(lines__item=item).distinct()
+    if place := filters.pop("place", None):
+        found = found.filter(Q(place=place) | Q(lines__place=place) | Q(lines__to_place=place)).distinct()
     return found.filter(**filters).prefetch_related("lines__item", "lines__place", "lines__to_place", "lines__batch")
 
 

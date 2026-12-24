@@ -9,7 +9,7 @@ test("money: other ways to pay, guests who pay later, handing a till over, expen
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   const { categories } = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
   const thali = await ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name: "Thali", price: 30000, food_type: "veg" });
 
@@ -53,7 +53,7 @@ test("money: other ways to pay, guests who pay later, handing a till over, expen
     const bill = await order(2);
     await go(c, "Billing");
     await c.goto(`/staff/bills/${bill.id}`);
-    await c.getByText("Guest’s name, phone or GSTIN on the bill").click();
+    await c.getByText("Guest’s name, phone or firm on the bill").click();
     await c.getByLabel("Name", { exact: true }).fill("Nila Bose");
     await c.getByLabel("Phone", { exact: true }).fill("98765 43210");
     await c.getByRole("button", { name: "Put on the bill" }).click();
@@ -233,7 +233,7 @@ test("money: other ways to pay, guests who pay later, handing a till over, expen
     await look(o, "today-own");
     const phone = await visit(browser, "phone");
     await signIn(phone.page, "asha");
-    await expect(phone.page.getByRole("heading", { name: "Today" })).toBeVisible();
+    await expect(phone.page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
     await look(phone.page, "today-phone");
     await phone.page.goto("/staff/reports?show=bills");
     await expect(phone.page.getByLabel("Report", { exact: true })).toHaveValue("bills");

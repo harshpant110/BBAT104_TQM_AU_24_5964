@@ -9,6 +9,7 @@ from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from money.bills import before_gst
 from money.reports import figures
 from restaurant.models import Restaurant
 from service.api import place_of
@@ -25,7 +26,7 @@ Kind = Move.Kind
 # What each column of the stock report holds
 COLUMNS = {
     "received": [Kind.DELIVERY, Kind.RETURN], "made": [Kind.MADE], "used": [Kind.USED], "sold": [Kind.SALE, Kind.BACK], "wasted": [Kind.WASTE],
-    "corrected": [Kind.CORRECTION, Kind.COUNT],
+    "corrected": [Kind.CORRECTION, Kind.COUNT, Kind.OPENING],
 }  # fmt: skip
 
 
@@ -79,7 +80,7 @@ def kitchen_home(with_stock):
     lines = OrderLine.objects.filter(status__in=STEPS, is_meal=False, ticket__number__isnull=False).select_related("ticket__station", "order__table").order_by("id")
     names = [*Station.objects.filter(is_active=True), None]
     stations = {station and station.id: {"name": station.name if station else "Other", "new": 0, "cooking": 0, "ready": 0, "late": set()} for station in names}
-    waiting = {}
+    waiting, late = {}, {}
     for line in lines:
         station = line.ticket.station
         row = stations.setdefault(station and station.id, {"name": station.name if station else "Other", "new": 0, "cooking": 0, "ready": 0, "late": set()})
@@ -88,10 +89,12 @@ def kitchen_home(with_stock):
             place = waiting.setdefault(line.order_id, {"order_id": line.order_id, "place": place_of(line.order), "dishes": [], "since": line.ready_at or now})
             place["dishes"].append(f"{line.quantity} × {line.name}")
             place["since"] = min(place["since"], line.ready_at or now)
-        elif line.ticket.sent_at < now - timedelta(minutes=(station and station.target_minutes) or restaurant.kitchen_target_minutes):
+        elif not line.ticket.on_hold and line.ticket.sent_at < now - timedelta(minutes=(station and station.target_minutes) or restaurant.kitchen_target_minutes):
             row["late"].add(line.ticket_id)
+            ticket = late.setdefault(line.ticket_id, {"number": line.ticket.number, "place": place_of(line.order), "station": station.name if station else "", "sent_at": line.ticket.sent_at, "dishes": []})
+            ticket["dishes"].append(f"{line.quantity} × {line.name}")
     whole = [{**row, "late": len(row["late"])} for key, row in stations.items() if key or row["new"] or row["cooking"] or row["ready"] or len(stations) == 1]
-    found = {"now": now, "stations": whole, "waiting": sorted(waiting.values(), key=lambda row: row["since"]), "items": None, "waste": None}
+    found = {"now": now, "stations": whole, "waiting": sorted(waiting.values(), key=lambda row: row["since"]), "late": sorted(late.values(), key=lambda row: row["sent_at"]), "items": None, "waste": None}
     if with_stock:
         today = restaurant.day_of()
         found["items"] = [
@@ -109,14 +112,20 @@ def food_cost(since, until):
     """What the sold dishes cost in ingredients, against the revenue of the same days."""
     kept = Sum(F("quantity") - F("came_back"))
     menu = Sum(ExpressionWrapper(F("line__unit_price") * (F("quantity") - F("came_back")), DecimalField(max_digits=16, decimal_places=2)))
-    sold = Sold.objects.filter(day__range=(since, until))
-    rows = [
-        {
-            "dish_id": row["dish"], "dish": row["dish__name"], "sold": row["count"], "sales": int(row["sales"] or 0), "cost": round(row["sum"]),
-            "share": percent_of(row["sum"], row["sales"]), "margin": round(row["sales"] - row["sum"]),
-        }
-        for row in sold.filter(cost__isnull=False, line__part_of=None).values("dish", "dish__name").order_by().annotate(count=kept, sales=menu, sum=Sum(KEPT_COST))
-    ]  # fmt: skip
+    sold, restaurant = Sold.objects.filter(day__range=(since, until)), Restaurant.current()
+    found = sold.filter(cost__isnull=False, line__part_of=None).values("dish").order_by().annotate(count=kept, sales=menu, sum=Sum(KEPT_COST))
+    dishes = Dish.objects.select_related("category").in_bulk([row["dish"] for row in found])
+    rows = []
+    for row in found:
+        dish = dishes[row["dish"]]
+        # shortcut: GST inside is taken out as the rule is today, also of dishes sold before it was switched. Keep the rule on each line when that matters.
+        sales = before_gst(int(row["sales"] or 0), dish, restaurant)
+        rows.append(
+            {
+                "dish_id": dish.id, "dish": dish.name, "sold": row["count"], "sales": sales, "cost": round(row["sum"]),
+                "share": percent_of(row["sum"], sales), "margin": round(sales - row["sum"]),
+            }
+        )  # fmt: skip
     revenue, cost = figures(since, until)["revenue"], sold.aggregate(sum=Sum(KEPT_COST))["sum"] or ZERO
     unknown = sold.filter(cost=None).exclude(way=Recipe.Way.NONE).filter(line__is_meal=False).values("dish__name").order_by("dish__name").distinct()
     return {
@@ -127,12 +136,19 @@ def food_cost(since, until):
 
 def recipe_list():
     """Every dish, option and made item with what it takes and costs. A dish nobody has decided about yet says so."""
-    cost, dishes = costs().get, []
+    cost, dishes, restaurant = costs().get, [], Restaurant.current()
     recipes = Recipe.objects.prefetch_related("lines")
     of_dish = {r.dish_id: r for r in recipes.filter(dish__isnull=False)}
     of_option = {r.option_id: r for r in recipes.filter(option__isnull=False)}
     of_item = {r.item_id: r for r in recipes.filter(item__isnull=False)}
+    stock = {item.id: item for item in Item.objects.all()}
     meals = {}
+
+    def about(recipe):
+        """What to find it by, and whether there is enough for one more."""
+        lines = recipe.lines.all() if recipe else []
+        state = "short" if any(stock[one.item_id].on_hand < one.amount for one in lines) else "low" if any(stock[one.item_id].low_since for one in lines) else ""
+        return {"uses": [stock[one.item_id].name for one in lines], "stock": state}
 
     def dish_cost(recipe):
         return None if recipe is None or recipe.way == Recipe.Way.NONE else cost_of(recipe.lines.all(), cost)
@@ -144,23 +160,26 @@ def recipe_list():
             parts = [(part.quantity, dish_cost(of_dish.get(part.dish_id))) for part in dish.parts.all()]
             each = None if any(one is None for _, one in parts) else sum((count * one for count, one in parts), each or ZERO)
         meals[dish.id] = dish.is_meal
+        price = before_gst(dish.price, dish, restaurant)
         dishes.append(
             {
                 "kind": "dish", "id": dish.id, "name": dish.name, "category": dish.category.name, "is_meal": dish.is_meal,
-                "way": recipe.way if recipe else "", "price": dish.price, "per_kilo": dish.per_kilo, "cost": each and round(each),
-                "share": each is not None and percent_of(each, dish.price) or None, "margin": None if each is None else round(dish.price - each),
+                "way": recipe.way if recipe else "", "price": price, "per_kilo": dish.per_kilo, "cost": each and round(each),
+                "share": each is not None and percent_of(each, price) or None, "margin": None if each is None else round(price - each),
+                "minutes": dish.prep_minutes, **about(recipe),
             }
         )  # fmt: skip
     options = [
         {
             "kind": "option", "id": o.id, "name": o.name, "category": f"{o.group.dish or 'Shared'}: {o.group.name}", "price": o.price,
-            "way": of_option[o.id].way if o.id in of_option else "", "cost": (each := dish_cost(of_option.get(o.id))) and round(each),
+            **about(of_option.get(o.id)), "way": of_option[o.id].way if o.id in of_option else "", "cost": (each := dish_cost(of_option.get(o.id))) and round(each),
         }
         for o in Option.objects.filter(Q(group__dish=None) | Q(group__dish__is_active=True, group__dish__category__is_active=True)).select_related("group__dish")
     ]  # fmt: skip
     made = [
         {
             "kind": "item", "id": item.id, "name": item.name, "category": "Made here", "way": "recipe" if item.id in of_item else "", "unit": item.unit,
+            **about(of_item.get(item.id)),
             "cost": None if cost(item.id) is None else round(cost(item.id), 2),
         }
         for item in Item.objects.filter(is_active=True, is_made=True)

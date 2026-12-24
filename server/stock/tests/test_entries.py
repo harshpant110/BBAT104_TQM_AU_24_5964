@@ -1,13 +1,14 @@
 import io
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.test import Client
+from django.utils import timezone
 from PIL import Image
 
 from people.models import AuditEntry
 from restaurant.models import Restaurant
-from service.models import Ticket
+from service.models import Photo, Ticket
 from stock.models import Batch, Entry, Item, Move
 
 from .base import StockTestCase
@@ -75,6 +76,7 @@ class WasteTests(StockTestCase):
         path = f"/api/stock/entries/{entry['id']}/photo"
         send = lambda client: client.put(path, out.getvalue(), content_type="application/octet-stream")  # noqa: E731
         self.assertEqual(send(self.manager).json()["code"], "photo_there")
+        self.assertFalse(Photo.objects.exists())  # a refused one is not kept either
         done = send(self.chef)
         self.assertEqual(done.status_code, 200, done.content)
         self.assertEqual(Client().get(done.json()["photo"]).status_code, 200)
@@ -117,6 +119,40 @@ class CountTests(StockTestCase):
         self.ok(self.manager, "post", f"stock/entries/{draft['id']}/post")
         self.assertEqual(self.on_hand(self.rice), 8)
         self.no("manager_posts", self.chef, "post", "stock/entries", self.entry_body("correction", [(self.rice, 1)], note="Found some"))
+
+    def test_a_count_that_is_posted_later_knows_what_was_sold_since(self):
+        self.goods((self.rice, 10, 100), (self.cream, 5, 400))
+        self.recipe(self.dal, (self.rice, 3))
+        wrong = self.entry("waste", [(self.rice, 1)], why="spoiled")
+        draft = self.ok(self.chef, "post", "stock/entries", {**self.entry_body("count", [(self.rice, 8), (self.cream, 5)]), "post": False})
+        self.paid((self.dal, 1))
+        self.ok(self.manager, "post", f"stock/entries/{wrong['id']}/undo", {"reason": "It was fine"})  # that was written wrongly before the count
+        posted = self.ok(self.manager, "post", f"stock/entries/{draft['id']}/post")
+        self.assertEqual((self.on_hand(self.rice), self.on_hand(self.cream)), (5, 5))
+        self.assertEqual(posted["lines"][0]["expected"], "10.000")
+        # Two counts of the same moment say the same, in whatever order they are posted.
+        first, second = (self.ok(self.chef, "post", "stock/entries", {**self.entry_body("count", [(self.rice, 4)]), "post": False}) for _ in range(2))
+        self.paid((self.dal, 1), table=self.t1)
+        for one in (second, first):
+            self.ok(self.manager, "post", f"stock/entries/{one['id']}/post")
+        self.assertEqual(self.on_hand(self.rice), 1)
+
+    def test_a_count_of_one_place_that_is_posted_later(self):
+        self.goods({"item_id": self.rice.id, "amount": 6, "place_id": self.cold.id}, (self.rice, 4))
+        draft = self.ok(self.chef, "post", "stock/entries", {**self.entry_body("count", [(self.rice, 5)], place_id=self.cold.id), "post": False})
+        self.entry("waste", [(self.rice, 2)], why="spoiled", place_id=self.cold.id)
+        self.entry("waste", [(self.rice, 1)], why="spoiled")
+        self.ok(self.manager, "post", f"stock/entries/{draft['id']}/post")
+        self.assertEqual((self.on_hand(self.rice), self.left_of(self.rice, self.cold)), (6, 3))
+
+    def test_the_list_of_one_day_ends_with_the_working_day(self):
+        self.goods((self.cream, 5, 400))
+        entry = self.ok(self.manager, "post", "stock/entries", {**self.entry_body("waste", [(self.cream, 1)], why="spoiled"), "post": False})
+        day = date(2026, 3, 10)
+        for clock, there in (((10, 3), False), ((10, 5), True), ((11, 3), True), ((11, 5), False)):
+            Entry.objects.filter(pk=entry["id"]).update(made_at=timezone.make_aware(datetime(2026, 3, *clock)))
+            found = self.ok(self.manager, "get", "stock/entries", {"since": str(day), "until": str(day)})["rows"]
+            self.assertEqual(bool(found), there, clock)
 
     def test_a_correction_needs_a_reason(self):
         self.no("check_fields", self.manager, "post", "stock/entries", self.entry_body("correction", [(self.rice, 2)]))
@@ -193,6 +229,22 @@ class ProductionTests(StockTestCase):
         self.assertIn("cost of Salt", self.no("unknown_cost", self.manager, "post", "stock/entries", self.entry_body("production", lines))["message"])
         Restaurant.objects.update(batch_costs=False)
         self.assertEqual(self.entry("production", lines, costs=costs)["status"], "posted")
+
+    def test_a_new_menu_price_next_to_what_a_batch_cost(self):
+        self.recipe(self.dal, (self.gravy, 250, "g"), way="item")
+        entry = self.entry("production", self.lines(good="5", rejected="0"))
+        [sold] = self.ok(self.manager, "get", f"stock/entries/{entry['id']}")["sold_as"]
+        self.assertEqual((sold["dish"], sold["price"], sold["cost"]), ("Dal", 20000, 1500))  # a quarter of a kilo at ₹60
+        self.assertNotIn("sold_as", self.ok(self.chef, "get", f"stock/entries/{entry['id']}"))
+        path = f"menu/dishes/{self.dal.id}/price"
+        self.no("not_allowed", self.chef, "put", path, {"price": 1})
+        self.assertEqual(self.ok(self.manager, "put", path, {"price": 22000}), {"price": 22000, "price_asked": None})
+        self.assertEqual(AuditEntry.objects.get(action="dish_changed").details["price"], [20000, 22000])  # old and new are kept
+        Restaurant.objects.update(owner_approves_prices=True)
+        waits = self.ok(self.manager, "put", path, {"price": 25000})
+        self.assertEqual((waits["price"], waits["price_asked"]), (22000, "New price for Dal: ₹220 to ₹250"))
+        self.dal.refresh_from_db()
+        self.assertEqual(self.dal.price, 22000)
 
     def test_two_products_share_the_cost(self):
         curd = Item.objects.create(name="Curd", unit="kg", is_made=True)

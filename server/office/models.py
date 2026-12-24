@@ -85,6 +85,7 @@ class Note(models.Model):
     to = models.CharField(max_length=160)
     at = models.DateTimeField(db_default=Now())
     read_at = models.DateTimeField(null=True)
+    is_sent = models.BooleanField(default=False)  # to the phones of this person
 
     class Meta:
         ordering = ["-id"]

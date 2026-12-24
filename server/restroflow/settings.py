@@ -55,6 +55,9 @@ INSTALLED_APPS = [
     "devices",
     "office",
     "connections",
+    "phones",
+    "offline",
+    "demo",
 ]
 
 MIDDLEWARE = [
@@ -66,7 +69,9 @@ MIDDLEWARE = [
     "people.middleware.StrictCsrfMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "people.middleware.SessionLimitMiddleware",
+    "phones.gate.PhoneMiddleware",
     "restroflow.pulse.PulseMiddleware",
+    "offline.once.OnceMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 

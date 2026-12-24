@@ -4,10 +4,14 @@ import threading
 import time
 from unittest.mock import patch
 
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.db import IntegrityError, connection, transaction
 from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 
+from guests.management.commands.housekeeping import tidy_up
+from people import limits
 from people.models import AuditEntry, Staff
 from people.permissions import Role
 from people.setup import setup_code
@@ -97,6 +101,22 @@ class SignInTests(ApiTestCase):
         self.assertEqual(wrong.json(), unknown.json())  # does not reveal which usernames exist
         self.assertEqual(self.sign_in(username="a\0b").status_code, 422)
 
+    def test_an_email_address_or_a_phone_number_does_as_well(self):
+        person = Staff.objects.get(username="waiter")
+        Staff.objects.filter(pk=person.pk).update(email="Ravi@example.com", phone="+91 98765 43210")
+        tries = lambda name, password=PASSWORD: self.call(Client(), "post", "sign-in", {"username": name, "password": password}).status_code  # noqa: E731
+        for name in ("ravi@Example.com", "+91 98765 43210", "98765-43210", "09876543210"):
+            self.assertEqual(tries(name), 200, name)
+        for name in ("43210", "ravi@", "98765 43211"):
+            self.assertEqual(tries(name), 400, name)
+        # All names of a person share one count of wrong tries.
+        for name in ("waiter", "ravi@example.com", "9876543210", "waiter", "ravi@example.com"):
+            self.assertEqual(tries(name, "Not-the-right-1"), 400, name)
+        self.assertEqual(tries("9876543210"), 429)
+        limits.forget("signin:waiter|127.0.0.1")
+        Staff.objects.filter(username="cashier").update(phone="098765 43210")  # two people with one phone sign in with their usernames
+        self.assertEqual((tries("9876543210"), tries("ravi@example.com")), (400, 200))
+
     def test_five_wrong_tries_lock_that_username_for_that_address(self):
         for _ in range(5):
             self.sign_in(password="nope")
@@ -126,6 +146,17 @@ class SignInTests(ApiTestCase):
             self.assertIsNotNone(client.get("/api/session").json()["me"])
         with patch("people.middleware.time.time", return_value=now + 89 * 60):
             self.assertIsNone(client.get("/api/session").json()["me"])
+
+    def test_the_clock_throws_old_sessions_away(self):
+        client = Client()
+        for _ in range(2):
+            self.sign_in(client)
+        old = Session.objects.exclude(session_key=client.cookies["rf_session"].value)
+        self.sign_in(Client())
+        old.update(expire_date=timezone.now())
+        tidy_up()
+        self.assertEqual(Session.objects.count(), 1)
+        self.assertIsNotNone(client.get("/api/session").json()["me"])
 
     def test_a_screen_refreshing_itself_does_not_keep_the_session_alive(self):
         client = Client()

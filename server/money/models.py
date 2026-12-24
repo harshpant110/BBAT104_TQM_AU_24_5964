@@ -50,6 +50,7 @@ class Bill(models.Model):
     customer_name = models.CharField(max_length=120, blank=True)
     customer_phone = models.CharField(max_length=20, blank=True)
     customer_gstin = models.CharField(max_length=15, blank=True)
+    customer_firm = models.CharField(max_length=120, blank=True)  # the legal name that belongs to this GSTIN
     with_service_charge = models.BooleanField(default=False)  # only when the guest agreed
 
     # Written once, when the bill is issued
@@ -60,6 +61,7 @@ class Bill(models.Model):
     seller = models.JSONField(default=dict)  # restaurant name, address, GSTIN and wording as they were that day
     items_total = models.PositiveBigIntegerField(default=0)
     discount = models.PositiveBigIntegerField(default=0)
+    gst_inside = models.PositiveBigIntegerField(default=0)  # GST that was in the menu prices already
     taxable = models.PositiveBigIntegerField(default=0)  # the sale: dishes after discounts, before GST
     cgst = models.PositiveBigIntegerField(default=0)
     sgst = models.PositiveBigIntegerField(default=0)
@@ -72,6 +74,7 @@ class Bill(models.Model):
     cancelled_by = staff(null=True)
     cancel_reason = models.CharField(max_length=300, blank=True)
     # A guest the restaurant knows pays later. The order can end before the money is there.
+    paid_offline_at = models.DateTimeField(null=True)  # a device took the payment without a connection
     on_account_at = models.DateTimeField(null=True)
     on_account_by = staff(null=True)
 
@@ -86,7 +89,7 @@ class Bill(models.Model):
                           + models.F("service_charge") + models.F("rounding")),
                 name="bill_adds_up",
             ),
-            models.CheckConstraint(condition=Q(items_total=models.F("discount") + models.F("taxable")), name="bill_discount_adds_up"),
+            models.CheckConstraint(condition=Q(items_total=models.F("discount") + models.F("gst_inside") + models.F("taxable")), name="bill_discount_adds_up"),
         ]  # fmt: skip
 
     def __str__(self):

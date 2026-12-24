@@ -21,13 +21,15 @@ from people.permissions import Role
 from restaurant import hours
 from restaurant.models import Restaurant
 from restaurant.qr import qr_code
+from restaurant.words import whatsapp
 from service import bookings
 from service import orders as rules
-from service.api import order_dict, order_row
+from service.api import contact, order_dict, order_row
 from service.menu import drop_unused_photo, keep_photo, read_upload
 from service.models import Booking, Order, Table, new_table_code
 
 from . import orders
+from .mail import about_booking
 from .models import Issue, Rating, SitePhoto
 from .visitors import tidy_phone
 
@@ -50,7 +52,7 @@ def list_guest_orders(request):
         waiting = next((t for t in order.tickets.all() if t.waits_for in ("staff", "payment")), None)
         rows.append(
             {
-                **order_row(order, request.user), "phone": order.guest_phone, "note": order.note, "stage": orders.stage(order),
+                **order_row(order, request.user), **contact(order, request.user), "note": order.note, "stage": orders.stage(order),
                 "ticket_id": waiting and waiting.id, "waits_for": waiting.waits_for if waiting else "",
                 "dishes": [
                     {"name": line.name, "quantity": line.quantity, "options": line.options, "note": line.note}
@@ -152,7 +154,7 @@ def read_bill_link(request, bill_id: int):
     """A code the guests scan to see this bill and pay it on their phone."""
     from money.models import Bill
 
-    bill = get_object_or_404(Bill.objects.exclude(status="draft"), pk=bill_id)
+    bill = get_object_or_404(Bill, pk=bill_id)
     link = f"{settings.PUBLIC_URL}/bill/{quote(orders.bill_link(bill.id))}"
     return {"link": link, "qr": qr_code(link)}
 
@@ -161,30 +163,37 @@ def read_bill_link(request, bill_id: int):
 
 
 def booking_dict(b, user):
-    hide = user.role == Role.OWNER
+    hide = user.role == Role.OWNER or not (user.can("manage_bookings") or user.can("take_orders"))  # the kitchen only needs to know how many come
     return {
         "id": b.id, "status": b.status, "status_name": b.get_status_display(), "starts_at": b.starts_at, "guests": b.guests,
         "table": {"id": b.table_id, "name": b.table.name, "seats": b.table.seats}, "name": "" if hide else b.name, "phone": "" if hide else b.phone,
-        "email": "" if hide else b.email, "note": b.note, "made_at": b.made_at, "made_by": b.made_by.full_name if b.made_by else "Website",
+        "email": "" if hide else b.email, "note": "" if hide and user.role != Role.OWNER else b.note, "by_guest": b.made_by_id is None,
+        "whatsapp": "" if hide or not b.phone else whatsapp(b.phone, about_booking(b)), "made_at": b.made_at, "made_by": b.made_by.full_name if b.made_by else "Website",
         "order_id": b.order_id, "end_reason": b.end_reason, "ended_by_guest": b.ended_by_guest, "is_held": bookings.is_held(b),
         "deposit": deposits.deposit_dict(b) if user.can("manage_bookings") else None,
     }  # fmt: skip
 
 
-SEES_BOOKINGS = needs("manage_bookings", "take_orders")
+SEES_BOOKINGS = needs("manage_bookings", "take_orders", "work_kitchen")
 
 
 @router.get("/bookings", auth=SEES_BOOKINGS)
-def list_bookings(request, since: Day | None = None, until: Day | None = None, text: Limited(60) = "", asked: bool = False):
+def list_bookings(
+    request, since: Day | None = None, until: Day | None = None, text: Limited(60) = "", asked: bool = False, of: Literal["", "online", "staff"] = "",
+):  # fmt: skip
     today = timezone.localdate()
     since, until = since or today, until or since or today
     found = deposits.with_deposits(bookings.seen_by(request.user)).select_related("table", "made_by").order_by("starts_at")
+    if of:
+        found = found.filter(made_by__isnull=of == "online")
     can_change = request.user.can("manage_bookings")
+    if not can_change and not request.user.can("take_orders"):
+        text = ""  # a search would tell the kitchen who comes
     asked_too = found.filter(status="asked", starts_at__gt=timezone.now())
     if text:
         found = found.filter(Q(name__icontains=text) | Q(phone__contains=text.replace(" ", "")) | Q(table__name__iexact=text)).order_by("-starts_at")
     elif not asked:
-        found = found.filter(starts_at__range=(hours.at(since, "00:00"), hours.at(until + timedelta(days=1), "00:00")))
+        found = found.filter(starts_at__gte=hours.at(since, "00:00"), starts_at__lt=hours.at(until + timedelta(days=1), "00:00"))
     else:
         found = asked_too
     return {
@@ -193,6 +202,12 @@ def list_bookings(request, since: Day | None = None, until: Day | None = None, t
         "money_left": [booking_dict(b, request.user) for b in deposits.with_deposits(bookings.seen_by(request.user).select_related("table", "made_by")).filter(pk__in=deposits.forgotten())] if can_change else [],
         "can_change": can_change,
     }
+
+
+@router.get("/bookings/month", auth=SEES_BOOKINGS)
+def read_month(request, month: Day):
+    """How many come on each day of a month. Cancelled bookings do not count."""
+    return {"days": bookings.per_day(bookings.seen_by(request.user), month.replace(day=1))}
 
 
 @router.get("/bookings/free-tables", auth=needs("manage_bookings"))
@@ -266,8 +281,12 @@ FEEDBACK = needs("read_feedback")
 
 
 @router.get("/ratings", auth=FEEDBACK)
-def list_ratings(request, stars: int | None = None, page: int = 1):
+def list_ratings(request, stars: int | None = None, since: Day | None = None, until: Day | None = None, page: int = 1):
     found = Rating.objects.select_related("order__table")
+    if since:
+        found = found.filter(at__date__gte=since)
+    if until:
+        found = found.filter(at__date__lte=until)
     summary = found.aggregate(count=Count("id"), average=Avg("stars"))
     recent = found.filter(at__gt=timezone.now() - timedelta(days=30)).aggregate(count=Count("id"), average=Avg("stars"))
     spread = {row["stars"]: row["n"] for row in found.order_by().values("stars").annotate(n=Count("id"))}

@@ -2,11 +2,11 @@ import { useState } from "react";
 import { call, newKey } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
-import { Actions, Button, Check, dayName, Dialog, Field, Form, Loading, PageHead, post, Problem, Section, Segments } from "../ui";
+import { Actions, Button, Check, Choice, dayName, Dialog, Field, Form, Loading, PageHead, post, Problem, Section, Segments } from "../ui";
 import { Saved } from "./Rules";
 import { t } from "../words";
 
-type Part = "words" | "hours" | "photos";
+type Part = "words" | "hours" | "photos" | "devices";
 
 /** Everything the website says about the restaurant. */
 export function WebsiteScreen() {
@@ -27,11 +27,41 @@ export function WebsiteScreen() {
             { value: "words", name: t("Words") },
             { value: "hours", name: t("Opening hours") },
             { value: "photos", name: t("Photos") },
+            { value: "devices", name: t("On devices") },
           ]}
         />
       </div>
-      {{ words: <Words />, hours: <Hours />, photos: <Photos /> }[part]}
+      {{ words: <Words />, hours: <Hours />, photos: <Photos />, devices: <Devices /> }[part]}
     </>
+  );
+}
+
+const SIZES = [
+  { name: t("Phone"), width: 390, height: 844 },
+  { name: t("Tablet"), width: 820, height: 1100 },
+  { name: t("Computer"), width: 1440, height: 900 },
+];
+
+/** Opens a page in a window as large as the screen of another device. */
+function Devices() {
+  const [page, setPage] = useState("/");
+  return (
+    <div className="grid max-w-md gap-4">
+      <Choice label={t("Page")} name="page" value={page} onChange={(event) => setPage(event.target.value)}>
+        <option value="/">{t("First page of the website")}</option>
+        <option value="/menu">{t("Menu")}</option>
+        <option value="/book">{t("Book a table")}</option>
+        <option value="/staff/">{t("Staff screens")}</option>
+      </Choice>
+      <div className="flex flex-wrap gap-2">
+        {SIZES.map(({ name, width, height }) => (
+          <Button key={name} onClick={() => window.open(page, "_blank", `popup,noreferrer,width=${width},height=${height}`)}>
+            {name}
+          </Button>
+        ))}
+      </div>
+      <p className="text-quiet">{t("It opens in a window of that size, so do this on a computer. A real phone also shows its own bars above and below.")}</p>
+    </div>
   );
 }
 

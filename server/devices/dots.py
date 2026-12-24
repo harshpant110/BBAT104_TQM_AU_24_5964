@@ -1,6 +1,6 @@
 """Slips as dots for a receipt printer (ESC/POS).
 
-Everything is drawn here and sent as a picture. So every letter of our fonts and the ₹ sign come out on any printer,
+Everything is drawn here and sent as a picture. So English, Hindi and the ₹ sign come out on any printer,
 and the paper looks the same as the PDF.
 """
 
@@ -9,7 +9,7 @@ from reportlab.pdfbase import pdfmetrics
 
 from money.pdf import Code
 
-DOTS = {58: 384, 80: 576}  # across the paper, at 203 dots per inch
+DOTS = {58: 384, 72: 512, 80: 576}  # across the paper, at 203 dots per inch. 72: paper of 80 mm in a printer that leaves wide edges
 POINT = 203 / 72
 START, CUT = b"\x1b@", b"\x1bd\x02\x1dV\x42\x00"
 KICK = b"\x1bp\x00\x19\xfa"  # opens the drawer that hangs on the printer
@@ -18,9 +18,12 @@ BAND = 240  # rows in one piece: small printers have little memory
 
 def missing_letters(slip):
     """Letters that our fonts do not have, once each. They come out as an empty box."""
-    known = pdfmetrics.getFont("Regular").face.charToGlyph
-    said = "".join(str(part) for kind, *what in slip.said if kind in ("text", "pair") for part in what[:2])
-    return "".join(dict.fromkeys(letter for letter in said if not letter.isspace() and ord(letter) not in known))
+    gone = {}
+    for kind, *what in slip.said:
+        if kind in ("text", "pair"):
+            known = pdfmetrics.getFont(what[2]).face.charToGlyph
+            gone |= dict.fromkeys(letter for letter in what[0] + what[1] if not letter.isspace() and ord(letter) not in known)
+    return "".join(gone)
 
 
 def picture(slip, paper):

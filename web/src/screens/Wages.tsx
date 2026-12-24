@@ -12,10 +12,13 @@ import { said, t, workingDay } from "../words";
 type Pay = { kind: "month" | "hour"; amount: number; overtime_after: string | null; overtime_factor: string; grace_minutes: number | null; missed_costs: boolean; gets_tips: boolean; since: string | null; until: string | null };
 type Someone = { id: number; name: string; role_name: string; is_active: boolean; pay: Pay | null };
 type Run = { id: number; since: string; until: string; status: "draft" | "final" | "paid"; status_name: string; people: number; total: number; paid_on: string | null; way: string; reference: string };
-type Facts = { kind: "month" | "hour"; amount: number; days: number; worked_days: number; seconds: number; overtime_seconds: number; overtime_factor: string; unpaid_days: number; missed_days: number; late: number; late_minutes: number; leave_days: number };
+type Facts = { kind: "month" | "hour"; amount: number; days: number; worked_days: number; seconds: number; overtime_seconds: number; overtime_factor: string; unpaid_days: number; missed_days: number; late: number; extras: Extra[]; late_minutes: number; leave_days: number };
+type Extra = { kind: string; amount: number; note: string };
 type Line = { person: number; name: string; role_name: string; facts: Facts; base: number; overtime: number; unpaid: number; late: number; tips: number; correction: number; note: string; total: number };
 type FullRun = Run & { tips: "" | "hours" | "equal"; tips_taken: number; worries: string[]; lines: Line[] };
 
+/** What may be added to a line by hand, and whether it is more or less. */
+const EXTRAS: [string, string, 1 | -1][] = [["allowance", t("Allowance"), 1], ["bonus", t("Bonus"), 1], ["more", t("Other pay"), 1], ["advance", t("Advance paid before"), -1], ["less", t("Other deduction"), -1]];
 const TONE = { draft: "accent", final: "plain", paid: "good" } as const;
 const period = (run: { since: string; until: string }) => (run.since === run.until ? dayName(run.since) : t("{since} to {until}", { since: dayName(run.since, { day: "numeric", month: "short" }), until: dayName(run.until) }));
 const agreed = (pay: Pay) => t("{amount} for {an}", { amount: rupees(pay.amount), an: pay.kind === "month" ? t("a month") : t("an hour") });
@@ -235,14 +238,17 @@ export function WageRunScreen() {
                 line.unpaid > 0 && [t("Days without pay ({x})", { x: [line.facts.unpaid_days && t("{unpaid_days} unpaid leave", { unpaid_days: line.facts.unpaid_days }), line.facts.missed_days && t("{missed_days} missed", { missed_days: line.facts.missed_days })].filter(Boolean).join(", ") }), rupees(-line.unpaid)],
                 line.late > 0 && [t("Late {late} times, {late_minutes} min", { late: line.facts.late, late_minutes: line.facts.late_minutes }), rupees(-line.late)],
                 line.tips > 0 && [t("Tips"), rupees(line.tips)],
-                line.correction !== 0 && [t("Correction: {note}", { note: line.note }), rupees(line.correction)],
+                ...line.facts.extras.map((one): [string, string] => {
+                  const [, name, sign] = EXTRAS.find(([kind]) => kind === one.kind)!;
+                  return [one.note ? `${name}: ${one.note}` : name, rupees(one.amount * sign)];
+                }),
               ]}
               total={[t("To pay"), rupees(line.total)]}
             />
             <div className="mt-3 flex justify-end">
               {draft ? (
                 <Button onClick={() => setOpen(line)} aria-label={t("Correct the wages of {name}", { name: line.name })}>
-                  {t("Correct")}
+                  {t("Add or take off")}
                 </Button>
               ) : (
                 <PdfLink path={`wages/runs/${run.id}/payslips/${line.person}.pdf`}>{t("Payslip of {name}", { name: line.name })}</PdfLink>
@@ -293,23 +299,35 @@ function Sure({ title, path, method = "POST", label, onClose, done, children }: 
 }
 
 function CorrectForm({ run, line, onClose }: { run: FullRun; line: Line; onClose: () => void }) {
-  const [less, setLess] = useState(line.correction < 0);
-  const save = useAct((values: Record<string, string>) => {
-    const amount = values.amount ? paise(values.amount) : 0;
-    return call("PUT", `wages/runs/${run.id}/people/${line.person}`, { amount: amount === null ? null : less ? -amount : amount, note: values.note });
-  }, onClose);
+  const [rows, setRows] = useState(() => (line.facts.extras.length ? line.facts.extras : [{ kind: "allowance", amount: 0, note: "" }]).map((one, i) => ({ ...one, id: i })));
+  const save = useAct(
+    (values: Record<string, string>) =>
+      call("PUT", `wages/runs/${run.id}/people/${line.person}`, { extras: rows.map((_, i) => ({ kind: values[`kind-${i}`], amount: paise(values[`amount-${i}`]), note: values[`note-${i}`] })) }),
+    onClose,
+  );
   return (
-    <Dialog title={t("Correct the wages of {name}", { name: line.name })} onClose={onClose}>
+    <Dialog title={t("Correct the wages of {name}", { name: line.name })} onClose={onClose} wide>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <div className="grid grid-cols-2 gap-4">
-          <Choice label={t("They get")} name="less" value={less ? "less" : "more"} onChange={(event) => setLess(event.target.value === "less")}>
-            <option value="more">{t("More")}</option>
-            <option value="less">{t("Less")}</option>
-          </Choice>
-          <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(Math.abs(line.correction) || null)} error={save.error} hint={t("Empty takes it away.")} />
-        </div>
-        <Field label={t("Why")} name="note" defaultValue={line.note} autoComplete="off" error={save.error} hint={t("Such as a bonus or an advance. It is on the payslip.")} />
-        <Problem error={save.error} />
+        <p className="text-quiet">{t("Each line is on the payslip under its own name.")}</p>
+        {rows.map((row, i) => (
+          <div key={row.id} className="grid items-start gap-3 border-t border-line pt-3 sm:grid-cols-[1fr_9rem_1fr_auto]">
+            <Choice label={t("What")} name={`kind-${i}`} defaultValue={row.kind}>
+              <optgroup label={t("More")}>{EXTRAS.filter((one) => one[2] > 0).map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}</optgroup>
+              <optgroup label={t("Less")}>{EXTRAS.filter((one) => one[2] < 0).map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}</optgroup>
+            </Choice>
+            <MoneyField label={t("Amount")} name={`amount-${i}`} defaultValue={inRupees(row.amount || null)} />
+            <Field label={t("Note (optional)")} name={`note-${i}`} defaultValue={row.note} maxLength={100} autoComplete="off" error={save.error} />
+            <Button className="sm:mt-7" aria-label={t("Remove line {number}", { number: i + 1 })} onClick={() => setRows(rows.filter((one) => one !== row))}>
+              {t("Remove")}
+            </Button>
+          </div>
+        ))}
+        {rows.length < 12 && (
+          <Button className="justify-self-start" onClick={() => setRows([...rows, { kind: "bonus", amount: 0, note: "", id: Math.max(-1, ...rows.map((one) => one.id)) + 1 }])}>
+            {t("Add a line")}
+          </Button>
+        )}
+        {save.error?.fields.extras ? <p role="alert" className="text-bad">{t("Enter an amount on each line, or remove the line.")}</p> : <Problem error={save.error} />}
         <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
       </Form>
     </Dialog>

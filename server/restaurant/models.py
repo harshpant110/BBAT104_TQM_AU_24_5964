@@ -46,6 +46,7 @@ class Restaurant(models.Model):
     # Service settings, set by the Manager
     service_charge_percent = models.DecimalField(max_digits=4, decimal_places=2, default=0)
     service_charge_amount = models.PositiveIntegerField(default=0)  # or a fixed amount for each bill, in paise
+    prices_with_gst = models.BooleanField(default=False)  # the menu prices have GST inside; without it GST comes on top
     round_to_rupee = models.BooleanField(default=True)
     kitchen_target_minutes = models.PositiveSmallIntegerField(default=15)
     no_kitchen = models.BooleanField(default=False)  # a simple counter: orders are only bills, set by the Owner
@@ -128,7 +129,9 @@ class Restaurant(models.Model):
     new_friend_points = models.PositiveIntegerField(default=10)
     friend_smallest_bill = models.PositiveIntegerField(default=20000)
     # Copies of all data, set by the Owner
-    backup_every = models.PositiveSmallIntegerField(default=1)  # days
+    backup_every = models.PositiveSmallIntegerField(default=1)  # days, when neither of the two below is set
+    backup_weekday = models.PositiveSmallIntegerField(null=True)  # 1 is Monday
+    backup_monthday = models.PositiveSmallIntegerField(null=True)  # in a shorter month its last day
     backup_hour = models.PositiveSmallIntegerField(default=3)
     backup_keep = models.PositiveSmallIntegerField(default=30)  # so many copies, the newest ones
     day_starts_at = models.PositiveSmallIntegerField(default=4)  # an hour: work after midnight belongs to the evening before

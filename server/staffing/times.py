@@ -318,7 +318,7 @@ def facts(since, until, person=None):
             late = int((came[0].started_at - shift.starts_at).total_seconds() // 60)
             if late > 0:
                 theirs.late.append((shift.day, late, int((shift.ends_at - shift.starts_at).total_seconds() // 60)))
-        elif shift.ends_at <= now:
+        elif shift.ends_at <= now and not any(shift.day in days for days in theirs.leave.values()):  # sick, and told afterwards
             theirs.planned += 1
             theirs.missed.append(shift.day)
     return found

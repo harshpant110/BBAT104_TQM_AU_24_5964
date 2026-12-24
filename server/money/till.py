@@ -113,7 +113,9 @@ def unpaid_bills(cashier):
     """Bills this cashier still has to finish, apart from those of guests who pay later."""
     from .bills import with_due
 
-    return with_due(Bill.objects.filter(cashier=cashier, on_account_at=None)).filter(Q(status="draft") | Q(status="issued", due__gt=0))
+    return with_due(Bill.objects.filter(cashier=cashier, on_account_at=None)).filter(
+        Q(status="draft", order__status="open") | Q(status="issued", due__gt=0)
+    )
 
 
 def open_shift(user):

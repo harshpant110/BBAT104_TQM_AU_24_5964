@@ -3,8 +3,10 @@
 import io
 import uuid
 from datetime import date, timedelta
+from unittest import mock
 
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, connection, transaction
+from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
 from books.models import BankLine, BoxEntry, Category, Expense
@@ -170,6 +172,19 @@ class ProfitTests(BooksCase):
         self.no("not_allowed", self.manager, "get", "profit")  # Managers see expenses, not the profit
         self.assertEqual(self.ok(self.manager, "get", "expenses")["spent"]["categories"][0]["name"], "Repairs")
 
+    def test_the_months_and_the_report_add_up_to_the_same_profit(self):
+        Restaurant.objects.update(service_charge_percent=10)
+        self.day_of_trade()
+        bill = self.draft((self.dal, 1), table=self.t1)
+        self.pay(self.issue(self.ok(self.cashier, "put", f"bills/{bill['id']}", {"with_service_charge": True})))
+        with mock.patch("books.reports.given_away", return_value={date.fromisoformat(self.day()): 700}):
+            found = self.ok(self.owner, "get", "profit", {"step": "day"})
+            report = self.ok(self.owner, "get", "reports/view/profit", {"since": self.day(), "until": self.day()})
+        self.assertEqual((found["extra"], sum(row["profit"] for row in found["steps"])), (2000, found["profit"]))
+        lines, months = report["tables"]
+        self.assertEqual(sum(row[1] for row in lines["rows"]), found["profit"])
+        self.assertEqual(sum(row[-1] for row in months["rows"]), found["profit"])
+
     def test_balance(self):
         bill = self.day_of_trade()
         self.ok(self.manager, "post", f"stock/invoices/{self.delivered['invoice_id']}/pay", {"key": str(uuid.uuid4()), "amount": 5000, "way": "bank", "day": self.day()})
@@ -247,6 +262,18 @@ class BankTests(BooksCase):
         self.assertEqual(len(self.ok(self.owner, "get", "bank", {"which": "in"})["lines"]), 1)
         self.no("not_allowed", self.manager, "get", "bank")
 
+    def test_a_long_statement_asks_the_database_no_more_than_a_short_one(self):
+        day = date.fromisoformat(self.day()).strftime("%d/%m/%Y")
+        self.spend(50000)
+        asked = []
+        for many in (1, 40):
+            text = "Date,Narration,Withdrawal\n" + "".join(f"{day},SHOP {many}-{i},{i + 1}.00\n" for i in range(many))
+            with CaptureQueriesContext(connection) as found:
+                self.load(text)
+                self.ok(self.owner, "get", "bank")
+            asked.append(len(found))
+        self.assertLessEqual(asked[1], asked[0])
+
     def test_forms_of_days_and_amounts(self):
         from books.bank import read_amount, read_day
 
@@ -268,3 +295,15 @@ class BoxRaceTests(RaceCase):
             return h.call(h.manager, "post", "expenses", body)
 
         self.assertEqual(self.together(take, take), [200, 409])
+
+    def test_a_count_and_money_put_in_at_the_same_moment(self):
+        """What a count says is the sum of everything before it, whoever was first."""
+        h = self.helper
+        put = lambda: h.call(h.cashier, "post", "petty-cash/put-in", {"key": str(uuid.uuid4()), "amount": 5000, "note": "From the bank"})
+        count = lambda: h.call(h.manager, "post", "petty-cash/count", {"key": str(uuid.uuid4()), "counted": 7000, "note": "Counted twice"})
+        for _ in range(6):
+            self.assertEqual(self.together(put, count, put), [200] * 3)
+        rows = list(BoxEntry.objects.order_by("id"))
+        for i, row in enumerate(rows):
+            if row.kind == "count":
+                self.assertEqual(sum(one.amount for one in rows[: i + 1]), row.counted)

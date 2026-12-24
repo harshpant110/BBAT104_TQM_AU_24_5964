@@ -4,12 +4,12 @@ import hashlib
 import io
 import warnings
 from contextlib import suppress
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
 from django.db import IntegrityError, transaction
-from django.db.models import CharField, Max, ProtectedError, Q, Value
+from django.db.models import CharField, Max, ProtectedError, Value
 from django.db.models.functions import Cast, Concat
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -37,7 +37,7 @@ def rate(value):
 def group_dict(group):
     return {
         "id": group.id, "name": group.name, "pick_min": group.pick_min, "pick_max": group.pick_max, "is_shared": group.dish_id is None,
-        "options": [{"id": o.id, "name": o.name, "price": o.price, "allergens": o.allergens, "may_contain": o.may_contain} for o in group.options.all()],
+        "options": [{"id": o.id, "name": o.name, "price": o.price, "is_usual": o.is_usual, "allergens": o.allergens, "may_contain": o.may_contain} for o in group.options.all()],
     }  # fmt: skip
 
 
@@ -114,11 +114,12 @@ def menu_state(full=False):
         shared = OptionGroup.objects.filter(dish=None, is_active=True).prefetch_related("options", "dishes")
         state["groups"] = [{**group_dict(g), "dish_ids": [d.id for d in g.dishes.all() if d.is_active]} for g in shared]
         state["prices_need_owner"] = Restaurant.current().owner_approves_prices
+        state["prices_with_gst"] = Restaurant.current().prices_with_gst
         state["prices_waiting"] = prices_waiting()
     return state
 
 
-@router.get("/menu", auth=needs("take_orders", "manage_menu"))
+@router.get("/menu", auth=needs("take_orders", "take_payments", "manage_menu"))
 def read_menu(request):
     return menu_state()
 
@@ -234,6 +235,7 @@ class OptionIn(Schema):
     id: int | None = None  # an option that is already there keeps what the kitchen declared about it
     name: Limited(60, 1)
     price: Paise = 0
+    is_usual: bool = False
 
 
 class OptionGroupIn(Schema):
@@ -363,6 +365,8 @@ def check_groups(groups):
     for group in groups:
         if not group.pick_min <= group.pick_max or group.pick_min > len(group.options):
             raise Problem(422, "bad_options", f"“{group.name}” asks for more choices than it has.", {"option_groups": group.name})
+        if sum(option.is_usual for option in group.options) > group.pick_max:
+            raise Problem(422, "bad_options", f"More answers of “{group.name}” are chosen beforehand than a guest may choose.", {"option_groups": group.name})
 
 
 def save_groups(dish, groups):
@@ -388,7 +392,7 @@ def save_group(row, data, position=0):
         option = old.get(wanted.id) or by_name.get(wanted.name)
         if option is None or option.id in kept:
             option = Option(group=row)
-        option.name, option.price, option.position = wanted.name, wanted.price, i
+        option.name, option.price, option.is_usual, option.position = wanted.name, wanted.price, wanted.is_usual, i
         option.save()
         kept.append(option.id)
     row.options.exclude(id__in=kept).delete()
@@ -522,6 +526,26 @@ def dish_to_change(dish_id):
 @transaction.atomic
 def change_dish(request, dish_id: int, data: DishIn):
     return save_dish(request, dish_to_change(dish_id), data, "dish_changed")
+
+
+class PriceIn(Schema):
+    price: Paise
+
+
+@router.put("/menu/dishes/{int:dish_id}/price", auth=needs("manage_menu"))
+@transaction.atomic
+def change_price(request, dish_id: int, data: PriceIn):
+    """Only the price, as seen next to what a batch cost."""
+    dish = dish_to_change(dish_id)
+    old, new = dish.price, {"price": data.price}
+    asked = None
+    if data.price != old:
+        if needs_owner(request.user):
+            asked = ask_prices(request, {dish.id: new}, f"New price for {dish}: {price_text(dish, new)}", "Price change")
+        else:
+            set_prices({dish.id: new})
+            record(request, "dish_changed", subject=dish, price=[old, data.price])
+    return {"price": old if asked else data.price, "price_asked": asked}
 
 
 @router.post("/menu/dishes/{int:dish_id}/remove", auth=needs("manage_menu"))
@@ -726,15 +750,21 @@ def list_dishes(request):
 class AvailabilityIn(Schema):
     is_available: bool
     minutes: Annotated[int, Field(ge=5, le=24 * 60)] | None = None  # sold out for this long, then back by itself
+    until: time | None = None  # or until this time of the day, today or tomorrow
 
 
 @router.put("/dishes/{int:dish_id}/availability", auth=needs("mark_availability"))
 @transaction.atomic
 def mark_availability(request, dish_id: int, data: AvailabilityIn):
     dish = dish_to_change(dish_id)
-    returns_at = timezone.now() + timedelta(minutes=data.minutes) if data.minutes and not data.is_available else None
+    now, returns_at = timezone.now(), None
+    if data.until and not data.is_available:
+        returns_at = timezone.make_aware(datetime.combine(timezone.localdate(), data.until))
+        returns_at += timedelta(days=returns_at <= now)
+    elif data.minutes and not data.is_available:
+        returns_at = now + timedelta(minutes=data.minutes)
     if dish.is_available != data.is_available or dish.returns_at != returns_at:
         dish.is_available, dish.returns_at, dish.paused_by = data.is_available, returns_at, None if data.is_available else request.user
         dish.save(update_fields=["is_available", "returns_at", "paused_by"])
-        record(request, "dish_available" if data.is_available else "dish_sold_out", subject=dish, **({"minutes": data.minutes} if returns_at else {}))
+        record(request, "dish_available" if data.is_available else "dish_sold_out", subject=dish, **({"until": f"{timezone.localtime(returns_at):%H:%M}"} if returns_at else {}))
     return {"id": dish.id, "is_available": dish.is_available, "returns_at": dish.returns_at}

@@ -48,12 +48,25 @@ class MathsTests(SimpleTestCase):
                 for _ in range(chance.randint(1, 9))
             ]  # fmt: skip
             off = chance.choice([[], [(None, chance.randint(1, 50000))], [(Decimal(chance.randint(1, 10000)) / 100, None)]])
-            bill = work_out(items, off, service_percent=chance.choice([0, 5, Decimal("7.5")]), round_to_rupee=chance.random() < 0.5)
-            self.assertEqual(bill.items_total, bill.discount + bill.taxable)
+            inside = chance.random() < 0.5
+            bill = work_out(
+                items, off, split=chance.choice(["igst", "cgst_sgst"]), service_percent=chance.choice([0, 5, Decimal("7.5")]),
+                round_to_rupee=chance.random() < 0.5, inside=inside,
+            )  # fmt: skip
+            self.assertEqual(bill.items_total, bill.discount + bill.gst_inside + bill.taxable)
+            self.assertEqual(bill.gst_inside, sum(bill.tax(n) for n in ("cgst", "sgst", "igst")) if inside else 0)
             self.assertEqual(sum(t.taxable for t in bill.taxes) + sum(i.taxable for i in items if not i.rate), bill.taxable)
             self.assertTrue(all(0 <= i.taxable <= i.amount for i in items))
             self.assertEqual(bill.total, bill.taxable + sum(bill.tax(n) for n in ("cgst", "sgst", "igst")) + bill.service_charge + bill.rounding)
             self.assertLessEqual(abs(bill.rounding), 50)
+
+    def test_gst_inside_the_prices(self):
+        bill = work_out([Item(10500, FIVE), Item(11800, EIGHTEEN), Item(5000, Decimal(0))], inside=True)
+        self.assertEqual([(t.rate, t.taxable, t.cgst, t.sgst) for t in bill.taxes], [(FIVE, 10000, 250, 250), (EIGHTEEN, 10000, 900, 900)])
+        self.assertEqual((bill.items_total, bill.gst_inside, bill.taxable, bill.total), (27300, 2300, 25000, 27300))
+        self.assertEqual(work_out([Item(10500, FIVE)], split="igst", inside=True).tax("igst"), 500)
+        odd = work_out([Item(9999, FIVE), Item(3333, FIVE)], [(Decimal(10), None)], inside=True)
+        self.assertEqual((odd.total, sum(i.taxable for i in odd.items)), (13332 - 1333, odd.taxable))
 
     def test_sharing(self):
         self.assertEqual(share(100, [1, 1, 1]), [34, 33, 33])

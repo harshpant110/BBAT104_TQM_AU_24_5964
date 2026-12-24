@@ -51,7 +51,7 @@ test("printers: tickets by themselves, a fault, bills, the drawer, and a phone w
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await ask(m, "PUT", "menu/stations", { rows: [{ name: "Tandoor", target_minutes: 10 }, { name: "Bar", target_minutes: 5 }] });
   const { categories } = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
   const thali = await ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name: "Thali with paneer butter masala", price: 40000, food_type: "veg" });

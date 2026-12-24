@@ -43,7 +43,7 @@ Choices made here that can be changed: guests cannot order a dish sold by weight
 | S11, S12, MGR-074 price check, shopping list | Rises above a percentage; what runs out in 3 days, less what is on order | `test_buying.py`, walkthrough |
 | S13, OWN-012, CHF-027, CHF-034, CHF-042 waste | Items or a cooked dish, reason, photo, a look by the Manager, report by reason and person | `WasteTests`, walkthrough |
 | S14, OWN-011 recipes and food cost | Share of the price, what is left over; a recipe never contains itself | `test_recipes.py`, walkthrough |
-| S15 to S18, CHF-039 to CHF-041 production | Batches with plan, real amounts, rejects, costs if wanted, quality check, yield | `ProductionTests`, walkthrough |
+| S15 to S18, CHF-039 to CHF-041 production | Batches with plan, real amounts, rejects, costs if wanted, quality check, yield. A new menu price can be typed next to the cost | `ProductionTests`, walkthrough |
 | S19 one list of entries | Drafts, numbers per day, undone and replaced ones | `test_drafts_can_be_dropped_and_lists_filtered`, walkthrough |
 | MGR-068, MGR-081, CHF-041 to CHF-043 reports | Opening to closing per item, waste, food cost, production; the kitchen sees them without costs | `test_the_kitchen_sees_amounts_and_no_costs_in_reports` |
 | CHF-032, CHF-035, CHF-037, CHF-038, CHF-044 kitchen report | Dishes by how often they were wanted, hours, stations, and what to prepare going by the same weekday of the last 4 weeks | `test_what_was_cooked_and_what_to_prepare` |
@@ -99,7 +99,7 @@ With a year of 43,800 bills every report opened in at most 5 seconds on the test
 | P3, MGR-042 leave | Yearly, sick, unpaid or other, with a reason and an answer | `test_leave`, `test_nobody_decides_about_their_own_leave`, walkthrough |
 | P4, OWN-013, OWN-024 wages | By month or hour, overtime, lateness, missed shifts, tips, corrections; draft, final, paid; CSV, Excel and payslips; a cost in the profit, the balance and the journal | `WagesTests`, `StaffRaceTests`, walkthrough |
 | P5, MGR-040, MGR-079 how staff are doing | Tips, hours and sales in an hour beside the orders in the report Waiters; a new report Attendance | `test_attendance_and_an_hour_of_work` |
-| WTR-009, WTR-043 to WTR-047, WTR-050 own figures | Orders, average, time to the table, cancellations, stars, tips and attendance for any day, week or month | `test_attendance_and_an_hour_of_work`, walkthrough |
+| WTR-009, WTR-043 to WTR-048, WTR-050 own figures | Orders, average, time to the table, cancellations, stars, tips and attendance for any day, week or month | `test_attendance_and_an_hour_of_work`, walkthrough |
 | P6 departments | Named by the Manager | `test_departments`, walkthrough |
 | P7 rights of one person | More or less than the role, also until a day | `RightsTests`, walkthrough |
 

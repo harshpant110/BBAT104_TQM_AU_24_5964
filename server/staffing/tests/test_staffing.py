@@ -18,6 +18,7 @@ from people.permissions import Role
 from people.tests.helpers import make_staff
 from restaurant.models import Restaurant
 from staffing.models import Leave, PayRun, Planned, Stint
+from staffing.times import facts
 
 JUNE = {"since": "2026-06-01", "until": "2026-06-30"}  # 30 days, so a day of 30,000 rupees a month is 1,000
 
@@ -200,6 +201,14 @@ class PlanTests(StaffingCase):
         self.assertEqual((mine["planned"], mine["late"], mine["on_time"], mine["is_in"]), (1, 1, 0, True))
 
 
+    def test_sick_leave_that_is_told_afterwards_is_no_missed_shift(self):
+        self.planned(self.me, 5, 10, 18)
+        self.planned(self.me, 8, 10, 18)
+        Leave.objects.create(person=self.me, kind="sick", since=date(2026, 6, 5), until=date(2026, 6, 5), reason="Fever", status="approved")
+        found = facts(date(2026, 6, 1), date(2026, 6, 30))[self.me.id]
+        self.assertEqual((found.planned, found.missed), (1, [date(2026, 6, 8)]))
+
+
 class WagesTests(StaffingCase):
     def agree(self, person, kind, amount, **more):
         return self.ok(self.owner, "put", f"wages/people/{person.id}", {"kind": kind, "amount": amount, **more})
@@ -272,13 +281,17 @@ class WagesTests(StaffingCase):
     def test_correcting_a_line(self):
         run = self.june()
         path = f"wages/runs/{run['id']}/people/{self.other.id}"
-        self.no("say_why", self.owner, "put", path, {"amount": 5000})
-        self.assertEqual(self.lines(self.ok(self.owner, "put", path, {"amount": 5000, "note": "Festival"}))[self.other.id]["total"], 155000)
-        found = self.ok(self.owner, "put", path, {"amount": -200000, "note": "Advance"})
+        extra = lambda kind, amount, note="": {"kind": kind, "amount": amount, "note": note}  # noqa: E731
+        self.no("say_why", self.owner, "put", path, {"extras": [extra("more", 5000)]})
+        self.no("check_fields", self.owner, "put", path, {"extras": [extra("bonus", -5000)]})
+        self.no("check_fields", self.owner, "put", path, {"extras": [extra("gift", 5000)]})
+        found = self.lines(self.ok(self.owner, "put", path, {"extras": [extra("bonus", 5000, "Festival"), extra("allowance", 2000), extra("advance", 3000), extra("less", 500, "Broken cup")]}))[self.other.id]
+        self.assertEqual((found["total"], found["correction"], len(found["facts"]["extras"])), (153500, 3500, 4))
+        found = self.ok(self.owner, "put", path, {"extras": [extra("advance", 200000)]})
         self.assertIn("less than nothing", " ".join(found["worries"]))
         self.no("not_ready", self.owner, "post", f"wages/runs/{run['id']}/finish")
-        self.assertEqual(self.lines(self.ok(self.owner, "put", path, {"amount": 0}))[self.other.id]["correction"], 0)
-        self.no("not_found", self.owner, "put", f"wages/runs/{run['id']}/people/{self.boss.id}", {"amount": 100, "note": "Nothing agreed"})
+        self.assertEqual(self.lines(self.ok(self.owner, "put", path, {"extras": []}))[self.other.id]["correction"], 0)
+        self.no("not_found", self.owner, "put", f"wages/runs/{run['id']}/people/{self.boss.id}", {"extras": [extra("bonus", 100)]})
 
     def test_from_draft_to_paid(self):
         run = self.june()
@@ -287,7 +300,7 @@ class WagesTests(StaffingCase):
         self.no("wrong_state", self.owner, "post", f"{path}/pay", {"way": "bank", "paid_on": "2026-07-01"})
         done = self.ok(self.owner, "post", f"{path}/finish")
         self.assertEqual((done["status"], done["total"]), ("final", run["total"]))
-        for method, more, body in (("put", "", JUNE), ("delete", "", None), ("put", f"/people/{self.me.id}", {"amount": 1, "note": "More"}), ("post", "/finish", None)):
+        for method, more, body in (("put", "", JUNE), ("delete", "", None), ("put", f"/people/{self.me.id}", {"extras": []}), ("post", "/finish", None)):
             self.no("wrong_state", self.owner, method, path + more, body)
         # What the wages were worked out from cannot change any more.
         stint = Stint.objects.get(person=self.me, day=date(2026, 6, 2))
@@ -348,7 +361,7 @@ class WagesTests(StaffingCase):
     def test_files(self):
         run = self.june()
         path = f"wages/runs/{run['id']}"
-        self.ok(self.owner, "put", f"{path}/people/{self.other.id}", {"amount": 5000, "note": "Festival & <more>"})
+        self.ok(self.owner, "put", f"{path}/people/{self.other.id}", {"extras": [{"kind": "bonus", "amount": 5000, "note": "Festival & <more>"}]})
         self.assertEqual(self.call(self.owner, "get", f"{path}/payslips/{self.other.id}.pdf").status_code, 404)  # not for a draft
         self.ok(self.owner, "post", f"{path}/finish")
         rows = list(csv.DictReader(io.StringIO(self.owner.get(f"/api/{path}/file.csv").content.decode("utf-8-sig"))))

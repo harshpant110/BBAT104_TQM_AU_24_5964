@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -19,6 +19,7 @@ from people.access import Problem
 from people.audit import record
 from restaurant.models import Restaurant
 from restaurant.words import rupees
+from restroflow.clock import each
 from restroflow.pulse import bump
 from restroflow.secret import locked, opened
 from service.kitchen import let_through
@@ -31,6 +32,7 @@ from .providers import PROVIDERS, Refused, Unclear
 Status = OnlinePayment.Status
 Step = OnlineRefund.Status
 PAY_WITHIN = timedelta(minutes=30)
+GIVE_UP = timedelta(days=1)  # so long we go on asking about a page that has ended
 LOCK = "provider-keys"
 
 # ---------------------------------------------------------------- the keys
@@ -63,12 +65,23 @@ def is_ready():
     return bool(restaurant.payment_provider and (restaurant.payments_are_live or settings.PRACTICE_PAYMENTS) and current())
 
 
+SILENT = "The payment provider does not answer. Please try again in a minute."
+
+
+def asked(action, *values):
+    """An answer we cannot read is as good as none: it says neither yes nor no."""
+    try:
+        return action(*values)
+    except (LookupError, TypeError, ValueError, AttributeError, StopIteration) as odd:
+        raise Unclear(f"The provider said something we do not understand: {type(odd).__name__}.") from None
+
+
 def talk(action, *values):
     """Asks the provider something for a person who is waiting at a screen."""
     try:
-        return action(*values)
+        return asked(action, *values)
     except Unclear:
-        raise Problem(503, "provider_silent", "The payment provider does not answer. Please try again in a minute.") from None
+        raise Problem(503, "provider_silent", SILENT) from None
 
 
 # ---------------------------------------------------------------- opening a page
@@ -110,6 +123,8 @@ def start_page(request, order, method, back_to, device=None):
         order.refresh_from_db()
         if order.is_paid or page.status == Status.ODD:
             raise Problem(409, "already_paid", "Your payment has just arrived.")
+        if page.status == Status.OPEN:
+            raise Problem(503, "provider_silent", SILENT)
     restaurant = Restaurant.current()
     key = f"rf-{order.id}-{secrets.token_hex(6)}"
     try:
@@ -126,15 +141,23 @@ def start_page(request, order, method, back_to, device=None):
 
 
 def close_page(page):
-    """Nobody can pay on it any more. If the guest was faster, the payment counts."""
+    """Nobody can pay on it any more. If the guest was faster, the payment counts.
+
+    While the provider cannot say what became of it, we wait until the page has ended by itself. Then things go on, and the page stays
+    open here, so that we go on asking: money that arrived must never get lost."""
     provider = provider_for(page.provider, page.is_live)
     try:
         if provider:
-            talk(provider.close, page.page_ref)
-    except Refused:
+            asked(provider.close, page.page_ref)
+    except (Refused, Unclear):
         settle(page.id)
         page.refresh_from_db()
         if page.status != Status.OPEN:
+            return
+        now = timezone.now()
+        if now < page.ends_at + timedelta(minutes=2):
+            raise Problem(503, "provider_silent", SILENT) from None
+        if now < page.ends_at + GIVE_UP:
             return
     OnlinePayment.objects.filter(pk=page.pk, status=Status.OPEN).update(status=Status.CLOSED)
     page.refresh_from_db()
@@ -144,23 +167,23 @@ def close_page(page):
 
 
 def settle(page_id, report=None):
-    """Asks the provider what became of a page, and records a payment once."""
+    """Asks the provider what became of a page, and records a payment once. A closed page can still turn out to be paid."""
     page = OnlinePayment.objects.get(pk=page_id)
-    if page.status != Status.OPEN:
+    if page.status not in (Status.OPEN, Status.CLOSED):
         return page
     if report is None:
         provider = provider_for(page.provider, page.is_live)
         if not provider:
             return page
         try:
-            report = provider.look(page.page_ref)
+            report = asked(provider.look, page.page_ref)
         except (Unclear, Refused):
             OnlinePayment.objects.filter(pk=page.pk).update(asked_at=timezone.now())
             return page
     with transaction.atomic():
         order = Order.objects.select_for_update(of=("self",)).get(pk=page.order_id)
         page = OnlinePayment.objects.select_for_update(of=("self",)).get(pk=page_id)
-        if page.status != Status.OPEN:
+        if page.status not in (Status.OPEN, Status.CLOSED):
             return page
         page.asked_at = timezone.now()
         if report.state == "closed":
@@ -241,7 +264,7 @@ def send_refund(refund_id):
     if row.status == Step.ASKED and provider:
         changes = {"asked_at": timezone.now()}
         try:
-            ref, step = provider.refund(row.online.paid_ref, row.amount, str(row.key))
+            ref, step = asked(provider.refund, row.online.paid_ref, row.amount, str(row.key))
             changes |= {"provider_ref": ref, "status": step, "problem": ""}
         except Refused as why:
             changes |= {"status": Step.FAILED, "problem": str(why)[:300]}
@@ -249,6 +272,7 @@ def send_refund(refund_id):
             changes |= {"problem": f"{why} We ask again."[:300]}
         OnlineRefund.objects.filter(pk=row.pk, status=Step.ASKED).update(**changes)
     count_refund(row.pk)
+    return True
 
 
 @transaction.atomic
@@ -271,9 +295,11 @@ def count_refund(refund_id):
             row.refund = write_refund(
                 None, page.payment.bill, row.by, row.key, "online", row.amount, row.lowers_bill, row.reason, row.approval
             )  # fmt: skip
+        row.problem = ""
     except Problem as problem:  # the day was closed meanwhile: it is entered as soon as a day is open
         row.problem = str(problem)[:300]
     row.save(update_fields=["refund", "problem"])
+    return bool(row.refund_id)
 
 
 @transaction.atomic
@@ -296,27 +322,29 @@ def settle_odd(request, page_id, give_back, note):
 
 def keep_up():
     """Every minute: ask about open pages, end orders nobody paid for, and follow refunds. Returns how much changed."""
-    now, changed = timezone.now(), 0
-    for page in OnlinePayment.objects.filter(status=Status.OPEN, asked_at__lt=now - timedelta(seconds=45)):
-        page = settle(page.id)
-        if page.status == Status.OPEN and page.ends_at < now:
-            try:
-                close_page(page)
-            except Problem:
-                continue  # the provider is silent: again in a minute
-        changed += page.status != Status.OPEN
+    now = timezone.now()
     late = Order.objects.filter(status="open", is_paid=False, payable_since__lt=now - PAY_WITHIN, tickets__waits_for=Ticket.Wait.PAYMENT)
-    for order in late.distinct():
-        changed += end_unpaid(order.id)
-    for row in OnlineRefund.objects.filter(status=Step.ASKED, asked_at__lt=now - timedelta(seconds=45)):
-        send_refund(row.id)
-        changed += 1
-    for row in OnlineRefund.objects.filter(status=Step.ACCEPTED, asked_at__lt=now - timedelta(minutes=30)).select_related("online"):
-        changed += follow_refund(row)
-    for row in OnlineRefund.objects.filter(Q(status=Step.ACCEPTED) | Q(status=Step.DONE), refund=None).exclude(online__payment=None):
-        count_refund(row.id)
-        changed += 1
-    return changed
+    counted = OnlineRefund.objects.filter(status__in=[Step.ACCEPTED, Step.DONE])
+    return sum(
+        each(rows, work)
+        for rows, work in (
+            (OnlinePayment.objects.filter(status=Status.OPEN, asked_at__lt=now - timedelta(seconds=45)), ask_again),
+            (late.distinct(), end_unpaid),
+            (OnlineRefund.objects.filter(status=Step.ASKED, asked_at__lt=now - timedelta(seconds=45)), send_refund),
+            (OnlineRefund.objects.filter(status=Step.ACCEPTED, asked_at__lt=now - timedelta(minutes=30)), follow_refund),
+            (counted.filter(refund=None).exclude(online__payment=None), count_refund),
+        )
+    )
+
+
+def ask_again(page_id):
+    page = settle(page_id)
+    if page.status == Status.OPEN and page.ends_at < timezone.now():
+        try:
+            close_page(page)
+        except Problem:
+            pass  # the provider is silent: again in a minute
+    return page.status != Status.OPEN
 
 
 @transaction.atomic
@@ -327,20 +355,22 @@ def end_unpaid(order_id):
         try:
             close_page(page)
         except Problem:
-            return 0
+            return False
         order.refresh_from_db()
     # If money may have arrived, the order stays and staff decide.
-    if order.is_paid or order.status != Order.Status.OPEN or order.online_payments.filter(status__in=[Status.PAID, Status.ODD]).exists():
-        return 0
+    if order.is_paid or order.status != Order.Status.OPEN or order.online_payments.filter(status__in=[Status.OPEN, Status.PAID, Status.ODD]).exists():
+        return False
     end_order(order, Order.Ended.UNPAID, "Not paid within 30 minutes")
     record(None, "order_cancelled", who="Automatic", subject=order, reason=order.cancel_reason)
-    return 1
+    return True
 
 
-def follow_refund(row):
+def follow_refund(refund_id):
+    """What became of money that was on its way. When it comes back after all, somebody is told, see the alerts."""
+    row = OnlineRefund.objects.select_related("online").get(pk=refund_id)
     provider = provider_for(row.online.provider, row.online.is_live)
     try:
-        step = provider.look_refund(row.online.paid_ref, row.provider_ref) if provider else Step.ACCEPTED
+        step = asked(provider.look_refund, row.online.paid_ref, row.provider_ref) if provider else Step.ACCEPTED
     except (Unclear, Refused):
         step = Step.ACCEPTED
     problem = "The provider could not give this back. Give it back another way." if step == Step.FAILED else row.problem

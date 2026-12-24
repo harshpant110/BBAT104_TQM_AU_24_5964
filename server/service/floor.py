@@ -42,13 +42,21 @@ def progress(order):
     return {step: tally[step] for step in ("waiting", "later", "kitchen", "ready", "served")}
 
 
+def total(order):
+    """Dishes only, before discounts and GST. The bill works out the rest."""
+    return sum(line.amount for line in order.lines.all() if line.status != S.CANCELLED)
+
+
 # ---------------------------------------------------------------- tables
 
 
 def brief(order):
+    lines = order.lines.all()
+    moments = [order.opened_at, order.bill_asked_at, order.waiter_called_at, *(line.ticket.sent_at for line in lines), *(line.served_at for line in lines)]
     return {
-        "id": order.id, "guests": order.guests, "opened_at": order.opened_at, "progress": progress(order),
-        "bill_asked": bool(order.bill_asked_at), "is_billed": order.is_billed, "called_at": order.waiter_called_at,
+        "id": order.id, "guests": order.guests, "opened_at": order.opened_at, "progress": progress(order), "total": total(order),
+        "bill_asked": bool(order.bill_asked_at), "is_billed": order.is_billed, "is_paid": order.is_paid, "called_at": order.waiter_called_at,
+        "opened_by": order.opened_by.full_name if order.opened_by else "", "last_at": max(moment for moment in moments if moment),
     }  # fmt: skip
 
 
@@ -56,7 +64,7 @@ def brief(order):
 def list_tables(request):
     user, now, booked = request.user, timezone.now(), next_bookings()
     at_table = defaultdict(list)  # after a split, a table has several orders
-    for order in Order.objects.filter(status="open", table__isnull=False).order_by("id").prefetch_related("lines__ticket"):
+    for order in Order.objects.filter(status="open", table__isnull=False).order_by("id").select_related("opened_by").prefetch_related("lines__ticket"):
         at_table[order.table_id].append(order)
     mine = set(rules.visible_orders(user).filter(status="open", table__isnull=False).values_list("id", flat=True))
     last = Order.objects.filter(table=OuterRef("pk"), status="closed").order_by("-id").values("closed_at")[:1]

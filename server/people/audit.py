@@ -12,8 +12,13 @@ ACTIONS = {
     "two_step_on": "Added a code app",
     "two_step_off": "Removed their code app",
     "two_step_reset": "Reset the code app of a person",
+    "recovery_codes_made": "Made new recovery codes",
+    "recovery_code_used": "Used a recovery code",
     "device_shared": "Made a device shared",
     "device_stopped": "Stopped sharing a device",
+    "phone_blocked": "Blocked a phone",
+    "phone_allowed": "Allowed a phone again",
+    "offline_set_aside": "Set aside what a device kept without a connection",
     "audit_taken": "Downloaded the audit log",
     "password_changed": "Changed own password",
     "password_reset_asked": "Asked for a password reset email",
@@ -47,6 +52,7 @@ ACTIONS = {
     "tag_rules_changed": "Changed what table tags can do",
     "tag_added": "Added a tag to a table",
     "tag_keys_shown": "Looked at the keys of a table tag",
+    "tag_changed": "Changed the tag of a table",
     "tag_removed": "Removed a tag from a table",
     "key_added": "Made a key for other software",
     "key_changed": "Changed a key for other software",
@@ -207,6 +213,7 @@ ACTIONS = {
     "deposit_asked": "Asked for a deposit",
     "screens_changed": "Changed the customer screens",
     "printers_changed": "Changed the printers",
+    "drawer_opened": "Opened the cash drawer by hand",
     "buzzers_changed": "Changed the buzzers",
     "adverts_changed": "Changed the adverts",
     "deposit_taken": "Took a deposit",
@@ -218,6 +225,7 @@ ACTIONS = {
     "customer_changed": "Changed a customer's record",
     "customers_joined": "Joined two customer records",
     "customer_deleted": "Deleted a customer's data",
+    "letter_kept": "Changed a kept message to customers",
     "letter_written": "Wrote to customers",
     "emergency_started": "Started emergency access",
     "emergency_ended": "Ended emergency access",
@@ -239,6 +247,8 @@ def record(request, action, *, actor=None, who="", subject="", reason="", **deta
     """Writes one line of history. `who` names a guest or the system itself; `request` is None for work done by the clock."""
     if action not in ACTIONS:
         raise ValueError(f"Unknown audit action: {action}")
+    if made_at := getattr(request, "made_at", None):
+        details["made_at"] = made_at.isoformat(timespec="seconds")  # a device kept it until there was a connection
     actor = actor or (request.user if request and not who and request.user.is_authenticated else None)
     AuditEntry.objects.create(
         actor=actor,

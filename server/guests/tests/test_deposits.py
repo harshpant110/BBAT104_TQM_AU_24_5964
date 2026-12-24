@@ -156,6 +156,18 @@ class DepositTests(DepositCase):
         self.assertTrue(self.give_back(39900, client=self.manager)["asked"]["needs_owner"])
         self.assertEqual(self.ok(self.manager, "get", f"bookings/{self.booking.id}/deposit")["deposit"]["held"], 39900)
 
+    def test_two_requests_that_are_too_much_together_need_the_owner(self):
+        self.rules(refund_limit=10000, owner_approves_refund=40000)
+        self.ask()
+        self.take(50000)
+        first, second = (self.give_back(25000)["asked"] for _ in range(2))
+        self.assertFalse(first["needs_owner"] or second["needs_owner"])
+        self.ok(self.manager, "post", f"approvals/{first['id']}/decide", {"approve": True})
+        self.no("needs_owner", self.manager, "post", f"approvals/{second['id']}/decide", {"approve": True})
+        self.assertEqual(self.ok(self.manager, "get", f"bookings/{self.booking.id}/deposit")["deposit"]["held"], 25000)
+        self.ok(self.owner, "post", f"approvals/{second['id']}/decide", {"approve": True})
+        self.assertEqual(self.ok(self.manager, "get", f"bookings/{self.booking.id}/deposit")["deposit"]["held"], 0)
+
     def test_who_may_do_what(self):
         self.no("not_allowed", self.waiter, "put", f"bookings/{self.booking.id}/deposit", {"amount": 100})
         self.no("not_allowed", self.owner, "get", f"bookings/{self.booking.id}/deposit")
@@ -236,7 +248,10 @@ class UpiTests(DepositCase):
         token = self.ok(self.cashier, "get", f"bills/{bill['id']}/guest-link")["link"].split("/bill/")[1]
         with self.settings(PRACTICE_PAYMENTS=True):
             found = self.ok(self.guest, "get", f"site/bills/{token}")
-        self.assertEqual((found["can_pay"], found["upi"]), (True, None))
+            self.assertEqual((found["can_pay"], found["upi"]), (True, None))
+            Order.objects.update(status="closed")  # they pay later, and the provider only takes money for an open order
+            found = self.ok(self.guest, "get", f"site/bills/{token}")
+        self.assertEqual((found["can_pay"], self.read(found["upi"]["link"])["am"]), (False, "210.00"))
 
     def test_a_guest_reads_what_is_asked_for_the_booking(self):
         self.ask(50000)

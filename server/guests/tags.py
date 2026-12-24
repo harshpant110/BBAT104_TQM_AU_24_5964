@@ -8,6 +8,7 @@ of the address is worth nothing, because each count is good for one tap only. A 
 import json
 import secrets
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.cmac import CMAC
@@ -30,12 +31,13 @@ from service.models import Order, Table
 from service.orders import free_table, priced_lines
 
 from . import orders
-from .models import Seat, Tag, Tap
+from .models import Seat, Tag, Tap, Touch
 from .visitors import Guest, device_of, slow_down
 
 router = Router()
 SETS_UP = needs("manage_tables")
 VALID = timedelta(minutes=30)
+TOUCHES = 100  # kept to look at
 
 
 def signed(key, message):
@@ -72,14 +74,14 @@ def tap_of(device, table):
     """A tap of this phone on this table that still counts."""
     if not device or not is_on():
         return None
-    return Tap.objects.filter(device=device, tag__table=table, at__gt=timezone.now() - VALID).select_related("tag").first()
+    return Tap.objects.filter(device=device, tag__table=table, tag__is_on=True, at__gt=timezone.now() - VALID).select_related("tag").first()
 
 
 def table_to_open(device):
     """The table this phone was held to, if its first order may open it or somebody opened it already."""
     if not device or not is_on():
         return None
-    tap = Tap.objects.filter(device=device, at__gt=timezone.now() - VALID, tag__table__is_active=True).select_related("tag__table").order_by("-id").first()
+    tap = Tap.objects.filter(device=device, at__gt=timezone.now() - VALID, tag__is_on=True, tag__table__is_active=True).select_related("tag__table").order_by("-id").first()
     return tap.tag.table if tap and (Restaurant.current().tags_open_tables or orders.open_order(tap.tag.table)) else None
 
 
@@ -88,24 +90,45 @@ class TapIn(Schema):
     proof: Limited(32)
 
 
+def look_at(tag, who, proof):
+    """(what the tag said about itself, what is wrong with it)."""
+    keys = opened("table tag", tag.keys)
+    found = keys and read_tap(who, proof, *(bytes.fromhex(key) for key in json.loads(keys)[1:]))
+    if not found:
+        return None, "The keys do not fit"
+    if found[0] != (tag.number or found[0]):
+        return found, "Another tag with the same keys"
+    return found, "" if found[1] > tag.count else "Used before, or a copied address"
+
+
 @router.post("/site/tags/{code}/tap", auth=Guest())
-@transaction.atomic
 def tap_table(request, response: HttpResponse, code: str, data: TapIn):
     slow_down(request, "tap", 60)
+    tag, problem = take_tap(request, response, code, data)
+    if problem:  # after the end of the transaction, so that the list of touches keeps it
+        if not tag.is_on:
+            raise Problem(409, "tag_off", "Please order with your waiter.")
+        raise Problem(409, "tap_again", "Please hold your phone to the tag on the table once more.")
+    return {"table_code": tag.table.code}
+
+
+@transaction.atomic
+def take_tap(request, response, code, data):
     tag = get_object_or_404(Tag.objects.select_for_update(of=("self",)).select_related("table"), code=code, table__is_active=True)
-    again = Problem(409, "tap_again", "Please hold your phone to the tag on the table once more.")
     if not is_on():
-        return {"table_code": tag.table.code}  # then it is no more than the printed code
-    keys = opened("table tag", tag.keys)
-    found = keys and read_tap(data.who, data.proof, *(bytes.fromhex(key) for key in json.loads(keys)[1:]))
-    if not found or found[0] != (tag.number or found[0]) or found[1] <= tag.count:
-        raise again
+        return tag, ""  # then it is no more than the printed code
+    found, problem = look_at(tag, data.who, data.proof) if tag.is_on else (None, "Switched off")
+    touch = Touch.objects.create(tag=tag, problem=problem)
+    if touch.id % 20 == 0:
+        Touch.objects.exclude(pk__in=Touch.objects.values("pk")[:TOUCHES]).delete()
+    if problem:
+        return tag, problem
     tag.number, tag.count, tag.tapped_at = *found, timezone.now()
     tag.save(update_fields=["number", "count", "tapped_at"])
     device = device_of(request, response)
     Tap.objects.filter(device=device).delete()
     Tap.objects.create(tag=tag, device=device)
-    return {"table_code": tag.table.code}
+    return tag, ""
 
 
 @transaction.atomic
@@ -150,8 +173,11 @@ def tags_dict():
     return {
         "tag_ordering": restaurant.tag_ordering, "tags_open_tables": restaurant.tags_open_tables, "table_ordering": restaurant.table_ordering,
         "tags": [
-            {"id": t.id, "table_id": t.table_id, "table": t.table.name, "number": t.number.upper(), "count": t.count, "tapped_at": t.tapped_at}
+            {"id": t.id, "table_id": t.table_id, "table": t.table.name, "name": t.name, "is_on": t.is_on, "off_reason": t.off_reason, "number": t.number.upper(), "count": t.count, "tapped_at": t.tapped_at}
             for t in Tag.objects.filter(table__is_active=True).select_related("table")
+        ],
+        "touches": [
+            {"id": t.id, "at": t.at, "table": t.tag.table.name, "tag": t.tag.name, "problem": t.problem} for t in Touch.objects.select_related("tag__table")[:TOUCHES]
         ],
         "tables": [{"id": t.id, "name": t.name} for t in Table.objects.filter(is_active=True)],
     }  # fmt: skip
@@ -175,16 +201,68 @@ def save_tag_rules(request, data: TagRules):
 
 class TagIn(Schema):
     table_id: int
+    name: Limited(40) = ""
+
+
+def new_keys():
+    return locked("table tag", json.dumps([secrets.token_hex(16) for _ in range(3)]))
 
 
 @router.post("/table-tags", auth=SETS_UP)
 @transaction.atomic
 def add_tag(request, data: TagIn):
     table = get_object_or_404(Table, pk=data.table_id, is_active=True)
-    keys = locked("table tag", json.dumps([secrets.token_hex(16) for _ in range(3)]))
-    tag = Tag.objects.create(table=table, keys=keys, made_by=request.user)
+    tag = Tag.objects.create(table=table, name=data.name, keys=new_keys(), made_by=request.user)
     record(request, "tag_added", subject=table)
     return {"id": tag.id, **tags_dict()}
+
+
+class TagChangeIn(Schema):
+    name: Limited(40) = ""
+    is_on: bool = True
+    off_reason: Limited(300) = ""
+
+
+@router.put("/table-tags/{int:tag_id}", auth=SETS_UP)
+@transaction.atomic
+def change_tag(request, tag_id: int, data: TagChangeIn):
+    """A tag that is switched off opens nothing, also for a phone that was held to it a moment ago."""
+    tag = get_object_or_404(Tag.objects.select_for_update(of=("self",)).select_related("table"), pk=tag_id)
+    if not data.is_on and len(data.off_reason) < 3:
+        raise Problem(422, "say_why", "Say why.", {"off_reason": "Such as lost, broken or taken away."})
+    tag.name, tag.is_on, tag.off_reason = data.name, data.is_on, "" if data.is_on else data.off_reason
+    tag.save(update_fields=["name", "is_on", "off_reason"])
+    record(request, "tag_changed", subject=tag.table, reason=tag.off_reason, name=tag.name, is_on=tag.is_on)
+    return tags_dict()
+
+
+@router.post("/table-tags/{int:tag_id}/new-keys", auth=SETS_UP)
+@transaction.atomic
+def renew_keys(request, tag_id: int):
+    """For a new tag in place of this one, or when somebody saw the keys. The old tag stops at once."""
+    tag = get_object_or_404(Tag.objects.select_for_update(of=("self",)).select_related("table"), pk=tag_id)
+    tag.keys, tag.number, tag.count, tag.tapped_at = new_keys(), "", 0, None
+    tag.save(update_fields=["keys", "number", "count", "tapped_at"])
+    tag.taps.all().delete()
+    record(request, "tag_changed", subject=tag.table, new_keys=True)
+    return tags_dict()
+
+
+class AddressIn(Schema):
+    address: Limited(500, 5)
+
+
+@router.post("/table-tags/check", auth=SETS_UP)
+def check_address(request, data: AddressIn):
+    """What an address that a tag opened says. It uses nothing up: the same address still works after it."""
+    found = urlsplit(data.address)
+    asked = parse_qs(found.query)
+    tag = Tag.objects.select_related("table").filter(code=found.path.rstrip("/").rpartition("/")[2]).first()
+    if not tag:
+        return {"table": "", "problem": "This is not the address of a tag here", "number": "", "count": 0}
+    said, problem = look_at(tag, asked.get("e", [""])[0], asked.get("c", [""])[0])
+    number, count = said or ("", 0)
+    return {"table": tag.table.name, "problem": problem or ("" if tag.is_on else "Switched off"), "number": number.upper(), "count": count}
 
 
 @router.post("/table-tags/{int:tag_id}/keys", auth=SETS_UP)

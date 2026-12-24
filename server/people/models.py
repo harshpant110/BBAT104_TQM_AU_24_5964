@@ -1,8 +1,9 @@
+import re
 from functools import cached_property
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
-from django.db.models import Q
+from django.db.models import Func, Q, Value
 from django.db.models.functions import Lower
 from django.utils import timezone
 
@@ -24,6 +25,16 @@ class Department(models.Model):
 class StaffManager(BaseUserManager):
     def get_by_natural_key(self, username):
         return self.get(username=username.lower())
+
+    def known_as(self, typed):
+        """Whoever signs in with this username, email address or phone number. Nobody when two people share it."""
+        found = list(self.filter(username=typed.lower()))
+        if not found and "@" in typed:
+            found = list(self.filter(email__iexact=typed, is_active=True)[:2])
+        elif not found and len(digits := re.sub(r"\D", "", typed)[-10:]) >= 7:  # with or without the country code
+            only_digits = Func("phone", Value(r"\D"), Value(""), Value("g"), function="regexp_replace", output_field=models.TextField())
+            found = list(self.annotate(digits=only_digits).filter(digits__endswith=digits, is_active=True)[:2])
+        return found[0] if len(found) == 1 else None
 
 
 class Language(models.TextChoices):
@@ -55,6 +66,7 @@ class Staff(AbstractBaseUser):
     pin_locked_until = models.DateTimeField(null=True)
     two_step = models.CharField(max_length=200, blank=True)  # the locked secret of their code app; empty: password only
     two_step_used = models.BigIntegerField(default=0)  # the last code that was used, so nobody can use it again
+    recovery = models.JSONField(default=list)  # marks of the codes that still work once each, for when the phone is gone
 
     objects = StaffManager()
 

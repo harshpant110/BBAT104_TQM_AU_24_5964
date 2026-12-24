@@ -5,7 +5,7 @@ import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { type Reading, SheetLinks, SheetUpload } from "../sheet";
 import { Actions, Button, Check, Choice, Dialog, Field, Form, Loading, PageHead, post, Problem, rupees, Rows, Section } from "../ui";
-import { type Group, GroupFields, groupToEdit, groupToSave, newGroup } from "./MenuEditor";
+import { type Group, GroupFields, groupToEdit, groupToSave, newGroup, PhotoPreview } from "./MenuEditor";
 import { t } from "../words";
 
 function Tool({ title, children }: { title: string; children: (menu: MenuToEdit) => ReactNode }) {
@@ -297,3 +297,74 @@ export function MenuFileScreen() {
   );
 }
 
+/* ---------------------------------------------------------------- many photos at once */
+
+const plain = (text: string) => text.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** The dish whose name is in the name of the file, such as "Butter Chicken (2).jpg". The longest name wins: "Dal Makhani" before "Dal". */
+function dishOf(file: File, dishes: { id: number; name: string }[]) {
+  const name = ` ${plain(file.name.replace(/\.\w+$/, ""))} `;
+  return dishes.filter((dish) => name.includes(` ${plain(dish.name)} `)).sort((a, b) => b.name.length - a.name.length)[0]?.id ?? null;
+}
+
+export function PhotosScreen() {
+  const [chosen, setChosen] = useState<{ file: File; dish: number | null; wrong?: string }[]>([]);
+  const [saved, setSaved] = useState(0);
+  const save = useAct(async () => {
+    const left: typeof chosen = [];
+    let done = 0;
+    for (const one of chosen) {
+      if (!one.dish) continue;
+      // One photo that is refused does not stop the others.
+      await call("PUT", `menu/dishes/${one.dish}/photo`, one.file).then(() => done++, (error: Error) => left.push({ ...one, wrong: error.message }));
+    }
+    setSaved(done);
+    setChosen(left);
+  });
+  return (
+    <Tool title={t("Many photos")}>
+      {(menu) => {
+        const dishes = menu.categories.flatMap((category) => category.dishes);
+        const ready = chosen.filter((one) => one.dish).length;
+        return (
+          <div className="max-w-3xl">
+            <p className="mb-5 text-quiet">{t("Choose many photos at once. Each goes to the dish whose name is in the name of its file, such as Butter Chicken.jpg. You see them first and can change the dish. A photo takes the place of the one before.")}</p>
+            <label className="mb-5 inline-flex min-h-11 cursor-pointer items-center rounded-md border border-line px-4 font-medium focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent hover:bg-raised">
+              {t("Choose photos")}
+              <input
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp"
+                className="sr-only"
+                onChange={(event) => (setSaved(0), setChosen([...(event.target.files ?? [])].map((file) => ({ file, dish: dishOf(file, dishes) }))))}
+              />
+            </label>
+            {saved > 0 && <p role="status" className="mb-5 font-medium text-good">{t("Photos saved: {saved}", { saved })}</p>}
+            <ul className="mb-5 divide-y divide-line rounded-lg border border-line bg-panel empty:hidden">
+              {chosen.map(({ file, dish, wrong }, i) => (
+                <li key={file.name + file.lastModified} className="flex flex-wrap items-center gap-4 px-4 py-3">
+                  <PhotoPreview file={file} />
+                  <div className="min-w-56 flex-1">
+                    <Choice label={file.name} name={`dish-${i}`} value={dish ?? ""} onChange={(event) => setChosen(chosen.map((one, at) => (at === i ? { ...one, dish: Number(event.target.value) || null } : one)))}>
+                      <option value="">{t("Leave this photo out")}</option>
+                      {dishes.map((one) => (
+                        <option key={one.id} value={one.id}>
+                          {one.name}
+                        </option>
+                      ))}
+                    </Choice>
+                    {wrong && <p role="alert" className="mt-1 text-bad">{wrong}</p>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {chosen.length > 0 && (
+              <Button kind="main" disabled={!ready || save.isPending} onClick={() => save.mutate()}>
+                {save.isPending ? t("Saving") : t("Save {ready}", { ready: ready === 1 ? t("1 photo") : t("{n} photos", { n: ready }) })}
+              </Button>
+            )}
+          </div>
+        );
+      }}
+    </Tool>
+  );
+}

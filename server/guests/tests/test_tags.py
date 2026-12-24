@@ -7,7 +7,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from django.test import Client, SimpleTestCase
 from django.utils import timezone
 
-from guests.models import Tag, Tap
+from guests.models import Tag, Tap, Touch
 from guests.tags import read_tap, signed
 from people.models import AuditEntry
 from restroflow.secret import opened
@@ -64,6 +64,35 @@ class TagTests(GuestTestCase):
         other = self.make(self.t2)
         self.no("tap_again", Client(), "post", path, self.touch(8, tag=other))
         self.assertEqual(self.tap(9).status_code, 200)
+
+    def test_a_tag_that_is_off_and_one_with_new_keys(self):
+        path = f"table-tags/{self.tag.id}"
+        self.tap(1)
+        self.no("say_why", self.manager, "put", path, {"is_on": False})
+        found = self.ok(self.manager, "put", path, {"name": "Window side", "is_on": False, "off_reason": "Taken away"})["tags"][0]
+        self.assertEqual((found["name"], found["is_on"], found["off_reason"]), ("Window side", False, "Taken away"))
+        self.assertEqual(self.first_order().json()["code"], "tap_again")  # the tap from before counts no more
+        self.assertEqual(self.tap(2, Client()).json()["code"], "tag_off")
+        self.assertEqual(self.ok(self.manager, "put", path, {"is_on": True})["tags"][0]["off_reason"], "")
+        old = self.touch(3)
+        self.ok(self.manager, "post", f"{path}/new-keys")
+        self.tag.refresh_from_db()
+        self.no("tap_again", Client(), "post", f"site/tags/{self.tag.code}/tap", old)
+        self.assertEqual(self.tap(1, Client()).status_code, 200)  # the new tag counts from the start
+        touches = self.ok(self.manager, "get", "table-tags")["touches"]
+        self.assertEqual([one["problem"] for one in touches], ["", "The keys do not fit", "Switched off", ""])
+
+    def test_checking_an_address_uses_nothing_up(self):
+        proof = self.touch(5)
+        address = f"https://example.com/tag/{self.tag.code}?e={proof['who']}&c={proof['proof']}"
+        for _ in range(2):
+            self.assertEqual(self.ok(self.manager, "post", "table-tags/check", {"address": address}), {"table": "1", "problem": "", "number": "04A1B2C3D4E5F6", "count": 5})
+        self.ok(self.guest, "post", f"site/tags/{self.tag.code}/tap", proof)
+        said = lambda address: self.ok(self.manager, "post", "table-tags/check", {"address": address})["problem"]  # noqa: E731
+        self.assertEqual(said(address), "Used before, or a copied address")
+        self.assertEqual(said(address.replace("&c=", "&c=0")), "The keys do not fit")
+        self.assertEqual(said("https://example.com/menu"), "This is not the address of a tag here")
+        self.assertEqual(Touch.objects.count(), 1)
 
     def test_a_tap_joins_without_the_code(self):
         order = self.at_table()

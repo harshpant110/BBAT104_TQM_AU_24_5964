@@ -4,7 +4,7 @@ import { call, type Category, type Dish, type FoodType, type MenuToEdit, newKey,
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { Actions, Button, Check, Choice, Dialog, Field, FoodMark, Form, inRupees, Loading, Mark, MoneyField, PageHead, paise, post, Problem, Section, Segments, Stepper } from "../ui";
-import { DishPhoto, howMany, priceTag, SPICE } from "../dishes";
+import { CategoryBar, DishPhoto, howMany, priceTag, SPICE } from "../dishes";
 import { SoldOutButton } from "./Kitchen";
 import { said, t } from "../words";
 
@@ -13,6 +13,8 @@ export function MenuScreen() {
   const me = useMe();
   const { data, error } = useLive<MenuToEdit>("menu/edit");
   const [editing, setEditing] = useState<Category | "new" | null>(null);
+  const [text, setText] = useState("");
+  const [drag, setDrag] = useState<Drag | null>(null);
   const sort = useAct(({ path, ids }: { path: string; ids: number[] }) => call("PUT", path, { ids }));
   if (!data) return <Loading error={error} />;
 
@@ -22,6 +24,14 @@ export function MenuScreen() {
     sort.mutate({ path, ids: next });
   };
   const categoryIds = data.categories.map((category) => category.id);
+  const looked = text.trim().toLowerCase();
+  const shown = data.categories
+    .map((category) => ({ ...category, dishes: looked ? category.dishes.filter((dish) => `${dish.name} ${dish.code}`.toLowerCase().includes(looked)) : category.dishes }))
+    .filter((category) => !looked || category.dishes.length);
+  const grip = (path: string, ids: number[], at: number, name: string) =>
+    !looked && ids.length > 1 && <Grip name={name} list={path} at={at} busy={sort.isPending} drag={drag} onDrag={setDrag} onDrop={(to) => to !== at && move(path, ids, at, to - at)} />;
+  // Where the dragged row would land.
+  const landing = (path: string, at: number) => (drag?.list !== path ? "" : drag.from === at ? "opacity-50" : drag.to === at ? (drag.from < at ? "shadow-[inset_0_-3px_var(--accent)]" : "shadow-[inset_0_3px_var(--accent)]") : "");
   return (
     <>
       <PageHead title={t("Menu")}>
@@ -35,7 +45,7 @@ export function MenuScreen() {
         </div>
       </PageHead>
       <nav aria-label={t("More about the menu")} className="mb-6 flex flex-wrap gap-x-6">
-        {[["choices", t("Shared choices")], ["kitchen", t("Courses and stations")], ["prices", t("Change many prices")], ["file", t("Excel or CSV file")]].map(([to, name]) => (
+        {[["choices", t("Shared choices")], ["kitchen", t("Courses and stations")], ["prices", t("Change many prices")], ["photos", t("Many photos")], ["file", t("Excel or CSV file")]].map(([to, name]) => (
           <Link key={to} to={to!} className="inline-flex min-h-11 items-center font-medium text-accent underline">
             {name}
           </Link>
@@ -48,11 +58,19 @@ export function MenuScreen() {
       )}
       <Problem error={sort.error} />
       {data.categories.length === 0 && <p className="text-quiet">{t("Start with a category, such as Starters. Then add its dishes.")}</p>}
-      {data.categories.map((category, i) => {
+      {data.categories.length > 0 && (
+        <div className="sticky top-0 z-5 -mx-4 mb-4 border-b border-line bg-ground px-4 py-2 md:mx-0 md:px-0">
+          <input type="search" className="control max-w-96" aria-label={t("Search the menu")} placeholder={t("Name or short code")} value={text} onChange={(event) => setText(event.target.value)} />
+          {!looked && <CategoryBar categories={data.categories} />}
+        </div>
+      )}
+      {looked && !shown.length && <p className="text-quiet">{t("Nothing on the menu matches “{text}”.", { text })}</p>}
+      {shown.map((category, i) => {
         const dishIds = category.dishes.map((dish) => dish.id);
         return (
-          <section key={category.id} aria-label={category.name} className="mb-9">
-            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <section key={category.id} id={`category-${category.id}`} aria-label={category.name} className="mb-9 scroll-mt-32">
+            <div data-row="menu/order" className={`mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 ${landing("menu/order", i)}`}>
+              {grip("menu/order", categoryIds, i, category.name)}
               <h2>{category.name}</h2>
               {category.gst_rate && <Mark tone="quiet">{t("GST {gst_rate}%", { gst_rate: Number(category.gst_rate) })}</Mark>}
               {category.for_guests === false && <Mark tone="quiet">{t("Only for staff")}</Mark>}
@@ -62,7 +80,7 @@ export function MenuScreen() {
                 </Mark>
               )}
               <span className="ml-auto flex gap-1">
-                <Mover name={category.name} first={i === 0} last={i === data.categories.length - 1} busy={sort.isPending} onMove={(by) => move("menu/order", categoryIds, i, by)} />
+                {!looked && <Mover name={category.name} first={i === 0} last={i === data.categories.length - 1} busy={sort.isPending} onMove={(by) => move("menu/order", categoryIds, i, by)} />}
                 <Button onClick={() => setEditing(category)} aria-label={t("Edit the category {name}", { name: category.name })}>
                   {t("Edit")}
                 </Button>
@@ -70,7 +88,8 @@ export function MenuScreen() {
             </div>
             <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
               {category.dishes.map((dish, j) => (
-                <li key={dish.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+                <li key={dish.id} data-row={`menu/categories/${category.id}/order`} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 ${landing(`menu/categories/${category.id}/order`, j)}`}>
+                  {grip(`menu/categories/${category.id}/order`, dishIds, j, dish.name)}
                   <Link to={`dish/${dish.id}`} className="flex min-w-56 flex-1 items-center gap-3 hover:text-accent">
                     {dish.photo ? <DishPhoto dish={dish} className="size-14" /> : <span className="grid size-14 shrink-0 place-items-center rounded-md border border-dashed border-line text-base text-quiet">{t("Photo")}</span>}
                     <span className="min-w-0">
@@ -90,7 +109,7 @@ export function MenuScreen() {
                     {me.permissions.includes("mark_availability") && (
                       <SoldOutButton dish={dish} />
                     )}
-                    <Mover name={dish.name} first={j === 0} last={j === dishIds.length - 1} busy={sort.isPending} onMove={(by) => move(`menu/categories/${category.id}/order`, dishIds, j, by)} />
+                    {!looked && <Mover name={dish.name} first={j === 0} last={j === dishIds.length - 1} busy={sort.isPending} onMove={(by) => move(`menu/categories/${category.id}/order`, dishIds, j, by)} />}
                   </span>
                 </li>
               ))}
@@ -108,6 +127,39 @@ export function MenuScreen() {
       })}
       {editing && <CategoryForm category={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </>
+  );
+}
+
+type Drag = { list: string; from: number; to: number };
+
+/** Hold it and pull the row to its place. The arrows beside it do the same, one step at a time. */
+function Grip({ name, list, at, busy, drag, onDrag, onDrop }: { name: string; list: string; at: number; busy: boolean; drag: Drag | null; onDrag: (drag: Drag | null) => void; onDrop: (to: number) => void }) {
+  const mine = drag?.list === list && drag.from === at;
+  return (
+    <span
+      title={t("Drag {name} to its place", { name })}
+      className={`grid min-h-11 w-8 shrink-0 touch-none place-items-center rounded-md text-xl text-quiet select-none hover:bg-raised ${busy ? "opacity-50" : mine ? "cursor-grabbing" : "cursor-grab"}`}
+      onPointerDown={(event) => {
+        if (busy || event.button) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onDrag({ list, from: at, to: at });
+      }}
+      onPointerMove={(event) => {
+        if (!mine) return;
+        if (event.clientY < 150) scrollBy(0, -12);
+        if (event.clientY > innerHeight - 100) scrollBy(0, 12);
+        const others = [...document.querySelectorAll(`[data-row="${list}"]`)].filter((_, i) => i !== at);
+        const to = others.filter((row) => row.getBoundingClientRect().top + row.clientHeight / 2 < event.clientY).length;
+        if (to !== drag.to) onDrag({ ...drag, to });
+      }}
+      onPointerUp={() => {
+        if (mine) onDrop(drag.to);
+        onDrag(null);
+      }}
+      onPointerCancel={() => onDrag(null)}
+    >
+      <span aria-hidden="true">⠿</span>
+    </span>
   );
 }
 
@@ -153,8 +205,8 @@ function CategoryForm({ category, onClose }: { category: Category | null; onClos
   );
 }
 
-export type Group = { key: string; id?: number; name: string; pick_min: string; pick_max: string; options: { key: string; id?: number; name: string; price: string }[] };
-const newOption = () => ({ key: newKey(), name: "", price: "" });
+export type Group = { key: string; id?: number; name: string; pick_min: string; pick_max: string; options: { key: string; id?: number; name: string; price: string; is_usual: boolean }[] };
+const newOption = () => ({ key: newKey(), name: "", price: "", is_usual: false });
 export const newGroup = (): Group => ({ key: newKey(), name: "", pick_min: "0", pick_max: "1", options: [newOption(), newOption()] });
 export const groupToEdit = (group: OptionGroup): Group => ({
   key: String(group.id),
@@ -162,14 +214,14 @@ export const groupToEdit = (group: OptionGroup): Group => ({
   name: group.name,
   pick_min: String(group.pick_min),
   pick_max: String(group.pick_max),
-  options: group.options.map((option) => ({ key: String(option.id), id: option.id, name: option.name, price: inRupees(option.price) })),
+  options: group.options.map((option) => ({ key: String(option.id), id: option.id, name: option.name, price: inRupees(option.price), is_usual: option.is_usual })),
 });
 export const groupToSave = (group: Group) => ({
   id: group.id,
   name: group.name,
   pick_min: Number(group.pick_min),
   pick_max: Number(group.pick_max),
-  options: group.options.filter((option) => option.name.trim()).map((option) => ({ id: option.id, name: option.name, price: option.price ? paise(option.price) : 0 })),
+  options: group.options.filter((option) => option.name.trim()).map((option) => ({ id: option.id, name: option.name, price: option.price ? paise(option.price) : 0, is_usual: option.is_usual })),
 });
 
 /** One question with its answers. */
@@ -196,6 +248,23 @@ export function GroupFields({ group, bad, onChange, children }: { group: Group; 
           </div>
         );
       })}
+      {group.options.some((option) => option.name.trim()) && (
+        <fieldset className="mt-3">
+          <legend className="text-base text-quiet">{t("Chosen already when the dish opens")}</legend>
+          <div className="flex flex-wrap gap-x-5">
+            {group.options
+              .filter((option) => option.name.trim())
+              .map((option) => (
+                <Check
+                  key={option.key}
+                  label={option.name}
+                  checked={option.is_usual}
+                  onChange={(event) => change({ options: group.options.map((one) => (one === option ? { ...one, is_usual: event.target.checked } : Number(group.pick_max) === 1 ? { ...one, is_usual: false } : one)) })}
+                />
+              ))}
+          </div>
+        </fieldset>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         <Button onClick={() => change({ options: [...group.options, newOption()] })}>{t("Add an answer")}</Button>
         {children}
@@ -311,7 +380,7 @@ function EditDish({ dish, menu }: { dish?: Dish; menu: MenuToEdit }) {
           name="price"
           defaultValue={inRupees(dish?.price)}
           error={save.error}
-          hint={menu.prices_need_owner && dish && me.role !== "owner" ? t("Before GST. The Owner approves a new price first.") : t("Before GST.")}
+          hint={`${menu.prices_with_gst ? t("With GST inside.") : t("Before GST.")} ${menu.prices_need_owner && dish && me.role !== "owner" ? t("The Owner approves a new price first.") : ""}`}
         />
         {sold === "half" && <MoneyField label={t("Price of half a portion")} name="half_price" defaultValue={inRupees(dish?.half_price)} error={save.error} />}
         <Choice label={t("Category")} name="category_id" defaultValue={dish?.category_id ?? search.get("category") ?? categories[0]?.id} error={save.error}>
@@ -453,7 +522,7 @@ function EditDish({ dish, menu }: { dish?: Dish; menu: MenuToEdit }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
-          {photo ? <PhotoPreview file={photo} /> : dish?.photo && <DishPhoto dish={dish} className="size-28" />}
+          {photo ? <PhotoPreview key={photo.name + photo.lastModified} file={photo} /> : dish?.photo && <DishPhoto dish={dish} className="size-28" />}
           <label className="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-line px-4 font-medium focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent hover:bg-raised">
             {photo || dish?.photo ? t("Choose another photo") : t("Choose a photo")}
             <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => setPhoto(event.target.files?.[0] ?? null)} />
@@ -522,7 +591,7 @@ function EditDish({ dish, menu }: { dish?: Dish; menu: MenuToEdit }) {
 
 type Saved = Dish & { price_asked: string | null };
 
-function PhotoPreview({ file }: { file: File }) {
+export function PhotoPreview({ file }: { file: File }) {
   const [url] = useState(() => URL.createObjectURL(file));
   return <img src={url} alt={t("The photo you chose")} className="size-28 rounded-md object-cover" />;
 }

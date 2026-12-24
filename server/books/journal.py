@@ -55,7 +55,8 @@ def entries(since, until):
         if r.lowers_bill:
             taxes = credited_taxes(r) if r.tax else []
             cgst, sgst, igst = (sum(row[i] for row in taxes) for i in (2, 3, 4))
-            amounts = {"Sales": r.taxable, "CGST": cgst, "SGST": sgst, "IGST": igst, CHARGE: r.amount - r.taxable - cgst - sgst - igst, GUESTS: -r.amount}
+            other = CHARGE if r.bill.service_charge else ROUNDING
+            amounts = {"Sales": r.taxable, "CGST": cgst, "SGST": sgst, "IGST": igst, other: r.amount - r.taxable - cgst - sgst - igst, GUESTS: -r.amount}
             add(r.day, f"Credit note {r.credit_note} for bill {r.bill.number}", amounts)
         add(r.day, f"Money back on bill {r.bill.number}", {GUESTS: r.amount, PLACES[r.method]: -r.amount})
 

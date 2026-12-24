@@ -27,7 +27,7 @@ GUEST = """
     POST /site/bookings/{code}/cancel, GET /site/tables/{code}, POST /site/tables/{code}/join, GET /site/orders, POST /site/takeaway,
     GET /site/orders/{int:order_id}, POST /site/orders/{int:order_id}/send, POST /site/orders/{int:order_id}/cancel,
     POST /site/orders/{int:order_id}/call, POST /site/orders/{int:order_id}/ask-bill, POST /site/orders/{int:order_id}/pay,
-    POST /site/orders/{int:order_id}/rate, GET /site/orders/{int:order_id}/invoice.pdf, GET /site/bills/{token}, POST /site/bills/{token}/pay,
+    POST /site/orders/{int:order_id}/rate, GET /site/orders/{int:order_id}/invoice.pdf, GET /site/bills/{token}, GET /site/bills/{token}/bill.pdf, POST /site/bills/{token}/pay,
     GET /site/practice/{key}, POST /site/practice/{key}, POST /site/issues, GET /site/issues, POST /site/account, POST /site/account/sign-in,
     POST /site/account/sign-out, POST /site/account/forgot, POST /site/account/reset, POST /site/no-more/{token}
 """
@@ -46,9 +46,10 @@ PUBLIC.add(("POST", "/orders-from/{code}"))
 KEYS = {
     ("GET", "/connect/menu"): "menu", ("GET", "/connect/orders"): "read_orders", ("GET", "/connect/orders/{int:order_id}"): "read_orders",
     ("POST", "/connect/orders"): "make_orders", ("GET", "/connect/booking-times"): "book", ("POST", "/connect/bookings"): "book",
+    ("GET", "/connect/letters/{int:letter_id}"): "letters",
 }  # fmt: skip
-ANY_STAFF = {("POST", "/sign-out"), ("POST", "/me/password"), ("PUT", "/me"), ("GET", "/pulse"), ("GET", "/alerts"), ("GET", "/notes"), ("POST", "/notes/read")} | {
-    ("POST", f"/me/{path}") for path in ("pin", "two-step/start", "two-step", "two-step/off")
+ANY_STAFF = {("POST", "/sign-out"), ("POST", "/me/password"), ("PUT", "/me"), ("GET", "/pulse"), ("GET", "/alerts"), ("GET", "/notes"), ("POST", "/notes/read"), ("GET", "/me/messages"), ("POST", "/offline/set-aside")} | {
+    ("POST", f"/me/{path}") for path in ("pin", "two-step/start", "two-step", "two-step/off", "two-step/codes", "messages", "messages/off", "messages/test", "phone/kept")
 }
 # Every other call, by the permission that opens it. Where several are named, any one is enough.
 GUARDED = {
@@ -56,6 +57,7 @@ GUARDED = {
         "GET /team", "POST /team", "PUT /team/{int:member_id}", "POST /team/{int:member_id}/password",
         "POST /team/{int:member_id}/switch-off", "POST /team/{int:member_id}/switch-on", "PUT /departments",
         "POST /team/{int:member_id}/two-step/reset", "GET /shared-devices", "POST /shared-devices", "POST /shared-devices/{int:device_id}/stop",
+        "GET /phones", "POST /phones/{int:phone_id}/{what}",
     ],
     "edit_roles": ["GET /roles", "PUT /roles/{role}", "GET /emergency", "POST /emergency", "POST /emergency/end",
         "GET /team/{int:member_id}/rights", "PUT /team/{int:member_id}/rights"],
@@ -95,10 +97,10 @@ GUARDED = {
         "POST /printers/{int:printer_id}/new-code", "GET /printers/{int:printer_id}/program",
     ],
     "take_payments manage_devices": ["GET /customer-screens"],
-    "take_payments work_kitchen manage_devices": ["GET /printers", "POST /printers/{int:printer_id}/next", "POST /print-jobs/{int:job_id}/done", "POST /print-jobs/{int:job_id}/settle"],
+    "take_payments work_kitchen manage_devices": ["POST /printers/{int:printer_id}/next", "POST /print-jobs/{int:job_id}/done", "POST /print-jobs/{int:job_id}/settle"],
     "read_feedback": ["GET /ratings", "GET /issues", "POST /issues/{int:issue_id}/solve"],
     "take_orders take_payments read_feedback": ["POST /issues"],
-    "manage_bookings take_orders": ["GET /bookings"],
+    "manage_bookings take_orders work_kitchen": ["GET /bookings", "GET /bookings/month"],
     "manage_bookings": [
         "GET /bookings/free-tables", "POST /bookings", "PUT /bookings/{int:booking_id}", "POST /bookings/{int:booking_id}/answer",
         "POST /bookings/{int:booking_id}/end", "GET /bookings/{int:booking_id}/deposit", "PUT /bookings/{int:booking_id}/deposit",
@@ -120,19 +122,19 @@ GUARDED = {
     "manage_menu": [
         "GET /menu/edit", "POST /menu/categories", "PUT /menu/categories/{int:category_id}",
         "POST /menu/categories/{int:category_id}/remove", "PUT /menu/order", "PUT /menu/categories/{int:category_id}/order",
-        "POST /menu/dishes", "PUT /menu/dishes/{int:dish_id}", "POST /menu/dishes/{int:dish_id}/remove",
+        "POST /menu/dishes", "PUT /menu/dishes/{int:dish_id}", "PUT /menu/dishes/{int:dish_id}/price", "POST /menu/dishes/{int:dish_id}/remove",
         "PUT /menu/dishes/{int:dish_id}/photo", "POST /menu/dishes/{int:dish_id}/photo/remove", "POST /menu/prices",
         "PUT /menu/courses", "PUT /menu/stations", "POST /menu/groups", "PUT /menu/groups/{int:group_id}", "POST /menu/groups/{int:group_id}/remove",
         "GET /menu/file.{kind}", "POST /menu/file",
     ],
-    "take_orders manage_menu": ["GET /menu"],
+    "take_orders take_payments manage_menu": ["GET /menu"],
     "mark_availability": ["GET /dishes", "PUT /dishes/{int:dish_id}/availability"],
     "take_orders watch_service manage_tables": ["GET /tables"],
     "manage_tables": [
         "POST /tables", "PUT /tables/{int:table_id}", "POST /tables/{int:table_id}/remove", "POST /tables/assign",
         "POST /tables/{int:table_id}/new-code", "POST /tables/many", "PUT /tables/many", "POST /tables/many/remove", "GET /layouts", "POST /layouts",
         "PUT /layouts/{int:layout_id}", "POST /layouts/{int:layout_id}/use", "POST /layouts/{int:layout_id}/remove",
-        "GET /table-tags", "PUT /table-tags/rules", "POST /table-tags", "POST /table-tags/{int:tag_id}/keys", "DELETE /table-tags/{int:tag_id}",
+        "GET /table-tags", "PUT /table-tags/rules", "POST /table-tags", "POST /table-tags/{int:tag_id}/keys", "PUT /table-tags/{int:tag_id}", "POST /table-tags/{int:tag_id}/new-keys", "POST /table-tags/check", "DELETE /table-tags/{int:tag_id}",
     ],
     "take_orders manage_tables": ["POST /tables/{int:table_id}/hold"],
     "take_orders manage_bookings": [
@@ -143,7 +145,11 @@ GUARDED = {
     "take_orders watch_service manage_orders handle_guest_orders": ["GET /orders", "GET /orders/find", "GET /orders/{int:order_id}"],
     "take_orders": ["POST /orders", "POST /bookings/{int:booking_id}/seat", "POST /orders/{int:order_id}/ask-to-cancel", "GET /reports/mine",
         "POST /quick-orders", "POST /quick-orders/sum", "POST /waiting/{int:waiting_id}/seat", "POST /orders/{int:order_id}/ask-to-move",
-        "POST /orders/{int:order_id}/ask-to-hand-over"],
+        "POST /orders/{int:order_id}/ask-to-hand-over", "POST /orders/{int:order_id}/beside"],
+    "take_orders watch_service manage_orders handle_guest_orders take_payments": ["GET /orders/{int:order_id}/so-far.pdf"],
+    "take_payments take_orders": ["POST /orders/{int:order_id}/print-so-far"],
+    "take_orders watch_service work_kitchen": ["GET /kitchen/now"],
+    "take_payments work_kitchen manage_devices take_orders": ["GET /printers"],
     "take_orders manage_orders handle_guest_orders take_payments": [
         "POST /orders/{int:order_id}/split", "POST /orders/{int:order_id}/move-dishes", "POST /orders/{int:order_id}/join",
     ],
@@ -157,11 +163,12 @@ GUARDED = {
         "POST /orders/{int:order_id}/cancel-dishes", "POST /orders/{int:order_id}/waiter", "POST /orders/{int:order_id}/table",
     ],
     "watch_service": ["GET /today"],
-    "work_kitchen": ["GET /kitchen/home", "GET /kitchen", "POST /kitchen/tickets/{int:ticket_id}/move", "POST /kitchen/lines/{int:line_id}/move"],
-    "work_kitchen manage_orders": ["POST /kitchen/tickets/{int:ticket_id}/call", "GET /kitchen/report", "GET /kitchen/prep-list", "POST /kitchen/tickets/{int:ticket_id}/refuse", "GET /kitchen/tickets/{int:ticket_id}", "GET /kitchen/tickets/{int:ticket_id}/slip.pdf", "POST /kitchen/tickets/{int:ticket_id}/print"],
+    "work_kitchen": ["GET /kitchen/home", "GET /kitchen", "POST /kitchen/tickets/{int:ticket_id}/move", "POST /kitchen/lines/{int:line_id}/move", "POST /kitchen/tickets/{int:ticket_id}/answer", "POST /kitchen/tickets/{int:ticket_id}/mark", "POST /kitchen/tickets/{int:ticket_id}/served"],
+    "work_kitchen manage_orders": ["POST /kitchen/tickets/{int:ticket_id}/call", "GET /kitchen/report", "GET /kitchen/prep-list", "POST /kitchen/tickets/{int:ticket_id}/refuse", "GET /kitchen/tickets/{int:ticket_id}/guest", "GET /kitchen/tickets/{int:ticket_id}", "GET /kitchen/tickets/{int:ticket_id}/slip.pdf", "POST /kitchen/tickets/{int:ticket_id}/print"],
     "take_payments": [
+        "POST /offline/sales", "POST /offline/orders/{int:order_id}/collect",
         "GET /billing", "POST /orders/{int:order_id}/bill", "POST /bills/{int:bill_id}/take-over", "PUT /bills/{int:bill_id}",
-        "POST /bills/{int:bill_id}/issue", "POST /bills/{int:bill_id}/payments", "GET /bills/{int:bill_id}/upi-code", "PUT /customer-screens/{int:screen_id}/show", "POST /bills/{int:bill_id}/print", "POST /bills/{int:bill_id}/paid-here",
+        "POST /bills/{int:bill_id}/issue", "POST /bills/{int:bill_id}/payments", "GET /bills/{int:bill_id}/upi-code", "PUT /customer-screens/{int:screen_id}/show", "POST /bills/{int:bill_id}/print", "POST /bills/{int:bill_id}/paid-here", "POST /printers/{int:printer_id}/drawer",
         "GET /till", "POST /till/open", "POST /till/cash", "POST /till/count",
         "GET /bills/{int:bill_id}/guest-link", "POST /online-payments/{int:page_id}/ask", "POST /bills/{int:bill_id}/pay-later", "POST /bills/{int:bill_id}/voucher",
     ],
@@ -180,7 +187,7 @@ GUARDED = {
     "manage_offers": [
         "POST /customers/{int:customer_id}/join", "POST /customers/{int:customer_id}/delete", "POST /customers/{int:customer_id}/points",
         "GET /vouchers", "POST /vouchers", "PUT /vouchers/{int:voucher_id}", "GET /happy-hours", "POST /happy-hours", "PUT /happy-hours/{int:hour_id}",
-        "PUT /gift-cards/{int:card_id}", "GET /letters", "POST /letters", "GET /letters/{int:letter_id}/list.{kind}",
+        "PUT /gift-cards/{int:card_id}", "GET /letters", "POST /letters", "POST /letters/kept", "DELETE /letters/kept/{int:kept_id}", "GET /letters/{int:letter_id}/list.{kind}",
     ],
     "give_refunds": ["POST /bookings/{int:booking_id}/deposit/refunds", "POST /bills/{int:bill_id}/refunds", "POST /online-payments/{int:page_id}/solve"],
     "take_orders take_payments approve_requests": [
@@ -190,9 +197,11 @@ GUARDED = {
         "GET /approvals", "POST /approvals/{int:approval_id}/decide", "POST /tills/counts/{int:count_id}/decide",
         "GET /refund-limit", "POST /refund-limit/ask", "POST /expenses/{int:expense_id}/void", "GET /expenses/setup", "PUT /expenses/setup",
     ],
-    "approve_requests see_sales": ["GET /home", "PUT /home", "GET /tills", "GET /days", "GET /days/{day}"],
+    "see_sales approve_requests take_payments take_orders": ["GET /home", "PUT /home"],
+    "approve_requests see_sales": ["GET /tills", "GET /days", "GET /days/{day}"],
     "take_payments approve_requests see_sales": ["GET /tills/{int:shift_id}/report.pdf", "GET /tills/{int:shift_id}/settlement.{kind}"],
-    "record_expenses": ["POST /expenses", "POST /petty-cash/put-in", "POST /petty-cash/count"],
+    "take_payments give_refunds record_expenses work_kitchen": ["GET /offline/pack"],
+    "record_expenses": ["POST /offline/expenses", "POST /expenses", "POST /petty-cash/put-in", "POST /petty-cash/count"],
     "record_expenses approve_requests see_sales": ["GET /expenses", "GET /petty-cash"],
     "see_profit": [
         "GET /budgets", "PUT /budgets", "GET /profit", "GET /balance", "GET /journal.{kind}", "GET /bank", "POST /bank/file",
@@ -216,7 +225,7 @@ GUARDED = {
     ],
     "manage_stock": [
         "POST /stock/items", "PUT /stock/items/{int:item_id}", "PUT /stock/places",
-        "GET /stock/files/{what}.{kind}", "POST /stock/file", "GET /stock/rules", "PUT /stock/rules", "PUT /stock/recipes/{kind}/{int:thing_id}",
+        "GET /stock/files/{what}.{kind}", "GET /stock/entries/file.{kind_of_file}", "POST /stock/recipes/kept/{int:kept_id}/use", "POST /stock/recipes/kept/{int:kept_id}/retire", "POST /stock/file", "GET /stock/rules", "PUT /stock/rules", "PUT /stock/recipes/{kind}/{int:thing_id}",
         "POST /stock/recipes/not-tracked", "POST /stock/entries/{int:entry_id}/undo", "POST /stock/entries/{int:entry_id}/look",
         "GET /suppliers", "POST /suppliers", "PUT /suppliers/{int:supplier_id}", "POST /stock/wanted/{int:wanted_id}/decide",
         "GET /stock/offers", "POST /stock/offers", "POST /stock/offers/{int:offer_id}/accept", "POST /stock/offers/{int:offer_id}/close",
@@ -240,7 +249,7 @@ STARTING = {
     Role.MANAGER: "manage_team watch_service take_orders manage_orders manage_tables manage_menu mark_availability "
     "edit_service_settings give_discounts give_refunds cancel_bills approve_requests close_day see_sales "
     "handle_guest_orders manage_bookings declare_allergens edit_website read_feedback see_stock record_stock manage_stock record_expenses keep_time plan_staff "
-    "see_customers manage_offers manage_devices confirm_allergens keep_papers",
+    "see_customers manage_offers manage_devices confirm_allergens keep_papers take_payments work_kitchen",
     Role.CASHIER: "watch_service take_orders take_payments give_discounts give_refunds handle_guest_orders manage_bookings record_expenses keep_time see_customers",
     Role.WAITER: "take_orders keep_time",
     Role.CHEF: "work_kitchen mark_availability declare_allergens see_stock record_stock keep_time",

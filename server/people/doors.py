@@ -17,7 +17,7 @@ from restaurant.models import Restaurant
 from restaurant.qr import qr_code
 from restroflow.secret import locked, opened
 
-from . import audit, limits, twostep
+from . import limits, twostep
 from .access import Problem, SignedIn, needs
 from .api import describe, member_to_change, session_state, sign_in_as, too_many_tries
 from .audit import record
@@ -72,13 +72,29 @@ def finish_two_step(request, data: CodeIn):
         raise Problem(400, "wrong_code", "This code is not right. Is the clock of your phone right?", {"code": "Not right."})
     with transaction.atomic():
         twostep.switch_on(request.user, secret, step)
+        codes = twostep.new_recovery(request.user)
         record(request, "two_step_on")
     del request.session["two_step"]
-    return session_state(request)
+    return {**session_state(request), "recovery_codes": codes}
+
+
+class AnyCodeIn(Schema):
+    code: Limited(20, 6)  # from the app, or one from paper
+
+
+@router.post("/me/two-step/codes", auth=SignedIn())
+def new_recovery_codes(request, data: AnyCodeIn):
+    if not request.user.two_step:
+        raise Problem(409, "start_again", "Start again, please.")
+    twostep.require(request, request.user, data.code)
+    with transaction.atomic():
+        codes = twostep.new_recovery(request.user)
+        record(request, "recovery_codes_made")
+    return {**session_state(request), "recovery_codes": codes}
 
 
 @router.post("/me/two-step/off", auth=SignedIn())
-def stop_two_step(request, data: CodeIn):
+def stop_two_step(request, data: AnyCodeIn):
     if request.user.two_step:
         twostep.require(request, request.user, data.code)
         with transaction.atomic():

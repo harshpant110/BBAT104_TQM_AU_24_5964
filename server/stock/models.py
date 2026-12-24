@@ -144,6 +144,28 @@ class Recipe(models.Model):
         ]
 
 
+class KeptRecipe(models.Model):
+    """The ways one item can be made, each with a name. A change adds a version, and no version is ever changed. One of them is in use: it is the Recipe."""
+
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="kept_recipes")
+    name = models.CharField(max_length=60)
+    version = models.PositiveIntegerField()
+    makes = Amount()
+    note = models.TextField(blank=True)
+    lines = models.JSONField()  # [{"item_id", "amount", "unit"}] as they were typed
+    is_retired = models.BooleanField(default=False)
+    is_used = models.BooleanField(default=False)
+    by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")
+    at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        ordering = ["name", "-version"]
+        constraints = [
+            models.UniqueConstraint(fields=["item", "name", "version"], name="kept_recipe_version_once"),
+            models.UniqueConstraint(fields=["item"], condition=Q(is_used=True), name="kept_recipe_one_in_use"),
+        ]
+
+
 class RecipeLine(models.Model):
     recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, related_name="lines")
     item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name="used_in")
@@ -213,6 +235,7 @@ class Entry(models.Model):
     photo = models.ForeignKey(Photo, null=True, on_delete=models.PROTECT, related_name="+")
     dish = models.ForeignKey(Dish, null=True, on_delete=models.PROTECT, related_name="+")
     portions = models.PositiveSmallIntegerField(null=True)
+    in_batch = models.BooleanField(default=False)  # its batch has taken it out of stock already: this only says why
     look = models.CharField(max_length=10, choices=Look, blank=True, default=Look.NONE)
     looked_by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")
     looked_at = models.DateTimeField(null=True)
@@ -260,6 +283,7 @@ class EntryLine(models.Model):
     batch_number = models.CharField(max_length=60, blank=True)
     use_by = models.DateField(null=True)
     batch = models.ForeignKey(Batch, null=True, on_delete=models.PROTECT, related_name="+")
+    counted_at = models.DateTimeField(null=True)  # a count can be posted much later, and the kitchen goes on in between
 
     class Meta:
         ordering = ["id"]
@@ -504,6 +528,7 @@ class Move(models.Model):
         MOVE = "move", "Moved to another place"
         BACK = "back", "Came back from a guest"
         RETURN = "return", "Sent back to the supplier"
+        OPENING = "opening", "Opening stock"  # there on the first day, so it is no gain
 
     item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name="moves")
     kind = models.CharField(max_length=12, choices=Kind)

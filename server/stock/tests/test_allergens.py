@@ -6,7 +6,6 @@ from django.test import Client
 from django.utils import timezone
 
 from people.permissions import Role
-from restaurant.models import Restaurant
 from service.models import Dish, Option
 from stock.models import Confirmation, Item, Statement, Supplier
 

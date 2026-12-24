@@ -4,6 +4,7 @@ import { call, newKey } from "../api";
 import { useAct, useLive } from "../live";
 import { OnTheSpot, onTheSpot } from "../OnTheSpot";
 import { PeriodPicker, thisMonth } from "../period";
+import { Reason } from "../ready";
 import { useMe } from "../session";
 import { linkLook } from "../sheet";
 import { Actions, Button, Check, Choice, dayName, Dialog, Field, Form, inRupees, Loading, Mark, MoneyField, PageHead, paise, post, Problem, Ranked, Rows, rupees, Section, Segments, type Tone, when } from "../ui";
@@ -239,7 +240,7 @@ function Void({ expense, onClose }: { expense: Expense; onClose: () => void }) {
         <p className="text-quiet">
           {t("It stays on the list but does not count any more.{paid_from}", { paid_from: expense.paid_from !== "bank" && t(" The money goes back into the {petty}.", { petty: expense.paid_from === "till" ? t("till") : t("petty cash box") }) })}
         </p>
-        <Field label={t("Reason")} name="reason" autoComplete="off" error={go.error} />
+        <Reason usual={[t("Entered twice"), t("Wrong amount"), t("Wrong category"), t("It was not paid")]} error={go.error} />
         <Problem error={go.error} />
         <Actions onClose={onClose} busy={go.isPending} label={t("Void it")} kind="danger" />
       </Form>

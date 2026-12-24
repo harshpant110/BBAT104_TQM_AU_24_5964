@@ -132,9 +132,10 @@ const DETAILS: Record<string, string> = {
   supply_state: t("state for GST"), table: t("table"), tables: t("tables"), tag_ordering: t("ordering after a tap"), tagline: t("line about you"),
   tags_open_tables: t("a tap opens the table"), taken_out: t("taken out"), taken_over: t("taken over"), time: t("time"), tips: t("tips"), to: t("to"),
   total: t("total"), unit: t("unit"), until: t("until"), upi_address: t("UPI address"), use_soon_days: t("days for “use soon”"), username: t("username"),
-  value: t("value"), voucher: t("voucher"), wages: t("wages"), waiter: t("waiter"), watch_cancels: t("tell from so many cancellations"),
+  made_at: t("made without a connection"), refused: t("refused because"), value: t("value"), voucher: t("voucher"), wages: t("wages"), waiter: t("waiter"), watch_cancels: t("tell from so many cancellations"),
   watch_discount_percent: t("tell from a discount in %"), watch_expense_rise: t("tell from a rise of expenses in %"), watch_refund: t("tell from a refund of"),
-  watch_till_difference: t("tell from a till difference of"), way: t("way"), with_pin: t("with a PIN"), without_payment: t("without payment"),
+  watch_till_difference: t("tell from a till difference of"), test: t("only a test"), new_keys: t("new keys"), left: t("codes left"),
+  prices_with_gst: t("menu prices with GST inside"), backup_weekday: t("day of the week for the copy, 1 is Monday"), backup_monthday: t("day of the month for the copy"), way: t("way"), with_pin: t("with a PIN"), without_payment: t("without payment"),
 };
 const IN_PAISE = ["cancel_limit", "discount_amount_limit", "friend_smallest_bill", "online_price_amount", "owner_approves_expense", "owner_approves_refund", "point_worth", "points_per", "refund_limit", "sales_target", "service_charge_amount", "smallest_takeaway", "watch_refund", "watch_till_difference"];
 
@@ -148,6 +149,7 @@ function describe(details: Record<string, unknown>) {
       const show = (one: unknown) => {
         if (one === true || one === "True") return t("yes");
         if (one === false || one === "False") return t("no");
+        if (key === "made_at") return when(String(one));
         if (key === "language" && one) return LANGUAGES[String(one)] ?? String(one);
         if (typeof one === "number" && IN_PAISE.includes(key)) return rupees(one);
         if (one && typeof one === "object") return JSON.stringify(one);

@@ -14,6 +14,7 @@ from django.utils import timezone
 from people.access import Problem
 from people.audit import record
 from restaurant.models import Restaurant
+from restroflow.clock import server_is_gone
 
 from .models import Letter, Recipient
 from .records import AWAY, REGULAR, known, with_visits
@@ -80,7 +81,14 @@ def send_letters():
     if not settings.EMAIL_HOST:
         return 0
     waiting = Recipient.objects.filter(sent_at=None, tries__lt=MOST_TRIES, letter__way=Way.EMAIL).select_related("letter", "customer").order_by("id")[:AT_ONCE]
-    sent, restaurant, mails = 0, Restaurant.current(), get_connection()
+    if not waiting:
+        return 0
+    with get_connection() as mails:  # when the server cannot be reached it ends here, and nobody's tries are used up
+        return send_some(waiting, mails)
+
+
+def send_some(waiting, mails):
+    sent, restaurant = 0, Restaurant.current()
     for to in waiting:
         guest = to.customer
         if guest.no_adverts or not guest.is_active or not guest.email:
@@ -92,8 +100,10 @@ def send_letters():
         text = f"Hello {guest.name},\n\n{to.letter.text}\n\n{foot}\n\nYou get this as a guest of ours. If you want no more messages like this:\n{stop_link(guest)}"
         try:
             EmailMessage(to.letter.subject or f"News from {restaurant.name}", text, None, [guest.email], connection=mails).send()
-        except Exception:  # a mail server can fail in many ways; the next round tries again
+        except Exception as error:  # a mail server can fail in many ways; the next round tries again
             log.exception("%s: an email could not be sent", to.letter)
+            if server_is_gone(error):
+                break
             continue
         Recipient.objects.filter(pk=to.pk).update(sent_at=timezone.now())
         sent += 1

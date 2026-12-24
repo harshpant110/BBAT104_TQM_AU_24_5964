@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from django.db import transaction
 from django.db.models import Count, Min, Q, Sum
+from django.db.models.functions import TruncDate
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -16,6 +17,7 @@ from people.access import Problem
 from people.audit import record
 from restaurant import hours
 from restaurant.models import Restaurant
+from restroflow.clock import each
 
 from .models import Booking, Order, Table
 
@@ -247,9 +249,16 @@ def refuse_if_booked(table, booking=None):
 
 def seen_by(user):
     """The bookings a person may look at: all of them, or those of the tables they look after."""
-    if user.can("manage_bookings"):
+    if user.can("manage_bookings") or (user.can("work_kitchen") and not user.can("take_orders")):  # the kitchen gets no names, see booking_dict
         return Booking.objects.all()
     return Booking.objects.filter(Q(table__waiter=user) | Q(order__waiter=user))
+
+
+def per_day(found, first):
+    """The days of a month that begins with `first` and how many come: [{day, count, guests, asked}]."""
+    start, end = hours.at(first, "00:00"), hours.at((first + timedelta(days=32)).replace(day=1), "00:00")
+    rows = found.exclude(status__in=ENDED).filter(starts_at__gte=start, starts_at__lt=end).values(day=TruncDate("starts_at")).order_by("day")
+    return list(rows.annotate(count=Count("id"), guests=Sum("guests"), asked=Count("id", filter=Q(status=Status.ASKED))))
 
 
 def booked_today():
@@ -261,6 +270,15 @@ def booked_today():
     return {**found, "guests": found["guests"] or 0, "to_answer": Booking.objects.filter(status=Status.ASKED).count()}
 
 
-def missed():
-    """Guests who never came: closed by itself once their visit would be over."""
-    return Booking.objects.filter(status__in=HOLDS, starts_at__lt=timezone.now() - STAY)
+def end_missed():
+    """By the clock: guests who never came. Their booking is closed once the visit would be over."""
+    return each(Booking.objects.filter(status__in=HOLDS, starts_at__lt=timezone.now() - STAY), end_one)
+
+
+@transaction.atomic
+def end_one(booking_id):
+    booking = Booking.objects.select_for_update(of=("self",)).get(pk=booking_id)
+    if booking.status not in HOLDS or booking.starts_at >= timezone.now() - STAY:
+        return False  # seated, answered or moved just now
+    end_booking(booking, Status.NO_SHOW if booking.status == Status.CONFIRMED else Status.DECLINED, "Closed by itself")
+    return True

@@ -7,10 +7,12 @@ from restaurant.qr import qr_code
 
 
 def link(amount, what):
+    """Without an amount, the guest types it in."""
     r = Restaurant.current()
-    if not r.upi_address or amount <= 0:
+    if not r.upi_address or amount is not None and amount <= 0:
         return ""
-    values = {"pa": r.upi_address, "pn": r.upi_name or r.name, "am": f"{amount // 100}.{amount % 100:02d}", "cu": "INR", "tn": what[:50]}
+    exact = {"am": f"{amount // 100}.{amount % 100:02d}"} if amount else {}
+    values = {"pa": r.upi_address, "pn": r.upi_name or r.name, **exact, "cu": "INR", "tn": what[:50]}
     return f"upi://pay?{urlencode(values, quote_via=quote, safe='@')}"
 
 

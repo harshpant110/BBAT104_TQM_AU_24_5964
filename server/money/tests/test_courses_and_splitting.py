@@ -3,11 +3,13 @@
 import uuid
 from datetime import timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.test import Client
 from django.utils import timezone
 
 from restaurant.models import Restaurant
+from service import kitchen
 from service.kitchen import send_due
 from service.models import Course, Dish, MealPart, Option, OptionGroup, Order, OrderLine, Station, Ticket
 
@@ -185,6 +187,20 @@ class CourseTests(MoneyTestCase):
         Ticket.objects.update(due_at=timezone.now())
         self.assertEqual((send_due(), send_due()), (1, 0))
         self.assertEqual(self.seen(), [["Roti"]])
+
+    def test_one_planned_ticket_that_goes_wrong_does_not_hold_up_the_others(self):
+        for table in (self.t1, self.t3):
+            self.send(self.open(table=table), (self.roti, 1), hold=True)
+        Ticket.objects.update(waits_for="time", due_at=timezone.now())
+        first, real = Ticket.objects.order_by("id").first().pk, kitchen.let_go
+
+        def let_go(ticket):
+            if ticket.pk == first:
+                raise RuntimeError("test")
+            real(ticket)
+
+        with mock.patch("service.kitchen.let_go", let_go), self.assertLogs("restroflow.clock", "ERROR"):
+            self.assertEqual(send_due(), 1)
 
     def test_a_waiter_may_take_off_what_the_kitchen_does_not_have(self):
         order = self.open()

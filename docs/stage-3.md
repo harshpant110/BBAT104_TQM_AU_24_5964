@@ -14,7 +14,7 @@
 | **Bookings** | | |
 | CUS-015 to CUS-022 book, see and cancel | Half-hour times, an hour free before and after, private link | `OnlineBookingTests`, walkthrough |
 | CUS-023, CUS-024 history and reminder | In the account; one email at once and one before the visit | `test_a_customer_sees_their_own_things_only`, `BookingMailTests` |
-| MGR-007, WTR-007, WTR-034 to WTR-039 staff | Bookings screen. Waiters see time, guests and state for their tables, without names or phones | `StaffBookingTests`, walkthrough |
+| MGR-007, WTR-007, WTR-034 to WTR-039 staff | Bookings screen by day or month. Waiters see time, guests and state for their tables, without names or phones | `StaffBookingTests`, walkthrough |
 | **Ordering at the table** | | |
 | CUS-011 to CUS-014, CUS-026 to CUS-028, CUS-044 | Staff open the table. The first phone walks in, others need the code. Call the waiter, ask for the bill | `JoinTests`, `TableOrderTests`, walkthrough |
 | CHF-020 guests' tickets in the kitchen | Same kitchen screen. The Owner can let staff look first | `test_the_owner_can_let_the_waiter_look_first` |

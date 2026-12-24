@@ -1,6 +1,7 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError, call, lastCall, type Me, type Session } from "./api";
+import { lookFirst } from "./kept";
 import { speakAs } from "./language";
 import { setZone } from "./words";
 
@@ -34,6 +35,7 @@ export function useMe(): Me {
 /** After sign-in, sign-out or a profile change: keep the new session, drop everything the last person loaded. */
 export function setSession(session: Session) {
   if (queries.getQueryData<Session>(["session"])?.me?.id !== session.me?.id) {
+    if (session.me) lookFirst();
     queries.removeQueries({ predicate: (query) => query.queryKey[0] !== "session" });
   }
   queries.setQueryData(["session"], session);

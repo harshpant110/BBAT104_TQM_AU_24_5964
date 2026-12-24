@@ -20,7 +20,7 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from restaurant.models import Restaurant
-from restaurant.sheets import download
+from restaurant.sheets import download, every_row
 
 from . import audit, limits, twostep
 from .access import Problem, SignedIn, needs
@@ -50,6 +50,7 @@ def session_state(request):
         "day_starts_at": restaurant.day_starts_at if restaurant else 0,
         "me": None,
         "shared_device": None,
+        "blocked": request.is_blocked,  # this phone, see phones/gate.py
     }
     if not user.is_authenticated:
         state["shared_device"] = door(request)
@@ -67,6 +68,7 @@ def session_state(request):
             "permissions": [] if user.must_change_password else sorted(user.permissions),
             "has_pin": bool(user.pin),
             "two_step": bool(user.two_step),
+            "recovery_left": len(user.recovery),
         }
     return state
 
@@ -117,20 +119,21 @@ class SignInIn(Schema):
 @router.post("/sign-in", auth=None)
 def sign_in(request, data: SignInIn):
     address = audit.client_address(request)
-    pair, whole_address = f"signin:{data.username}|{address}", f"signin:{address}"
+    known = Staff.objects.known_as(data.username)
+    name = known.username if known else data.username  # one count, whichever of their names somebody tries
+    pair, whole_address = f"signin:{name}|{address}", f"signin:{address}"
     if limits.too_many(pair, 5) or limits.too_many(whole_address, 30):
         raise too_many_tries()
-    user = authenticate(request, username=data.username, password=data.password)
+    user = authenticate(request, username=name, password=data.password)
     if user is None:
         limits.count(pair, whole_address)
         # Only name accounts that exist: people sometimes type their password in the username box.
-        known = Staff.objects.filter(username=data.username).first()
         record(request, "sign_in_failed", subject=known.full_name if known else "Unknown username")
         raise Problem(400, "wrong_sign_in", "That username and password do not match.")
     if user.two_step:
         if not data.code:
             raise Problem(400, "code_needed", "Enter the code from your app.")
-        twostep.require(request, user, data.code.replace(" ", ""))
+        twostep.require(request, user, data.code)
     limits.forget(pair)
     sign_in_as(request, user)
     record(request, "signed_in", actor=user)
@@ -235,8 +238,8 @@ def forgot_password(request, data: ForgotIn):
     if limits.too_many(key, 5):
         raise too_many_tries()
     limits.count(key)
-    user = Staff.objects.filter(username=data.username, is_active=True).exclude(email="").first()
-    if user:
+    user = Staff.objects.known_as(data.username)
+    if user and user.is_active and user.email:
         link = "{}/staff/reset/{}/{}".format(
             settings.PUBLIC_URL, urlsafe_base64_encode(force_bytes(user.pk)), default_token_generator.make_token(user)
         )
@@ -299,9 +302,7 @@ class ReasonIn(Schema):
 
 
 def temporary_password():
-    # No 0/O or 1/l/i, because someone reads this out loud.
-    letters = "abcdefghjkmnpqrstuvwxyz23456789"
-    return "-".join("".join(secrets.choice(letters) for _ in range(4)) for _ in range(4))
+    return "-".join("".join(secrets.choice(twostep.LETTERS) for _ in range(4)) for _ in range(4))
 
 
 def describe(person, viewer):
@@ -668,16 +669,13 @@ def read_audit(
     }
 
 
-MOST_LINES = 50_000
-
-
 @router.get("/audit/file.{kind}", auth=needs("export_reports"))
 def take_audit(request, kind: Literal["csv", "xlsx"], action: str = "", person: int | None = None, since: Day | None = None, until: Day | None = None):
-    """The newest lines that match the filters."""
+    """Every line that matches the filters, the newest first."""
     if not request.user.can("view_audit_log"):
         raise Problem(403, "not_allowed", "Your role does not allow this.")
     rows = [["When", "Who", "Role", "What", "About", "Reason", "Details", "Address"]]
-    for e in audit_entries(request, action, person, since, until)[:MOST_LINES].iterator():
+    for e in every_row(audit_entries(request, action, person, since, until)).iterator():
         rows.append([
             e.at, e.actor_name, Role(e.actor_role).label if e.actor_role else "", audit.ACTIONS.get(e.action, e.action), e.subject, e.reason,
             json.dumps(e.details, ensure_ascii=False) if e.details else "", e.address or "",

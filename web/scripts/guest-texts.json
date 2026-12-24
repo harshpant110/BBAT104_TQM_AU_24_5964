@@ -42,5 +42,6 @@
   "The payment provider does not answer. Please try again in a minute.", "The cashier is making your bill. Please wait a moment.",
   "Paying online is not possible at the moment.",
   "We received a payment for this order that needs a look. Please do not pay again. Ask our staff.", "There is nothing to pay on this order.",
-  "Your payment has just arrived.", "Nobody has this code."
+  "Your payment has just arrived.", "Nobody has this code.",
+  "We are out of one of these dishes.", "The kitchen is very busy right now.", "The kitchen is closing.", "We are full at that time.", "We are closed on that day.", "This is a double booking."
 ]

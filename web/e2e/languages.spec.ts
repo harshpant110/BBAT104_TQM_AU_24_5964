@@ -13,7 +13,7 @@ test("languages: guests read everything in theirs", async ({ browser, baseURL })
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await ask(m, "PUT", "opening/week", { opening_hours: Array(7).fill([["00:00", "23:59"]]) });
   await ask(m, "POST", "tables", { name: "4", seats: 4, section: "" });
   const menu = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
@@ -22,7 +22,7 @@ test("languages: guests read everything in theirs", async ({ browser, baseURL })
   const owner = await visit(browser);
   const o = owner.page;
   await signIn(o, "asha");
-  await expect(o.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(o.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await ask(o, "PUT", "guest-rules", { ...(await ask<object>(o, "GET", "guest-rules")), online_bookings: true, online_takeaway: true, takeaway_waits: true, smallest_takeaway: 0 });
 
   const guest = await visit(browser, "phone", "/menu");
@@ -128,9 +128,9 @@ test("languages: each of the staff reads the screens in their own", async ({ bro
     await expect(w.getByText(hi("That username and password do not match."))).toBeVisible();
     await look(w, "staff-hindi-sign-in");
     await enter(w, "ravi");
-    await expect(w.getByRole("heading", { level: 1, name: hi("Tables"), exact: true })).toBeVisible();
+    await expect(w.getByRole("heading", { level: 1, name: hi("Today"), exact: true })).toBeVisible();
     await w.reload();
-    await expect(w.getByRole("heading", { level: 1, name: hi("Tables"), exact: true })).toBeVisible();
+    await expect(w.getByRole("heading", { level: 1, name: hi("Today"), exact: true })).toBeVisible();
   });
 
   await test.step("A person who chose Hindi gets it on every device, and whoever chose English gets English", async () => {
@@ -168,6 +168,7 @@ test("languages: each of the staff reads the screens in their own", async ({ bro
       await page.locator("nav button[aria-expanded=false]").evaluateAll((buttons: HTMLElement[]) => buttons.forEach((button) => button.click()));
       const paths = await page.locator("#menu a").evaluateAll((links) => [...new Set(links.map((link) => link.getAttribute("href")!))]);
       expect(paths.length).toBeGreaterThan(5);
+      paths.push("/staff/offline");
       if (username === "meera") await ask(page, "PUT", "me", { full_name: "Meera Iyer", language: "hi" }); // she had chosen English
       await page.evaluate(() => localStorage.setItem("staff-language", "hi"));
       for (const path of paths) {

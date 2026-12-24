@@ -2,7 +2,8 @@
 
 1. Each dish: price times quantity, less its own discount.
 2. Discounts on the whole bill are shared over the dishes, so each GST rate gets its fair part.
-3. GST on the total of each rate, half CGST and half SGST (or all IGST).
+3. GST on the total of each rate, half CGST and half SGST (or all IGST). When the menu prices have GST inside, it is taken out of them instead,
+   so the guest pays exactly the price on the menu.
 4. A service charge, a percentage or a fixed amount, only when the guest agreed. It is a voluntary extra: no GST on it and not part of the sale.
 5. The total, rounded to a whole rupee when the restaurant wants that.
 """
@@ -57,6 +58,7 @@ class Result:
     bill_discounts: list  # what each whole-bill discount came to, in order
     item_discounts: list  # the same for each dish
     taxable: int
+    gst_inside: int  # the GST that was in the prices already; 0 when it is added to them
     taxes: list
     service_charge: int
     rounding: int
@@ -76,7 +78,7 @@ def take_off(left, discounts):
     return taken
 
 
-def work_out(items, bill_discounts=(), *, split="cgst_sgst", service_percent=0, service_amount=0, round_to_rupee=False):
+def work_out(items, bill_discounts=(), *, split="cgst_sgst", service_percent=0, service_amount=0, round_to_rupee=False, inside=False):
     item_discounts = []
     for item in items:
         taken = take_off(item.amount, item.discounts)
@@ -86,16 +88,24 @@ def work_out(items, bill_discounts=(), *, split="cgst_sgst", service_percent=0, 
     taken = take_off(sum(nets), bill_discounts)
     for item, net, part in zip(items, nets, share(sum(taken), nets), strict=True):
         item.taxable = net - part
-    taxable = sum(item.taxable for item in items)
 
-    taxes = []
+    taxes, gst_inside = [], 0
     for rate in sorted({item.rate for item in items if item.rate}):
-        base = sum(item.taxable for item in items if item.rate == rate)
+        same = [item for item in items if item.rate == rate]
+        base = sum(item.taxable for item in same)
+        whole = 100 + Decimal(rate) if inside else 100  # what the amount stands for, in percent of the value before GST
         if split == "igst":
-            taxes.append(Tax(rate, base, igst=part_of(base, rate)))
+            tax = Tax(rate, base, igst=rounded(base * Decimal(rate) / whole))
         else:
-            half = part_of(base, Decimal(rate) / 2)
-            taxes.append(Tax(rate, base, cgst=half, sgst=half))
+            half = rounded(base * Decimal(rate) / (2 * whole))
+            tax = Tax(rate, base, cgst=half, sgst=half)
+        if inside:
+            within = tax.cgst + tax.sgst + tax.igst
+            gst_inside, tax.taxable = gst_inside + within, base - within
+            for item, part in zip(same, share(tax.taxable, [item.taxable for item in same]), strict=True):
+                item.taxable = part
+        taxes.append(tax)
+    taxable = sum(item.taxable for item in items)
 
     service_charge = part_of(taxable, service_percent) + service_amount
     exact = taxable + sum(tax.cgst + tax.sgst + tax.igst for tax in taxes) + service_charge
@@ -107,6 +117,7 @@ def work_out(items, bill_discounts=(), *, split="cgst_sgst", service_percent=0, 
         bill_discounts=taken,
         item_discounts=item_discounts,
         taxable=taxable,
+        gst_inside=gst_inside,
         taxes=taxes,
         service_charge=service_charge,
         rounding=total - exact,

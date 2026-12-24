@@ -23,6 +23,7 @@ type Machine = {
 export function EquipmentScreen() {
   const { data, error } = useLive<{ today: string; machines: Machine[] }>("equipment");
   const [open, setOpen] = useState<[number | "new", "edit" | "service" | "history"] | null>(null);
+  const today = useAct((id: number) => post(`equipment/${id}/services`, { day: data!.today, cost: 0, remark: "" }));
   if (!data) return <Loading error={error} />;
   const machine = open ? data.machines.find((one) => one.id === open[0]) : undefined;
   const close = () => setOpen(null);
@@ -58,6 +59,11 @@ export function EquipmentScreen() {
                 <Button aria-label={t("Change {name}", { name: one.name })} onClick={() => setOpen([one.id, "edit"])}>
                   {t("Change")}
                 </Button>
+                {one.is_active && one.services.every((service) => service.day !== data.today) && (
+                  <Button disabled={today.isPending} aria-label={t("{name} was serviced today", { name: one.name })} onClick={() => today.mutate(one.id)}>
+                    {t("Serviced today")}
+                  </Button>
+                )}
                 <Button kind={one.state === "late" && one.is_active ? "main" : "plain"} aria-label={t("Note a service of {name}", { name: one.name })} onClick={() => setOpen([one.id, "service"])}>
                   {t("Note a service")}
                 </Button>

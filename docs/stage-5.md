@@ -48,15 +48,13 @@ Not tried: a real UPI app scanning the code. The code follows the published `upi
 | K5 table buzzers | An old phone or tablet, any device that can ask a web address, or a base station that the server calls with a signed message | `test_buzzers.py` (with a pretend base station), walkthrough with a phone page |
 | K7 kitchen home | Work at each station, food that waits, what runs low and what was thrown away, without prices | `test_buzzers.py`, `test_entries.py`, walkthrough |
 
-Everything is sent as a picture. That is a little slower than letters, but the ₹ sign and every letter of our fonts come out on any printer.
+Everything is sent as a picture. That is a little slower than letters, but English, Hindi and the ₹ sign come out on any printer. Letters of other scripts come out as boxes, and the list of papers says which.
 
 **Not tried on real paper.** What was tried: a pretend network printer that answers, runs out of paper, opens its cover and breaks off; a terminal in place of the USB port; the Windows program in real PowerShell, but writing into a file, because the Windows printing system exists only on Windows; and a pretend Bluetooth printer in the browser. Print a test on each real printer before you rely on it.
 
 Choices that can change:
 
 - A printer on the network has to be inside the own network and listen on one of the ports 9100 to 9109, so nobody can make the server knock on other doors.
-- When dishes on a printed ticket are cancelled, the kitchen screen says so, but no second slip is printed.
-- The drawer opens for payments of a bill, not for cash refunds or deposits.
 - At the kiosk nobody pays online. Its orders wait for staff when takeaway orders do, "Pause guest orders" closes it too, and it does not look at the opening hours.
 - A guest who starts again after a broken connection may leave an unpaid order behind. Staff decline it.
 - The number of a kiosk order is the number of the order itself.
@@ -104,6 +102,46 @@ Choices that can change:
 - The bill of an app order still gets a number of our own series, so the books are complete, but it is called a bill, not a tax invoice. Ask your accountant how to report these sales; the GST Council's circular 167/23/2021 says how for the app and the restaurant.
 
 Not tried: a real account of Zomato or Swiggy. Both open their systems only to partners they choose, and each writes orders in its own form, so a program in between has to turn them into ours.
+
+## Phone app
+
+"Walkthrough" is `web/e2e/phones.spec.ts`. The server tests are in `server/phones/tests/`.
+
+| Requirement | What was built | Checked by |
+| --- | --- | --- |
+| A7 app for Android and iPhone | The staff screens install from the restaurant's own address, found by address or by scanning a code, with the restaurant's logo as the icon | `AppTests`, walkthrough |
+| A7 messages on the phone | New orders, food that is ready, calls, requests and, for the kitchen, each ticket, also while the app is closed, in English or Hindi. Sent by the Web Push rules (RFC 8030, 8291 and 8292), so nobody on the way can read them | `LockTests` with the example of RFC 8291, `MessageTests`, which opens what was locked as a browser would; the walkthrough hands a message to the app and reads what the phone shows |
+| A7 lost phones | A list of every device with who used it last, blocking at once, allowing again, both in the audit log | `BlockTests`, walkthrough |
+
+Choices that can change:
+
+- It is a web app, not one from an app store: no developer accounts, no yearly fees, no waiting for approval, and every update is there at once. An iPhone shows messages only when the app is on its home screen, from iOS 16.4.
+- The Owner can block every phone. A Manager cannot block the Owner's or another Manager's.
+- Messages do not look at the shift plan. Whoever wants quiet at home signs out or switches them off.
+
+Not tried: a real phone, and the message services of Google, Apple, Mozilla and Microsoft. The test in My account shows on the spot whether they work.
+
+## Without a connection
+
+"Walkthrough" is `web/e2e/offline.spec.ts`: a browser that really goes offline. The server tests are in `server/offline/tests/`.
+
+| Requirement | What was built | Checked by |
+| --- | --- | --- |
+| A8 selling, collecting, refunds, expenses and closing the till without a connection | One screen with a button for each, from what the device took along. The app opens without a connection too | `PackTests`, `SaleTests`, `CollectTests`, `OtherTests`, walkthrough |
+| A8 each arrives exactly once | Every entry has a key that the server remembers together with what it did | `test_it_arrives_once`, `test_sent_twice_at_the_same_moment`, `test_a_fault_undoes_everything` |
+| A8 what is refused is shown with the reason | It stays on the device, to be sent again or set aside; setting aside tells the Managers | `test_what_does_not_fit_leaves_nothing_and_can_be_sent_again`, `test_setting_aside_tells_the_managers`, walkthrough |
+| A8 bill numbers and prices | The number is given on arrival, so there is no gap. The server works the bill out again from the price list it gave the device, and both sums are checked with the same 70 examples | `test_the_prices_of_then_count`, `SumTests`, `web/scripts/check-sums.mjs` |
+| K8 the screen says when it is not live, and ticket states are kept | A band over every screen; kitchen steps are kept and sent, and refused when the ticket changed | `test_the_kitchen`, walkthrough |
+
+Choices that can change:
+
+- A sale without a connection counts on the day it arrives, not on the day it was made, because the day before may be closed. The bill shows both times.
+- No happy hours, vouchers, discounts, service charge or gift cards without a connection: each needs a look at what others did.
+- The kitchen gets no ticket for such a sale. It was cooked and eaten by the time it arrives.
+- A UPI code without a connection holds no amount, so the guest types it in.
+- Nobody signs in without a connection. Whoever holds an open device can write entries on it, but they are only sent after the person they belong to has seen them.
+
+Not tried: a real phone that loses its network, and a phone whose browser clears its storage by itself. Safari deletes what a website stored after seven days without a tap on it, but not for an app on the home screen ([WebKit](https://webkit.org/tracking-prevention/)), so on an iPhone put it there.
 
 ## Languages
 

@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import type { Approval } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
+import { Reason } from "../ready";
 import { Actions, Button, Dialog, Field, Form, Loading, Mark, MoneyField, PageHead, paise, post, Problem, rupees, Segments, type Tone, when } from "../ui";
 import { Pages } from "./Orders";
 import { said, t } from "../words";
@@ -121,7 +122,7 @@ function Refuse({ approval, onClose }: { approval: Approval; onClose: () => void
     <Dialog title={t("Reject this request")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => refuse.mutate(values)}>
         <p>{said(approval.summary)}</p>
-        <Field label={t("Why")} name="note" autoComplete="off" error={refuse.error} hint={t("{name} sees this.", { name: approval.asked_by.name })} />
+        <Reason label={t("Why")} name="note" usual={[t("Not needed"), t("Too much"), t("Talk to me first")]} error={refuse.error} hint={t("{name} sees this.", { name: approval.asked_by.name })} />
         <Problem error={refuse.error} />
         <Actions onClose={onClose} busy={refuse.isPending} label={t("Reject")} kind="danger" />
       </Form>

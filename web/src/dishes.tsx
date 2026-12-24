@@ -187,7 +187,7 @@ type DishDialogProps = {
 /** A dish with everything about it. Without `onAdd` it can only be read. */
 export function DishDialog({ dish, note: noteLabel = t("Note for the kitchen (optional)"), most = 99, staff, onClose, onAdd }: DishDialogProps) {
   const [quantity, setQuantity] = useState(1);
-  const [picked, setPicked] = useState<number[]>([]);
+  const [picked, setPicked] = useState<number[]>(() => dish.option_groups.flatMap((one) => one.options.filter((option) => option.is_usual).map((option) => option.id)));
   const [note, setNote] = useState("");
   const [portion, setPortion] = useState<"" | "half" | "own">("");
   const [portionName, setPortionName] = useState("");

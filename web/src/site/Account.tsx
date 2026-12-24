@@ -42,8 +42,8 @@ function Entrance({ site }: { site: Site }) {
           ) : (
             <>
               <Field label={t("Your name")} name="name" autoComplete="name" error={error} />
-              <Field label={t("Phone number")} name="phone" type="tel" autoComplete="tel" error={error} />
-              <Field label={t("Email (optional)")} name="email" type="email" autoComplete="email" error={error} hint={site.email_works ? t("Needed only if you ever forget your password.") : undefined} />
+              <Field label={t("Phone number")} name="phone" type="tel" autoComplete="tel" error={error} hint={t("A phone number or an email address is enough.")} />
+              <Field label={t("Email")} name="email" type="email" autoComplete="email" error={error} hint={site.email_works ? t("Needed only if you ever forget your password.") : undefined} />
               {site.friends_on && <Field label={t("Code of a friend (optional)")} name="friend_code" autoComplete="off" autoCapitalize="characters" maxLength={12} error={error} />}
             </>
           )}

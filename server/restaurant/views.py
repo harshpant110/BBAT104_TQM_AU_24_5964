@@ -36,7 +36,7 @@ def staff_app(request, path=None):
 # ---------------------------------------------------------------- the website: one page as well, with its first words filled in for search engines
 
 OPEN_PAGES = {"": "", "menu": "Menu", "book": "Book a table", "about": "About us", "contact": "Contact and opening hours"}
-OTHER_PAGES = re.compile(r"^(takeaway|privacy|terms|issue|orders(/\d+)?|account(/.*)?|(booking|t|bill|pay|screen|kiosk|buzzer|tag)/[^/]+)$")
+OTHER_PAGES = re.compile(r"^(takeaway|table|privacy|terms|issue|orders(/\d+)?|account(/.*)?|(booking|t|bill|pay|screen|kiosk|buzzer|tag|no-more)/[^/]+)$")
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 

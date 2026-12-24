@@ -215,6 +215,10 @@ class MenuAndTableTests(ServiceTestCase):
         }  # fmt: skip
         chai = self.ok(self.manager, "post", "menu/dishes", dish)
         self.assertEqual(chai["option_groups"][0]["options"][1]["price"], 1000)
+        both = [{"name": "Ginger", "is_usual": True}, {"name": "Milk", "price": 1000, "is_usual": True}]
+        chosen = self.ok(self.manager, "put", f"menu/dishes/{chai['id']}", {**dish, "option_groups": [{"name": "Extras", "pick_max": 2, "options": both}]})
+        self.assertEqual([option["is_usual"] for option in chosen["option_groups"][0]["options"]], [True, True])
+        self.no("bad_options", self.manager, "put", f"menu/dishes/{chai['id']}", {**dish, "option_groups": [{"name": "Extras", "pick_max": 1, "options": both}]})
         changed = self.ok(self.manager, "put", f"menu/dishes/{chai['id']}", {**dish, "price": 5000, "option_groups": []})
         self.assertEqual((changed["price"], changed["option_groups"]), (5000, []))
         self.assertEqual(AuditEntry.objects.get(action="dish_changed").details["price"], [40, 50])
@@ -270,7 +274,7 @@ class MenuAndTableTests(ServiceTestCase):
         self.dal.gst_rate = 18
         self.dal.save()
         site, menu = (Client().get(f"/api/{path}").json() for path in ("site", "site/menu"))
-        self.assertEqual(site["tax"], {"gst": True, "rate": "5.00", "composition": False, "service_charge": "5.00", "service_amount": 0})
+        self.assertEqual(site["tax"], {"gst": True, "inside": False, "rate": "5.00", "composition": False, "service_charge": "5.00", "service_amount": 0})
         self.assertEqual(site["week"][0], hours[0])
         dal, roti = (next(d for d in menu["categories"][0]["dishes"] if d["name"] == name) for name in ("Dal", "Roti"))
         self.assertEqual((dal["gst_rate"], dal["price"], roti["gst_rate"]), ("18.00", 20000, None))

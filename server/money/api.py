@@ -11,7 +11,6 @@ from django.utils import timezone
 from ninja import Router, Schema
 from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
-from people import limits
 from people.access import Problem, SignedIn, needs
 from people.audit import changes, record
 from people.fields import Day, Limited, Paise, Percent, Phone, Reason, SomePaise, Text
@@ -19,6 +18,7 @@ from people.models import Staff
 from people.permissions import Role
 from restaurant.api import read as read_settings
 from restaurant.api import save, valid_gstin
+from restaurant.gstin import STATES
 from restaurant.models import Restaurant
 from restaurant.words import rupees, whatsapp
 from restaurant.sheets import download as download_sheet
@@ -40,10 +40,10 @@ PAGE = 50
 
 
 class OnTheSpot(Schema):
-    """An approver standing at this screen: who, and their PIN. Optional on every request that may need approval."""
+    """An approver standing at this screen: who, and their PIN or password. Optional on every request that may need approval."""
 
     approver_id: int | None = None
-    pin: Annotated[str, StringConstraints(max_length=8)] = ""
+    pin: Annotated[str, StringConstraints(max_length=128)] = ""  # or their password, when they have no PIN
 
 
 def with_pin(request, data):
@@ -109,9 +109,9 @@ def withdraw(request, approval_id: int):
 
 @router.get("/approvers", auth=ASKS)
 def list_approvers(request):
-    """Who could approve on this screen with a PIN."""
-    people = Staff.objects.filter(is_active=True).exclude(pin="").exclude(pk=request.user.pk)
-    return {"approvers": [{**person(p), "is_owner": p.role == Role.OWNER} for p in people if p.can("approve_requests")]}
+    """Who could approve on this screen, with their PIN or, without one, their password."""
+    people = Staff.objects.filter(is_active=True, must_change_password=False).exclude(pk=request.user.pk)
+    return {"approvers": [{**person(p), "is_owner": p.role == Role.OWNER, "has_pin": bool(p.pin)} for p in people if p.can("approve_requests")]}
 
 
 class AskToCancelIn(CancelLinesIn, OnTheSpot):
@@ -218,7 +218,7 @@ def bill_dict(bill, user):
             }
             for line, item in zip(lines, result.items, strict=True)
         ]  # fmt: skip
-        figures = {f: getattr(result, f) for f in ("items_total", "discount", "taxable", "service_charge", "rounding", "total")}
+        figures = {f: getattr(result, f) for f in ("items_total", "discount", "gst_inside", "taxable", "service_charge", "rounding", "total")}
         taxes = result.taxes
     else:
         off = {}
@@ -229,7 +229,7 @@ def bill_dict(bill, user):
             }
             for line in bill.lines.all()
         ]  # fmt: skip
-        figures = {f: getattr(bill, f) for f in ("items_total", "discount", "taxable", "service_charge", "rounding", "total")}
+        figures = {f: getattr(bill, f) for f in ("items_total", "discount", "gst_inside", "taxable", "service_charge", "rounding", "total")}
         taxes = bill.taxes.all()
     hide, restaurant = user.role == Role.OWNER, Restaurant.current()  # the Owner never sees who the guests are
     order = bill.order
@@ -240,12 +240,15 @@ def bill_dict(bill, user):
         "status": bill.status,
         "day": bill.day,
         "issued_at": bill.issued_at,
+        "paid_offline_at": bill.paid_offline_at,
         "cashier": person(bill.cashier),
         "is_mine": bill.cashier_id == user.id,
         "order": {**order_row(order, user)},
         "customer_name": "" if hide else bill.customer_name,
         "customer_phone": "" if hide else bill.customer_phone,
         "customer_gstin": "" if hide else bill.customer_gstin,
+        "customer_firm": "" if hide else bill.customer_firm,
+        "customer_state": "" if hide else STATES.get(bill.customer_gstin[:2], ""),
         "customer": customer and not customer.erased_at and {
             "id": customer.id, "name": customer.name, "points": customer.points, "worth": customer.points * restaurant.point_worth, "credit": customer.credit,
         } or None,
@@ -274,7 +277,7 @@ def bill_dict(bill, user):
             for p in bill.payments.select_related("by")
         ],
         "refunds": reports.refund_rows(bill.refunds),
-        "online_refunds": [online_refund_dict(r) for r in OnlineRefund.objects.filter(online__payment__bill=bill, refund=None)],
+        "online_refunds": [online_refund_dict(r) for r in OnlineRefund.objects.filter(Q(refund=None) | Q(status="failed"), online__payment__bill=bill)],
         "deposit": deposits.held_for(order),
         "has_upi": bool(restaurant.upi_address),
         "online_open": bill.order.online_payments.filter(status="open").exists(),
@@ -317,9 +320,11 @@ def start_bill(request, order_id: int):
 @router.get("/bills", auth=SEES_BILLS)
 def list_bills(
     request, status: Literal["", "unpaid", "part_paid", "paid", "discounted", "refunded", "cancelled"] = "", since: Day | None = None, until: Day | None = None,
-    text: Limited(60) = "", page: int = 1,
+    of: Literal["", *order_rules.OF] = "", text: Limited(60) = "", page: int = 1,
 ):  # fmt: skip
     found = bills.with_due(Bill.objects.exclude(status="draft")).select_related("order__table", "cashier")
+    if of:
+        found = found.filter(order__in=Order.objects.filter(order_rules.OF[of]))
     match status:
         case "cancelled":
             found = found.filter(status="cancelled")
@@ -349,7 +354,7 @@ def list_bills(
     return {
         "bills": [
             {
-                "id": b.id, "number": b.number, "order_id": b.order_id, "place": b.order.place, "issued_at": b.issued_at,
+                "id": b.id, "number": b.number, "order_id": b.order_id, "place": b.order.place, "source": b.order.source, "issued_at": b.issued_at,
                 "cashier": bills.name_of(b.cashier), "total": b.total, "received": b.received, "due": 0 if b.status == "cancelled" else b.due,
                 "discount": b.discount, "refunded": b.refunded,
                 "state": "cancelled" if b.status == "cancelled" else "paid" if b.due <= 0 else "part_paid" if b.received else "unpaid",
@@ -375,6 +380,14 @@ def read_invoice(request, bill_id: int, download: bool = False):
     return pdf.answer(pdf.invoice(bill, hide_customer=request.user.role == Role.OWNER), download)
 
 
+@router.get("/orders/{int:order_id}/so-far.pdf", auth=needs("take_orders", "watch_service", "manage_orders", "handle_guest_orders", "take_payments"))
+def read_so_far(request, order_id: int):
+    """For guests who want to see the sums while their order is still open."""
+    seen = Order.objects.all() if request.user.can("take_payments") else order_rules.visible_orders(request.user)
+    order = get_object_or_404(seen.filter(status="open", is_billed=False), pk=order_id)
+    return pdf.answer(pdf.so_far(order))
+
+
 @router.get("/refunds/{int:refund_id}/credit-note.pdf", auth=SEES_BILLS)
 def read_credit_note(request, refund_id: int, download: bool = False):
     refund = get_object_or_404(Refund, pk=refund_id, lowers_bill=True)
@@ -395,6 +408,7 @@ class DraftIn(Schema):
     customer_name: Limited(120) = ""
     customer_phone: Phone = ""
     customer_gstin: Annotated[Limited(15, to_upper=True), AfterValidator(valid_gstin)] = ""
+    customer_firm: Limited(120) = ""
     with_service_charge: bool = False
 
 
@@ -485,7 +499,7 @@ def list_owed(
     request, state: Literal["", "unpaid", "part_paid", "paid"] = "", since: Day | None = None, until: Day | None = None, text: Limited(60) = ""
 ):  # fmt: skip
     """Who owes money, with their bills, the largest amount first. The Owner sees the amounts without names."""
-    found = bills.with_due(Bill.objects.filter(status="issued")).select_related("order__table")
+    found = bills.with_due(Bill.objects.filter(status="issued")).select_related("order__table").prefetch_related("payments__by")
     match state:
         case "paid":
             found = found.filter(on_account_at__isnull=False, due__lte=0)
@@ -513,6 +527,7 @@ def list_owed(
             {
                 "id": b.id, "number": b.number, "day": b.day, "place": b.order.place, "total": b.total, "received": b.received, "due": b.due,
                 "on_account": b.on_account_at is not None,
+                "payments": [{"id": p.id, "at": p.at, "method": p.method, "amount": p.amount, "by": bills.name_of(p.by)} for p in b.payments.all()],
             }
         )  # fmt: skip
     for one in people.values():
@@ -559,7 +574,8 @@ def add_up(request, data: BasketIn):
     """What picked dishes come to, worked out exactly like the bill later."""
     sums = bills.work_out_with(order_rules.priced_lines(data.items), bills.happy_now())[1]
     return {
-        "items_total": sums.items_total, "discount": sums.discount, "gst": sums.total - sums.taxable - sums.rounding, "rounding": sums.rounding,
+        "items_total": sums.items_total, "discount": sums.discount, "gst_inside": sums.gst_inside, "gst": sums.total - sums.taxable - sums.rounding,
+        "rounding": sums.rounding,
         "total": sums.total, "upi": upi.code(sums.total, f"Order at {Restaurant.current().name}"),
     }  # fmt: skip
 
@@ -799,6 +815,11 @@ def read_till(request):
             for b in till.unpaid_bills(user).select_related("order__table")
         ],
         "cashiers": [person(p) for p in Staff.objects.filter(is_active=True).exclude(pk=user.pk) if p.can("take_payments")],
+        # What they may do without asking anybody
+        "limits": {
+            "discount_percent": f"{user.discount_percent_limit:f}", "discount_amount": user.discount_amount_limit,
+            "refund": Restaurant.current().refund_limit, "cancel": Restaurant.current().cancel_limit,
+        },
         "today": reports.figures(today, today, by=user),
         "earlier": [till.shift_row(s) for s in earlier],
         "cash_needs_till": Restaurant.current().cash_needs_till,
@@ -974,9 +995,15 @@ def read_sales(request, since: Day | None = None, until: Day | None = None, step
 @router.get("/reports/mine", auth=needs("take_orders"))
 def read_my_day(request):
     """A waiter's own day: how many orders, and what the guests ordered."""
-    mine = Order.objects.filter(waiter=request.user, day=Restaurant.current().day_of()).exclude(status="cancelled")
-    lines = [line for order in mine.prefetch_related("lines") for line in order.lines.all() if line.status != "cancelled"]
-    return {"orders": mine.count(), "open": mine.filter(status="open").count(), "sales": sum(line.amount for line in lines)}
+    mine = list(Order.objects.filter(waiter=request.user, day=Restaurant.current().day_of()).exclude(status="cancelled").prefetch_related("lines"))
+    lines = [line for order in mine for line in order.lines.all() if line.status != "cancelled"]
+    running = [order for order in mine if order.status == "open"]
+    return {
+        "orders": len(mine), "open": len(running), "sales": sum(line.amount for line in lines),
+        "dine_in": sum(order.kind == "dine_in" for order in mine), "takeaway": sum(order.kind == "takeaway" for order in mine),
+        "settled": sum(order.is_paid for order in mine), "bill_asked": sum(bool(order.bill_asked_at) and not order.is_paid for order in running),
+        "served": sum(line.quantity for line in lines if line.status == "served" and not line.is_meal), "guests": sum(order.guests or 0 for order in mine),
+    }  # fmt: skip
 
 
 # ---------------------------------------------------------------- the Owner's rules
@@ -993,6 +1020,7 @@ class MoneyRulesIn(Schema):
     cancel_limit: Paise = 0
     owner_approves_expense: Paise | None = None
     day_starts_at: Annotated[int, Field(ge=0, le=8)]
+    prices_with_gst: bool = False
     online_price_percent: Annotated[Decimal, Field(ge=-90, le=100, max_digits=5, decimal_places=2)] = Decimal(0)
     online_price_amount: Annotated[int, Field(ge=-100_000, le=100_000)] = 0
     upi_address: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^([A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,34})?$")] = ""
@@ -1022,7 +1050,11 @@ def read_money_rules(request):
 
 
 @router.put("/money-rules", auth=needs("edit_money_rules"))
+@transaction.atomic
 def change_money_rules(request, data: MoneyRulesIn):
+    if data.prices_with_gst != Restaurant.objects.select_for_update().get().prices_with_gst and Order.objects.filter(status="open").exclude(bills__status="issued").exists():
+        # What was ordered at a price keeps its meaning.
+        raise Problem(409, "orders_open", "Orders are still open. Finish them first, then say whether prices have GST inside.")
     save(request, data, "money_rules_changed")
     return read_money_rules(request)
 
@@ -1114,12 +1146,13 @@ def alerts_for(user):
         for order in called.exclude(waiter=user):
             add(f"call-{order.id}-{order.waiter_called_at:%H%M%S}", "call", f"{order.place} asks for a waiter", f"/orders/{order.id}")
     waiting = Ticket.objects.filter(waits_for="staff", order__status="open").select_related("order__table")
-    if not user.can("handle_guest_orders") and not user.can("manage_orders"):
+    cooks = not user.can("handle_guest_orders") and not user.can("manage_orders") and user.can("work_kitchen")
+    if not cooks and not user.can("handle_guest_orders") and not user.can("manage_orders"):
         waiting = waiting.filter(order__waiter=user) if user.can("take_orders") else waiting.none()
     for ticket in waiting:
         staff = ticket.order.source == "staff"  # a phone at a table that staff opened
         where = ticket.order.place if staff else ticket.order.came_from or f"the {ticket.order.get_source_display().lower()}"
-        add(f"guest-{ticket.id}", "guest", f"New order from {where}", f"/orders/{ticket.order_id}" if staff else "/guest-orders")
+        add(f"guest-{ticket.id}", "guest", f"New order from {where}", "/kitchen" if cooks else f"/orders/{ticket.order_id}" if staff else "/guest-orders")
     if user.can("handle_guest_orders"):
         for row in not_taken():
             add(f"not-taken-{row['id']}-{row['at']:%H%M%S}", "guest", f"Order {row['number']} from {row['platform']} was not taken: {row['why']}", "/guest-orders")
@@ -1135,7 +1168,7 @@ def alerts_for(user):
     if user.can("take_payments"):
         for p in OnlinePayment.objects.filter(status="odd", solved_by=None):
             add(f"odd-{p.id}", "till", f"Online payment for order {p.order_id} needs a look", "/online-payments")
-        for refund in OnlineRefund.objects.filter(status="failed", refund=None, at__gt=now - timedelta(days=7)):
+        for refund in OnlineRefund.objects.filter(status="failed", asked_at__gt=now - timedelta(days=7)):  # also one that was accepted first
             add(f"refund-{refund.id}", "till", f"The provider refused a refund of {rupees(refund.amount)}", "/online-payments")
     talks = TicketTalk.objects.filter(ticket__order__status="open").select_related("ticket__order__table")
     if user.can("take_orders") or user.can("manage_orders"):

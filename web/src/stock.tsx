@@ -25,6 +25,8 @@ export type StockItem = {
   is_active: boolean;
   on_hand: string;
   is_low: boolean;
+  /** When it last moved. */
+  last_at: string | null;
   placed: { place_id: number; amount: string }[];
   cost?: string | null;
   value?: number | null;

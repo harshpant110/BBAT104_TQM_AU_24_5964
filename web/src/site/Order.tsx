@@ -57,7 +57,8 @@ export function OrderPage({ site }: { site: Site }) {
   return (
     <Page title={stageText(order.stage, order.kind)}>
       <p className="-mt-4 mb-6 text-quiet">{table ? said(order.place) : t("Takeaway, order {id}", { id: order.id })}</p>
-      {order.reason && <p className="mb-6">{t("They wrote: {text}", { text: order.reason })}</p>}
+      <Steps order={order} />
+      {order.reason && <p className="mb-6">{t("They wrote: {text}", { text: said(order.reason) })}</p>}
       {order.payment_problem && (
         <p role="alert" className="mb-6 rounded-md border border-bad p-4">
           {t("We received a payment that does not fit this order. Please do not pay again.")} {site.phone && t("Please call us: {phone}.", { phone: site.phone })}
@@ -133,11 +134,34 @@ export function OrderPage({ site }: { site: Site }) {
       <div className="flex flex-wrap items-center gap-3">
         {order.can.receipt && <PdfLink path={`site${path}/invoice.pdf`}>{t("Bill as a PDF")}</PdfLink>}
         {order.can.cancel && <Cancel path={path} />}
+        {site.phone && (
+          <a href={`tel:${site.phone.replace(/[^+\d]/g, "")}`} className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
+            {t("Call {phone}", { phone: site.phone })}
+          </a>
+        )}
         <Link to={`/issue?order=${order.id}`} className="text-quiet underline">
           {t("Something went wrong?")}
         </Link>
       </div>
     </Page>
+  );
+}
+
+/** How far it is, as a row of steps. */
+function Steps({ order }: { order: GuestOrder }) {
+  const table = order.kind === "dine_in";
+  const steps = [t("Sent"), t("Accepted"), t("Cooking"), t("Ready"), table ? t("Served") : t("Collected")];
+  const at = { waiting: 0, to_pay: 0, received: 0, accepted: 1, cooking: 2, ready: 3, served: 4, collected: 4 }[order.stage as string];
+  if (at === undefined) return null;
+  return (
+    <ol aria-label={t("Steps")} className="mb-6 grid max-w-xl grid-cols-5 gap-1.5 text-center text-base">
+      {steps.map((step, i) => (
+        <li key={step} aria-current={i === at ? "step" : undefined} className={i <= at ? "" : "text-quiet"}>
+          <span className={`mb-1.5 block h-2 rounded-full ${i <= at ? "bg-accent" : "bg-raised"} ${i === at ? "motion-safe:animate-pulse" : ""}`} />
+          <span className={i === at ? "font-semibold" : ""}>{step}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

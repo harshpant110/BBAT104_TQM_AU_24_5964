@@ -97,7 +97,7 @@ export function PointsRulesScreen() {
               <Field label={t("Points for the guest")} name="friend_points" type="number" min={0} defaultValue={data.friend_points} error={save.error} />
               <Field label={t("Points for the friend")} name="new_friend_points" type="number" min={0} defaultValue={data.new_friend_points} error={save.error} />
             </div>
-            <MoneyField label={t("Smallest first bill")} name="friend_smallest_bill" defaultValue={inRupees(data.friend_smallest_bill)} error={save.error} hint={t("Dishes before GST.")} />
+            <MoneyField label={t("Smallest first bill")} name="friend_smallest_bill" defaultValue={inRupees(data.friend_smallest_bill)} error={save.error} hint={t("What the whole bill comes to.")} />
           </>
         )}
         <Problem error={save.error} />
@@ -107,7 +107,7 @@ export function PointsRulesScreen() {
   );
 }
 
-type Rules = { cash_needs_till: boolean; refund_limit: number; owner_approves_discount_percent: string | null; owner_approves_refund: number | null; owner_approves_prices: boolean; day_starts_at: number; most_discount_percent: string | null; discount_needs_reason: boolean; cancel_limit: number; owner_approves_expense: number | null; online_price_percent: string; online_price_amount: number; upi_address: string; upi_name: string };
+type Rules = { cash_needs_till: boolean; refund_limit: number; owner_approves_discount_percent: string | null; owner_approves_refund: number | null; owner_approves_prices: boolean; prices_with_gst: boolean; day_starts_at: number; most_discount_percent: string | null; discount_needs_reason: boolean; cancel_limit: number; owner_approves_expense: number | null; online_price_percent: string; online_price_amount: number; upi_address: string; upi_name: string };
 type Limited = Person & { role_name: string; discount_percent_limit: string; discount_amount_limit: number | null };
 
 /** The Owner's limits. Below them people act alone, above them someone else has to agree. */
@@ -119,6 +119,7 @@ export function MoneyRulesScreen() {
       ...data?.rules,
       cash_needs_till: "cash_needs_till" in values,
       owner_approves_prices: "owner_approves_prices" in values,
+      prices_with_gst: "prices_with_gst" in values,
       refund_limit: paise(values.refund_limit || "0"),
       cancel_limit: paise(values.cancel_limit || "0"),
       most_discount_percent: values.most_discount_percent || null,
@@ -177,6 +178,12 @@ export function MoneyRulesScreen() {
           <Check name="cash_needs_till" label={t("Cash only with an open till")} hint={t("Cashiers count their drawer before they start and after they finish.")} defaultChecked={rules.cash_needs_till} />
           <Check name="discount_needs_reason" label={t("Every discount needs a reason")} defaultChecked={rules.discount_needs_reason} />
           <Check name="owner_approves_prices" label={t("You approve new menu prices")} hint={t("A Manager’s new price waits until you say yes. The old one counts until then.")} defaultChecked={rules.owner_approves_prices} />
+          <Check
+            name="prices_with_gst"
+            label={t("Menu prices have GST inside")}
+            hint={t("The guests pay exactly the price on the menu, and the bill says how much of it is GST. Without this, GST comes on top. Your prices stay as they are typed, so change them after switching.")}
+            defaultChecked={rules.prices_with_gst}
+          />
           <Problem error={save.error} />
           <Saved label={t("Save")} busy={save.isPending} done={save.isSuccess} />
         </Form>

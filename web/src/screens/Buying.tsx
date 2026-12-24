@@ -7,7 +7,7 @@ import { SheetLinks } from "../sheet";
 import { amount, cost, type Line, Lines, type Named, newLine, num, PlacePick, sent, Small, type Stock, type StockItem, useStock } from "../stock";
 import { Actions, Button, Check, Choice, dayName, Dialog, Field, Form, inRupees, Loading, Mark, MoneyField, PageHead, paise, post, Problem, Rows, rupees, Section, Segments, type Tone, when } from "../ui";
 import { said, t, workingDay } from "../words";
-import { Pages } from "./Stock";
+import { Expiring, Pages } from "./Stock";
 import type { Wanted } from "./Wanted";
 
 const underlined = "underline decoration-line underline-offset-4";
@@ -53,6 +53,7 @@ type ToBuy = { item_id: number; item: string; unit: string; on_hand: string; on_
 export function ShoppingScreen() {
   const { data, error } = useLive<{ rows: ToBuy[] }>("stock/shopping-list");
   const suppliers = [...new Set(data?.rows.map((row) => row.supplier_id))];
+  const about = data?.rows.reduce((sum, row) => sum + (row.last_price !== null && row.last_unit === row.unit ? Math.round(Number(row.buy) * row.last_price) : 0), 0) ?? 0;
   return (
     <>
       <Tabs title={t("What to buy")}>
@@ -97,6 +98,12 @@ export function ShoppingScreen() {
           );
         })
       )}
+      {about > 0 && <p className="mb-8 text-lg">{t("All of it costs about {about} at the last prices.", { about: rupees(about) })}</p>}
+      <div className="mt-8">
+        <Section title={t("Use soon")}>
+          <Expiring />
+        </Section>
+      </div>
     </>
   );
 }
@@ -312,6 +319,11 @@ export function PurchaseScreen() {
         )}
         {running && <Go to="/buying/deliveries/new" state={{ order }}>{t("Goods came in")}</Go>}
         <Button onClick={() => print()}>{t("Print")}</Button>
+        {order.status !== "draft" && order.status !== "cancelled" && (
+          <Go to="/stock-log/new/production" state={{ from: t("Order {id} to {supplier}", { id: order.id, supplier: order.supplier }), used: order.lines.map((line) => ({ item_id: line.item_id, amount: Number(line.received) ? line.received : line.in_stock_unit })) }}>
+            {t("Make something of it")}
+          </Go>
+        )}
         {order.status === "sent" && (
           <Button kind="danger" onClick={() => setOpen("cancelled")}>
             {t("Cancel the order")}
@@ -896,6 +908,8 @@ type Supplier = { id: number; name: string; contact: string; phone: string; emai
 export function SuppliersScreen() {
   const { data, error } = useLive<Supplier[]>("suppliers");
   const [open, setOpen] = useState<Supplier | "new" | null>(null);
+  const [text, setText] = useState("");
+  const wanted = text.trim().toLowerCase();
   return (
     <>
       <Tabs title={t("Suppliers")}>
@@ -906,11 +920,13 @@ export function SuppliersScreen() {
       {!data ? (
         <Loading error={error} />
       ) : (
+        <>
+        {data.length > 5 && <input type="search" aria-label={t("Find a supplier")} placeholder={t("Name, contact, phone or GSTIN")} className="control mb-4 max-w-72" value={text} onChange={(event) => setText(event.target.value)} />}
         <Rows
           head={[t("Supplier"), t("Orders"), t("Bought for"), t("On time"), t("Takes"), t("You owe"), t("They owe")]}
           right={[1, 2, 3, 4, 5, 6]}
-          empty={t("No suppliers yet.")}
-          rows={data.map((one) => [
+          empty={data.length ? t("No supplier fits.") : t("No suppliers yet.")}
+          rows={data.filter((one) => `${one.name} ${one.contact} ${one.phone} ${one.gstin}`.toLowerCase().includes(wanted)).map((one) => [
             <span key="name">
               <button type="button" className={`font-medium ${underlined}`} onClick={() => setOpen(one)}>
                 {one.name}
@@ -926,6 +942,7 @@ export function SuppliersScreen() {
             one.credit ? rupees(one.credit) : "",
           ])}
         />
+        </>
       )}
       {open && <SupplierForm supplier={open === "new" ? null : open} onClose={() => setOpen(null)} />}
     </>

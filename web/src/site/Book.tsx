@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { type ApiError, newKey } from "../api";
 import { Button, clock, dayName, Field, Form, Loading, Problem, rupees, Stepper, UpiCode } from "../ui";
-import { dateOf, many, t } from "../words";
+import { dateOf, many, said, t } from "../words";
 import { type Account, type GuestBooking, post, type Site, useAct, useGet } from "./data";
 import { Page } from "./SiteApp";
 
@@ -139,7 +139,7 @@ export function BookingPage({ site }: { site: Site }) {
   return (
     <Page title={t(STATES[booking.status])}>
       <BookingSlip booking={booking} name={site.name!} address={site.address} />
-      {booking.reason && <p className="mt-5">{t("They wrote: {text}", { text: booking.reason })}</p>}
+      {booking.reason && <p className="mt-5">{t("They wrote: {text}", { text: said(booking.reason) })}</p>}
       {booking.deposit && (
         <div className="mt-6 grid max-w-md gap-3 rounded-lg border border-line p-4">
           <p>

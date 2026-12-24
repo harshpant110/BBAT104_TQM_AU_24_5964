@@ -4,6 +4,7 @@ import { useAct, useLive } from "../live";
 import { OnTheSpot, onTheSpot } from "../OnTheSpot";
 import { Actions, Button, BY_HAND, Choice, dayName, Dialog, Field, Form, inRupees, Loading, Mark, METHODS, MoneyField, PageHead, paise, PdfLink, post, Problem, Rows, rupees, Section, Segments, Sum, USUAL, when } from "../ui";
 import { said, t, workingDay } from "../words";
+import { OpenDrawer, useDrawer } from "../printing";
 import { SheetLinks } from "../sheet";
 import { Collected } from "./Reports";
 
@@ -51,6 +52,7 @@ export function TillScreen() {
               <div className="mt-5 flex flex-wrap gap-2">
                 <Button onClick={() => setDoing("in")}>{t("Put cash in")}</Button>
                 <Button onClick={() => setDoing("out")}>{t("Take cash out")}</Button>
+                <OpenDrawer />
                 <Button kind="main" onClick={() => setDoing("count")}>
                   {t("Count and close")}
                 </Button>
@@ -152,9 +154,14 @@ const Moves = ({ shift }: { shift: Shift }) => (
 function MoveCash({ out, onClose }: { out: boolean; onClose: () => void }) {
   const [key] = useState(newKey);
   const [asked, setAsked] = useState<Approval | null>(null);
+  const openDrawer = useDrawer();
   const move = useAct(
     (values: Record<string, string>) => post<{ asked: Approval | null }>("till/cash", { key, is_out: out, amount: paise(values.amount), reason: values.reason, ...onTheSpot(values) }),
-    (result) => (result.asked?.status === "waiting" ? setAsked(result.asked) : onClose()),
+    (result) => {
+      openDrawer();
+      if (result.asked?.status === "waiting") setAsked(result.asked);
+      else onClose();
+    },
   );
   return (
     <Dialog title={out ? t("Take cash out") : t("Put cash in")} onClose={onClose}>

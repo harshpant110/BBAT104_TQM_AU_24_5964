@@ -9,7 +9,7 @@ import { useAwake } from "../site/device";
 import { Actions, Button, Check, Choice, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, Section, when } from "../ui";
 import { said, t } from "../words";
 
-type Full = Printer & { address: string; paper: 58 | 80; station_ids: number[]; receipt_by_itself: boolean };
+type Full = Printer & { address: string; paper: 58 | 72 | 80; station_ids: number[]; receipt_by_itself: boolean };
 type Setup = { printers: Full[]; stations: { id: number; name: string }[]; forgotten: string[]; jobs: PrintJob[] };
 const WAYS: Record<Way, string> = { network: t("On the network"), usb: t("By USB on the server"), windows: t("On a Windows computer"), phone: t("By Bluetooth from a phone") };
 const STATES: Record<PrintJob["status"], string> = { waiting: t("Waiting"), sending: t("Being printed"), done: t("Printed"), unsure: t("Not sure"), dropped: t("Not needed any more") };
@@ -23,7 +23,7 @@ export function PrintersScreen() {
   const setup = useLive<Setup>("printers/setup", { on: sets });
   const [open, setOpen] = useState<Full | "new" | null>(null);
   const settle = useAct(({ id, again }: { id: number; again: boolean }) => post(`print-jobs/${id}/settle`, { again }));
-  const test = useAct((id: number) => post(`printers/${id}/test`));
+  const test = useAct(({ id, what }: { id: number; what: "test" | "sample" | "drawer" }) => post(`printers/${id}/test?what=${what}`));
   if (!list.data || (sets && !setup.data)) return <Loading error={list.error ?? setup.error} />;
   const { printers, unsure } = list.data;
   const all = setup.data?.printers;
@@ -83,9 +83,19 @@ export function PrintersScreen() {
                 </span>
                 {sets && (
                   <span className="flex flex-wrap gap-2">
-                    <Button disabled={!printer.is_on || test.isPending} onClick={() => test.mutate(printer.id)} aria-label={t("Test print on {name}", { name: printer.name })}>
+                    <Button disabled={!printer.is_on || test.isPending} onClick={() => test.mutate({ id: printer.id, what: "test" })} aria-label={t("Test print on {name}", { name: printer.name })}>
                       {t("Test print")}
                     </Button>
+                    {printer.for_tickets && (
+                      <Button disabled={!printer.is_on || test.isPending} onClick={() => test.mutate({ id: printer.id, what: "sample" })} aria-label={t("Sample kitchen ticket on {name}", { name: printer.name })}>
+                        {t("Sample ticket")}
+                      </Button>
+                    )}
+                    {printer.has_drawer && (
+                      <Button disabled={!printer.is_on || test.isPending} onClick={() => test.mutate({ id: printer.id, what: "drawer" })} aria-label={t("Open the drawer at {name}", { name: printer.name })}>
+                        {t("Open the drawer")}
+                      </Button>
+                    )}
                     <Button onClick={() => setOpen(all!.find((one) => one.id === printer.id)!)} aria-label={t("Change {name}", { name: printer.name })}>
                       {t("Change")}
                     </Button>
@@ -209,9 +219,10 @@ function PrinterForm({ printer, stations, onClose }: { printer: Full | null; sta
           </div>
         )}
         {way === "windows" && printer?.way !== "windows" && <p className="text-base text-quiet">{t("After saving, open it again to download the small program for that computer.")}</p>}
-        <Choice label={t("Paper")} name="paper" defaultValue={printer?.paper ?? 80}>
-          <option value={80}>{t("80 mm, the usual width")}</option>
-          <option value={58}>{t("58 mm, narrow")}</option>
+        <Choice label={t("Paper")} name="paper" defaultValue={printer?.paper ?? 80} hint={t("Print a test after changing it: both edges must be on the paper. English and Hindi come out on every printer, so there is no set of letters to choose.")}>
+          <option value={80}>{t("80 mm, the usual width, 48 letters in a line")}</option>
+          <option value={72}>{t("80 mm with wide edges, 42 letters in a line")}</option>
+          <option value={58}>{t("58 mm, narrow, 32 letters in a line")}</option>
         </Choice>
         <fieldset>
           <legend className="mb-1 font-medium">{t("What it prints")}</legend>
@@ -228,7 +239,7 @@ function PrinterForm({ printer, stations, onClose }: { printer: Full | null; sta
           {bills && (
             <div className="ml-8">
               <Check name="receipt_by_itself" label={t("Print the receipt by itself when a bill is paid")} defaultChecked={printer?.receipt_by_itself} />
-              <Check name="has_drawer" label={t("A cash drawer hangs on it")} hint={t("It opens after a cash payment, and only then.")} defaultChecked={printer?.has_drawer} />
+              <Check name="has_drawer" label={t("A cash drawer hangs on it")} hint={t("It opens when cash comes in or goes out, and by hand under My till.")} defaultChecked={printer?.has_drawer} />
             </div>
           )}
           <Check name="for_kiosk" label={t("Order numbers of the kiosk")} hint={t("Guests at the kiosk get their number on paper.")} defaultChecked={printer?.for_kiosk} />

@@ -17,7 +17,7 @@ from restaurant.words import rupees
 from service.bookings import HOLDS
 from service.models import Booking, Order
 
-from .approvals import Kind, ask, when_approved
+from .approvals import Kind, ask, refund_for_the_owner, refuse_for_the_owner, when_approved
 from .models import CashMove, Deposit, Method
 from .till import needs_cash, open_day, shift_for, total
 
@@ -143,8 +143,8 @@ def give_back(request, booking_id, *, key, method, amount, reason, approver=None
     if Deposit.objects.filter(key=key).exists():
         return None
     refuse_too_much(booking, amount)
-    so_far = amount - total(booking.deposits.filter(why=Why.RETURNED), "change")
-    needs_owner = restaurant.owner_approves_refund is not None and so_far > restaurant.owner_approves_refund
+    so_far = returned(booking) + amount
+    needs_owner = refund_for_the_owner(so_far)
     if not needs_owner and (user.can("approve_requests") or so_far <= restaurant.refund_limit):
         write_back(request, booking, user, key, method, amount, reason)
         return None
@@ -159,7 +159,12 @@ def give_back(request, booking_id, *, key, method, amount, reason, approver=None
 def give_back_approved(request, approval):
     booking = booking_locked(approval.details["booking"])
     refuse_too_much(booking, approval.amount)
+    refuse_for_the_owner(approval, returned(booking) + approval.amount)
     write_back(request, booking, approval.asked_by, approval.details["key"], approval.details["method"], approval.amount, approval.reason, approval)
+
+
+def returned(booking):
+    return -total(booking.deposits.filter(why=Why.RETURNED), "change")
 
 
 def refuse_too_much(booking, amount):

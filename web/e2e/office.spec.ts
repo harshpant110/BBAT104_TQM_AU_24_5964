@@ -78,7 +78,7 @@ test("office: machines, documents, and what people were told", async ({ browser 
   const w = waiter.page;
   await test.step("A waiter was told about food that is ready, and reads it later", async () => {
     await signIn(w, "ravi");
-    await expect(w.getByRole("heading", { level: 1, name: "Tables" })).toBeVisible();
+    await expect(w.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
     const menu = await ask<{ categories: { id: number }[] }>(m, "POST", "menu/categories", { name: "Mains" });
     const dish = await ask<{ id: number }>(m, "POST", "menu/dishes", { category_id: menu.categories[0]!.id, name: "Dal makhani", price: 24000, food_type: "veg" });
     const { tables } = await ask<{ tables: { id: number }[] }>(m, "POST", "tables", { name: "7", seats: 4, section: "" });

@@ -1,9 +1,12 @@
 import { type ReactNode, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { type ApiError, call, type LineStatus, newKey, type Order, type OrderLine, type OrderRow, type Table, type Talk } from "../api";
+import { Reach } from "../customers";
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
 import { OnTheSpot, onTheSpot } from "../OnTheSpot";
+import { PrintSoFar } from "../printing";
+import { Reason } from "../ready";
 import { Actions, Button, Choice, clock, Dialog, Field, FoodMark, Form, Loading, Mark, PageHead, post, Problem, rupees, Segments, Stepper, type Tone, when } from "../ui";
 import { NoteIssue } from "./Feedback";
 import { AnswerTicket, Phones } from "./GuestOrders";
@@ -14,8 +17,30 @@ import { said, t } from "../words";
 export const placeOf = (order: { place: string; id: number; guest_name?: string }) =>
   order.place === "Takeaway" ? t("Takeaway {guest_name}", { guest_name: order.guest_name || order.id }) : said(order.place);
 
-type Filters = { status: string; text: string; waiter: string; table: string; since: string; until: string };
-const NO_FILTERS: Filters = { status: "open", text: "", waiter: "", table: "", since: "", until: "" };
+/** What an order is, to look for: at a table or to take away, and who took it. */
+export const KINDS = [
+  { value: "", name: t("Every kind") },
+  { value: "dine_in", name: t("At a table") },
+  { value: "takeaway", name: t("Takeaway") },
+  { value: "online", name: t("Ordered by guests online") },
+  { value: "staff", name: t("Taken by the staff") },
+] as const;
+export type Kind = (typeof KINDS)[number]["value"];
+export const isKind = (kind: Kind, order: OrderRow) => !kind || order.kind === kind || (order.source === "staff" ? "staff" : "online") === kind;
+export const KindChoice = ({ value, onChange }: { value: Kind; onChange: (kind: Kind) => void }) => (
+  <Choice label={t("Kind of order")} name="of" value={value} onChange={(event) => onChange(event.target.value as Kind)}>
+    {KINDS.map((kind) => (
+      <option key={kind.value} value={kind.value}>
+        {kind.name}
+      </option>
+    ))}
+  </Choice>
+);
+/** Where an order came from, when it was not the staff. */
+export const cameFrom = (order: Pick<OrderRow, "source"> & Partial<OrderRow>) => ({ staff: "", website: t(" · website"), kiosk: t(" · kiosk"), software: "", platform: "" })[order.source] || (order.came_from && ` · ${order.came_from}`);
+
+type Filters = { status: string; of: Kind; text: string; waiter: string; table: string; since: string; until: string };
+const NO_FILTERS: Filters = { status: "open", of: "", text: "", waiter: "", table: "", since: "", until: "" };
 
 export function OrdersScreen() {
   useTick(30_000);
@@ -59,6 +84,7 @@ export function OrdersScreen() {
             onKeyDown={(event) => event.key === "Enter" && /^(kot|#)?\s*\d+$/i.test(filters.text.trim()) && find.mutate(filters.text.trim())}
           />
         </div>
+        <KindChoice value={filters.of} onChange={(of) => change({ of })} />
       </div>
       {seesAll && (
         <details className="mb-5" open={Boolean(filters.waiter || filters.table || filters.since || filters.until) || undefined}>
@@ -99,6 +125,7 @@ export function OrdersScreen() {
                   <span className="block text-base text-quiet">
                     #{order.id} · {said(order.waiter.name)}
                     {WAYS[order.way]}
+                    {cameFrom(order)}
                   </span>
                 </span>
                 <span className="text-base max-sm:order-3 max-sm:col-span-2">
@@ -157,7 +184,7 @@ export const STEP: Record<LineStatus, { name: string; tone: Tone }> = {
   cancelled: { name: t("Cancelled"), tone: "bad" },
 };
 
-type Doing = "dishes" | "order" | "waiter" | "table" | "phones" | "issue" | "allergies" | "bills" | null;
+type Doing = "join" | "dishes" | "order" | "waiter" | "table" | "phones" | "issue" | "allergies" | "bills" | null;
 type Ticket = Order["tickets"][number];
 const HELD = ["course", "hold", "time"];
 const nameOf = (ticket: Ticket) =>
@@ -177,12 +204,15 @@ export function OrderScreen() {
   const me = useMe();
   const go = useNavigate();
   const { data: order, error } = useLive<Order>(`orders/${orderId}`);
-  const [doing, setDoing] = useState<Doing>(null);
+  const [asks] = useSearchParams(); // the list of tables opens what somebody chose there
+  const [doing, setDoing] = useState<Doing>((asks.get("do") as Doing) ?? null);
+  const [key] = useState(newKey);
   const [notice, setNotice] = useState("");
   const [more, setMore] = useState(false);
   const serve = useAct((line_ids: number[] | null) => post(`orders/${orderId}/serve`, { line_ids }));
   const askBill = useAct(() => post(`orders/${orderId}/ask-bill`));
   const called = useAct(() => post(`orders/${orderId}/called`));
+  const beside = useAct(() => post<Order>(`orders/${orderId}/beside`, { key }), (next) => go(`/orders/${next.id}/add`));
   if (error?.code === "not_found") {
     return (
       <>
@@ -209,7 +239,13 @@ export function OrderScreen() {
         <Stage order={order} />
       </PageHead>
       <p className="mb-6 text-quiet">
-        {t("Order #{id} · {name}{WAYS}{guests}{guest_phone}", { id: order.id, name: said(order.waiter.name), WAYS: WAYS[order.way], guests: order.guests && ` · ${order.guests} ${order.guests === 1 ? t("guest") : t("guests")}`, guest_phone: order.guest_phone && ` · ${order.guest_phone}` })}
+        {t("Order #{id} · {name}{WAYS}{guests}", { id: order.id, name: said(order.waiter.name), WAYS: WAYS[order.way], guests: order.guests && ` · ${order.guests} ${order.guests === 1 ? t("guest") : t("guests")}`})}
+        {order.guest_phone && (
+          <>
+            {" · "}
+            <Reach phone={order.guest_phone} whatsapp={order.whatsapp} />
+          </>
+        )}
         {order.customer && (
           <>
             {" · "}
@@ -273,7 +309,7 @@ export function OrderScreen() {
           {notice}
         </p>
       )}
-      <Problem error={serve.error ?? askBill.error ?? called.error} />
+      <Problem error={serve.error ?? askBill.error ?? called.error ?? beside.error} />
 
       {order.tickets.length === 0 && order.status === "open" && <p className="mb-6">{t("Nothing is sent to the kitchen yet.")}</p>}
       {order.tickets.map((ticket) => (
@@ -285,6 +321,7 @@ export function OrderScreen() {
               {ticket.by_guest && (ticket.number ? t(", ordered by the guests") : !HELD.includes(ticket.waits_for) && t(", not in the kitchen yet"))}
             </span>
             {ticket.is_priority && <Mark tone="accent">{t("Priority")}</Mark>}
+            {ticket.on_hold && <Mark>{t("Set aside by the kitchen")}</Mark>}
             {manages && ticket.number && (
               <a href={`/api/kitchen/tickets/${ticket.id}/slip.pdf`} target="_blank" rel="noreferrer" className="ml-auto text-accent underline">
                 {t("Print")}
@@ -319,7 +356,7 @@ export function OrderScreen() {
       ))}
       {live.length > 0 && (
         <p className="mb-6 flex justify-between border-t border-line pt-3 text-lg font-semibold">
-          <span>{t("Dishes, before GST")}</span>
+          <span>{t("Dishes at menu price")}</span>
           <span className="tabular-nums">{rupees(order.total)}</span>
         </p>
       )}
@@ -329,6 +366,11 @@ export function OrderScreen() {
           {!order.is_billed && (
             <Button kind="main" onClick={() => go("add")}>
               {t("Add dishes")}
+            </Button>
+          )}
+          {order.is_billed && order.table_id && (
+            <Button kind="main" disabled={beside.isPending} onClick={() => beside.mutate()}>
+              {t("One more round, on a new bill")}
             </Button>
           )}
           {order.progress.ready > 1 && (
@@ -349,6 +391,12 @@ export function OrderScreen() {
               {!order.is_billed && <Button onClick={() => setDoing("allergies")}>{t("Allergies")}</Button>}
               {order.guests_can_join && <Button onClick={() => setDoing("phones")}>{t("Guests’ phones")}</Button>}
               {!order.is_billed && live.length > 0 && <Button onClick={() => setDoing("bills")}>{t("Split or join bills")}</Button>}
+              {!order.is_billed && order.table_id && (
+                <Button disabled={beside.isPending} onClick={() => beside.mutate()}>
+                  {t("One more bill at this table")}
+                </Button>
+              )}
+              {!order.is_billed && live.length > 0 && <PrintSoFar orderId={order.id} />}
               {order.kind === "dine_in" && <Button onClick={() => setDoing("table")}>{t("Move table")}</Button>}
               <Button onClick={() => setDoing("waiter")}>{t("Change waiter")}</Button>
               {!order.is_billed && live.length > 0 && <Button onClick={() => setDoing("dishes")}>{t("Cancel dishes")}</Button>}
@@ -368,7 +416,7 @@ export function OrderScreen() {
       {doing === "issue" && <NoteIssue orderId={order.id} onClose={close} />}
       {doing === "dishes" && <CancelDishes order={order} lines={live} direct={manages} onClose={close} onAsked={asked} />}
       {doing === "allergies" && <ChangeAllergies order={order} onClose={close} />}
-      {doing === "bills" && <BillsDialog order={order} onClose={close} />}
+      {(doing === "bills" || doing === "join") && <BillsDialog order={order} start={doing === "join" ? "join" : "split"} onClose={close} />}
       {doing === "order" && <CancelOrder order={order} needsReason={live.length > 0} onClose={close} />}
       {doing === "waiter" && <GiveAway order={order} direct={manages} onClose={close} onAsked={asked} />}
       {doing === "table" && <MoveTable order={order} direct={manages} onClose={close} onAsked={asked} />}
@@ -517,9 +565,9 @@ function ChangeAllergies({ order, onClose }: { order: Order; onClose: () => void
 }
 
 /** Several bills for the same guests: a new bill, dishes to another order, or two orders into one. */
-export function BillsDialog({ order, onClose, to = (id) => `/orders/${id}` }: { order: Order; onClose: () => void; to?: (orderId: number) => string }) {
+export function BillsDialog({ order, onClose, start = "split", to = (id) => `/orders/${id}` }: { order: Order; onClose: () => void; start?: "split" | "join"; to?: (orderId: number) => string }) {
   const go = useNavigate();
-  const [how, setHow] = useState<"split" | "move" | "join">("split");
+  const [how, setHow] = useState<"split" | "move" | "join">(start);
   const [counts, setCounts] = useState<Record<number, number>>({});
   const [other, setOther] = useState("");
   const [key] = useState(newKey);
@@ -611,6 +659,8 @@ export function LineText({ line, children }: { line: Pick<OrderLine, "quantity" 
   );
 }
 
+const NOT_WANTED = [t("The guest changed their mind"), t("Ordered by mistake"), t("Sold out"), t("It took too long")];
+
 function CancelDishes({ order, lines, direct, onClose, onAsked }: { order: Order; lines: OrderLine[]; direct: boolean; onClose: () => void; onAsked: () => void }) {
   const [counts, setCounts] = useState<Record<number, number>>({});
   const items = lines.filter((line) => counts[line.id]).map((line) => ({ line_id: line.id, quantity: counts[line.id] }));
@@ -633,7 +683,7 @@ function CancelDishes({ order, lines, direct, onClose, onAsked }: { order: Order
             </li>
           ))}
         </ul>
-        <Field label={t("Reason")} name="reason" autoComplete="off" error={cancel.error} />
+        <Reason usual={NOT_WANTED} error={cancel.error} />
         {!direct && <OnTheSpot error={cancel.error} />}
         <Problem error={cancel.error} />
         <Actions onClose={onClose} busy={cancel.isPending || !items.length} label={direct ? t("Cancel these dishes") : t("Ask to cancel")} kind="danger" />
@@ -648,7 +698,7 @@ function CancelOrder({ order, needsReason, onClose }: { order: Order; needsReaso
     <Dialog title={t("Cancel the order of {order}?", { order: placeOf(order) })} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => cancel.mutate(values)}>
         <p className="text-quiet">{needsReason ? t("The kitchen stops cooking it and the table is free again.") : t("Nothing was sent to the kitchen, so nothing is lost.")}</p>
-        {needsReason && <Field label={t("Reason")} name="reason" autoComplete="off" error={cancel.error} />}
+        {needsReason && <Reason usual={[t("The guests left"), ...NOT_WANTED]} error={cancel.error} />}
         <Problem error={cancel.error} />
         <Actions onClose={onClose} busy={cancel.isPending} label={t("Cancel the order")} kind="danger" />
       </Form>

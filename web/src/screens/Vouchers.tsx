@@ -127,7 +127,7 @@ function VoucherForm({ voucher, onClose }: { voucher?: Voucher; onClose: () => v
         {!voucher && <Field label={t("Code")} name="code" maxLength={24} autoComplete="off" autoCapitalize="characters" className="uppercase" error={error} hint={t("3 to 24 letters and digits. A code is never used twice.")} />}
         {off.fields(error)}
         <div className="grid grid-cols-2 gap-4">
-          <MoneyField label={t("Smallest bill")} name="smallest_bill" defaultValue={inRupees(voucher?.smallest_bill || null)} error={error} hint={t("Dishes before GST.")} />
+          <MoneyField label={t("Smallest bill")} name="smallest_bill" defaultValue={inRupees(voucher?.smallest_bill || null)} error={error} hint={t("Dishes at menu price.")} />
           <MoneyField label={t("Takes off at most")} name="most_off" defaultValue={inRupees(voucher?.most_off)} error={error} />
           <Field label={t("First day")} name="first_day" type="date" defaultValue={voucher?.first_day ?? ""} error={error} />
           <Field label={t("Last day")} name="last_day" type="date" defaultValue={voucher?.last_day ?? ""} error={error} />

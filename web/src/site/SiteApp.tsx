@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router";
-import { Loading } from "../ui";
+import { dayName, Loading } from "../ui";
 import { said, setZone, t } from "../words";
 import { AccountPage, ForgotPage, NoMorePage, ResetPage } from "./Account";
 import { BillPage } from "./BillPage";
@@ -8,7 +8,7 @@ import { BookingPage, BookPage } from "./Book";
 import { BuzzerPage } from "./Buzzer";
 import { CustomerScreenPage } from "./CustomerScreen";
 import { type Site, useSite, useTableOrder } from "./data";
-import { AboutPage, ContactPage, HomePage, TermsPage } from "./Home";
+import { AboutPage, ContactPage, HomePage, hoursText, TermsPage } from "./Home";
 import { IssuePage } from "./Issue";
 import { KioskPage } from "./Kiosk";
 import { useLanguage } from "./language";
@@ -16,6 +16,7 @@ import { LanguageChoice } from "./device";
 import { MenuPage } from "./Menu";
 import { OrderPage, OrdersPage } from "./Order";
 import { PracticePage } from "./Practice";
+import { ScanPage } from "./Scan";
 import { JoinPage, TagPage } from "./Table";
 import { TakeawayPage } from "./Takeaway";
 
@@ -54,6 +55,7 @@ export function SiteApp() {
 function Rooms({ site, name }: { site: Site; name: string }) {
   const { pathname } = useLocation();
   const table = useTableOrder();
+  const shut = site.closures.find((closure) => closure.first <= site.today.day && site.today.day <= closure.last);
   useEffect(() => {
     scrollTo(0, 0); // newer browsers return a promise here, which must not become the clean-up
   }, [pathname]);
@@ -62,6 +64,11 @@ function Rooms({ site, name }: { site: Site; name: string }) {
       <a href="#main" className="absolute -top-20 start-2 z-30 rounded-md bg-accent px-4 py-2 text-on-accent focus:top-2">
         {t("Skip to the page")}
       </a>
+      {shut && (
+        <p role="status" className="bg-accent px-4 py-2.5 text-center font-medium text-on-accent">
+          {t("We are closed until {day}.", { day: dayName(shut.last) })} {shut.note && <bdi>{shut.note}</bdi>}
+        </p>
+      )}
       <Head site={site} name={name} />
       {table && !pathname.startsWith(`/orders/${table.id}`) && (
         <Link to={`/orders/${table.id}`} className="block border-b border-line bg-raised px-4 py-2.5 text-center font-medium hover:text-accent">
@@ -75,6 +82,7 @@ function Rooms({ site, name }: { site: Site; name: string }) {
           <Route path="book" element={<BookPage site={site} />} />
           <Route path="booking/:code" element={<BookingPage site={site} />} />
           <Route path="takeaway" element={<TakeawayPage site={site} />} />
+          <Route path="table" element={<ScanPage site={site} />} />
           <Route path="t/:code" element={<JoinPage />} />
           <Route path="tag/:code" element={<TagPage />} />
           <Route path="orders" element={<OrdersPage />} />
@@ -156,6 +164,7 @@ function Foot({ site, name }: { site: Site; name: string }) {
               <bdi dir="ltr">{site.phone}</bdi>
             </a>
           )}
+          {site.has_hours && <span className="text-quiet">{t("Today: {hours}", { hours: hoursText(site.today.hours) })}</span>}
         </address>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 [&>a]:underline [&>a]:text-quiet">
           {site.links.map((link) => (

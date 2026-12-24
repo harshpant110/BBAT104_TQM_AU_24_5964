@@ -1,6 +1,6 @@
 import { useParams } from "react-router";
 import type { Upi } from "../api";
-import { Loading, rupees, UpiCode } from "../ui";
+import { Loading, PdfLink, rupees, UpiCode } from "../ui";
 import { said, t } from "../words";
 import { type Sums, useGet } from "./data";
 import { PayButtons } from "./Order";
@@ -9,7 +9,7 @@ import { SumsTable } from "./Sums";
 
 type GuestBill = {
   number: string;
-  status: "issued" | "cancelled";
+  status: "draft" | "issued" | "cancelled";
   place: string;
   lines: { id: number; name: string; options: { name: string }[]; quantity: number; amount: number }[];
   sums: Sums;
@@ -26,9 +26,9 @@ export function BillPage() {
   const { data: bill, error } = useGet<GuestBill>(path, 4);
   if (!bill) return <Page title={t("Your bill")}><Loading error={error} /></Page>;
   return (
-    <Page title={bill.status === "cancelled" ? t("This bill was cancelled") : bill.due ? t("{amount} to pay", { amount: rupees(bill.due) }) : t("Paid. Thank you")}>
+    <Page title={bill.status === "draft" ? t("Your bill so far") : bill.status === "cancelled" ? t("This bill was cancelled") : bill.due ? t("{amount} to pay", { amount: rupees(bill.due) }) : t("Paid. Thank you")}>
       <p className="-mt-4 mb-6 text-quiet">
-        {said(bill.place)}, {bill.number}
+        {bill.status === "draft" ? t("{place}. You can pay as soon as our staff finish the bill.", { place: said(bill.place) }) : `${said(bill.place)}, ${bill.number}`}
       </p>
       {bill.can_pay && (
         <div className="mb-6 grid gap-3">
@@ -55,6 +55,11 @@ export function BillPage() {
         </ul>
         <SumsTable sums={bill.sums} paid={bill.paid} due={bill.due} />
       </div>
+      {bill.status !== "draft" && (
+        <p className="mt-4">
+          <PdfLink path={`site${path}/bill.pdf`}>{t("Bill as a PDF")}</PdfLink>
+        </p>
+      )}
     </Page>
   );
 }

@@ -10,9 +10,19 @@ const kept = () => localStorage.getItem(KEPT) ?? "en";
 /** Before anything is drawn. Without the words, the screens stay English. */
 export async function loadWords() {
   const next = kept();
-  if (!own[`./words/${next}.json`]) return;
+  if (!own[`./words/${next}.json`]) return void remember().catch(() => {});
   const [{ default: ours }, { default: ofGuests }] = await Promise.all([own[`./words/${next}.json`]!(), shared[`./site/words/${next}.json`]!()]);
-  speak(next, { ...ofGuests, ...ours.screens, ...ours.server }, Object.keys(ours.server));
+  const words = { ...ofGuests, ...ours.screens, ...ours.server };
+  speak(next, words, Object.keys(ours.server));
+  void remember({ language: next, words, fromServer: Object.keys(ours.server) }).catch(() => {});
+}
+
+/** For the messages that this phone shows while the app is closed, see worker.ts. */
+async function remember(what?: { language: string; words: Record<string, string>; fromServer: string[] }) {
+  if (!("caches" in window)) return; // no https, so no messages either
+  const cache = await caches.open("words");
+  if (what) await cache.put("/staff/words", new Response(JSON.stringify(what)));
+  else await cache.delete("/staff/words");
 }
 
 /** For the page where people sign in. */

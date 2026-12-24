@@ -29,7 +29,7 @@ def figures(since, until, by=None):
     if by:
         bills, credits, payments, refunds = (rows.filter(**{who: by}) for rows, who in
             ((bills, "issued_by"), (credits, "by"), (payments, "by"), (refunds, "by")))  # fmt: skip
-    sold = sums(bills, "items_total", "discount", "taxable", "cgst", "sgst", "igst", "service_charge", "rounding", "total")
+    sold = sums(bills, "items_total", "discount", "gst_inside", "taxable", "cgst", "sgst", "igst", "service_charge", "rounding", "total")
     back = sums(credits, "amount", "taxable", "tax")
     count = bills.count()
     paid = {row["method"]: row for row in payments.values("method").annotate(taken=Sum("amount"), tips=Sum("tip"), count=Count("id"))}
@@ -122,7 +122,7 @@ def discounts(since, until, most=500):
             }
         )  # fmt: skip
     ranked = lambda totals: [{"name": n, "amount": a} for n, a in sorted(totals.items(), key=lambda pair: -pair[1])]  # noqa: E731
-    return {"total": sum(by_cashier.values()), "by_cashier": ranked(by_cashier), "by_reason": ranked(by_reason), "rows": rows[-most:]}
+    return {"total": sum(by_cashier.values()), "by_cashier": ranked(by_cashier), "by_reason": ranked(by_reason), "rows": rows[-most:] if most else rows}
 
 
 def refund_rows(rows):

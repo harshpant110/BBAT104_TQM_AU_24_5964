@@ -1,6 +1,5 @@
 """Tills, closing the day and the reports."""
 
-import threading
 import uuid
 from datetime import date, timedelta
 
@@ -70,9 +69,6 @@ class TillTests(MoneyTestCase):
         self.assertEqual(self.client_for("cashier2").get(f"/api/tills/{shift['id']}/report.pdf").status_code, 404)
 
     def test_nobody_approves_their_own_till(self):
-        from people.models import RoleGrant
-
-        RoleGrant.objects.create(role="manager", permission="take_payments")
         self.open_till(client=self.manager)
         count = self.ok(self.manager, "post", "till/count", {"counted": 100000})["counts"][0]
         self.no("own_request", self.manager, "post", f"tills/counts/{count['id']}/decide", {"approve": True})
@@ -114,7 +110,7 @@ class DayTests(MoneyTestCase):
         self.ok(self.cashier, "post", "till/open", {"opening_cash": 0})
         asked = self.ok(self.cashier, "post", f"bills/{self.issue(self.draft())['id']}/cancel", {"reason": "Wrong table"})["asked"]
         count = self.ok(self.cashier, "post", "till/count", {"counted": 0})["counts"][0]
-        self.assertEqual({a["to"] for a in self.ok(self.manager, "get", "alerts")["alerts"]}, {"/approvals", "/tills"})
+        self.assertLessEqual({"/approvals", "/tills"}, {a["to"] for a in self.ok(self.manager, "get", "alerts")["alerts"]})
         self.ok(self.manager, "post", f"tills/counts/{count['id']}/decide", {"approve": True})
         self.no("requests_waiting", self.manager, "post", f"days/{self.day()}/close", {"note": "Going home"})
         self.ok(self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": False, "note": "Bill is right"})

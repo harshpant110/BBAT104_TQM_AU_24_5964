@@ -10,7 +10,7 @@ from books.models import Expense
 from books.reports import month_of
 from guests.kiosk import MANY, bursts
 from money.models import Bill, Refund, Shift
-from money.reports import figures
+from money.reports import buckets
 from people.models import Staff
 from restaurant.backups import is_late
 from restaurant.models import Restaurant
@@ -59,14 +59,13 @@ def unusual(since, until):
     if rules.watch_expense_rise is not None:
         found += risen(until, rules.watch_expense_rise)
     if rules.sales_target:
-        today, day = rules.day_of(), since
-        while day <= min(until, today):
-            sold = figures(day, day)["revenue"]
+        today = rules.day_of()
+        for row in buckets(since, min(until, today), "day"):
+            day, sold = row["from"], row["revenue"]
             if sold >= rules.sales_target:
                 add(f"target-{day}", day, "Target", f"The target of {rupees(rules.sales_target)} was reached: {rupees(sold)}", "/reports")
             elif sold and day < today:  # nothing sold at all: the restaurant was closed
                 add(f"target-{day}", day, "Target", f"{rupees(sold)} sold, {rupees(rules.sales_target - sold)} below the target", "/reports")
-            day += timedelta(days=1)
     return sorted(found, key=lambda row: row["day"], reverse=True)
 
 

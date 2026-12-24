@@ -1,16 +1,20 @@
 """Booking a table, online and by staff (CUS-015 to CUS-024, MGR and CSH bookings)."""
 
-from datetime import timedelta
+from datetime import date, timedelta
+from smtplib import SMTPRecipientsRefused
+from unittest import mock
 
 from django.core import mail
 from django.test import Client, override_settings
 from django.utils import timezone
 
 from guests.mail import send_booking_mails
+from guests.management.commands.housekeeping import run_once
 from people.models import AuditEntry
 from restaurant.hours import at
 from restaurant.models import Closure
-from service.bookings import STAY, missed
+from service.bookings import STAY, end_missed, end_one
+from service import bookings
 from service.models import Booking, Table
 
 from .base import ALWAYS, GuestTestCase, key
@@ -164,19 +168,51 @@ class StaffBookingTests(GuestTestCase):
         self.no("table_booked", self.manager, "post", f"orders/{order['id']}/table", {"table_id": self.t3.id})
         self.no("table_booked", self.manager, "post", f"tables/{self.t3.id}/remove")
 
+    def test_a_month_counts_who_comes_on_each_day(self):
+        def made(day, clock, table=self.t2, status="confirmed"):
+            Booking.objects.create(key=key(), table=table, starts_at=at(date(2030, *day), clock), guests=2, name="Ravi", status=status)
+
+        made((5, 10), "12:00"), made((5, 10), "19:00", status="asked"), made((5, 10), "20:00", self.t1), made((5, 10), "21:00", status="cancelled")
+        made((4, 30), "23:59"), made((5, 1), "00:00"), made((5, 31), "23:59"), made((6, 1), "00:00")
+        days = lambda client: self.ok(client, "get", "bookings/month", {"month": "2030-05-17"})["days"]  # noqa: E731
+        self.assertEqual([(d["day"], d["count"], d["guests"], d["asked"]) for d in days(self.cashier)], [
+            ("2030-05-01", 1, 2, 0), ("2030-05-10", 3, 6, 1), ("2030-05-31", 1, 2, 0)])  # fmt: skip
+        self.assertEqual([d["count"] for d in days(self.waiter)], [1])  # their own table only
+        self.assertEqual(len(self.ok(self.cashier, "get", "bookings", {"since": "2030-05-31"})["bookings"]), 1)  # midnight belongs to the next day
+
     def test_guests_who_do_not_come(self):
         booking = self.soon(self.t1)
         self.no("too_early", self.cashier, "post", f"bookings/{booking.id}/end", {"how": "no_show"})
         Booking.objects.update(starts_at=timezone.now() - timedelta(minutes=20))
-        self.assertFalse(missed().exists())
+        self.assertEqual(end_missed(), 0)
         self.assertEqual(self.ok(self.cashier, "post", f"bookings/{booking.id}/end", {"how": "no_show"})["status"], "no_show")
         late = self.soon(self.t1)
         Booking.objects.filter(pk=late.pk).update(starts_at=timezone.now() - STAY - timedelta(minutes=1))
-        from guests.management.commands.housekeeping import run_once
-
         self.assertGreaterEqual(run_once(), 1)
         late.refresh_from_db()
         self.assertEqual(late.status, "no_show")
+
+    def test_the_clock_never_closes_a_booking_that_was_seated_just_now(self):
+        booking = self.soon(self.t1)
+        self.ok(self.waiter, "post", f"bookings/{booking.id}/seat", {"key": key()})
+        Booking.objects.update(starts_at=timezone.now() - STAY - timedelta(minutes=1))
+        self.assertFalse(end_one(booking.id))  # the clock had it on its list a moment before
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, "seated")
+
+    def test_one_booking_that_goes_wrong_does_not_keep_the_others_open(self):
+        for table in (self.t1, self.t3):
+            self.soon(table)
+        Booking.objects.update(starts_at=timezone.now() - STAY - timedelta(minutes=1))
+        first, real = Booking.objects.order_by("id").first().pk, bookings.end_booking
+
+        def end(booking, *values):
+            if booking.pk == first:
+                raise RuntimeError("test")
+            real(booking, *values)
+
+        with mock.patch("service.bookings.end_booking", end), self.assertLogs("restroflow.clock", "ERROR"):
+            self.assertEqual(end_missed(), 1)
 
     def test_who_sees_the_guests(self):
         self.soon(self.t1), self.soon(self.t2)
@@ -220,7 +256,20 @@ class BookingMailTests(GuestTestCase):
         self.rules(booking_emails=False, booking_reminders=False)
         self.assertEqual(send_booking_mails(), 0)
         self.rules(booking_emails=True)
-        with override_settings(EMAIL_BACKEND="no.such.Backend"), self.assertLogs("guests.mail", "ERROR"):
-            self.assertEqual(send_booking_mails(), 0)
+        with override_settings(EMAIL_BACKEND="no.such.Backend"), self.assertLogs("housekeeping", "ERROR"):
+            self.assertEqual(run_once([send_booking_mails]), 0)
         self.assertEqual(Booking.objects.get().status, "confirmed")
         self.assertEqual(send_booking_mails(), 1)  # and it is tried again
+
+    def test_a_server_that_cannot_be_reached_is_asked_once_and_a_wrong_address_too(self):
+        for clock in ("12:00", "19:00"):
+            self.book(clock, email="asha@example.com")
+        with mock.patch("guests.mail.send_mail", side_effect=TimeoutError) as asked, self.assertLogs("guests.mail", "ERROR"):
+            with self.assertRaises(TimeoutError):
+                send_booking_mails()
+        self.assertEqual(asked.call_count, 1)
+        for code, calls in ((450, 4), (550, 2)):  # "later, please" is tried again, "nobody has this address" is not
+            refused = SMTPRecipientsRefused({"asha@example.com": (code, b"No")})
+            with mock.patch("guests.mail.send_mail", side_effect=refused) as again, self.assertLogs("guests.mail", "ERROR"):
+                send_booking_mails(), send_booking_mails()
+            self.assertEqual(again.call_count, calls)

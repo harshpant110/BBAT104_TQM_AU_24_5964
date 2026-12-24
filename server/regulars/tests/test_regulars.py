@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime, time, timedelta
+from smtplib import SMTPServerDisconnected
 from unittest import mock
 
 from django.core import mail
@@ -556,6 +557,17 @@ class LetterTests(RegularsCase):
                 send_letters()
         self.assertEqual((Recipient.objects.get().tries, self.ok(self.manager, "get", "letters")["letters"][0]["failed"]), (3, 1))
 
+    def test_a_mail_server_that_is_gone_costs_nobody_a_try(self):
+        self.ok(self.manager, "post", "letters", self.write())
+        with mock.patch("django.core.mail.backends.locmem.EmailBackend.open", side_effect=TimeoutError):
+            for _ in range(4):
+                self.assertRaises(TimeoutError, send_letters)
+        self.assertEqual(set(Recipient.objects.values_list("tries", flat=True)), {0})
+        with mock.patch("regulars.letters.EmailMessage.send", side_effect=SMTPServerDisconnected) as asked, self.assertLogs("regulars.letters", "ERROR"):
+            send_letters()
+        self.assertEqual(asked.call_count, 1)  # in the middle of a round: the others wait
+        self.assertEqual(send_letters(), 2)
+
     def test_the_groups(self):
         for _ in range(5):
             self.visit(self.nila)
@@ -571,6 +583,15 @@ class LetterTests(RegularsCase):
         sheet = self.manager.get(f"/api/letters/{letter['id']}/list.csv").content.decode("utf-8-sig")
         self.assertEqual((sheet.count("\n"), "wa.me/919876543210" in sheet, "Said no" in sheet), (4, True, False))
         self.assertEqual(send_letters(), 0)
+
+    def test_a_message_kept_for_later(self):
+        body = self.write(name="Diwali", way="phone", subject="")
+        self.no("not_allowed", self.cashier, "post", "letters/kept", body)
+        self.ok(self.manager, "post", "letters/kept", body)
+        kept = self.ok(self.manager, "post", "letters/kept", {**body, "text": "Ten percent off until Sunday."})["kept"]
+        self.assertEqual([(k["name"], k["text"]) for k in kept], [("Diwali", "Ten percent off until Sunday.")])  # the same name, written again
+        self.assertEqual((Letter.objects.count(), len(mail.outbox)), (0, 0))
+        self.assertEqual(self.ok(self.manager, "delete", f"letters/kept/{kept[0]['id']}")["kept"], [])
 
     @override_settings(EMAIL_HOST="")
     def test_without_a_mail_server(self):

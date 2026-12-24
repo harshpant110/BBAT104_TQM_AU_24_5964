@@ -8,6 +8,7 @@ RestroFlow on this branch is a new program, started from an empty folder on 23 D
 - Harsh's own messages and decisions about how the restaurant should work.
 - The build plan Harsh approved on 23 December 2026. Its rules are in [rules.md](rules.md).
 - A list of what the older app can do, in plain words and without code, names or wording from it. Another conversation wrote it on 23 December 2026 after Harsh asked for the missing features. Whoever builds here reads that list, never the older code.
+- A second list of the same kind from 24 December 2026, screen by screen, and the data of the older example restaurant as plain lists: dishes, prices, stock, orders, times. They hold what the restaurant sells and did, no code and no photos. See [demo.md](demo.md).
 
 ## Rules for everyone who works on it, people and AI alike
 
@@ -29,7 +30,7 @@ RestroFlow on this branch is a new program, started from an empty folder on 23 D
 | Part | Licence | Where its text is |
 | --- | --- | --- |
 | React, React Router, TanStack Query | MIT | `/static/app/licences.md` in the running app |
-| Anek Latin typeface | SIL Open Font Licence 1.1 | `web/public/anek-latin-licence.txt`, `server/money/fonts` |
+| Anek Latin and Anek Devanagari typefaces | SIL Open Font Licence 1.1 | `web/public/anek-latin-licence.txt`, `server/money/fonts` |
 | Django, WhiteNoise, django-ninja, gunicorn and what they need | BSD, MIT | With each package in the server image |
-| ReportLab (PDFs), Segno (QR codes), Pillow (photos) | BSD, BSD, MIT-CMU | With each package in the server image |
+| ReportLab (PDFs), Segno (QR codes), Pillow (photos), uharfbuzz (joins Hindi letters) | BSD, BSD, MIT-CMU, Apache 2.0 | With each package in the server image |
 | Psycopg, the database driver | LGPL 3.0 | With the package in the server image. It is used unchanged and can be replaced |

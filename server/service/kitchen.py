@@ -17,6 +17,7 @@ from django.utils import timezone
 from people.access import Problem
 from people.audit import record
 from restaurant.models import Restaurant, next_number
+from restroflow.clock import each
 
 from .models import Order, OrderLine, Ticket, TicketTalk
 
@@ -164,18 +165,18 @@ def check_time(due_at):
 
 def send_due():
     """Planned tickets whose time has come. Run by the clock."""
-    done = 0
-    for order_id, ticket_id in list(
-        Ticket.objects.filter(waits_for=Wait.TIME, due_at__lte=timezone.now(), order__status="open").values_list("order_id", "id")
-    ):
-        with transaction.atomic():
-            order = Order.objects.select_for_update(of=("self",)).get(pk=order_id)
-            ticket = Ticket.objects.select_for_update(of=("self",)).filter(pk=ticket_id, waits_for=Wait.TIME).first()
-            if ticket and order.status == Order.Status.OPEN:
-                ticket.order = order
-                let_go(ticket)
-                done += 1
-    return done
+    return each(Ticket.objects.filter(waits_for=Wait.TIME, due_at__lte=timezone.now(), order__status="open"), send_one)
+
+
+@transaction.atomic
+def send_one(ticket_id):
+    order = Order.objects.select_for_update(of=("self",)).get(tickets=ticket_id)
+    ticket = Ticket.objects.select_for_update(of=("self",)).filter(pk=ticket_id, waits_for=Wait.TIME).first()
+    if not ticket or order.status != Order.Status.OPEN:
+        return False
+    ticket.order = order
+    let_go(ticket)
+    return True
 
 
 # ---------------------------------------------------------------- work in the kitchen
@@ -195,8 +196,34 @@ def move_lines(lines, to):
             line.status = to
             line.ready_at = now if to == S.READY else None
             line.save(update_fields=["status", "ready_at"])
+    Ticket.objects.filter(id__in={line.ticket_id for line in lines}, on_hold=True).update(on_hold=False)  # someone works on it again
     for order in {line.order_id: line.order for line in lines}.values():
         follow_meals(order)
+
+
+@transaction.atomic
+def mark(ticket_id, **marks):
+    """The kitchen puts a ticket first, or sets it aside for a while."""
+    lock_orders_of(OrderLine.objects.filter(ticket_id=ticket_id))
+    ticket = get_object_or_404(Ticket.objects.select_for_update(of=("self",)).exclude(number=None), pk=ticket_id)
+    if not ticket.lines.filter(status__in=STEPS).exists():
+        raise Problem(409, "already_done", "This ticket is already finished.")
+    for name, value in marks.items():
+        setattr(ticket, name, value)
+    ticket.save(update_fields=list(marks))
+
+
+@transaction.atomic
+def hand_out(ticket_id):
+    """What is ready on a ticket goes to the guests, where the kitchen brings it out itself."""
+    from .orders import close_if_finished
+
+    orders = lock_orders_of(OrderLine.objects.filter(ticket_id=ticket_id))
+    if not OrderLine.objects.filter(ticket_id=ticket_id, status=S.READY).update(status=S.SERVED, served_at=timezone.now()):
+        raise Problem(409, "nothing_ready", "Nothing on this ticket is ready.")
+    for order in orders:
+        follow_meals(order)
+        close_if_finished(order)
 
 
 def performance(since, until=None):

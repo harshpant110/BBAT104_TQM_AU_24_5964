@@ -1,8 +1,10 @@
 """Restaurant details (MGR-015)."""
 
+import re
 from datetime import timedelta
 from unittest import mock
 
+from django.conf import settings
 from django.test import Client, SimpleTestCase
 from django.utils import timezone
 
@@ -52,6 +54,10 @@ class RestaurantTests(ApiTestCase):
             self.assertContains(private, "noindex")
             self.assertNotContains(private, "ld+json")
             self.assertEqual(Client().get("/no-such-page").status_code, 404)
+            # Every page that the website has, also when somebody opens it directly.
+            for route in re.findall(r'<Route path="([a-z][^"]*)"', (settings.BASE_DIR.parent / "web/src/site/SiteApp.tsx").read_text()):
+                with self.subTest(route):
+                    self.assertEqual(Client().get("/" + re.sub(r":\w+", "7", route)).status_code, 200)
         self.assertContains(Client().get("/robots.txt"), "Disallow: /staff")
         self.assertContains(Client().get("/sitemap.xml"), "/menu</loc>")
 

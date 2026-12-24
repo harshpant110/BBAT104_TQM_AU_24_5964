@@ -17,6 +17,10 @@ test("staff: the plan, the clock, leave, wages, and the rights of one person", a
 
   await test.step("the Manager puts people in departments and plans a shift", async () => {
     await signIn(m, "vikram");
+    await m.getByRole("button", { name: "Hide the side menu" }).click();
+    await expect(m.getByRole("navigation", { name: "Main" })).toBeHidden();
+    await m.reload(); // it stays as it was left
+    await m.getByRole("button", { name: "Show the side menu" }).click();
     await go(m, "Team");
     await m.getByRole("button", { name: "Departments" }).click();
     for (const [i, name] of ["Floor", "Bar"].entries()) {
@@ -40,7 +44,7 @@ test("staff: the plan, the clock, leave, wages, and the rights of one person", a
 
   await test.step("a waiter clocks in, takes a break, adds a forgotten time and asks for leave", async () => {
     await signIn(w, "ravi");
-    await expect(w.getByRole("heading", { level: 1, name: "Tables" })).toBeVisible();
+    await expect(w.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
     await w.goto("/staff/my-work");
     await expect(w.getByText("Terrace")).toBeVisible();
     await w.getByRole("button", { name: "Clock in" }).click();
@@ -55,7 +59,7 @@ test("staff: the plan, the clock, leave, wages, and the rights of one person", a
     await w.getByLabel("Break, in minutes").fill("30");
     await w.getByLabel("Why was it not clocked?").fill("The phone was empty");
     await w.getByRole("button", { name: "Add", exact: true }).click();
-    await w.getByRole("button", { name: "Yesterday" }).click();
+    await w.getByLabel("Period").selectOption("Yesterday");
     await expect(w.getByText("The phone was empty")).toBeVisible();
 
     await w.getByRole("button", { name: "Ask for leave" }).click();
@@ -99,8 +103,15 @@ test("staff: the plan, the clock, leave, wages, and the rights of one person", a
     await o.getByRole("button", { name: "Work out", exact: true }).click();
     await expect(o.getByText("Overtime, 0.5 hours at 2 times")).toBeVisible();
     await o.getByRole("button", { name: /^Correct the wages of Ravi/ }).click();
-    await o.getByLabel("Amount").fill("50");
-    await o.getByLabel("Why").fill("Festival");
+    await o.getByLabel("What").selectOption("Bonus");
+    await o.getByLabel("Amount").fill("80");
+    await o.getByLabel("Note (optional)").fill("Festival");
+    await o.getByRole("button", { name: "Add a line" }).click();
+    await o.getByLabel("What").last().selectOption("Advance paid before");
+    await o.getByRole("button", { name: "Save" }).click();
+    await expect(o.getByRole("alert")).toHaveText("Enter an amount on each line, or remove the line.");
+    await o.getByLabel("Amount").last().fill("30");
+    await look(o, "staff-wages-lines");
     await o.getByRole("button", { name: "Save" }).click();
     await expect(o.getByText("₹850").first()).toBeVisible();
     await look(o, "staff-wages");

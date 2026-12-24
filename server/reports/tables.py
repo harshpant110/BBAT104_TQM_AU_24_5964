@@ -16,12 +16,12 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
-from money import pdf  # noqa: F401  registers the fonts
+from money import pdf
 from people.access import Problem
 from restaurant.words import percent, rupees
 from stock.units import shown
 
-ON_SCREEN = 300  # rows of one table; the file has them all
+ON_SCREEN = 5000  # rows of one table; the file has them all
 IN_PDF = 3000
 RIGHT = ("number", "amount", "money", "percent", "minutes", "any")
 
@@ -122,6 +122,11 @@ def safe(text):
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def paragraph(text, style):
+    font = pdf.fitting(text, style.fontName)
+    return Paragraph(safe(text), ParagraphStyle(font + style.name, style, fontName=font, shaping=pdf.is_joined(font)))
+
+
 TITLE = ParagraphStyle("title", fontName="Bold", fontSize=16, leading=20)
 QUIET = ParagraphStyle("quiet", fontName="Regular", fontSize=9, leading=12, textColor=colors.HexColor("#555555"))
 HEAD = ParagraphStyle("head", fontName="Bold", fontSize=11, leading=14, spaceBefore=10, spaceAfter=4)
@@ -130,7 +135,7 @@ CELL = ParagraphStyle("cell", fontName="Regular", fontSize=8, leading=10)
 
 def widths(rows, kinds, room):
     """As wide as the content, and words share what is left when that is too much."""
-    wide = [max(pdfmetrics.stringWidth(row[i], "Bold", 8) for row in rows) + 5 * mm for i in range(len(kinds))]
+    wide = [max(pdfmetrics.stringWidth(row[i], pdf.fitting(row[i], "Bold"), 8) for row in rows) + 5 * mm for i in range(len(kinds))]
     words = [i for i, kind in enumerate(kinds) if kind == "text"]
     fixed = sum(wide) - sum(wide[i] for i in words)
     if sum(wide) > room and words:
@@ -148,12 +153,12 @@ def as_pdf(title, under, restaurant, made):
     page = landscape(A4) if any(len(t.head) > 7 for t in made.tables) else A4
     out, edge = io.BytesIO(), 14 * mm
     room = page[0] - 2 * edge
-    story = [Paragraph(safe(title), TITLE), Paragraph(safe(under), QUIET), Spacer(1, 4 * mm)]
+    story = [paragraph(title, TITLE), paragraph(under, QUIET), Spacer(1, 4 * mm)]
 
     def lay(rows, kinds, foot=False):
         wide = widths(rows, kinds, room)
         body = [
-            [Paragraph(safe(text), CELL) if i and kind == "text" and pdfmetrics.stringWidth(text, "Regular", 8) > w - 4 * mm else text for text, kind, w in zip(row, kinds, wide, strict=True)]
+            [paragraph(text, CELL) if (i and kind == "text" and pdfmetrics.stringWidth(text, "Regular", 8) > w - 4 * mm) or pdf.fitting(text, "") else text for text, kind, w in zip(row, kinds, wide, strict=True)]
             for i, row in enumerate(rows)
         ]
         style = [
@@ -171,14 +176,15 @@ def as_pdf(title, under, restaurant, made):
     for t in made.tables:
         kinds = [kind for _, kind in t.head]
         rows = [[written(kind, one) for kind, one in zip(kinds, row, strict=True)] for row in [*t.rows, *([t.foot] if t.foot else [])]]
-        story.append(Paragraph(safe(t.title), HEAD))
+        story.append(paragraph(t.title, HEAD))
         story.append(lay([[name for name, _ in t.head], *rows], kinds, foot=bool(t.foot)) if rows else Paragraph("Nothing in this period.", QUIET))
     if made.note:
-        story += [Spacer(1, 4 * mm), Paragraph(safe(made.note), QUIET)]
+        story += [Spacer(1, 4 * mm), paragraph(made.note, QUIET)]
 
     def foot(canvas, doc):
-        canvas.setFont("Regular", 8)
-        canvas.drawString(edge, 8 * mm, f"{restaurant.name}, made {timezone.localtime():%d %b %Y %H:%M}")
+        font = pdf.fitting(restaurant.name, "Regular")
+        canvas.setFont(font, 8)
+        canvas.drawString(edge, 8 * mm, pdf.joined(f"{restaurant.name}, made {timezone.localtime():%d %b %Y %H:%M}", font, 8))
         canvas.drawRightString(page[0] - edge, 8 * mm, f"Page {doc.page}")
 
     SimpleDocTemplate(out, pagesize=page, leftMargin=edge, rightMargin=edge, topMargin=edge, bottomMargin=16 * mm, title=title).build(story, onFirstPage=foot, onLaterPages=foot)

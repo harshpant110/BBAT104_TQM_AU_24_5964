@@ -22,6 +22,7 @@ from people.access import Problem
 from regulars.ledger import owed_to_guests
 from regulars.models import GiftCard
 from regulars.models import Move as Balance
+from restaurant.sheets import every_row
 from service.kitchen import report as kitchen_report
 from service.models import Booking, Dish, Order, OrderLine, Supply
 from staffing.models import PayLine
@@ -42,7 +43,6 @@ class Report(NamedTuple):
 
 
 REPORTS = {}
-MOST_ROWS = 50_000
 
 
 def report(code, group, name, help, *sees):
@@ -277,7 +277,7 @@ def bill_rows(found):
     return [
         [b.day, b.issued_at, link(b), b.order.place, b.issued_by.full_name if b.issued_by else "Guest, online", b.taxable, b.tax, b.total, b.credited, b.received, b.due if b.status == "issued" else 0,
          "Cancelled" if b.status == "cancelled" else "Paid" if not b.due else "Pays later" if b.on_account_at else "Open"]
-        for b in found.select_related("order__table", "issued_by").order_by("id")[:MOST_ROWS]
+        for b in every_row(found.select_related("order__table", "issued_by").order_by("id"))
     ]  # fmt: skip
 
 
@@ -304,7 +304,7 @@ def unpaid(since, until):
 
 @report("discounts", "Payments", "Discounts", "Who gave them, why, and on which bill.")
 def all_discounts(since, until):
-    found = discounts(since, until, most=MOST_ROWS)
+    found = discounts(since, until, most=None)
     of = lambda key: [[row["name"], row["amount"]] for row in found[key]]  # noqa: E731
     rows = [[row["day"], {"id": row["bill_id"], "number": row["bill"]}, row["by"], row["reason"], row["approved_by"] or "Within the limit", row["amount"]] for row in found["rows"]]
     head = [("Day", "day"), ("Bill", "bill"), ("Given by", "text"), ("Reason", "text"), ("Approved by", "text"), ("Amount", "money")]
@@ -480,7 +480,7 @@ def gst(since, until):
 @report("invoices", "GST", "Invoice register", "Every invoice and credit note with its GST, for the accountant. Without names of guests.")
 def invoices(since, until):
     rows = []
-    for b in Bill.objects.exclude(status="draft").filter(**between(since, until)).order_by("id")[:MOST_ROWS]:
+    for b in every_row(Bill.objects.exclude(status="draft").filter(**between(since, until)).order_by("id")):
         rows.append(
             [b.day, link(b), b.customer_gstin, b.seller.get("state", ""), b.taxable, b.igst, b.cgst, b.sgst, b.service_charge, Cell("money", b.rounding), b.total, "Cancelled" if b.status == "cancelled" else ""]
         )
@@ -517,7 +517,7 @@ def stock(since, until):
 def moves(since, until):
     rows = [
         [m.at, m.item.name, m.get_kind_display(), m.amount, m.item.unit, m.balance, None if m.value is None else round(m.value), m.why, m.by.full_name if m.by else "Guest, online"]
-        for m in Move.objects.filter(**between(since, until)).select_related("item", "by").order_by("id")[:MOST_ROWS]
+        for m in every_row(Move.objects.filter(**between(since, until)).select_related("item", "by").order_by("id"))
     ]
     head = [("When", "moment"), ("Item", "text"), ("What", "text"), ("Amount", "amount"), ("Unit", "text"), ("Afterwards", "amount"), ("Value", "money"), ("Why", "text"), ("By", "text")]
     return Made([("Moves", "number", len(rows))], [Table("Moves", head, rows)])
@@ -722,9 +722,12 @@ def profit_and_loss(since, until):
     lines = [["Revenue", found["revenue"]], *([["Service charge and rounding", found["extra"]]] if found["extra"] else []), ["Food and drinks used", -found["food"]], ["Waste", -found["waste"]]]
     lines += [["Other changes of the stock", -found["other"]]] if found["other"] else []
     lines += [["Wages", -found["wages"]]] if found["wages"] else []
+    lines += [["Points used and gift cards given away", -found["given"]]] if found["given"] else []
     lines += [[row["name"], -row["amount"]] for row in found["expenses"]["categories"]]
-    months = [[f"{row['from']:%b %Y}", row["revenue"], row["food"], row["wages"], row["expenses"], row["profit"]] for row in found["steps"]]
-    head = [("Month", "text"), ("Revenue", "money"), ("Food and waste", "money"), ("Wages", "money"), ("Expenses", "money"), ("Left", "money")]
+    parts = ("revenue", "extra", "food", "wages", "given", "expenses", "profit")
+    months = [[f"{row['from']:%b %Y}", *(row[part] for part in parts)] for row in found["steps"]]
+    names = ("Revenue", "Service charge and rounding", "Food and waste", "Wages", "Points and presents", "Expenses", "Left")
+    head = [("Month", "text"), *((name, "money") for name in names)]
     note = f"Too good to be true: nobody knows what these dishes cost to make: {', '.join(found['unknown'])}." if found["unknown"] else ""
     return Made([("Left", "money", found["profit"])], [Table("Profit and loss", [("What", "text"), ("Amount", "money")], lines, ["Left", found["profit"]]), Table("Months", head, months)], note)
 

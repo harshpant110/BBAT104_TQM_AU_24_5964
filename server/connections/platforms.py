@@ -4,6 +4,8 @@ The apps do not open their systems to everybody. So this takes one plain form, w
 Under section 9(5) of the CGST Act the app pays the GST on restaurant service that it sells and writes the invoice for the guest.
 """
 
+import json
+
 from django.shortcuts import get_object_or_404
 from ninja import Router
 from pydantic import ValidationError
@@ -27,16 +29,24 @@ def read_order(body):
         raise Problem(422, "check_fields", "This order is not written the way we read it.", wrong) from None
 
 
+def number_in(body):
+    """The number of an order that we cannot read, so that staff can ask the app about it."""
+    try:
+        return str(json.loads(body)["number"]).replace("\0", "").strip()[:40] or "?"
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return "?"
+
+
 @router.post("/orders-from/{code}", auth=None)
 def take_order(request, code: str):
     platform = Platform.objects.filter(code=code, is_on=True).first()
     if not platform or not is_signed(request, opened("message secret", platform.secret)):
         raise Problem(403, "wrong_signature", "This address is switched off, or the message is not signed with its secret.")
-    data = read_order(request.body)
     try:
+        data = read_order(request.body)
         order = take(f"platform {platform.id}", data, source=Order.Source.PLATFORM, came_from=platform.name, waits=True, gst_by_app=platform.pays_gst)
     except Problem as problem:
-        NotTaken.objects.update_or_create(platform=platform, number=data.number, defaults={"why": str(problem)[:300], "is_seen": False})
+        NotTaken.objects.update_or_create(platform=platform, number=number_in(request.body), defaults={"why": str(problem)[:300], "is_seen": False})
         raise
     NotTaken.objects.filter(platform=platform, number=data.number).delete()
     return {"order": order.id, "number": order.their_number, "status": order.status}

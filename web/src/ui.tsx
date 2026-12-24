@@ -258,7 +258,7 @@ export function Rows({ head, rows, right = [], empty = ours("Nothing here yet.")
   if (!rows.length) return <p className="text-quiet">{empty}</p>;
   const cell = (index: number) => `px-2 py-2.5 first:ps-4 first:whitespace-nowrap last:pe-4 md:px-3 ${right.includes(index) ? "text-end tabular-nums whitespace-nowrap" : "text-start"}`;
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-panel">
+    <div className="overflow-x-auto rounded-lg border border-line bg-panel print:overflow-visible">
       <table className="w-full">
         <thead className="text-base text-quiet">
           <tr>

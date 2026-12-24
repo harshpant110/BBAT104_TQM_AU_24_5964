@@ -68,7 +68,8 @@ def is_late():
     """No good copy although one was due two days ago. The Owner has to know, because nothing else would show it."""
     restaurant = Restaurant.current()
     good = last_good() or Staff.objects.order_by("id").values_list("created_at", flat=True).first()
-    return timezone.now() - good > timedelta(days=restaurant.backup_every) + SHORT_OF_COPIES
+    days = 7 if restaurant.backup_weekday else 31 if restaurant.backup_monthday else restaurant.backup_every
+    return timezone.now() - good > timedelta(days=days) + SHORT_OF_COPIES
 
 
 def storage_dict(storage):
@@ -79,7 +80,9 @@ def storage_dict(storage):
 
 
 class RulesIn(Schema):
-    backup_every: Annotated[int, Field(ge=1, le=31)]
+    backup_every: Annotated[int, Field(ge=1, le=31)] = 1
+    backup_weekday: Annotated[int, Field(ge=1, le=7)] | None = None
+    backup_monthday: Annotated[int, Field(ge=1, le=31)] | None = None
     backup_hour: Annotated[int, Field(ge=0, le=23)]
     backup_keep: Annotated[int, Field(ge=1, le=60)]
 
@@ -112,6 +115,8 @@ def read_backups(request):
 
 @router.put("/backups", auth=OWNER)
 def change_backup_rules(request, data: RulesIn):
+    if data.backup_weekday and data.backup_monthday:
+        raise Problem(422, "check_fields", "Choose a day of the week or a day of the month.")
     save(request, data, "backup_rules_changed")
     return state()
 

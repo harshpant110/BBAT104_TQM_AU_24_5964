@@ -13,6 +13,8 @@ from guests.visitors import hashed, tidy_phone
 from people import limits
 from people.access import Problem
 from people.fields import Day, Email, Limited, Name, Phone
+from guests.models import Customer
+from regulars.models import Letter
 from restaurant.models import Restaurant
 from service.bookings import book_online, online_times
 from service.models import Dish, Order
@@ -27,6 +29,7 @@ RIGHTS = {
     "make_orders": "Make orders",
     "book": "Make bookings",
     "personal": "See names and phone numbers",
+    "letters": "Send messages to customers from your lists, with names and phone numbers",
 }
 A_MINUTE = 120  # calls
 
@@ -92,6 +95,14 @@ def make_order(request, data: OrderIn):
     """A takeaway order at our prices, paid at the counter. It waits for staff when takeaway orders do."""
     order = take(f"key {request.key.id}", data, source=Order.Source.SOFTWARE, came_from=request.key.name, waits=Restaurant.current().takeaway_waits)
     return order_dict(with_lines(Order.objects).get(pk=order.pk))
+
+
+@router.get("/connect/letters/{int:letter_id}", auth=ByKey("letters"))
+def read_letter(request, letter_id: int):
+    """One message, and who gets it: for a program that sends SMS or WhatsApp. Whoever said no since then is not in it."""
+    letter = get_object_or_404(Letter, pk=letter_id, way=Letter.Way.PHONE)
+    people = Customer.objects.filter(letters__letter=letter, no_adverts=False, is_active=True).exclude(phone="").order_by("id")
+    return {"id": letter.id, "text": letter.text, "people": list(people.values("name", "phone"))}
 
 
 @router.get("/connect/booking-times", auth=ByKey("book"))

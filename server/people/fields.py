@@ -44,7 +44,7 @@ Username = Annotated[
     BeforeValidator(lambda value: value.strip().lower() if isinstance(value, str) else value),
     StringConstraints(pattern=r"^[a-z0-9][a-z0-9._-]{2,39}$"),
 ]
-TypedUsername = Limited(40, to_lower=True)  # what someone types to sign in, right or wrong
+TypedUsername = Limited(254, to_lower=True)  # what someone types to sign in, right or wrong: a username, an email address or a phone number
 Password = Annotated[str, StringConstraints(max_length=200), AfterValidator(_no_nul)]  # never trimmed
 Day = Annotated[date, Field(ge=date(2020, 1, 1), le=date(2100, 1, 1))]
 

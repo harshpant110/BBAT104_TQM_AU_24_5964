@@ -152,9 +152,10 @@ class Dish(models.Model):
 
     def is_served(self, now):
         """Whether guests can have it at this moment of the day and the year. `now` is local time."""
-        if (self.season_from and now.date() < self.season_from) or (self.season_until and now.date() > self.season_until):
-            return False
-        return within(now.time(), self.served_from, self.served_until)
+        return self.in_season(now) and within(now.time(), self.served_from, self.served_until)
+
+    def in_season(self, now):
+        return not ((self.season_from and now.date() < self.season_from) or (self.season_until and now.date() > self.season_until))
 
     @property
     def groups(self):
@@ -192,6 +193,7 @@ class Option(models.Model):
     group = models.ForeignKey(OptionGroup, on_delete=models.CASCADE, related_name="options")
     name = models.CharField(max_length=60)
     price = models.PositiveIntegerField(default=0)  # paise added to the dish
+    is_usual = models.BooleanField(default=False)  # chosen already when the dish opens
     allergens = models.JSONField(default=list)
     may_contain = models.JSONField(default=list)
     position = models.PositiveIntegerField(default=0)
@@ -366,6 +368,7 @@ class Ticket(models.Model):
     station = models.ForeignKey(Station, null=True, on_delete=models.PROTECT, related_name="tickets")
     course = models.ForeignKey(Course, null=True, on_delete=models.PROTECT, related_name="+")
     is_priority = models.BooleanField(default=False)
+    on_hold = models.BooleanField(default=False)  # the kitchen has set it aside for now
     sent_at = models.DateTimeField(auto_now_add=True)  # moves to now when a waiting ticket is let through
     sent_by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")  # empty: a guest
 

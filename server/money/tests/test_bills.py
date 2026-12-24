@@ -7,8 +7,10 @@ from urllib.parse import urlencode
 
 from django.db import DatabaseError, connection, transaction
 
+from books.journal import entries
 from money.models import Approval, Bill, BillLine, Discount, Payment, Refund
 from money.pdf import credited_taxes
+from money.reports import figures
 from people.models import AuditEntry, RoleGrant, Staff
 from people.permissions import Role
 from people.tests.helpers import make_staff
@@ -180,7 +182,7 @@ class BillTests(MoneyTestCase):
             for path in ("bills", f"bills/{bill['id']}", "billing", "till", "tills", "reports/sales", "days", "approvals", "money-rules"):
                 self.no("not_allowed", client, "get", path)
         mine = self.ok(self.waiter, "get", "reports/mine")
-        self.assertEqual(mine, {"orders": 1, "open": 1, "sales": 20000})
+        self.assertEqual(mine, {"orders": 1, "open": 1, "sales": 20000, "dine_in": 1, "takeaway": 0, "settled": 0, "bill_asked": 0, "served": 0, "guests": 0})
 
     def test_finding_bills_again(self):
         Table.objects.update(waiter=None)
@@ -274,7 +276,6 @@ class DiscountTests(MoneyTestCase):
 
     def test_nobody_approves_their_own_request(self):
         bill = self.draft()
-        RoleGrant.objects.create(role="manager", permission="take_payments")
         self.ok(self.manager, "post", f"bills/{bill['id']}/take-over")
         asked = self.discount(bill, client=self.manager, percent=5)["asked"]  # a Manager without a personal limit
         self.no("own_request", self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": True})
@@ -291,7 +292,7 @@ class DiscountTests(MoneyTestCase):
         self.no("weak_pin", self.manager, "post", "me/pin", {"password": "Tamarind-river-41", "pin": "1234"})
         self.no("wrong_password", self.manager, "post", "me/pin", {"password": "nope", "pin": "4826"})
         pin = self.pin(self.manager)
-        self.assertEqual([a["id"] for a in self.ok(self.cashier, "get", "approvers")["approvers"]], [manager])
+        self.assertEqual([a["id"] for a in self.ok(self.cashier, "get", "approvers")["approvers"] if a["has_pin"]], [manager])
         done = self.discount(bill, percent=40, approver_id=manager, pin=pin)
         self.assertEqual((done["asked"]["status"], done["bill"]["figures"]["discount"]), ("approved", 8000))
         self.assertEqual(AuditEntry.objects.get(action="approval_given").actor_id, manager)
@@ -315,6 +316,37 @@ class DiscountTests(MoneyTestCase):
         body = {"percent": 30, "reason": "Regular guest", "approver_id": self.staff[Role.MANAGER].id, "pin": pin}
         self.no("needs_owner", self.cashier, "post", f"bills/{bill['id']}/discounts", body)
         self.ok(self.owner, "post", f"approvals/{asked['id']}/decide", {"approve": True})
+
+    def test_two_requests_together_never_pass_the_owners_limits(self):
+        Restaurant.objects.update(owner_approves_discount_percent=25)
+        bill = self.draft()
+        first, second = (self.discount(bill, percent=percent)["asked"]["id"] for percent in (20, 15))
+        self.ok(self.manager, "post", f"approvals/{first}/decide", {"approve": True})
+        self.no("needs_owner", self.manager, "post", f"approvals/{second}/decide", {"approve": True})
+        # Nor with a small one that the cashier may give alone.
+        self.ok(self.manager, "post", f"approvals/{second}/decide", {"approve": False, "note": "One is enough"})
+        self.assertTrue(self.discount(bill, percent=8)["asked"]["needs_owner"])
+        self.assertEqual(self.ok(self.cashier, "get", f"bills/{bill['id']}")["figures"]["discount"], 4000)
+
+        Restaurant.objects.update(owner_approves_discount_percent=None, most_discount_percent=30)
+        order = self.send(self.open(table=self.t1), (self.dal, 1))
+        bill = self.ok(self.cashier, "post", f"orders/{order['id']}/bill")
+        asked = [self.discount(bill, percent=percent)["asked"]["id"] for percent in (20, 15)]
+        self.ok(self.manager, "post", f"approvals/{asked[0]}/decide", {"approve": True})
+        self.no("over_ceiling", self.owner, "post", f"approvals/{asked[1]}/decide", {"approve": True})
+
+    def test_the_owners_limits_count_again_when_dishes_are_cancelled(self):
+        Restaurant.objects.update(most_discount_percent=30)
+        order = self.send(self.open(), (self.dal, 4))
+        bill = self.ok(self.cashier, "post", f"orders/{order['id']}/bill")
+        asked = self.discount(bill, amount=20000)["asked"]
+        self.ok(self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": True})
+        body = {"items": [{"line_id": order["tickets"][0]["lines"][0]["id"], "quantity": 3}], "reason": "Guests left early"}
+        self.ok(self.manager, "post", f"orders/{order['id']}/cancel-dishes", body)
+        total = self.ok(self.cashier, "get", f"bills/{bill['id']}")["figures"]["total"]
+        self.no("over_ceiling", self.cashier, "post", f"bills/{bill['id']}/issue", {"total": total})
+        Restaurant.objects.update(most_discount_percent=None, owner_approves_discount_percent=30)
+        self.no("over_limit", self.cashier, "post", f"bills/{bill['id']}/issue", {"total": total})
 
     def test_only_the_owner_sets_limits(self):
         who = self.staff[Role.CASHIER].id
@@ -403,6 +435,30 @@ class RefundTests(MoneyTestCase):
         self.assertTrue(asked["needs_owner"])
         self.no("own_request", self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": True})
         self.ok(self.owner, "post", f"approvals/{asked['id']}/decide", {"approve": True})
+
+    def test_two_requests_together_can_need_the_owner(self):
+        Restaurant.objects.update(owner_approves_refund=10000)
+        bill = self.paid()
+        asked = [self.refund(bill, self.refund_body(6000))["asked"] for _ in range(2)]
+        self.assertEqual([a["needs_owner"] for a in asked], [False, False])
+        self.ok(self.manager, "post", f"approvals/{asked[0]['id']}/decide", {"approve": True})
+        self.no("needs_owner", self.manager, "post", f"approvals/{asked[1]['id']}/decide", {"approve": True})
+        self.ok(self.owner, "post", f"approvals/{asked[1]['id']}/decide", {"approve": True})
+        self.assertEqual(Refund.objects.count(), 2)
+
+    def test_a_bill_that_went_back_completely_leaves_nothing(self):
+        """Also when it was rounded, and also in several parts."""
+        self.dal.price = 19990
+        self.dal.save()
+        day = Restaurant.current().day_of()
+        for table, parts in ((self.t1, [21000]), (self.t3, [1, 7001, 6999, 6999])):
+            bill = self.paid(table=table)
+            self.assertNotEqual(bill["figures"]["rounding"], 0)
+            for amount in parts:
+                self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(amount))
+            money = figures(day, day)
+            self.assertEqual((money["revenue"], money["gst"]), (0, 0), parts)
+        self.assertEqual(sum(amounts.get("Sales", 0) for *_, amounts in entries(day, day)), 0)  # and the journal still balances
 
     def test_undoing_a_payment_leaves_the_bill_unpaid(self):
         Restaurant.objects.update(refund_limit=1000000)

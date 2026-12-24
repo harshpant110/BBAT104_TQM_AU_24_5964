@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Bill, Order, OrderRow } from "../api";
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
 import { Button, Field, Loading, Mark, PageHead, post, Problem, rupees, Segments, type Tone, when } from "../ui";
-import { BillsDialog, LineText, Pages, placeOf, Stage, STEP } from "./Orders";
+import { PrintSoFar } from "../printing";
+import { BillsDialog, cameFrom, isKind, type Kind, KindChoice, LineText, Pages, placeOf, Stage, STEP } from "./Orders";
 import { forHowLong } from "./Tables";
 import { said, t } from "../words";
 
@@ -18,6 +19,7 @@ export function BillingScreen() {
   const { data, error } = useLive<{ orders: Row[] }>("billing");
   const [which, setWhich] = useState<Which>("all");
   const [text, setText] = useState("");
+  const [kind, setKind] = useState<Kind>("");
   if (!data) return <Loading error={error} />;
   const tests: Record<Which, (row: Row) => boolean> = {
     all: () => true,
@@ -26,7 +28,7 @@ export function BillingScreen() {
     unpaid: (row) => row.is_billed && !row.is_paid,
   };
   const wanted = text.trim().toLowerCase().replace("#", "");
-  const shown = data.orders.filter(tests[which]).filter((row) => `${row.id} ${placeOf(row)} ${row.waiter.name}`.toLowerCase().includes(wanted));
+  const shown = data.orders.filter((row) => tests[which](row) && isKind(kind, row)).filter((row) => `${row.id} ${placeOf(row)} ${row.waiter.name}`.toLowerCase().includes(wanted));
   const count = (value: Which) => data.orders.filter(tests[value]).length;
   return (
     <>
@@ -46,6 +48,7 @@ export function BillingScreen() {
         <div className="min-w-48 flex-1">
           <Field label={t("Order number, table or waiter")} name="text" type="search" value={text} onChange={(event) => setText(event.target.value)} />
         </div>
+        <KindChoice value={kind} onChange={setKind} />
       </div>
       {shown.length === 0 && <p className="text-quiet">{data.orders.length ? t("No order fits.") : t("No open orders.")}</p>}
       <ul className="divide-y divide-line rounded-lg border border-line bg-panel empty:hidden">
@@ -59,6 +62,7 @@ export function BillingScreen() {
                 <span className="block truncate font-semibold">{placeOf(row)}</span>
                 <span className="block text-base text-quiet">
                   #{row.id} · {said(row.waiter.name)}
+                  {cameFrom(row)}
                 </span>
               </span>
               <span className="text-base max-sm:order-3 max-sm:col-span-2">
@@ -115,6 +119,7 @@ export function OrderToBill() {
         <Button kind="main" disabled={start.isPending || !lines.length} onClick={() => start.mutate()}>
           {t("Make the bill")}
         </Button>
+        {lines.length > 0 && !order.is_billed && <PrintSoFar orderId={order.id} />}
         {lines.length > 0 && <Button onClick={() => setSplitting(true)}>{t("Split or join bills")}</Button>}
         <Link to={`/orders/${order.id}`} className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
           {t("Open the order")}
@@ -126,12 +131,13 @@ export function OrderToBill() {
 }
 
 type State = "paid" | "part_paid" | "unpaid" | "cancelled";
-type BillRow = { id: number; number: string; order_id: number; place: string; issued_at: string; cashier: string; total: number; received: number; due: number; discount: number; refunded: number; state: State };
+type BillRow = { id: number; number: string; order_id: number; place: string; source: OrderRow["source"]; issued_at: string; cashier: string; total: number; received: number; due: number; discount: number; refunded: number; state: State };
 const STATES: Record<State, [string, Tone]> = { paid: [t("Paid"), "good"], part_paid: [t("Partly paid"), "accent"], unpaid: [t("Unpaid"), "accent"], cancelled: [t("Cancelled"), "bad"] };
 
 /** Every issued bill, to look up, print again or refund. */
 export function BillsScreen() {
-  const [filters, setFilters] = useState({ status: "", text: "", since: "", until: "" });
+  const [asked] = useSearchParams(); // a report leads here with its days
+  const [filters, setFilters] = useState({ status: "", of: "" as Kind, text: "", since: asked.get("since") ?? "", until: asked.get("until") ?? "" });
   const [page, setPage] = useState(1);
   const query = new URLSearchParams(Object.entries({ ...filters, page: String(page) }).filter(([, value]) => value));
   const { data, error } = useLive<{ bills: BillRow[]; more: boolean }>(`bills?${query}`, { keep: true });
@@ -142,7 +148,7 @@ export function BillsScreen() {
   return (
     <>
       <PageHead title={t("Bills")} />
-      <div className="mb-5 grid items-end gap-3 lg:grid-cols-[auto_1fr_10rem_10rem]">
+      <div className="mb-5 grid items-end gap-3 lg:grid-cols-[1fr_12rem_10rem_10rem] [&>:first-child]:lg:col-span-4">
         <Segments
           label={t("Which bills")}
           value={filters.status}
@@ -158,6 +164,7 @@ export function BillsScreen() {
           ]}
         />
         <Field label={t("Bill or order number, guest")} name="text" type="search" value={filters.text} onChange={(event) => change({ text: event.target.value })} />
+        <KindChoice value={filters.of} onChange={(of) => change({ of })} />
         <div className="grid grid-cols-2 gap-3 lg:contents">
           <Field label={t("From")} name="since" type="date" value={filters.since} onChange={(event) => change({ since: event.target.value })} />
           <Field label={t("Until")} name="until" type="date" value={filters.until} onChange={(event) => change({ until: event.target.value })} />
@@ -168,12 +175,13 @@ export function BillsScreen() {
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
           {data.bills.map((bill) => (
-            <li key={bill.id}>
-              <Link to={`/bills/${bill.id}`} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-raised sm:grid-cols-[13rem_1fr_auto]">
+            <li key={bill.id} className="flex items-center">
+              <Link to={`/bills/${bill.id}`} className="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-raised sm:grid-cols-[13rem_1fr_auto]">
                 <span>
                   <span className="block font-semibold">{bill.number}</span>
                   <span className="block text-base text-quiet">
                     #{bill.order_id} · {said(bill.place)}
+                    {cameFrom(bill)}
                   </span>
                 </span>
                 <span className="text-base max-sm:order-3 max-sm:col-span-2">
@@ -189,6 +197,9 @@ export function BillsScreen() {
                   {bill.refunded > 0 && <span className="block text-base text-quiet">{t("{refunded} given back", { refunded: rupees(bill.refunded) })}</span>}
                 </span>
               </Link>
+              <a href={`/api/bills/${bill.id}/invoice.pdf`} target="_blank" rel="noreferrer" aria-label={t("Bill {number} as a PDF", { number: bill.number })} className="grid min-h-11 min-w-14 place-items-center text-accent underline">
+                PDF
+              </a>
             </li>
           ))}
           {data.bills.length === 0 && <li className="px-4 py-6 text-quiet">{t("No bills found.")}</li>}

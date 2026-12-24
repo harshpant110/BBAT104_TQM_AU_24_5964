@@ -10,7 +10,7 @@ import type { Spent } from "./Expenses";
 
 /* For the Owner only: what is left at the end, and whether the books are right. */
 
-type Profit = {
+export type Profit = {
   revenue: number;
   /** Service charge and rounding. */
   extra: number;
@@ -26,7 +26,7 @@ type Profit = {
   profit: number;
   /** Sold dishes whose cost nobody knows. */
   unknown: string[];
-  steps: { from: string; revenue: number; food: number; wages: number; given: number; expenses: number; profit: number }[];
+  steps: { from: string; revenue: number; extra: number; food: number; wages: number; given: number; expenses: number; profit: number }[];
 };
 
 export function ProfitScreen() {
@@ -99,11 +99,11 @@ function ProfitPart({ period }: { period: Period }) {
       </div>
       <Section title={t("Revenue against costs")}>
         <Rows
-          head={[period.step === "month" ? t("Month") : period.step === "week" ? t("Week from") : t("Day"), t("Revenue"), t("Food and waste"), t("Wages"), t("Points and presents"), t("Expenses"), t("Left")]}
-          right={[1, 2, 3, 4, 5, 6]}
+          head={[period.step === "month" ? t("Month") : period.step === "week" ? t("Week from") : t("Day"), t("Revenue"), t("Service charge and rounding"), t("Food and waste"), t("Wages"), t("Points and presents"), t("Expenses"), t("Left")]}
+          right={[1, 2, 3, 4, 5, 6, 7]}
           rows={data.steps
             .toReversed()
-            .map((row) => [name(row.from), rupees(row.revenue), rupees(row.food), rupees(row.wages), rupees(row.given), rupees(row.expenses), <span className={row.profit < 0 ? "text-bad" : ""}>{rupees(row.profit)}</span>])}
+            .map((row) => [name(row.from), rupees(row.revenue), rupees(row.extra), rupees(row.food), rupees(row.wages), rupees(row.given), rupees(row.expenses), <span className={row.profit < 0 ? "text-bad" : ""}>{rupees(row.profit)}</span>])}
         />
       </Section>
     </>

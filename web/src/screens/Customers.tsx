@@ -92,7 +92,7 @@ export function CustomersScreen() {
               </Link>,
               one.phone || one.email,
               one.visits,
-              one.last_visit ? dayName(dateOf(one.last_visit)) : "",
+              one.last_visit && <span className="whitespace-nowrap">{dayName(dateOf(one.last_visit))}</span>,
               one.points,
               one.credit ? rupees(one.credit) : "",
             ])}

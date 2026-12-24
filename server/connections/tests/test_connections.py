@@ -15,15 +15,15 @@ from cryptography.x509.oid import NameOID
 from django.test import Client, SimpleTestCase
 from django.utils import timezone
 
-from connections.messages import NotFound, NotThere, collect, number_of, parts, send_messages, signature
+from connections.messages import NotFound, NotThere, collect, deliver, number_of, parts, send_messages, signature
 from connections.models import Address, Key, Message, NotTaken, Platform
 from guests.tests.base import GuestTestCase, at, key
 from money.models import Bill
-from people.models import AuditEntry
+from people.models import AuditEntry, Role, RoleGrant
 from service.models import Booking, Dish, Order
 
 REAL = ssl.create_default_context
-EVERY = ["order_made", "order_paid", "order_cancelled", "booking_made"]
+EVERY = ["order_made", "order_paid", "order_cancelled", "booking_made", "letter_made"]
 
 
 class Software(GuestTestCase):
@@ -42,6 +42,7 @@ class KeyTests(Software):
     def test_a_key_opens_only_what_it_was_made_for(self):
         calls = {
             "menu": ("get", "menu"), "read_orders": ("get", "orders"), "make_orders": ("post", "orders"), "book": ("get", "booking-times"),
+            "letters": ("get", "letters/1"),
         }  # fmt: skip
         for right in calls:
             secret = self.key(right)
@@ -244,6 +245,19 @@ class ToldTests(Software):
         send_messages()
         self.assertEqual(len(self.there.got), 1)  # what happened while it was off stays untold
 
+    def test_a_list_of_customers_for_another_program(self):
+        self.add("letter_made")
+        RoleGrant.objects.create(role=Role.MANAGER, permission="export_reports")
+        self.ok(self.manager, "post", "customers", {"name": "Nila Bose", "phone": "98765 43210"})
+        self.ok(self.manager, "post", "customers", {"name": "Said no", "phone": "90000 00002", "no_adverts": True})
+        self.ok(self.manager, "post", "letters", {"group": "all", "way": "phone", "subject": "", "text": "Come and try our new menu."})
+        send_messages()
+        letter = self.there.bodies()[0]["letter"]
+        self.assertEqual((letter["people"], letter["text"]), (1, "Come and try our new menu."))
+        self.assertNotIn("Nila", str(self.there.bodies()))  # who they are only comes for a key with the right to it
+        found = self.ask(self.key("letters"), "get", f"letters/{letter['id']}").json()
+        self.assertEqual(found["people"], [{"name": "Nila Bose", "phone": "+919876543210"}])
+
     def test_it_is_tried_again_and_then_given_up(self):
         self.add("order_made")
         self.there.answer = 500
@@ -266,6 +280,22 @@ class ToldTests(Software):
         message.refresh_from_db()
         self.assertIsNotNone(message.arrived_at)
         self.assertNotIn("Accounts", str(self.ok(self.owner, "get", "alerts")))
+
+    def test_one_message_that_cannot_be_sent_does_not_hold_up_the_others(self):
+        broken, fine = self.add("order_made"), self.add("booking_made")
+        self.open()
+        self.book()
+        real = deliver
+        with mock.patch("connections.messages.deliver", side_effect=lambda message: 1 / 0 if message.address_id == broken.id else real(message)):
+            with self.assertLogs("restroflow.clock", "ERROR"):
+                send_messages()
+        self.assertEqual([one["event"] for one in self.there.bodies()], ["booking_made"])
+        real = collect
+        self.book()
+        with mock.patch("connections.messages.collect", side_effect=lambda address: 1 / 0 if address == broken else real(address)):
+            with self.assertLogs("restroflow.clock", "ERROR"):
+                send_messages()
+        self.assertEqual(Message.objects.filter(address=fine, arrived_at__isnull=False).count(), 2)
 
     def test_it_does_not_follow_and_checks_the_certificate(self):
         address = self.add("order_made")
@@ -340,6 +370,9 @@ class AppTests(Software):
             self.call(self.owner, "post", f"orders-from/{self.platform.code}", self.order()),
         ):
             self.assertEqual((response.status_code, response.json()["code"]), (403, "wrong_signature"))
+        for moment in ("²", "9" * 5000, ""):
+            headers = {"webhook-id": "m1", "webhook-timestamp": moment, "webhook-signature": "v1,x"}
+            self.assertEqual(Client().post(f"/api/orders-from/{self.platform.code}", {}, content_type="application/json", headers=headers).status_code, 403)
         self.platform.is_on = False
         self.platform.save()
         self.assertEqual(self.brings(self.order()).status_code, 403)
@@ -357,6 +390,14 @@ class AppTests(Software):
         Dish.objects.filter(pk=self.roti.pk).update(code="D7")
         self.assertEqual(self.brings(self.order(items=[{"code": "D1"}, {"code": "D7"}])).status_code, 200)
         self.assertFalse(NotTaken.objects.exists())
+
+    def test_staff_also_hear_of_an_order_that_nobody_can_read(self):
+        self.assertEqual(self.brings(self.order(phone="+91 80XXXX1234")).json()["code"], "check_fields")
+        self.assertEqual(self.brings(["half an order"]).json()["code"], "check_fields")
+        self.assertEqual(set(NotTaken.objects.values_list("number", flat=True)), {"Z-9", "?"})
+        self.assertIn("Order Z-9 from Zomato was not taken", str(self.ok(self.cashier, "get", "alerts")))
+        self.assertEqual(self.brings(self.order()).status_code, 200)
+        self.assertEqual(NotTaken.objects.get().number, "?")
 
     def test_the_app_pays_the_gst_on_food_but_not_on_goods(self):
         Dish.objects.filter(pk=self.roti.pk).update(hsn="2202", gst_rate=18)

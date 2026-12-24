@@ -50,6 +50,24 @@
   --bar: #7d5800;
 }
 
+/* Paper is white, whatever the screen looks like. */
+@media print {
+  :root, :root[data-theme] {
+    color-scheme: light;
+    --ground: #ffffff;
+    --panel: #ffffff;
+    --raised: #f2f4ec;
+    --line: #b9c2b1;
+    --ink: #000000;
+    --quiet: #444444;
+    --accent: #000000;
+    --on-accent: #ffffff;
+    --good: #1f6b34;
+    --bad: #a8321f;
+    --bar: #7d5800;
+  }
+}
+
 @layer base {
   body { @apply bg-ground text-ink font-sans text-[1.0625rem] leading-normal; }
   h1, h2 { font-stretch: 88%; text-wrap: balance; }

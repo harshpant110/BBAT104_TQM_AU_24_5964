@@ -3,12 +3,17 @@ import { Link } from "react-router";
 import { useLive, useTick } from "../live";
 import { linkLook } from "../sheet";
 import { amount } from "../stock";
+import { useMe } from "../session";
 import { clock, Loading, PageHead, Rows, Section } from "../ui";
+import { SoldOutList } from "./Kitchen";
+import { ClockCard } from "./MyWork";
+import { forHowLong } from "./Tables";
 import { said, t } from "../words";
 
 type Home = {
   now: string;
   stations: { name: string; new: number; cooking: number; ready: number; late: number }[];
+  late: { number: number; place: string; station: string; sent_at: string; dishes: string[] }[];
   waiting: { order_id: number; place: string; dishes: string[]; since: string }[];
   items: { id: number; name: string; unit: string; on_hand: string; lowest: string | null; is_low: boolean }[] | null;
   waste: { entry_id: number; item: string; amount: string; unit: string; why: string; by: string; at: string }[] | null;
@@ -17,6 +22,7 @@ type Home = {
 /** The whole kitchen on one page: work at the stations, food that gets cold, and what runs low. */
 export function KitchenTodayScreen() {
   useTick(10_000);
+  const can = useMe().permissions;
   const { data, error, dataUpdatedAt } = useLive<Home>("kitchen/home");
   const [text, setText] = useState("");
   if (!data) return <Loading error={error} />;
@@ -34,6 +40,7 @@ export function KitchenTodayScreen() {
           {t("Open the tickets")}
         </Link>
       </PageHead>
+      {can.includes("keep_time") && <ClockCard />}
       <Section title={t("Plates at each station")}>
         <Rows
           head={[t("Station"), t("New"), t("Cooking"), t("Ready"), t("Late")]}
@@ -41,6 +48,21 @@ export function KitchenTodayScreen() {
           rows={data.stations.map((row) => [row.name, row.new, row.cooking, row.ready, row.late ? <span className="font-semibold text-bad">{row.late} {row.late === 1 ? t("ticket") : t("tickets")}</span> : "–"])}
         />
       </Section>
+      {data.late.length > 0 && (
+        <Section title={t("Late tickets")}>
+          <ul className="divide-y divide-line rounded-lg border border-bad bg-panel">
+            {data.late.map((ticket) => (
+              <li key={ticket.number} className="flex items-center justify-between gap-4 px-4 py-3">
+                <span>
+                  <span className="block font-semibold">{[t("KOT {number}", { number: ticket.number }), said(ticket.place), ticket.station].filter(Boolean).join(", ")}</span>
+                  <span className="block text-quiet">{ticket.dishes.join(", ")}</span>
+                </span>
+                <span className="font-semibold whitespace-nowrap text-bad">{forHowLong(ticket.sent_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section title={t("Waiting to be picked up")}>
         {data.waiting.length === 0 ? (
           <p className="text-quiet">{t("Nothing is waiting.")}</p>
@@ -54,7 +76,7 @@ export function KitchenTodayScreen() {
                     <span className="block font-semibold">{said(row.place)}</span>
                     <span className="block text-quiet">{row.dishes.join(", ")}</span>
                   </span>
-                  <span className={minutes >= 5 ? "font-semibold whitespace-nowrap text-bad" : "whitespace-nowrap"}>{minutes ? t("{minutes} min", { minutes }) : t("just now")}</span>
+                  <span className={minutes >= 5 ? "font-semibold whitespace-nowrap text-bad" : "whitespace-nowrap"}>{minutes ? forHowLong(row.since) : t("just now")}</span>
                 </li>
               );
             })}
@@ -77,6 +99,11 @@ export function KitchenTodayScreen() {
             {stock(found, data.items.length ? t("No item fits.") : t("Nothing is kept in stock yet."))}
           </Section>
         </>
+      )}
+      {can.includes("mark_availability") && (
+        <Section title={t("Dishes on and off sale")}>
+          <SoldOutList few />
+        </Section>
       )}
     </>
   );

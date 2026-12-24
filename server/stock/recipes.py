@@ -10,7 +10,7 @@ from service.models import Dish, Option, OrderLine
 
 from . import allergens
 from .ledger import Book, Kind
-from .models import Item, Move, Recipe, RecipeLine, Sold
+from .models import Item, KeptRecipe, Move, Recipe, RecipeLine, Sold
 from .units import rounded, to_stock
 
 Way = Recipe.Way
@@ -59,8 +59,8 @@ FOR = {"dish": Dish, "option": Option, "item": Item}
 
 
 @transaction.atomic
-def save_recipe(kind, thing_id, way, lines, makes=1, note=""):
-    """`lines` are (item id, amount, unit). Gives back what it is for and the recipe as it was before."""
+def save_recipe(kind, thing_id, way, lines, makes=1, note="", name="", by=None):
+    """`lines` are (item id, amount, unit). Gives back what it is for and the recipe as it was before. What is made here keeps every version, by name."""
     allergens.lock()
     thing = get_object_or_404(FOR[kind].objects.select_for_update(of=("self",)), pk=thing_id)
     if kind == "item" and (not thing.is_made or way != Way.RECIPE):
@@ -81,8 +81,30 @@ def save_recipe(kind, thing_id, way, lines, makes=1, note=""):
     if any(not line.amount for line in made):
         raise Problem(422, "check_fields", "An amount is missing.", {"lines": "Every amount must be more than 0."})
     RecipeLine.objects.bulk_create(made)
+    if kind == "item":
+        keep(recipe, name, by)
     allergens.refresh()
     return thing, before, describe(recipe)
+
+
+USUAL = "Usual"
+
+
+def keep(recipe, name, by):
+    """Puts the recipe in use down as a version of its name, unless it is one already."""
+    kept = KeptRecipe.objects.filter(item=recipe.item)
+    used = kept.filter(is_used=True).first()
+    name = name or (used.name if used else USUAL)
+    lines = [{"item_id": line.item_id, "amount": f"{line.typed.normalize():f}", "unit": line.typed_unit} for line in recipe.lines.order_by("item_id")]
+    last = kept.filter(name__iexact=name).order_by("-version").first()
+    kept.filter(is_used=True).update(is_used=False)
+    if last and (last.lines, last.makes, last.note) == (lines, recipe.makes, recipe.note):
+        last.is_used, last.is_retired = True, False
+        last.save(update_fields=["is_used", "is_retired"])
+        return
+    KeptRecipe.objects.create(
+        item=recipe.item, name=last.name if last else name, version=last.version + 1 if last else 1, makes=recipe.makes, note=recipe.note, lines=lines, is_used=True, by=by
+    )
 
 
 def describe(recipe):

@@ -27,13 +27,14 @@ export type Site = {
   closures: { first: string; last: string; note: string }[];
   has_hours: boolean;
   bookings: boolean;
+  table_ordering: boolean;
   largest_party: number;
   days_ahead: number;
   takeaway: "off" | "paused" | "closed" | "open";
   smallest_takeaway: number;
   other_prices: boolean;
   pay_online: boolean;
-  tax: { gst: boolean; rate: string; composition: boolean; service_charge: string; service_amount: number };
+  tax: { gst: boolean; inside: boolean; rate: string; composition: boolean; service_charge: string; service_amount: number };
   zone: string;
   email_works: boolean;
   friends_on: boolean;
@@ -43,6 +44,8 @@ export type GuestMenu = { categories: Category[] };
 export type Sums = {
   dishes: number;
   discount: number;
+  /** Only when the prices have GST inside: what the dishes are without it. */
+  taxable: number | null;
   service_charge: number;
   rounding: number;
   total: number;

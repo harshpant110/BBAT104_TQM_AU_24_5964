@@ -5,11 +5,11 @@ const dialog = (page: Page): Locator => page.getByRole("dialog");
 const LIVE = { timeout: 2500 }; // everyone sees a change within about two seconds (ALL-012)
 
 test("a full service: menu, order, kitchen, bill, till and the end of the day", async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
 
   await test.step("The Manager makes the menu", async () => {
     await go(m, "Menu");
@@ -44,14 +44,21 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
       const category = old ?? all!.categories.find((one) => one.name === name)!;
       for (const [dish, price, food_type, description] of dishes) await ask(m, "POST", "menu/dishes", { category_id: category.id, name: dish, price: price * 100, food_type, description });
     }
-    // Photos and sorting, by hand
-    for (const [name, food, second] of rest.flatMap(([, dishes]) => dishes.map((dish) => [dish[0], dish[4], dish[5]] as const)).slice(0, 5)) {
+    // Photos: one by one, and many at once by the names of their files. Then sorting, by hand.
+    const plates = rest.flatMap(([, dishes]) => dishes.map((dish) => [dish[0], dish[4], dish[5]] as const));
+    for (const [name, food, second] of plates.slice(0, 2)) {
       await m.goto("/staff/menu");
       await m.getByRole("link", { name }).click();
       await m.getByLabel("Choose a photo").setInputFiles(await plate(m, food, second));
       await m.getByRole("button", { name: "Save" }).click();
       await expect(m.getByRole("heading", { name: "Menu" })).toBeVisible();
     }
+    await m.getByRole("link", { name: "Many photos" }).click();
+    await m.getByLabel("Choose photos").setInputFiles(await Promise.all(plates.slice(2, 5).map(async ([name, food, second]) => ({ ...(await plate(m, food, second)), name: `${name} 1.png` }))));
+    await look(m, "menu-photos");
+    await m.getByRole("button", { name: "Save 3 photos" }).click();
+    await expect(m.getByText("Photos saved: 3")).toBeVisible();
+    await m.getByRole("link", { name: "Back to the menu" }).click();
     await m.getByRole("button", { name: "Move Hara bhara kebab up" }).click();
     await expect(m.getByRole("region", { name: "Starters" }).getByRole("listitem").nth(1)).toContainText("Hara bhara kebab");
     await expect(m.locator("main img")).toHaveCount(6);
@@ -117,6 +124,8 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
 
   await test.step("A waiter takes an order on a phone", async () => {
     await signIn(w, "ravi");
+    await expect(w.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+    await w.goto("/staff/tables");
     await expect(w.getByRole("button", { name: "My tables 3" })).toBeVisible();
     await look(w, "phone-tables");
     await w.getByRole("button", { name: "All tables 6" }).click();
@@ -223,13 +232,16 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
   const k = cashier.page;
   await test.step("The cashier bills the table", async () => {
     await signIn(k, "meera");
-    await expect(k.getByRole("heading", { name: "Billing" })).toBeVisible();
+    await expect(k.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+    await expect(k.getByRole("button", { name: "Make the bill of Table 2" })).toBeVisible();
+    await look(k, "today-cashier");
+    await go(k, "Billing");
     await look(k, "billing");
     await k.locator("main").getByRole("link", { name: /Table 2/ }).click();
     await k.getByRole("button", { name: "Make the bill" }).click();
     await expect(k.getByRole("button", { name: "Issue the bill, ₹851" })).toBeVisible(); // 810.50 + 5% GST = 851.03
-    await k.getByText("Guest’s name, phone or GSTIN").click();
-    await k.getByLabel("Name").fill("Nila Bose");
+    await k.getByText("Guest’s name, phone or firm on the bill").click();
+    await k.getByLabel("Name", { exact: true }).fill("Nila Bose");
     await k.getByLabel("Phone").fill("98765 43210");
     await k.getByRole("button", { name: "Put on the bill" }).click();
     await expect(k.getByLabel("Bill", { exact: true }).getByText("Nila Bose")).toBeVisible();
@@ -287,7 +299,9 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await expect(w.getByText("Completed")).toBeVisible(LIVE);
     await w.getByRole("link", { name: "Tables" }).click();
     await expect(w.getByRole("button", { name: /^2.*Free/ })).toBeVisible();
-    await expect(w.getByText("Your day: 1 order")).toBeVisible();
+    await w.getByRole("link", { name: "Today" }).click();
+    await expect(w.getByRole("region", { name: "My day" })).toContainText("Paid1");
+    await look(w, "today-waiter");
   });
 
   await test.step("A refund above the limit, approved on the spot with a PIN", async () => {
@@ -298,7 +312,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await k.getByLabel("Who").selectOption("Vikram Shah");
     await k.getByLabel("Their PIN").fill("0000");
     await dialog(k).getByRole("button", { name: "Give money back" }).click();
-    await expect(dialog(k).getByRole("alert")).toHaveText("That PIN is not right.");
+    await expect(dialog(k).getByRole("alert")).toHaveText("That is not right.");
     await k.getByLabel("Their PIN").fill("4826");
     await look(k, "refund-with-pin");
     await dialog(k).getByRole("button", { name: "Give money back" }).click();
@@ -423,7 +437,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await expect(revenue.locator("p").first()).toHaveText(shown);
     await look(o, "reports-months");
     await go(o, "Bills");
-    await o.getByRole("link", { name: /00001/ }).click();
+    await o.getByRole("link", { name: /00001/ }).first().click(); // the second one is its PDF
     await expect(o.getByRole("heading", { name: /00001/ })).toBeVisible();
     await expect(o.getByText("Nila")).toHaveCount(0);
     await expect(o.getByRole("button", { name: /Give money back|Cancel this bill/ })).toHaveCount(0);

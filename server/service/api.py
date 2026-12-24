@@ -16,11 +16,12 @@ from people.access import Problem, needs
 from people.fields import Day, Limited, Moment, Paise, Phone, Reason, Text
 from people.permissions import Role
 from restaurant.models import Restaurant
+from restaurant.words import whatsapp
 
 from . import kitchen, moving
 from . import orders as rules
 from .bookings import booked_today
-from .floor import person, progress
+from .floor import person, progress, total
 from .models import Order, OrderLine, Station, Table, Ticket, TicketTalk
 
 router = Router()
@@ -34,11 +35,6 @@ def line_dict(line):
         "note": line.note, "status": line.status, "cancel_reason": line.cancel_reason, "refused": line.refused,
         "seat": line.seat, "allergy": line.allergy, "grams": line.grams, "part_of": line.part_of_id,
     }  # fmt: skip
-
-
-def total(order):
-    """Dishes only, before discounts and GST. The bill works out the rest."""
-    return sum(line.amount for line in order.lines.all() if line.status != S.CANCELLED)
 
 
 def order_row(order, user):
@@ -78,7 +74,7 @@ def order_dict(order, user):
     related = Order.objects.filter(Q(split_from=order.split_from_id or order.id) | Q(pk=order.split_from_id)).exclude(pk=order.pk).order_by("id")
     return {
         **order_row(order, user),
-        "guest_phone": "" if user.role == Role.OWNER else order.guest_phone,
+        **contact(order, user),
         "customer": order.customer and {"id": order.customer_id, "name": order.customer.name} if order.customer_id and user.can("see_customers") else None,
         "note": order.note,
         "allergies": order.allergies,
@@ -98,6 +94,7 @@ def order_dict(order, user):
                 "station": t.station.name if t.station else "",
                 "by_guest": t.sent_by_id is None,
                 "is_priority": t.is_priority,
+                "on_hold": t.on_hold,
                 "talks": talks[t.id],
                 "lines": [line_dict(line) for line in lines if line.ticket_id == t.id],
             }
@@ -105,6 +102,14 @@ def order_dict(order, user):
             if any(line.ticket_id == t.id for line in lines)
         ],
     }
+
+
+def contact(order, user):
+    """How to reach the guest, with a message that only has to be sent."""
+    from guests.mail import about_order
+
+    phone = "" if user.role == Role.OWNER else order.guest_phone
+    return {"guest_phone": phone, "whatsapp": phone and whatsapp(phone, about_order(order))}
 
 
 def talk_dict(row):
@@ -120,10 +125,10 @@ PAGE = 50
 
 @router.get("/orders", auth=SEES_ORDERS)
 def list_orders(
-    request, status: Literal["", "open", "closed", "cancelled"] = "", waiter: int | None = None, table: int | None = None,
+    request, status: Literal["", "open", "closed", "cancelled"] = "", of: Literal["", *rules.OF] = "", waiter: int | None = None, table: int | None = None,
     since: Day | None = None, until: Day | None = None, text: Limited(60) = "", page: int = 1,
 ):  # fmt: skip
-    found = rules.search_orders(request.user, status=status, waiter=waiter, table=table, since=since, until=until, text=text)
+    found = rules.search_orders(request.user, status=status, of=of, waiter=waiter, table=table, since=since, until=until, text=text)
     start = (max(1, min(page, 10_000)) - 1) * PAGE
     rows = list(found[start : start + PAGE + 1])
     return {"orders": [order_row(o, request.user) for o in rows[:PAGE]], "more": len(rows) > PAGE}
@@ -143,6 +148,16 @@ class OrderIn(Schema):
 @router.post("/orders", auth=needs("take_orders"))
 def open_order(request, data: OrderIn):
     return order_dict(rules.open_order(request, **data.dict()), request.user)
+
+
+class BesideIn(Schema):
+    key: UUID
+
+
+@router.post("/orders/{int:order_id}/beside", auth=needs("take_orders"))
+def open_beside(request, order_id: int, data: BesideIn):
+    """One more order at the same table. Returns the new one."""
+    return order_dict(rules.open_beside(request, order_id, key=data.key), request.user)
 
 
 @router.get("/orders/find", auth=SEES_ORDERS)
@@ -337,34 +352,46 @@ def move_to_table(request, order_id: int, data: MoveIn):
     return order_dict(rules.move_to_table(request, order_id, data.table_id), request.user)
 
 
+def kitchen_now():
+    late = timezone.now() - timedelta(minutes=Restaurant.current().kitchen_target_minutes)
+    waiting = OrderLine.objects.filter(status__in=kitchen.IN_KITCHEN, is_meal=False)
+    return {
+        "new": tickets_with(S.NEW),
+        "cooking": tickets_with(S.ACCEPTED, S.COOKING),
+        "ready": tickets_with(S.READY),
+        "late": waiting.filter(ticket__sent_at__lt=late, ticket__on_hold=False).values("ticket").distinct().count(),
+        "plates": sum(waiting.values_list("quantity", flat=True)),
+    }
+
+
+@router.get("/kitchen/now", auth=needs("take_orders", "watch_service", "work_kitchen"))
+def read_kitchen_now(request):
+    """How busy the kitchen is, for whoever takes an order. Only numbers."""
+    return kitchen_now()
+
+
 @router.get("/today", auth=needs("watch_service"))
 def read_today(request):
     """The Manager's and Owner's overview of the running service."""
     restaurant = Restaurant.current()
     orders = Order.objects.filter(day=restaurant.day_of()).exclude(ended="joined")
-    late = timezone.now() - timedelta(minutes=restaurant.kitchen_target_minutes)
     tables = Table.objects.filter(is_active=True).aggregate(
         blocked=Count("id", filter=~Q(hold=""), distinct=True),
         busy=Count("id", filter=Q(orders__status="open"), distinct=True),
         all=Count("id", distinct=True),
     )
-    waiting = OrderLine.objects.filter(status__in=kitchen.IN_KITCHEN, is_meal=False)
     return {
         "orders": {
             "open": Order.objects.filter(status="open").count(),
+            "online": orders.exclude(source="staff").count(),
+            "all": orders.count(),
             "takeaway": Order.objects.filter(status="open", kind="takeaway").count(),
             "closed": orders.filter(status="closed").count(),
             "cancelled": orders.filter(status="cancelled").count(),
         },
         "tables": {**tables, "free": tables["all"] - tables["busy"] - tables["blocked"]},
         "booked": booked_today(),
-        "kitchen": {
-            "new": tickets_with(S.NEW),
-            "cooking": tickets_with(S.ACCEPTED, S.COOKING),
-            "ready": tickets_with(S.READY),
-            "late": waiting.filter(ticket__sent_at__lt=late).values("ticket").distinct().count(),
-            "plates": sum(waiting.values_list("quantity", flat=True)),
-        },
+        "kitchen": kitchen_now(),
     }
 
 
@@ -393,6 +420,8 @@ def ticket_dict(ticket):
         "allergy": ticket.order.allergies.get("", ""),
         "sent_at": ticket.sent_at,
         "is_priority": ticket.is_priority,
+        "on_hold": ticket.on_hold,
+        "has_phone": bool(ticket.order.guest_phone),
         "station_id": ticket.station_id,
         "station": ticket.station.name if ticket.station else "",
         "talks": [talk_dict(row) for row in ticket.talks.all()],
@@ -423,7 +452,53 @@ def read_kitchen(request):
         "tickets": [ticket_dict(ticket) for ticket in TICKETS.filter(id__in=active)],
         "performance": kitchen.performance(Restaurant.current().day_of()),
         "buzzers": on_tables(),
-    }
+        "to_answer": [
+            {
+                "id": t.id, "place": place_of(t.order), "opened_at": t.order.opened_at, "note": t.order.note,
+                "dishes": [{"name": line.name, "quantity": line.quantity, "options": [o["name"] for o in line.options], "note": line.note}
+                           for line in t.lines.all() if not line.part_of_id],
+            }
+            for t in Ticket.objects.filter(waits_for="staff", order__status="open").select_related("order__table").prefetch_related("lines").order_by("id")
+        ],
+    }  # fmt: skip
+
+
+class KitchenSaysIn(Schema):
+    accept: bool
+    reason: Limited(300) = ""
+
+
+@router.post("/kitchen/tickets/{int:ticket_id}/answer", auth=needs("work_kitchen"))
+def answer_guests(request, ticket_id: int, data: KitchenSaysIn):
+    """The kitchen takes what a guest ordered, or not. Starting without the payment is not its decision."""
+    from guests.orders import answer_ticket
+
+    answer_ticket(request, ticket_id, data.accept, data.reason, kitchen=True)
+    return {"accepted": data.accept}
+
+
+@router.get("/kitchen/tickets/{int:ticket_id}/guest", auth=needs("work_kitchen", "manage_orders"))
+def read_guest(request, ticket_id: int):
+    """Who to call about a ticket. Only while the order is open."""
+    order = get_object_or_404(Ticket.objects.select_related("order").exclude(number=None), pk=ticket_id, order__status="open").order
+    return {"name": "" if request.user.role == Role.OWNER else order.guest_name, **contact(order, request.user)}
+
+
+class MarkIn(Schema):
+    is_priority: bool | None = None
+    on_hold: bool | None = None
+
+
+@router.post("/kitchen/tickets/{int:ticket_id}/mark", auth=needs("work_kitchen"))
+def mark_ticket(request, ticket_id: int, data: MarkIn):
+    kitchen.mark(ticket_id, **data.dict(exclude_none=True))
+    return ticket_dict(TICKETS.get(pk=ticket_id))
+
+
+@router.post("/kitchen/tickets/{int:ticket_id}/served", auth=needs("work_kitchen"))
+def hand_out(request, ticket_id: int):
+    kitchen.hand_out(ticket_id)
+    return ticket_dict(TICKETS.get(pk=ticket_id))
 
 
 @router.get("/kitchen/tickets/{int:ticket_id}", auth=needs("work_kitchen", "manage_orders"))
@@ -433,6 +508,7 @@ def read_ticket(request, ticket_id: int):
 
 class StepIn(Schema):
     to: Literal["new", "accepted", "cooking", "ready"]
+    was: dict[int, str] | None = None  # how a device without a connection knew the dishes: a change that no longer fits is refused
 
 
 def lines_to_move(**where):
@@ -442,10 +518,18 @@ def lines_to_move(**where):
     return OrderLine.objects.filter(**where)
 
 
+def still_fits(line, was, to):
+    """A dish that somebody else moved to the same step, or served, does not matter. One that was cancelled or is new does."""
+    return line.status in (was[line.id], to, "served") if line.id in was else line.status not in kitchen.STEPS
+
+
 @router.post("/kitchen/tickets/{int:ticket_id}/move", auth=needs("work_kitchen"))
 @transaction.atomic
 def move_ticket(request, ticket_id: int, data: StepIn):
-    kitchen.move_lines(lines_to_move(ticket_id=ticket_id, is_meal=False), data.to)
+    lines = lines_to_move(ticket_id=ticket_id, is_meal=False)
+    if data.was is not None and not all(still_fits(line, data.was, data.to) for line in lines):
+        raise Problem(409, "ticket_changed", "This ticket has changed since. Look at it again.")
+    kitchen.move_lines(lines, data.to)
     return ticket_dict(TICKETS.get(pk=ticket_id))
 
 

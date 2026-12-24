@@ -28,13 +28,15 @@ import { KitchenTodayScreen } from "./screens/KitchenToday";
 import { DocumentScreen, DocumentsScreen } from "./screens/Documents";
 import { EquipmentScreen } from "./screens/Equipment";
 import { DishForm, MenuScreen } from "./screens/MenuEditor";
-import { CoursesScreen, MenuFileScreen, PricesScreen, SharedChoicesScreen } from "./screens/MenuTools";
+import { CoursesScreen, MenuFileScreen, PhotosScreen, PricesScreen, SharedChoicesScreen } from "./screens/MenuTools";
 import { MyAccount } from "./screens/MyAccount";
 import { MyWorkScreen } from "./screens/MyWork";
 import { NotesScreen } from "./screens/Notes";
+import { needsALook, OfflineScreen } from "./screens/Offline";
 import { OnlinePaymentsScreen, PaymentProviderScreen } from "./screens/OnlinePayments";
 import { OrderScreen, OrdersScreen } from "./screens/Orders";
 import { OwedScreen } from "./screens/Owed";
+import { PhonesScreen } from "./screens/Phones";
 import { PickDishes } from "./screens/PickDishes";
 import { QrScreen } from "./screens/Qr";
 import { QuickScreen } from "./screens/Quick";
@@ -55,6 +57,7 @@ import { ExpiringScreen, MovesScreen, NewItemScreen, StockItemScreen, StockScree
 import { ChangeEntryScreen, EntryScreen, NewEntryScreen, StockLogScreen } from "./screens/StockLog";
 import { StockReportsScreen } from "./screens/StockReports";
 import { TableTagsScreen } from "./screens/TableTags";
+import { MenuCardScreen } from "./screens/MenuCard";
 import { TablesScreen } from "./screens/Tables";
 import { TableSetup } from "./screens/TableSetup";
 import { TeamScreen } from "./screens/Team";
@@ -65,9 +68,11 @@ import { WaitingScreen } from "./screens/Waiting";
 import { WantedScreen } from "./screens/Wanted";
 import { WebsiteScreen } from "./screens/Website";
 import { useScanner } from "./scanner";
+import { forgetPack, useKept, usePack } from "./kept";
+import { keepMessages } from "./phone";
 import { setSession, useMe, useSession, useSessionWatch } from "./session";
 import { Button, Loading, PageHead } from "./ui";
-import { said, t } from "./words";
+import { many, said, t } from "./words";
 
 type Screen = { path: string; name: string; needs: string; element: ReactNode; inside?: Record<string, ReactNode>; wide?: boolean };
 
@@ -77,7 +82,7 @@ const SCREENS: { title: string; screens: Screen[] }[] = [
   {
     title: t("Service"),
     screens: [
-      { path: "today", name: t("Today"), needs: "see_sales approve_requests", element: <TodayScreen /> },
+      { path: "today", name: t("Today"), needs: "see_sales approve_requests take_payments take_orders", element: <TodayScreen /> },
       { path: "billing", name: t("Billing"), needs: "take_payments", element: <BillingScreen />, inside: { ":orderId": <OrderToBill /> } },
       { path: "kitchen", name: t("Kitchen"), needs: "work_kitchen", element: <KitchenScreen />, wide: true },
       { path: "tables", name: t("Tables"), needs: "take_orders watch_service manage_tables", element: <TablesScreen />, inside: { setup: <TableSetup />, plan: <PlanEditor />, waiting: <WaitingScreen /> } },
@@ -90,9 +95,10 @@ const SCREENS: { title: string; screens: Screen[] }[] = [
       },
       { path: "quick", name: t("Dine-in Ordering"), needs: "take_orders", element: <QuickScreen /> },
       { path: "guest-orders", name: t("Guest orders"), needs: "handle_guest_orders", element: <GuestOrdersScreen /> },
-      { path: "bookings", name: t("Bookings"), needs: "manage_bookings take_orders", element: <BookingsScreen /> },
+      { path: "bookings", name: t("Bookings"), needs: "manage_bookings take_orders work_kitchen", element: <BookingsScreen /> },
       { path: "kitchen-today", name: t("Kitchen today"), needs: "work_kitchen", element: <KitchenTodayScreen /> },
       { path: "sold-out", name: t("Sold out"), needs: "mark_availability", element: <SoldOutScreen /> },
+      { path: "menu-card", name: t("Menu card"), needs: "take_orders take_payments", element: <MenuCardScreen /> },
       { path: "requests", name: t("My requests"), needs: "take_orders take_payments", element: <RequestsScreen /> },
     ],
   },
@@ -158,6 +164,7 @@ const SCREENS: { title: string; screens: Screen[] }[] = [
       { path: "staff-times", name: t("Working times"), needs: "plan_staff", element: <StaffTimesScreen /> },
       { path: "wages", name: t("Wages"), needs: "pay_wages", element: <WagesScreen />, inside: { ":runId": <WageRunScreen /> } },
       { path: "team", name: t("Team"), needs: "manage_team", element: <TeamScreen /> },
+      { path: "phones", name: t("Phones"), needs: "manage_team", element: <PhonesScreen /> },
     ],
   },
   {
@@ -173,7 +180,7 @@ const SCREENS: { title: string; screens: Screen[] }[] = [
   {
     title: t("Menu and guests"),
     screens: [
-      { path: "menu", name: t("Menu"), needs: "manage_menu", element: <MenuScreen />, inside: { "dish/:dishId": <DishForm />, choices: <SharedChoicesScreen />, kitchen: <CoursesScreen />, prices: <PricesScreen />, file: <MenuFileScreen /> } },
+      { path: "menu", name: t("Menu"), needs: "manage_menu", element: <MenuScreen />, inside: { "dish/:dishId": <DishForm />, choices: <SharedChoicesScreen />, kitchen: <CoursesScreen />, prices: <PricesScreen />, photos: <PhotosScreen />, file: <MenuFileScreen /> } },
       { path: "allergens", name: t("Allergens"), needs: "declare_allergens confirm_allergens edit_restaurant", element: <AllergensScreen /> },
       { path: "website", name: t("Website"), needs: "edit_website", element: <WebsiteScreen /> },
       { path: "customer-screens", name: t("Customer screens"), needs: "manage_devices", element: <CustomerScreensScreen /> },
@@ -204,10 +211,22 @@ const SCREENS: { title: string; screens: Screen[] }[] = [
   },
 ];
 /* What fits at the bottom of a phone, most useful first. */
-const ON_PHONES = ["today", "billing", "kitchen", "tables", "orders", "quick", "bookings", "till", "approvals", "sold-out", "requests", "my-work"];
+const ON_PHONES = ["today", "billing", "tables", "orders", "kitchen", "kitchen-today", "quick", "bookings", "till", "approvals", "sold-out", "requests", "my-work"];
 
 export function App() {
   const { data: session, error } = useSession();
+  const pack = usePack();
+  if (!session && error && pack) {
+    // Opened without a connection. Who is here is only known again when there is one.
+    return (
+      <div className="min-h-dvh md:grid md:grid-cols-[13.5rem_minmax(0,1fr)]">
+        <p className="truncate border-line bg-panel px-5 py-4 text-lg font-semibold max-md:border-b md:border-r">{pack.restaurant}</p>
+        <main className="mx-auto w-full max-w-6xl p-4 max-md:pb-24 md:p-8">
+          <OfflineScreen />
+        </main>
+      </div>
+    );
+  }
   if (!session) {
     return (
       <main className="p-6">
@@ -231,6 +250,16 @@ export function App() {
 
 function Workspace({ session }: { session: Session }) {
   useSessionWatch(session.idle_seconds);
+  const go = useNavigate();
+  useEffect(() => {
+    void keepMessages();
+  }, [session.me?.id]);
+  useEffect(() => {
+    // Somebody tapped a message of this app, see worker.ts.
+    const open = ({ data }: MessageEvent) => typeof data?.open === "string" && go(data.open);
+    navigator.serviceWorker?.addEventListener("message", open);
+    return () => navigator.serviceWorker?.removeEventListener("message", open);
+  }, [go]);
   return (
     <Live>
       <Alerts />
@@ -245,7 +274,12 @@ function Rooms({ restaurant }: { restaurant: string }) {
   const unread = useUnread();
   const groups = SCREENS.map(({ title, screens }) => ({ title, screens: screens.filter((screen) => screen.needs.split(" ").some((code) => me.permissions.includes(code))) }));
   const mine = groups.flatMap((group) => group.screens);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false); // on a phone
+  const [folded, setFolded] = useState(() => localStorage.getItem("menu") === "folded"); // beside the screen, on this device
+  const fold = (next: boolean) => {
+    localStorage.setItem("menu", next ? "folded" : "open");
+    setFolded(next);
+  };
   const { pathname } = useLocation();
   const [menuPath, setMenuPath] = useState(pathname);
   if (menuPath !== pathname) {
@@ -275,14 +309,25 @@ function Rooms({ restaurant }: { restaurant: string }) {
   const wide = mine.find((screen) => screen.path === pathname.split("/")[1])?.wide;
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[13.5rem_minmax(0,1fr)] print:block">
+    <div className={`min-h-dvh md:grid ${folded ? "md:grid-cols-[3.5rem_minmax(0,1fr)]" : "md:grid-cols-[13.5rem_minmax(0,1fr)]"} print:block`}>
+      {folded && (
+        <button type="button" onClick={() => fold(false)} aria-label={t("Show the side menu")} title={t("Show the side menu")} className="sticky top-0 grid h-dvh w-full content-start justify-items-center gap-3 border-r border-line bg-panel py-4 text-2xl text-quiet hover:bg-raised max-md:hidden print:hidden">
+          <span aria-hidden="true">»</span>
+          <Count n={alerts.length} />
+        </button>
+      )}
       <div
         id="menu"
-        className={`${menuOpen ? "flex" : "hidden"} border-line bg-panel max-md:fixed max-md:inset-0 max-md:bottom-16 max-md:z-10 md:sticky md:top-0 md:flex md:h-dvh md:border-r print:hidden flex-col overflow-y-auto px-2 pb-3`}
+        className={`${menuOpen ? "flex" : "hidden"} border-line bg-panel max-md:fixed max-md:inset-0 max-md:bottom-16 max-md:z-10 md:sticky md:top-0 md:flex md:h-dvh md:border-r print:hidden ${folded ? "md:hidden" : ""} flex-col overflow-y-auto px-2 pb-3`}
       >
-        <Link to="/" className="truncate px-3 py-4 text-lg font-semibold">
-          {restaurant}
-        </Link>
+        <div className="flex shrink-0 items-center justify-between">
+          <Link to="/" className="min-w-0 px-3 py-3 text-lg leading-tight font-semibold break-words">
+            {restaurant}
+          </Link>
+          <button type="button" onClick={() => fold(true)} aria-label={t("Hide the side menu")} title={t("Hide the side menu")} className="size-11 shrink-0 rounded-md text-2xl text-quiet hover:bg-raised max-md:hidden">
+            <span aria-hidden="true">«</span>
+          </button>
+        </div>
         <nav aria-label={t("Main")} className="flex-1 divide-y divide-line">
           {groups.map(
             (group) =>
@@ -302,11 +347,13 @@ function Rooms({ restaurant }: { restaurant: string }) {
         </div>
       </div>
       <main className={`mx-auto w-full p-4 max-md:pb-24 md:p-8 ${wide ? "" : "max-w-6xl"}`}>
+        <KeptHere me={me.id} />
         <Catch key={pathname}>
         <Routes>
           <Route index element={<Navigate to={mine[0] ? `/${mine[0].path}` : "/me"} replace />} />
           <Route path="me" element={<MyAccount />} />
           <Route path="notes" element={<NotesScreen />} />
+          <Route path="offline" element={<OfflineScreen me={me} />} />
           {mine.map((screen) => (
             <Route key={screen.path} path={screen.path}>
               <Route index element={screen.element} />
@@ -337,6 +384,21 @@ function Rooms({ restaurant }: { restaurant: string }) {
         </button>
       </nav>
     </div>
+  );
+}
+
+/** Something was kept on this device without a connection, and the server refused it or its person must look at it first. */
+function KeptHere({ me }: { me: number }) {
+  const n = needsALook(useKept(), me);
+  const { pathname } = useLocation();
+  if (!n || pathname === "/offline") return null;
+  return (
+    <p role="alert" className="mb-4 rounded-md border border-accent px-4 py-3">
+      {many(n, "{n} thing you kept without a connection needs a look.", "{n} things you kept without a connection need a look.")}{" "}
+      <Link to="/offline" className="font-medium text-accent underline">
+        {t("Look at it")}
+      </Link>
+    </p>
   );
 }
 
@@ -408,7 +470,7 @@ function MenuLink({ to, name, detail, waiting = 0 }: { to: string; name: string;
 }
 
 function SignOut() {
-  const signOut = useMutation({ mutationFn: () => call<Session>("POST", "sign-out"), onSuccess: setSession });
+  const signOut = useMutation({ mutationFn: () => call<Session>("POST", "sign-out"), onSuccess: (session) => (forgetPack(), setSession(session)) });
   return (
     <button
       type="button"

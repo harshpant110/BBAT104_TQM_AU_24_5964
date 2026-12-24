@@ -6,12 +6,13 @@ import { CategoryBar, choicesOf, DishDialog, DishFacts, DishPhoto, hasChoices, p
 import { Button, clock, Dialog, dayName, Field, FoodMark, Loading, Problem, rupees, Stepper } from "../ui";
 import { many, said, t } from "../words";
 import { asSent, type Basket, type GuestMenu, type GuestOrder, post, type Site, type Sums, useAct, useBasket, useGet, useMyTable } from "./data";
+import { spoken } from "./Home";
 import { Page } from "./SiteApp";
 import { SumsTable } from "./Sums";
 
 export function MenuPage({ site }: { site: Site }) {
   const table = useMyTable();
-  const menu = useGet<GuestMenu>(table === undefined ? null : table ? "/menu?at_table=true" : "/menu", 20);
+  const menu = useGet<GuestMenu>(table === undefined ? null : table ? "/menu?at_table=true&later=true" : "/menu?later=true", 20);
   // A phone that sits at a table orders for that table. Every other phone orders takeaway, when there is any.
   const target = table ? table.id : site.takeaway === "open" ? "takeaway" : "";
   const { basket, count, add, setQuantity } = useBasket(target || "nothing");
@@ -110,7 +111,7 @@ export function useShown(whole: GuestMenu["categories"]) {
   const [only, setOnly] = useState<"" | "veg" | "vegan">("");
   const wanted = useDeferredValue(text.trim().toLowerCase());
   const fits = (dish: Dish) =>
-    `${dish.name} $<bdi>{dish.description}</bdi>`.toLowerCase().includes(wanted) && (!only || (only === "veg" ? dish.food_type === "veg" : dish.is_vegan));
+    `${dish.name} ${dish.description}`.toLowerCase().includes(wanted) && (!only || (only === "veg" ? dish.food_type === "veg" : dish.is_vegan));
   return {
     categories: whole.map((category) => ({ ...category, dishes: category.dishes.filter(fits) })).filter((category) => category.dishes.length),
     isSearching: Boolean(wanted),
@@ -142,10 +143,11 @@ function Filter({ on, ...props }: React.ComponentProps<"button"> & { on: boolean
 }
 
 export function TaxNote({ site }: { site: Site }) {
-  const { gst, rate, composition, service_charge, service_amount } = site.tax;
+  const { gst, inside, rate, composition, service_charge, service_amount } = site.tax;
   return (
     <p className="text-quiet">
-      {gst && t("Prices are before GST. {rate}% GST is added, unless the dish says otherwise.", { rate: Number(rate) })}
+      {gst && inside && t("Prices include GST.")}
+      {gst && !inside && t("Prices are before GST. {rate}% GST is added, unless the dish says otherwise.", { rate: Number(rate) })}
       {composition && t("Composition taxable person. No tax is added to these prices.")}
       {Number(service_charge) > 0 && <> {t("A service charge of {rate}% is voluntary. We add it only if you agree.", { rate: Number(service_charge) })}</>}
       {service_amount > 0 && <> {t("A service charge of {amount} is voluntary. We add it only if you agree.", { amount: rupees(service_amount) })}</>}
@@ -153,8 +155,11 @@ export function TaxNote({ site }: { site: Site }) {
   );
 }
 
+const servedText = ([from, until]: [string, string]) => t("Served from {from} to {to}", { from: spoken(from), to: spoken(until) });
+
 /** "Sold out", or when it comes back. */
 export function SoldOut({ dish }: { dish: Dish }) {
+  if (dish.served) return <span className="text-end text-quiet">{servedText(dish.served)}</span>;
   if (!dish.returns_at) return <span className="text-quiet">{t("Sold out")}</span>;
   const back = new Date(dish.returns_at);
   const soon = back.getTime() - Date.now() < 12 * 3600_000;

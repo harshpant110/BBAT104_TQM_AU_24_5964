@@ -11,7 +11,7 @@ import { type Cart, empty, Picker, SendProblem, unsure, useCart, wanted } from "
 import { said, t } from "../words";
 
 type Done = { order: Order; bill: Bill | null };
-type Sums = { items_total: number; discount: number; gst: number; rounding: number; total: number; upi: Upi | null };
+type Sums = { items_total: number; discount: number; gst_inside: number; gst: number; rounding: number; total: number; upi: Upi | null };
 
 /** One screen for a whole order: where, what, and paid by UPI or card. Waiters send theirs to the cashier. */
 export function QuickScreen() {
@@ -127,7 +127,7 @@ function Pay({ cart, busy, error, onClose, onPay }: { cart: Cart; busy: boolean;
       ) : (
         <div className="grid gap-4">
           <Sum
-            parts={[[t("Dishes"), rupees(sums.data.items_total)], sums.data.discount > 0 && [t("Happy hour"), rupees(-sums.data.discount)], sums.data.gst > 0 && ["GST", rupees(sums.data.gst)], sums.data.rounding !== 0 && [t("Rounding"), rupees(sums.data.rounding)]]}
+            parts={[[t("Dishes"), rupees(sums.data.items_total)], sums.data.discount > 0 && [t("Happy hour"), rupees(-sums.data.discount)], sums.data.gst > 0 && [sums.data.gst_inside ? t("GST, inside the prices") : "GST", rupees(sums.data.gst)], sums.data.rounding !== 0 && [t("Rounding"), rupees(sums.data.rounding)]]}
             total={[t("To pay"), rupees(sums.data.total)]}
           />
           <Segments label={t("Paid by")} value={method} onChange={setMethod} options={[{ value: "upi", name: said(METHODS.upi) }, { value: "card", name: said(METHODS.card) }]} />

@@ -123,7 +123,7 @@ class TakeawayTests(PayingCase):
         order = self.takeaway().json()
         self.assertEqual(order["stage"], "waiting")
         row = self.ok(self.cashier, "get", "guest-orders")["orders"][0]
-        self.assertEqual((row["waits_for"], row["phone"]), ("staff", "+919876543210"))
+        self.assertEqual((row["waits_for"], row["guest_phone"]), ("staff", "+919876543210"))
         self.no("not_your_order", self.waiter, "post", f"tickets/{row['ticket_id']}/answer", {"accept": True})
         self.ok(self.cashier, "post", f"tickets/{row['ticket_id']}/answer", {"accept": True})
         self.assertEqual(self.mine(order)["stage"], "received")
@@ -169,6 +169,9 @@ class TakeawayTests(PayingCase):
             found = self.ok(client, "get", "ratings")
             self.assertEqual((found["all"], found["ratings"][0]["text"]), ({"count": 1, "average": 4.0}, "Good dal"))
             self.assertNotIn("Asha", str(found))
+        today = timezone.localdate()
+        self.assertEqual(self.ok(self.owner, "get", f"ratings?since={today}&until={today}")["all"]["count"], 1)
+        self.assertEqual(self.ok(self.owner, "get", f"ratings?until={today - timedelta(days=1)}")["all"]["count"], 0)
         self.no("not_allowed", self.waiter, "get", "ratings")
 
 
@@ -258,6 +261,61 @@ class PaymentTests(PayingCase):
             self.the_clock(40)
         self.assertEqual(Order.objects.get(pk=other["id"]).status, "open")
 
+    def test_a_payment_is_never_lost_while_the_provider_cannot_say(self):
+        """The guest paid, closing the page is refused, and no answer comes to why."""
+        order = self.takeaway().json()
+        self.start(order)
+        page = OnlinePayment.objects.get()
+        Bank.pages[page.page_ref], Bank.silent = Report("paid", "txn-3", page.amount), True
+        self.no("provider_silent", self.guest, "post", f"site/orders/{order['id']}/cancel")
+        self.the_clock(25)  # the page has ended by itself, and nobody knows how
+        self.the_clock(40)
+        self.assertEqual((OnlinePayment.objects.get().status, Order.objects.get().status), ("open", "open"))
+        Bank.silent = False
+        self.the_clock(41)
+        self.assertEqual((OnlinePayment.objects.get().status, Order.objects.get().is_paid), ("paid", True))
+
+    def test_after_the_page_has_ended_the_cashier_goes_on_without_the_provider(self):
+        order = self.at_table()
+        self.more(order, (self.dal, 2))
+        self.start(order)
+        bill, Bank.silent = Bill.objects.get(), True
+        body = {"key": key(), "method": "card", "amount": bill.total}
+        with mock.patch.object(Bank, "close", side_effect=Refused("Unknown key")):
+            self.no("provider_silent", self.cashier, "post", f"bills/{bill.id}/payments", body)
+            OnlinePayment.objects.update(ends_at=timezone.now() - timedelta(minutes=5))
+            self.ok(self.cashier, "post", f"bills/{bill.id}/payments", body)
+        # It turns out that the guest had paid as well: somebody has to look at it.
+        Bank.silent = False
+        self.assertEqual((self.arrives().status, Payment.objects.count()), ("odd", 1))
+
+    def test_money_for_a_page_that_was_closed_is_seen(self):
+        order = self.at_table()
+        self.more(order, (self.dal, 2))
+        self.start(order)
+        bill = Bill.objects.get()
+        self.pay({"id": bill.id, "due": bill.total}, method="card")
+        page = OnlinePayment.objects.get()
+        self.assertEqual(page.status, "closed")
+        self.assertEqual(self.arrives(page=page).status, "odd")
+        self.assertIn("needs a look", str(self.ok(self.cashier, "get", "alerts")))
+
+    def test_one_page_that_goes_wrong_does_not_stop_the_others(self):
+        orders = [self.takeaway().json() for _ in range(3)]
+        for order in orders:
+            self.start(order)
+        first, second, third = OnlinePayment.objects.order_by("-id")
+        for page in (first, third):
+            Bank.pages[page.page_ref] = Report("paid", f"txn-{page.id}", page.amount)
+        Bank.pages.pop(second.page_ref)  # an answer nobody can read
+        self.the_clock(1)
+        self.assertEqual([p.status for p in OnlinePayment.objects.order_by("-id")], ["paid", "open", "paid"])
+        real = online.settle
+        with mock.patch.object(online, "settle", side_effect=lambda pk: 1 / 0 if pk == second.id else real(pk)), self.assertLogs("restroflow.clock", "ERROR"):
+            online.OnlinePayment.objects.filter(pk=third.pk).update(status="open", payment=None, paid_ref="")
+            self.the_clock(3)
+        self.assertEqual(OnlinePayment.objects.get(pk=third.pk).status, "odd")
+
     def test_cancelling_while_the_payment_page_is_open(self):
         order = self.takeaway().json()
         self.start(order)
@@ -270,6 +328,18 @@ class PaymentTests(PayingCase):
         self.no("already_paid", self.guest, "post", f"site/orders/{order['id']}/cancel")
         self.the_clock(1)
         self.assertEqual(Order.objects.get(pk=order["id"]).is_paid, True)
+
+    def test_nobody_pays_for_an_order_that_staff_cancelled(self):
+        first, second = self.takeaway().json(), self.takeaway().json()
+        self.start(first)
+        self.ok(self.manager, "post", f"orders/{first['id']}/cancel", {"reason": "They called"})
+        self.assertEqual((OnlinePayment.objects.get().status, len(Bank.closed)), ("closed", 1))
+        self.start(second)
+        page = OnlinePayment.objects.first()
+        Bank.pages[page.page_ref] = Report("paid", "txn-7", page.amount)
+        self.no("already_paid", self.manager, "post", f"orders/{second['id']}/cancel", {"reason": "They called"})
+        self.the_clock(1)
+        self.assertEqual(Order.objects.get(pk=second["id"]).is_paid, True)
 
     def test_staff_can_let_the_kitchen_start_before_the_payment(self):
         order = self.takeaway().json()
@@ -366,6 +436,19 @@ class PaymentTests(PayingCase):
         self.the_clock(4)
         self.assertEqual((len(Bank.refunds), Refund.objects.count()), (1, 1))
 
+    def test_a_refund_that_fails_later_is_told(self):
+        self.rules(refund_limit=100000)
+        self.start(self.takeaway().json())
+        self.arrives()
+        bill, Bank.refund_answer = Bill.objects.get(), "accepted"
+        with self.captureOnCommitCallbacks(execute=True):
+            self.ok(self.cashier, "post", f"bills/{bill.id}/refunds", self.refund_body(1000, method="online"))
+        self.assertNotIn("refused a refund", str(self.ok(self.cashier, "get", "alerts")))
+        Bank.refund_answer = "failed"
+        self.the_clock(31)
+        self.assertIn("refused a refund", str(self.ok(self.cashier, "get", "alerts")))
+        self.assertIn("another way", self.ok(self.cashier, "get", f"bills/{bill.id}")["online_refunds"][0]["problem"])
+
     def test_a_refused_refund_does_not_count(self):
         self.rules(refund_limit=100000)
         self.start(self.takeaway().json())
@@ -385,8 +468,13 @@ class PaymentTests(PayingCase):
         with override_settings(PRACTICE_PAYMENTS=False):
             self.assertFalse(online.is_ready())
             self.no("not_found", self.guest, "post", f"site/practice/{practice}", {"pay": True})
+            self.assertFalse(Payment.objects.exists())
         self.ok(self.guest, "post", f"site/practice/{practice}", {"pay": True})
         self.assertEqual(self.mine(order)["stage"], "received")
+        second = self.start(self.takeaway().json())["url"].split("/pay/")[1]
+        for pays in (False, True):  # a page that was closed stays closed
+            self.ok(self.guest, "post", f"site/practice/{second}", {"pay": pays})
+        self.assertEqual((OnlinePayment.objects.get(page_ref__endswith=second).status, Payment.objects.count()), ("closed", 1))
 
 
 class ProviderTests(PayingCase):
@@ -427,6 +515,23 @@ class ProviderTests(PayingCase):
         self.assertEqual(provider.page_in_message({"X-Razorpay-Signature": good}, body), "plink_1")
         with self.assertRaises(Refused):
             provider.page_in_message({"X-Razorpay-Signature": good}, body + b" ")
+
+    def test_a_message_that_makes_no_sense_is_refused(self):
+        online.save_keys("razorpay", False, self.keys()["keys"])
+        for body in (b"[]", b"{", b""):
+            for signature in (hmac.new(b"hook", body, hashlib.sha256).hexdigest(), "\xe9", ""):
+                answer = Client().post("/api/pay/message/razorpay", body, content_type="application/json", headers={"X-Razorpay-Signature": signature})
+                self.assertEqual(answer.status_code, 400)
+
+    def test_stripe_signature_also_while_its_secret_is_replaced(self):
+        body = json.dumps({"data": {"object": {"id": "cs_1"}}}).encode()
+        good = hmac.new(b"hook", b"17." + body, hashlib.sha256).hexdigest()
+        provider = PROVIDERS["stripe"](self.keys()["keys"], False)
+        for header in (f"t=17,v1={good}", f"t=17,v1={good},v1={'0' * 64}", f"t=17,v1={'0' * 64},v1={good},v0=x"):
+            self.assertEqual(provider.page_in_message({"Stripe-Signature": header}, body), "cs_1")
+        for header in ("", f"t=18,v1={good}", f"t=17,v0={good}"):
+            with self.assertRaises(Refused):
+                provider.page_in_message({"Stripe-Signature": header}, body)
 
 
 @override_settings(PRACTICE_PAYMENTS=True)

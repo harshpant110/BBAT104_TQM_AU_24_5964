@@ -104,10 +104,24 @@ class Tag(models.Model):
     number = models.CharField(max_length=14, blank=True)  # its own number, known from the first tap
     count = models.PositiveIntegerField(default=0)  # how often it was read. A tap with this count or a smaller one was used already.
     tapped_at = models.DateTimeField(null=True)
+    name = models.CharField(max_length=40, blank=True)  # such as: window side
+    is_on = models.BooleanField(default=True)
+    off_reason = models.CharField(max_length=300, blank=True)
     made_by = models.ForeignKey(Staff, on_delete=models.PROTECT, related_name="+")  # answers for a table without a waiter
 
     class Meta:
         ordering = ["table__name", "id"]
+
+
+class Touch(models.Model):
+    """Every time an address of a tag was opened, good or not. The newest ones are kept, to look at. Nothing about the guest."""
+
+    tag = models.ForeignKey(Tag, on_delete=models.CASCADE, related_name="touches")
+    at = models.DateTimeField(auto_now_add=True)
+    problem = models.CharField(max_length=100, blank=True)  # empty: it counted
+
+    class Meta:
+        ordering = ["-id"]
 
 
 class Tap(models.Model):

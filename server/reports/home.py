@@ -10,13 +10,17 @@ from restaurant.models import Restaurant
 from stock.reports import percent_of
 
 SPANS = {"week": (7, "day"), "month": (30, "day"), "quarter": (91, "week"), "year": (365, "month")}
-CARDS = ["waiting", "unusual", "service", "staff", "stock", "target", "trends", "chart", "revenue", "received", "expenses"]
+CARDS = [
+    "waiting", "unusual", "quick", "clock", "myday", "collect", "owed", "mytill", "service", "orders", "tables", "bookings", "staff", "stock", "target", "trends", "chart",
+    "revenue", "received", "period", "refunds", "expenses", "tills", "activity",
+]  # fmt: skip
 STANDARD = {"cards": CARDS, "hidden": [], "span": "month"}
 
 
 def arranged(user):
     """Their own order. Cards that came later stand at the end, and ones that no longer exist are gone."""
-    mine = {**STANDARD, **user.home}
+    # Who runs the restaurant sees everybody's figures, so their own ones are there only when they want them.
+    mine = {**STANDARD, "hidden": ["myday", "mytill"] if user.can("see_sales") else [], **user.home}
     cards = [card for card in mine["cards"] if card in CARDS]
     return {"cards": cards + [card for card in CARDS if card not in cards], "hidden": [card for card in mine["hidden"] if card in CARDS], "span": mine["span"]}
 

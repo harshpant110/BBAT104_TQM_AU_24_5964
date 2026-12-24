@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { call, newKey, type Order } from "../api";
+import { Reach } from "../customers";
 import { useAct, useLive, useTick } from "../live";
+import { NOT_THIS_BOOKING, Reason } from "../ready";
 import { useMe } from "../session";
 import { Actions, Button, Choice, clock, dayName, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Section, Segments, type Tone } from "../ui";
 import { dateOf, said, t, timeOf } from "../words";
@@ -22,6 +24,9 @@ export type Booking = {
   made_by: string;
   order_id: number | null;
   end_reason: string;
+  whatsapp: string;
+  /** Made on the website, not by the staff. */
+  by_guest: boolean;
   ended_by_guest: boolean;
   is_held: boolean;
   deposit: Deposit | null;
@@ -33,10 +38,14 @@ export function BookingsScreen() {
   useTick(30_000);
   const today = dateOf(new Date().toISOString());
   const [day, setDay] = useState(today);
-  const [which, setWhich] = useState<"day" | "asked">("day");
+  const [which, setWhich] = useState<"day" | "month" | "asked">("day");
   const [text, setText] = useState("");
+  const [of, setOf] = useState<"" | "online" | "staff">("");
+  const me = useMe();
+  const names = me.permissions.includes("manage_bookings") || me.permissions.includes("take_orders");
   const [open, setOpen] = useState<Booking | "new" | null>(null);
   const query = new URLSearchParams(text ? { text } : which === "asked" ? { asked: "true" } : { since: day || today });
+  if (of) query.set("of", of);
   const { data, error } = useLive<{ bookings: Booking[]; asked: number; money_left: Booking[]; can_change: boolean }>(`bookings?${query}`, { keep: true });
   if (!data) return <Loading error={error} />;
   const coming = data.bookings.filter((booking) => HOLDS.includes(booking.status));
@@ -63,7 +72,8 @@ export function BookingsScreen() {
           onChange={setWhich}
           options={[
             { value: "day", name: t("One day") },
-            { value: "asked", name: t("To answer"), count: data.asked },
+            { value: "month", name: t("Month") },
+            ...(names ? [{ value: "asked" as const, name: t("To answer"), count: data.asked }] : []),
           ]}
         />
         {which === "day" && (
@@ -72,7 +82,14 @@ export function BookingsScreen() {
             {day !== today && <Button onClick={() => setDay(today)}>{t("Today")}</Button>}
           </div>
         )}
-        <div className="min-w-48 flex-1">
+        {which !== "month" && names && (
+          <Choice label={t("Made")} name="of" value={of} onChange={(event) => setOf(event.target.value as typeof of)}>
+            <option value="">{t("In any way")}</option>
+            <option value="online">{t("On the website")}</option>
+            <option value="staff">{t("By the staff")}</option>
+          </Choice>
+        )}
+        <div className={names ? "min-w-48 flex-1" : "hidden"}>
           <Field label={t("Name, phone or table")} name="text" type="search" value={text} onChange={(event) => setText(event.target.value.trimStart())} />
         </div>
       </div>
@@ -81,26 +98,110 @@ export function BookingsScreen() {
           {dayName(day || today, { weekday: "long", day: "numeric", month: "long" })}: <strong>{coming.reduce((sum, booking) => sum + booking.guests, 0)}</strong> {t("guests in {coming} {bookings} still to come", { coming: coming.length, bookings: coming.length === 1 ? t("booking") : t("bookings") })}
         </p>
       )}
-      <Slots bookings={coming} withDay={!oneDay} onOpen={setOpen} empty={which === "asked" ? t("Nobody waits for an answer.") : oneDay ? "" : t("No bookings found.")} />
-      {rest.length > 0 && (
-        <div className="mt-8">
-          <Section title={t("Seated, done or cancelled")}>
-            <Slots bookings={rest} withDay={!oneDay} onOpen={setOpen} />
-          </Section>
-        </div>
+      {which === "month" && !text ? (
+        <Month
+          start={day || today}
+          today={today}
+          onOpen={(chosen) => {
+            setDay(chosen);
+            setWhich("day");
+          }}
+        />
+      ) : (
+        <>
+          <Slots bookings={coming} withDay={!oneDay} onOpen={names ? setOpen : undefined} empty={which === "asked" ? t("Nobody waits for an answer.") : oneDay ? "" : t("No bookings found.")} />
+          {rest.length > 0 && (
+            <div className="mt-8">
+              <Section title={t("Seated, done or cancelled")}>
+                <Slots bookings={rest} withDay={!oneDay} onOpen={names ? setOpen : undefined} />
+              </Section>
+            </div>
+          )}
+        </>
       )}
       {open && (open === "new" ? <BookingForm day={day || today} onClose={() => setOpen(null)} /> : <BookingDialog key={open.id} booking={[...data.bookings, ...data.money_left].find((one) => one.id === open.id) ?? open} mayChange={data.can_change} onClose={() => setOpen(null)} />)}
     </>
   );
 }
 
-function Slots({ bookings, withDay, empty, onOpen }: { bookings: Booking[]; withDay: boolean; empty?: string; onOpen: (booking: Booking) => void }) {
+type DayCount = { day: string; count: number; guests: number; asked: number };
+const pad = (number: number) => String(number).padStart(2, "0");
+
+/** A month at a glance: how many come on each day. A tap opens the day. */
+function Month({ start, today, onOpen }: { start: string; today: string; onOpen: (day: string) => void }) {
+  const [[year, month], setMonth] = useState(() => start.split("-").map(Number) as [number, number]);
+  const { data, error } = useLive<{ days: DayCount[] }>(`bookings/month?month=${year}-${pad(month)}-01`, { keep: true });
+  const step = (by: number) => {
+    const next = new Date(Date.UTC(year, month - 1 + by, 1));
+    setMonth([next.getUTCFullYear(), next.getUTCMonth() + 1]);
+  };
+  const before = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7; // the week begins on Monday
+  const length = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (!data) return <Loading error={error} />;
+  const counts = new Map(data.days.map((row) => [row.day, row]));
+  return (
+    <section aria-label={t("Bookings of the month")}>
+      <div className="mb-3 flex items-center gap-2">
+        <Button onClick={() => step(-1)} aria-label={t("The month before")}>
+          ←
+        </Button>
+        <h2 className="min-w-44 text-center text-xl font-semibold" aria-live="polite">
+          {dayName(`${year}-${pad(month)}-01`, { month: "long", year: "numeric" })}
+        </h2>
+        <Button onClick={() => step(1)} aria-label={t("The month after")}>
+          →
+        </Button>
+      </div>
+      <ul className="grid grid-cols-7 gap-1">
+        {/* 1 January 2024 was a Monday. */}
+        {[1, 2, 3, 4, 5, 6, 7].map((number) => (
+          <li key={`name${number}`} aria-hidden className="px-1 pb-1 text-center text-base text-quiet">
+            {dayName(`2024-01-0${number}`, { weekday: "short" })}
+          </li>
+        ))}
+        {Array.from({ length: before }, (_, i) => (
+          <li key={`before${i}`} aria-hidden />
+        ))}
+        {Array.from({ length }, (_, i) => {
+          const day = `${year}-${pad(month)}-${pad(i + 1)}`;
+          const found = counts.get(day);
+          const says = found ? t("{count} {bookings}, {guests} {guests2}", { count: found.count, bookings: found.count === 1 ? t("booking") : t("bookings"), guests: found.guests, guests2: found.guests === 1 ? t("guest") : t("guests") }) : t("no bookings");
+          return (
+            <li key={day}>
+              <button
+                type="button"
+                aria-label={`${dayName(day, { weekday: "long", day: "numeric", month: "long" })}: ${says}${found?.asked ? `, ${t("{count} to answer", { count: found.asked })}` : ""}`}
+                aria-current={day === today ? "date" : undefined}
+                onClick={() => onOpen(day)}
+                className={`flex h-full min-h-16 w-full flex-col items-start rounded-md border px-1.5 py-1 text-left hover:bg-raised sm:min-h-20 sm:px-3 sm:py-2 ${found ? "bg-panel" : "text-quiet"} ${day === today ? "border-accent" : "border-line"}`}
+              >
+                <span className="tabular-nums">{i + 1}</span>
+                {found && (
+                  <span className="mt-auto leading-tight">
+                    <strong className="text-xl tabular-nums">{found.count}</strong>
+                    <span className="block text-base text-quiet max-sm:hidden">
+                      {found.guests} {found.guests === 1 ? t("guest") : t("guests")}
+                    </span>
+                    {found.asked > 0 && <span className="block text-base text-accent max-sm:hidden">{t("{count} to answer", { count: found.asked })}</span>}
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-quiet">{t("Each number is the bookings of that day. Cancelled ones do not count.")}</p>
+    </section>
+  );
+}
+
+function Slots({ bookings, withDay, empty, onOpen }: { bookings: Booking[]; withDay: boolean; empty?: string; onOpen?: (booking: Booking) => void }) {
   if (!bookings.length) return empty ? <p className="text-quiet">{empty}</p> : null;
   return (
     <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
       {bookings.map((booking) => (
         <li key={booking.id}>
-          <button type="button" onClick={() => onOpen(booking)} className="grid w-full grid-cols-[6.5rem_1fr_auto] items-center gap-x-4 px-4 py-3 text-left hover:bg-raised">
+          <button type="button" disabled={!onOpen} onClick={() => onOpen!(booking)} className="grid w-full grid-cols-[6.5rem_1fr_auto] items-center gap-x-4 px-4 py-3 text-left enabled:hover:bg-raised">
             <span>
               <span className="block text-xl font-semibold tabular-nums">{clock(booking.starts_at)}</span>
               {withDay && <span className="block text-base text-quiet">{dayName(dateOf(booking.starts_at), { weekday: "short", day: "numeric", month: "short" })}</span>}
@@ -141,7 +242,7 @@ function BookingDialog({ booking, mayChange, onClose }: { booking: Booking; mayC
           <p>
             {t("{name}, {starts_at}, table {name2}. The table is free again.", { name: booking.name || t("Guest"), starts_at: clock(booking.starts_at), name2: booking.table.name })}
           </p>
-          {doing !== "no_show" && <Field label={t("Reason (optional)")} name="reason" maxLength={200} autoComplete="off" hint={t("The guest reads it on the booking page.")} error={end.error} />}
+          {doing !== "no_show" && <Reason label={t("Reason (optional)")} forGuests={NOT_THIS_BOOKING} maxLength={200} hint={t("The guest reads it on the booking page.")} error={end.error} />}
           <Problem error={end.error} />
           <Actions onClose={onClose} busy={end.isPending} label={words[1]!} kind="danger" />
         </Form>
@@ -159,9 +260,9 @@ function BookingDialog({ booking, mayChange, onClose }: { booking: Booking; mayC
           <Mark tone={TONES[booking.status]}>{said(booking.status_name)}</Mark>
         </p>
         {booking.phone && (
-          <a href={`tel:${booking.phone.replace(/[^+\d]/g, "")}`} className="text-accent underline">
-            {booking.phone}
-          </a>
+          <span className="text-accent">
+            <Reach phone={booking.phone} whatsapp={booking.whatsapp} />
+          </span>
         )}
         {booking.email && (
           <a href={`mailto:${booking.email}`} className="break-all text-accent underline">

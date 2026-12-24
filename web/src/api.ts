@@ -14,6 +14,8 @@ export type Me = {
   has_pin: boolean;
   /** Signs in with a code from an app as well. */
   two_step: boolean;
+  /** Codes on paper that still work. */
+  recovery_left: number;
   permissions: string[];
 };
 
@@ -28,6 +30,8 @@ export type Session = {
   /** The hour a working day starts at. */
   day_starts_at: number;
   me: Me | null;
+  /** A Manager blocked this phone. */
+  blocked: boolean;
   /** Set on the sign-in page of a device that several people use: who can come in with a PIN. */
   shared_device: { name: string; people: { id: number; name: string; role_name: string }[] } | null;
 };
@@ -93,7 +97,7 @@ export type AuditPage = {
 
 export type Person = { id: number; name: string };
 export type FoodType = "veg" | "egg" | "non_veg";
-export type Option = { id: number; name: string; price: number; allergens: string[]; may_contain: string[] };
+export type Option = { id: number; name: string; price: number; is_usual: boolean; allergens: string[]; may_contain: string[] };
 export type OptionGroup = { id: number; name: string; pick_min: number; pick_max: number; is_shared: boolean; options: Option[] };
 export type Dish = {
   id: number;
@@ -106,6 +110,8 @@ export type Dish = {
   per_kilo: boolean;
   food_type: FoodType;
   is_available: boolean;
+  /** Only to guests: the hours of a dish that is not served now. */
+  served?: [string, string];
   /** When a dish that is sold out comes back by itself. */
   returns_at: string | null;
   photo: string | null;
@@ -145,11 +151,25 @@ export type MenuToEdit = Menu & {
   /** Questions that many dishes share. */
   groups: (OptionGroup & { dish_ids: number[] })[];
   prices_need_owner: boolean;
+  prices_with_gst: boolean;
   prices_waiting: number;
 };
 
 export type Progress = Record<"waiting" | "later" | "kitchen" | "ready" | "served", number>;
-export type TableOrder = { id: number; guests: number | null; opened_at: string; progress: Progress; bill_asked: boolean; is_billed: boolean; called_at: string | null };
+export type TableOrder = {
+  id: number;
+  guests: number | null;
+  opened_at: string;
+  opened_by: string;
+  /** When something was last ordered, served or asked for. */
+  last_at: string;
+  progress: Progress;
+  total: number;
+  bill_asked: boolean;
+  is_billed: boolean;
+  is_paid: boolean;
+  called_at: string | null;
+};
 export type Place = { x: number; y: number; width: number; height: number; turn: number; shape: "square" | "round" | "long" | "oval" | "booth" | "counter"; colour: string };
 export type Plan = { id: number; section: string; name: string; is_current: boolean; places: Record<string, Place> };
 export type Tables = { now: string; tables: Table[]; plans: Record<string, { name: string; places: Record<string, Place> }>; waiting: number };
@@ -218,6 +238,8 @@ export type OrderRow = {
 };
 export type Order = OrderRow & {
   guest_phone: string;
+  /** Opens WhatsApp with a message about this order. */
+  whatsapp: string;
   /** Only for people who look after customers. */
   customer: { id: number; name: string } | null;
   note: string;
@@ -241,6 +263,7 @@ export type Order = OrderRow & {
     station: string;
     by_guest: boolean;
     is_priority: boolean;
+    on_hold: boolean;
     talks: Talk[];
     lines: OrderLine[];
   }[];
@@ -253,6 +276,9 @@ export type KitchenTicket = {
   place: string;
   sent_at: string;
   is_priority: boolean;
+  /** Set aside by the kitchen for now. */
+  on_hold: boolean;
+  has_phone: boolean;
   /** What the guest wrote about the whole order. */
   note: string;
   /** For everybody at the table. */
@@ -273,6 +299,8 @@ export type Kitchen = {
   tickets: KitchenTicket[];
   performance: { all: Took | null; stations: (Took & { name: string; target_minutes: number })[] };
   buzzers: { id: number; table_id: number; state: "ready" | "ringing" | "lost"; ticket_id: number | null }[];
+  /** What guests ordered and nobody has accepted yet. */
+  to_answer: { id: number; place: string; opened_at: string; note: string; dishes: { name: string; quantity: number; options: string[]; note: string }[] }[];
 };
 
 export type Method = "cash" | "upi" | "card" | "bank" | "wallet" | "other" | "online" | "points" | "gift" | "credit" | "deposit";
@@ -319,6 +347,8 @@ export type Bill = {
   status: "draft" | "issued" | "cancelled";
   day: string | null;
   issued_at: string | null;
+  /** A device took the payment then, without a connection. */
+  paid_offline_at: string | null;
   /** Nobody, when guests paid online. */
   cashier: Person | null;
   is_mine: boolean;
@@ -326,6 +356,9 @@ export type Bill = {
   customer_name: string;
   customer_phone: string;
   customer_gstin: string;
+  /** The legal name behind the GSTIN, and the state in it. */
+  customer_firm: string;
+  customer_state: string;
   /** The known guest, for people who look after customers. */
   customer: { id: number; name: string; points: number; worth: number; credit: number } | null;
   with_service_charge: boolean;
@@ -347,7 +380,7 @@ export type Bill = {
     gst_rate: string;
     status: LineStatus | null;
   }[];
-  figures: Record<"items_total" | "discount" | "taxable" | "service_charge" | "rounding" | "total", number>;
+  figures: Record<"items_total" | "discount" | "gst_inside" | "taxable" | "service_charge" | "rounding" | "total", number>;
   taxes: { rate: string; taxable: number; cgst: number; sgst: number; igst: number }[];
   discounts: { id: number; line_id: number | null; on: string; percent: string | null; amount: number; reason: string; by: string; approved_by: string; is_offer: boolean }[];
   approvals: Approval[];
@@ -365,7 +398,7 @@ export type Bill = {
 export type Figures = {
   revenue: number;
   gst: number;
-  sold: Record<"items_total" | "discount" | "taxable" | "cgst" | "sgst" | "igst" | "service_charge" | "rounding" | "total", number>;
+  sold: Record<"items_total" | "discount" | "gst_inside" | "taxable" | "cgst" | "sgst" | "igst" | "service_charge" | "rounding" | "total", number>;
   credit_notes: { amount: number; taxable: number; tax: number; count: number };
   bills: number;
   average_bill: number;
@@ -464,6 +497,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly fields: Record<string, string> = {},
+    /** As the server wrote it, in English. */
+    readonly english = message,
   ) {
     super(message);
   }
@@ -476,8 +511,8 @@ export const newKey = () =>
 let csrf = "";
 export let lastCall = Date.now();
 
-export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, background = false): Promise<T> {
-  const headers: Record<string, string> = {};
+export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, background = false, more: Record<string, string> = {}): Promise<T> {
+  const headers: Record<string, string> = { ...more };
   const file = body instanceof Blob;
   if (method !== "GET") Object.assign(headers, { "Content-Type": file ? "application/octet-stream" : "application/json", "X-CSRFToken": csrf });
   if (background) headers["X-Background"] = "1";
@@ -485,14 +520,16 @@ export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: s
 
   let response: Response;
   try {
-    response = await fetch(`/api/${path}`, { method, headers, body: method === "GET" ? undefined : file ? body : JSON.stringify(body ?? {}) });
+    // Out of reach of the Wi-Fi a request can hang for minutes. The one that finds out whether there is a connection must not.
+    const signal = path === "pulse" ? AbortSignal.timeout(4000) : undefined;
+    response = await fetch(`/api/${path}`, { method, headers, signal, body: method === "GET" ? undefined : file ? body : JSON.stringify(body ?? {}) });
   } catch {
     throw new ApiError("offline", said("Cannot reach the server. Check the connection and try again."));
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const fields = Object.fromEntries(Object.entries<string>(data?.fields ?? {}).map(([name, wrong]) => [name, said(wrong)]));
-    throw new ApiError(data?.code ?? "server", said(data?.message ?? "Something went wrong on the server. Try again."), fields);
+    throw new ApiError(data?.code ?? "server", said(data?.message ?? "Something went wrong on the server. Try again."), fields, data?.message);
   }
   if (data?.csrf) csrf = data.csrf;
   return data as T;

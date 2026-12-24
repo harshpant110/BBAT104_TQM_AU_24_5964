@@ -1,7 +1,8 @@
 import { Link } from "react-router";
-import { clock, dayName } from "../ui";
+import { DishPhoto, priceTag } from "../dishes";
+import { clock, dayName, FoodMark } from "../ui";
 import { locale, t } from "../words";
-import type { Hours, Site } from "./data";
+import { type GuestMenu, type Hours, type Site, useGet } from "./data";
 import { Page } from "./SiteApp";
 
 const main = "inline-flex min-h-12 items-center rounded-md px-5 text-lg font-medium";
@@ -9,7 +10,7 @@ export const mainLink = `${main} bg-accent text-on-accent hover:brightness-110`;
 export const plainLink = `${main} border border-line hover:bg-raised`;
 
 /** 18:30 as people say it. */
-const spoken = (time: string) => new Date(`2000-01-01T${time}`).toLocaleTimeString(locale, { timeStyle: "short" });
+export const spoken = (time: string) => new Date(`2000-01-01T${time}`).toLocaleTimeString(locale, { timeStyle: "short" });
 export const hoursText = (hours: Hours) => (hours.length ? hours.map(([from, to]) => t("{from} to {to}", { from: spoken(from), to: spoken(to) })).join(", ") : t("Closed"));
 
 /** One line that answers "can I come now?" */
@@ -64,6 +65,8 @@ export function HomePage({ site, name }: { site: Site; name: string }) {
         {site.opening && <img src={site.opening} alt="" className="aspect-[4/3] w-full rounded-lg object-cover" />}
       </section>
 
+      <Ways site={site} />
+      <Favourites />
       {food.length > 0 && <Photos title={t("From our kitchen")} photos={food} />}
       {site.story && (
         <section className="mx-auto mt-16 max-w-6xl px-4 [&>*]:max-w-2xl">
@@ -80,6 +83,63 @@ export function HomePage({ site, name }: { site: Site; name: string }) {
         <Week site={site} />
       </section>
     </>
+  );
+}
+
+/** The ways to eat here, each with its first step. */
+function Ways({ site }: { site: Site }) {
+  const ways = [
+    site.table_ordering && { name: t("At your table"), text: t("Scan the code on your table, order from your phone, and everything comes to you."), to: "/table", go: t("Scan the code") },
+    site.takeaway !== "off" && { name: t("Takeaway"), text: t("Choose from the menu, and collect it when it is ready."), to: "/menu", go: t("Order takeaway") },
+    site.bookings && { name: t("Book a table"), text: t("Choose the day, the time and how many you are."), to: "/book", go: t("Book a table") },
+  ].filter((way) => way !== false);
+  if (ways.length < 2) return null;
+  return (
+    <section aria-label={t("Eat with us")} className="mx-auto mt-16 max-w-6xl px-4">
+      <h2 className="mb-4 text-3xl">{t("Eat with us")}</h2>
+      <ul className="grid gap-4 md:grid-cols-3">
+        {ways.map((way) => (
+          <li key={way.to} className="flex flex-col items-start gap-2 rounded-lg border border-line bg-panel p-5">
+            <h3 className="text-xl font-semibold">{way.name}</h3>
+            <p className="flex-1 text-quiet">{way.text}</p>
+            <Link to={way.to} className="mt-2 inline-flex min-h-11 items-center font-medium text-accent underline">
+              {way.go}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Six dishes from the menu: those with a photo first, and not all from one category. */
+function Favourites() {
+  const { data } = useGet<GuestMenu>("/menu");
+  const all = (data?.categories ?? []).flatMap((category) => category.dishes.filter((dish) => dish.is_available).map((dish, place) => ({ dish, place })));
+  const six = all.toSorted((a, b) => Number(!a.dish.photo) - Number(!b.dish.photo) || a.place - b.place).slice(0, 6);
+  if (six.length < 3) return null;
+  return (
+    <section className="mx-auto mt-16 max-w-6xl px-4">
+      <h2 className="mb-4 text-3xl">{t("From the menu")}</h2>
+      <ul className="grid gap-x-10 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+        {six.map(({ dish }) => (
+          <li key={dish.id} className="flex gap-4 border-t border-line pt-4">
+            <DishPhoto dish={dish} className="size-24" />
+            <span className="min-w-0">
+              <span className="flex items-center gap-2 font-semibold">
+                <FoodMark type={dish.food_type} />
+                <bdi>{dish.name}</bdi>
+              </span>
+              {dish.description && <span className="line-clamp-2 text-quiet"><bdi>{dish.description}</bdi></span>}
+              <span className="tabular-nums">{priceTag(dish)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <Link to="/menu" className="mt-5 inline-block text-accent underline">
+        {t("See the whole menu")}
+      </Link>
+    </section>
   );
 }
 
@@ -206,7 +266,7 @@ export function TermsPage({ site, name }: { site: Site; name: string }) {
         <ul>
           <li>{t("You can cancel a booking on this website until you arrive.")}</li>
           <li>{t("You can cancel a takeaway order until the kitchen starts or it is paid. After that, please call us.")}</li>
-          <li>{t("Prices are shown before GST. The total with GST is shown before you order.")}</li>
+          <li>{site.tax.inside ? t("Prices include GST.") : t("Prices are shown before GST. The total with GST is shown before you order.")}</li>
           {site.pay_online && <li>{t("Online payments are handled by our payment provider. We never see or keep your card number or UPI PIN.")}</li>}
         </ul>
         <h2 className={part}>{t("What we keep about you")}</h2>

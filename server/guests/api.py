@@ -85,10 +85,10 @@ def read_site(request):
         ],
         "has_hours": hours.has_any(),
         "bookings": largest > 0, "largest_party": largest, "days_ahead": AHEAD,
-        "takeaway": orders.takeaway_state(r), "smallest_takeaway": r.smallest_takeaway, "pay_online": online.is_ready(),
+        "table_ordering": r.table_ordering, "takeaway": orders.takeaway_state(r), "smallest_takeaway": r.smallest_takeaway, "pay_online": online.is_ready(),
         "other_prices": r.online_takeaway and bool(r.online_price_percent or r.online_price_amount),
         "tax": {
-            "gst": r.charges_gst, "rate": f"{r.gst_rate:f}", "composition": r.gst_status_now == GstStatus.COMPOSITION,
+            "gst": r.charges_gst, "inside": r.prices_with_gst, "rate": f"{r.gst_rate:f}", "composition": r.gst_status_now == GstStatus.COMPOSITION,
             "service_charge": f"{r.service_charge_percent:f}", "service_amount": r.service_charge_amount,
         },
         "zone": settings.TIME_ZONE,
@@ -108,22 +108,25 @@ def online_prices(dish, restaurant):
 
 
 @router.get("/site/menu", auth=guest)
-def read_guest_menu(request, at_table: bool = False):
-    """The menu as guests see it now. A category without anything to order now is left out. At a table the prices are those of the menu card."""
+def read_guest_menu(request, at_table: bool = False, later: bool = False):
+    """The menu as guests see it now. A category without anything to order now is left out. At a table the prices are those of the menu card.
+    With `later`, dishes of another time of day are there too and say when they are served."""
     r, now = Restaurant.current(), timezone.localtime()
     found = []
     for category in Category.objects.filter(is_active=True, for_guests=True).prefetch_related(*GUEST_PARTS):
-        if not category.is_served(now):
+        if not (later or category.is_served(now)):
             continue
         dishes = []
         for dish in category.dishes.all():
-            if dish.is_active and dish.is_served(now):
+            off = category if not category.is_served(now) else dish if not dish.is_served(now) else None
+            if dish.is_active and (off is None or (later and dish.in_season(now))):
                 rate = dish.gst_rate if dish.gst_rate is not None else category.gst_rate
                 other = r.charges_gst and rate is not None and rate != r.gst_rate
                 shown = dish_dict(dish)
                 if r.online_takeaway and not at_table:
                     online_prices(shown, r)
-                dishes.append({**shown, "gst_rate": f"{rate:f}" if other else None})
+                hours = {"is_available": False, "served": [off.served_from, off.served_until]} if off else {}
+                dishes.append({**shown, "gst_rate": f"{rate:f}" if other else None, **hours})
         if dishes:
             found.append({"id": category.id, "name": category.name, "dishes": dishes})
     return {"categories": found}
@@ -143,9 +146,12 @@ def few_enough(items):
 
 
 def sums_dict(sums):
+    """Of an issued bill, or of what an order comes to now."""
+    taxes = sums.taxes.all() if isinstance(sums, Bill) else sums.taxes
     return {
-        "dishes": sums.items_total, "discount": sums.discount, "service_charge": sums.service_charge, "rounding": sums.rounding,
-        "total": sums.total, "taxes": [{"rate": f"{t.rate:f}", "cgst": t.cgst, "sgst": t.sgst, "igst": t.igst} for t in sums.taxes],
+        "dishes": sums.items_total, "discount": sums.discount, "taxable": sums.taxable if sums.gst_inside else None,  # only when GST has to be taken out
+        "service_charge": sums.service_charge, "rounding": sums.rounding, "total": sums.total,
+        "taxes": [{"rate": f"{t.rate:f}", "cgst": t.cgst, "sgst": t.sgst, "igst": t.igst} for t in taxes],
     }  # fmt: skip
 
 
@@ -259,10 +265,7 @@ def guest_order(request, order):
     issued = bill and bill.status == "issued"
     if issued:
         money = bills.money_on(bill)
-        sums = {
-            "dishes": bill.items_total, "discount": bill.discount, "service_charge": bill.service_charge, "rounding": bill.rounding,
-            "total": bill.total, "taxes": [{"rate": f"{t.rate:f}", "cgst": t.cgst, "sgst": t.sgst, "igst": t.igst} for t in bill.taxes.all()],
-        }  # fmt: skip
+        sums = sums_dict(bill)
         paid, due = money.received, money.due
     else:
         draft = bill or Bill(order=order, pk=0)
@@ -441,23 +444,38 @@ def read_guest_invoice(request, order_id: int):
 
 @router.get("/site/bills/{token}", auth=guest)
 def read_bill(request, token: str):
-    bill = get_object_or_404(Bill.objects.exclude(status="draft"), pk=orders.bill_from_link(token))
+    bill = get_object_or_404(Bill, pk=orders.bill_from_link(token))
+    if bill.status == "draft":
+        return bill_so_far(bill)
     online.look_again(bill.order)
     money = bills.money_on(bill)
     owes = bill.status == "issued" and money.due > 0
+    can_pay = owes and online.is_ready() and bill.order.status == "open"
     return {
         "number": bill.number, "status": bill.status, "issued_at": bill.issued_at, "place": bill.order.place,
         "lines": [
             {"id": line.id, "name": line.name, "options": line.options, "quantity": line.quantity, "amount": line.amount} for line in bill.lines.all()
         ],
-        "sums": {
-            "dishes": bill.items_total, "discount": bill.discount, "service_charge": bill.service_charge, "rounding": bill.rounding, "total": bill.total,
-            "taxes": [{"rate": f"{t.rate:f}", "cgst": t.cgst, "sgst": t.sgst, "igst": t.igst} for t in bill.taxes.all()],
-        },
+        "sums": sums_dict(bill),
         "paid": money.received, "due": 0 if bill.status == "cancelled" else money.due,
-        "can_pay": owes and online.is_ready(),
-        "upi": upi.code(money.due, str(bill)) if owes and not online.is_ready() else None,
+        "can_pay": can_pay,
+        "upi": upi.code(money.due, str(bill)) if owes and not can_pay else None,
     }  # fmt: skip
+
+
+def bill_so_far(bill):
+    """The guests look at the sums before the bill is issued. The same page becomes the bill then."""
+    lines, sums, _ = bills.work_out_draft(get_object_or_404(Bill, pk=bill.pk, order__status="open"))
+    return {
+        "number": "", "status": "draft", "issued_at": None, "place": bill.order.place, "paid": 0, "due": 0, "can_pay": False, "upi": None,
+        "lines": [{"id": line.id, "name": line.name, "options": line.options, "quantity": line.quantity, "amount": line.amount} for line in lines],
+        "sums": sums_dict(sums),
+    }  # fmt: skip
+
+
+@router.get("/site/bills/{token}/bill.pdf", auth=guest)
+def read_bill_pdf(request, token: str):
+    return pdf.answer(pdf.invoice(get_object_or_404(Bill.objects.exclude(status="draft"), pk=orders.bill_from_link(token))), download=True)
 
 
 @router.post("/site/bills/{token}/pay", auth=guest)
@@ -482,7 +500,7 @@ def provider_message(request, provider: str):
         raise Problem(404, "not_found", "That was not found.")
     try:
         ref = talker.page_in_message(request.headers, request.body)
-    except (Refused, ValueError, KeyError):
+    except (Refused, ValueError, KeyError, TypeError, AttributeError):
         raise Problem(400, "bad_message", "This message is not from the provider.") from None
     page = OnlinePayment.objects.filter(provider=provider, page_ref=ref).first() if ref else None
     if page:
@@ -504,7 +522,8 @@ def read_practice(request, key: str):
 def practise(request, key: str, data: PractiseIn):
     """Only on a demo server: the guest chooses what the pretend bank answers."""
     page = practice_page(key)
-    online.settle(page.id, Report("paid", f"practice-{page.id}", page.amount) if data.pay else Report("closed"))
+    if page.status == "open":
+        online.settle(page.id, Report("paid", f"practice-{page.id}", page.amount) if data.pay else Report("closed"))
     return {"order_id": page.order_id}
 
 

@@ -10,6 +10,7 @@ from people.access import Problem
 from people.audit import record
 from people.models import Staff
 from people.permissions import Role
+from restaurant.models import Restaurant
 from service.models import Order
 
 from .models import Approval, Bill
@@ -40,7 +41,7 @@ def when_refused(kind):
 
 
 def person_with_pin(request, approver_id, pin):
-    """Checks an approver's PIN typed on someone else's screen.
+    """Checks an approver's PIN typed on someone else's screen, or their password when they have no PIN.
 
     Call it outside any transaction: a wrong try must stay counted when the request itself is undone.
     """
@@ -48,12 +49,12 @@ def person_with_pin(request, approver_id, pin):
         return None
     key = f"pin:{approver_id}"
     if limits.too_many(key, 5):
-        raise Problem(429, "too_many_tries", "Too many wrong PINs. Wait 15 minutes, or send the request instead.")
-    person = Staff.objects.filter(pk=approver_id, is_active=True).exclude(pin="").first()
-    if not person or not person.can("approve_requests") or not check_password(pin, person.pin):
+        raise Problem(429, "too_many_tries", "Too many wrong tries. Wait 15 minutes, or send the request instead.")
+    person = Staff.objects.filter(pk=approver_id, is_active=True, must_change_password=False).first()
+    if not person or not person.can("approve_requests") or not (check_password(pin, person.pin) if person.pin else person.check_password(pin)):
         limits.count(key)
         record(request, "wrong_pin", subject=person or "Unknown")
-        raise Problem(400, "wrong_pin", "That PIN is not right.", {"pin": "Not right."})
+        raise Problem(400, "wrong_pin", "That is not right.", {"pin": "Not right."})
     limits.forget(key)
     return person
 
@@ -110,6 +111,18 @@ def settle(request, approval, person, say_yes, note, with_pin=False):
         reason=note or approval.reason, asked_by=approval.asked_by.full_name, **({"with_pin": True} if with_pin else {}),
     )  # fmt: skip
     return approval
+
+
+def refund_for_the_owner(so_far):
+    """Whether so much goes back, all refunds together, that only the Owner may agree."""
+    above = Restaurant.current().owner_approves_refund
+    return above is not None and so_far > above
+
+
+def refuse_for_the_owner(approval, so_far):
+    """Two requests may each be small enough for a Manager, and too much together. So it is looked at again when the second one is decided."""
+    if refund_for_the_owner(so_far) and approval.decided_by.role != Role.OWNER:
+        raise Problem(403, "needs_owner", "Together with what went back already this is above the limit for Managers. The Owner must decide.")
 
 
 @transaction.atomic

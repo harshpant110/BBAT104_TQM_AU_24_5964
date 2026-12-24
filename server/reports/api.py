@@ -142,7 +142,7 @@ def send_now(request, mail_id: int):
 
 # ---------------------------------------------------------------- the first page
 
-HOME = needs("see_sales", "approve_requests")
+HOME = needs("see_sales", "approve_requests", "take_payments", "take_orders")
 
 
 @router.get("/home", auth=HOME)

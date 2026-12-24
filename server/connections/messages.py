@@ -17,17 +17,19 @@ import time
 from datetime import timedelta
 from urllib.parse import urlsplit
 
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from guests.api import with_lines
+from regulars.models import Letter
+from restroflow.clock import each
 from restroflow.secret import opened
 from service.models import Booking, Order
 
 from .keys import order_dict
 from .models import Address, Message
 
-EVENTS = {"order_made": "An order is made", "order_paid": "An order is paid", "order_cancelled": "An order is cancelled", "booking_made": "A booking is made"}
+EVENTS = {"order_made": "An order is made", "order_paid": "An order is paid", "order_cancelled": "An order is cancelled", "booking_made": "A booking is made", "letter_made": "A list of customers to message is made"}
 WAITS = [1, 5, 30, 120, 720]  # minutes after each try that failed
 KEPT, STILL_NEW = timedelta(days=30), timedelta(days=25)
 
@@ -46,7 +48,7 @@ def signature(secret, uid, at, body):
 def is_signed(request, secret):
     """Whether a message to us carries a fresh signature made with this secret. There may be several of them, after a change of secrets."""
     uid, at = request.headers.get("webhook-id", ""), request.headers.get("webhook-timestamp", "")
-    if not secret or not at.isdigit() or abs(time.time() - int(at)) > 300:
+    if not secret or not at.isdecimal() or len(at) > 12 or abs(time.time() - int(at)) > 300:
         return False
     right = signature(secret, uid, at, request.body)
     return any(hmac.compare_digest(right.encode(), one.encode()) for one in request.headers.get("webhook-signature", "").split(" "))
@@ -99,24 +101,30 @@ class Line(http.client.HTTPSConnection):
         self.sock = self.context.wrap_socket(socket.create_connection((self.number, self.port), self.timeout), server_hostname=self.host)
 
 
-def post(url, headers, body):
-    """Whether it arrived, and what to tell people about it. Does not follow where the answer points."""
+def send(url, headers, body):
+    """The number it answered with. Does not follow where the answer points."""
     line = None
     try:
         host, port, path = parts(url)
         line = Line(host, port, number_of(host, port))
         line.request("POST", path, body, headers)
-        status = line.getresponse().status
-        return 200 <= status < 300, f"Answered with {status}"
-    except NotThere as problem:
-        return False, str(problem)
+        return line.getresponse().status
     except ssl.SSLError:
-        return False, "Its certificate is not valid."
+        raise NotThere("Its certificate is not valid.") from None
     except (OSError, http.client.HTTPException):
-        return False, "It did not answer."
+        raise NotThere("It did not answer.") from None
     finally:
         if line:
             line.close()
+
+
+def post(url, headers, body):
+    """Whether it arrived, and what to tell people about it."""
+    try:
+        status = send(url, headers, body)
+    except NotThere as problem:
+        return False, str(problem)
+    return 200 <= status < 300, f"Answered with {status}"
 
 
 # ---------------------------------------------------------------- what happened
@@ -130,11 +138,14 @@ def news():
     yield "order_paid", recent.filter(is_paid=True)
     yield "order_cancelled", recent.filter(status="cancelled").exclude(ended="joined")
     yield "booking_made", Booking.objects.filter(made_at__gt=now - timedelta(days=2)).order_by("id")
+    yield "letter_made", Letter.objects.filter(way=Letter.Way.PHONE, at__gt=now - timedelta(days=2)).annotate(people=Count("recipients")).order_by("id")
 
 
 def about(thing):
     if isinstance(thing, Booking):
         return {"booking": {"id": thing.id, "status": thing.status, "starts_at": thing.starts_at, "guests": thing.guests}}
+    if isinstance(thing, Letter):  # who gets it is read with a key that may, see keys.py
+        return {"letter": {"id": thing.id, "text": thing.text, "people": thing.people}}
     return {"order": order_dict(thing)}
 
 
@@ -152,7 +163,7 @@ def collect(address, quiet=False):
         if event not in address.events:
             continue
         rows = rows.exclude(pk__in=Message.objects.filter(address=address, event=event).values("subject"))
-        for thing in rows[:2000] if quiet or event == "booking_made" else with_lines(rows)[:200]:
+        for thing in rows[:2000] if quiet or not event.startswith("order") else with_lines(rows)[:200]:
             message = Message(address=address, event=event, subject=thing.pk, next_at=None if quiet else now)
             message.body = "" if quiet else written(message.uid, event, thing)
             message.save()
@@ -179,15 +190,21 @@ def deliver(message):
 
 def send_messages():
     """By the clock. An address that does not answer is left alone until the next minute, so it cannot hold up the others."""
-    started, silent, count = time.monotonic(), set(), 0
-    for address in Address.objects.filter(is_on=True):
-        count += collect(address)
-    for message in Message.objects.filter(next_at__lte=timezone.now(), address__is_on=True).select_related("address").order_by("next_at", "id")[:100]:
+    started, silent = time.monotonic(), set()
+
+    def look_for(address_id):
+        return collect(Address.objects.get(pk=address_id))
+
+    def send_one(message_id):
+        message = Message.objects.select_related("address").get(pk=message_id)
         if message.address_id in silent or time.monotonic() - started > 30:
-            continue
-        count += 1
+            return False
         if not deliver(message):
             silent.add(message.address_id)
+        return True
+
+    count = each(Address.objects.filter(is_on=True), look_for)
+    count += each(Message.objects.filter(next_at__lte=timezone.now(), address__is_on=True).order_by("next_at", "id")[:100], send_one)
     Message.objects.filter(made_at__lt=timezone.now() - KEPT).delete()
     return count
 

@@ -4,7 +4,7 @@ import base64
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -15,11 +15,13 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from money.bills import money_on
-from money.models import Bill, Method
+from money.models import Bill, CashMove, Deposit, Method, Payment, Refund
 from people.access import Problem, needs
 from people.audit import record
 from people.fields import Limited
-from service.models import Station, Ticket, new_code
+from regulars.models import GiftCard
+from service.models import Order, Station, Ticket, new_code
+from service.orders import visible_orders
 
 from .models import Printer, PrintJob
 from .printing import add_job, another, check_address, content, kitchen_printers, next_job, not_sent, printed, title, unsure
@@ -53,7 +55,7 @@ CAN_REPEAT = (Kind.TICKET, Kind.BILL)
 JOBS = PrintJob.objects.select_related("printer", "ticket", "bill", "made_by")
 
 
-@router.get("/printers", auth=USES)
+@router.get("/printers", auth=needs("take_payments", "work_kitchen", "manage_devices", "take_orders"))
 def list_printers(request):
     return {
         "printers": [printer_dict(p) for p in Printer.objects.all()],
@@ -84,7 +86,7 @@ class PrinterIn(Schema):
     name: Limited(60, 2)
     way: Literal["network", "usb", "windows", "phone"]
     address: Limited(120) = ""
-    paper: Literal[58, 80] = 80
+    paper: Literal[58, 72, 80] = 80
     for_tickets: bool = False
     station_ids: list[int] = Field(default=[], max_length=50)
     for_bills: bool = False
@@ -136,9 +138,14 @@ def remove_printer(request, printer_id: int):
 
 
 @router.post("/printers/{int:printer_id}/test", auth=SETS_UP)
-def test_print(request, printer_id: int):
+def test_print(request, printer_id: int, what: Literal["test", "sample", "drawer"] = "test"):
+    """A test print, a kitchen ticket to look at, or the drawer."""
     printer = get_object_or_404(Printer, pk=printer_id, is_on=True)
-    add_job(printer, Kind.TEST, f"test {printer.id} {timezone.now():%H%M%S %d%m%y}", made_by=request.user)
+    if what == "drawer":
+        if not printer.has_drawer:
+            raise Problem(409, "no_drawer", "No cash drawer hangs on this printer.")
+        record(request, "drawer_opened", subject=printer, test=True)
+    add_job(printer, Kind(what), f"{what} {printer.id} {timezone.now():%H%M%S %d%m%y}", made_by=request.user)
     return read_setup(request)
 
 
@@ -200,6 +207,20 @@ def print_bill(request, bill_id: int, data: PrintIn):
     return {"printer": job.printer.name}
 
 
+@router.post("/orders/{int:order_id}/print-so-far", auth=needs("take_payments", "take_orders"))
+def print_so_far(request, order_id: int, data: PrintIn):
+    """The sums of an open order, for the guests to look at."""
+    seen = Order.objects.all() if request.user.can("take_payments") else visible_orders(request.user)
+    order = get_object_or_404(seen.filter(status="open", is_billed=False), pk=order_id)
+    if not order.lines.exclude(status="cancelled").exists():
+        raise Problem(409, "nothing_ordered", "Nothing has been ordered yet.")
+    job = add_job(printer_for(data.printer_id, for_bills=True), Kind.SO_FAR, str(data.key), order=order, made_by=request.user)
+    return {"printer": job.printer.name}
+
+
+JUST_NOW = timedelta(minutes=2)
+
+
 class PaidIn(Schema):
     printer_id: int
 
@@ -209,12 +230,37 @@ def paid_here(request, bill_id: int, data: PaidIn):
     """Right after a payment, from the till: opens the drawer for cash and prints the receipt, each once for that payment."""
     printer = printer_for(data.printer_id, for_bills=True)
     bill = get_object_or_404(Bill, pk=bill_id, status="issued")
-    payment = bill.payments.filter(by=request.user, at__gt=timezone.now() - timedelta(minutes=2)).last()
+    payment = bill.payments.filter(by=request.user, at__gt=timezone.now() - JUST_NOW).last()
     if payment and payment.method == Method.CASH and printer.has_drawer:
         add_job(printer, Kind.DRAWER, f"drawer {payment.id}", bill=bill, made_by=request.user)
     if payment and printer.receipt_by_itself and money_on(bill).due <= 0:
         another(printer, key=f"receipt {payment.id}", by=request.user, bill=bill)
     return {"printing": bool(payment)}
+
+
+class DrawerIn(Schema):
+    by_hand: bool = False
+
+
+@router.post("/printers/{int:printer_id}/drawer", auth=needs("take_payments"))
+def open_drawer(request, printer_id: int, data: DrawerIn):
+    """After cash that came or went another way than a payment: once for each time. Or by hand, and then the audit log says so."""
+    printer = printer_for(printer_id, for_bills=True)
+    if not printer.has_drawer:
+        raise Problem(409, "no_drawer", "No cash drawer hangs on this printer.")
+    if data.by_hand:
+        add_job(printer, Kind.DRAWER, f"drawer {uuid4()}", made_by=request.user)
+        record(request, "drawer_opened", subject=printer)
+        return {"opens": True}
+    mine = {"by": request.user, "at__gt": timezone.now() - JUST_NOW}
+    found = [
+        Payment.objects.filter(**mine, method=Method.CASH).last(), Refund.objects.filter(**mine, method=Method.CASH).last(), CashMove.objects.filter(**mine).last(),
+        Deposit.objects.filter(**mine, method=Method.CASH).last(), GiftCard.objects.filter(**mine, paid_by=Method.CASH).order_by("id").last(),
+    ]  # fmt: skip
+    cash = max((row for row in found if row), key=lambda row: row.at, default=None)
+    if cash:
+        add_job(printer, Kind.DRAWER, f"drawer {'' if isinstance(cash, Payment) else type(cash).__name__}{cash.id}", made_by=request.user)
+    return {"opens": bool(cash)}
 
 
 class SettleIn(Schema):

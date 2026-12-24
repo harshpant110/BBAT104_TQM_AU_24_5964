@@ -7,12 +7,13 @@ let heard = new Map<string, string>();
 let patterns: { key: string; names: string[]; fits: RegExp; short: boolean }[] = [];
 export let language = "en";
 export let locale = "en-IN";
+const rightToLeft = ["ar", "ur"];
 export let zone: string | undefined;
 
 type Filled = string | number | boolean | null | undefined;
 export function t(text: string, values: Record<string, Filled> = {}) {
   // Between Arabic words, a phone number or an English name keeps its own direction.
-  const [from, to] = document.documentElement.dir === "rtl" ? ["\u2068", "\u2069"] : ["", ""];
+  const [from, to] = rightToLeft.includes(language) ? ["\u2068", "\u2069"] : ["", ""];
   return (words[text] ?? text).replace(/\{(\w+)\}/g, (_, name) => {
     const value = values[name];
     return value === undefined || value === null || typeof value === "boolean" ? "" : from + String(value) + to; // as React does
@@ -52,8 +53,9 @@ export function speak(next: string, nextWords: Record<string, string>, fromServe
     .map(({ key, fixed }) => ({ key, short: /^[a-z ]{1,4}$/.test(fixed), names: [...key.matchAll(/\{(\w+)\}/g)].map((found) => found[1]!), fits: new RegExp(`^${key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\w+\}/g, "(.*?)")}$`) }));
   // Prices, dates and times always use ordinary digits.
   locale = next === "en" ? "en-IN" : `${next}-u-nu-latn`;
+  if (typeof document === "undefined") return; // behind the pages, see worker.ts
   document.documentElement.lang = next === "en" ? "en-IN" : next;
-  document.documentElement.dir = ["ar", "ur"].includes(next) ? "rtl" : "ltr";
+  document.documentElement.dir = rightToLeft.includes(next) ? "rtl" : "ltr";
 }
 /** Guests read every time as it is at the restaurant, wherever their phone thinks it is. */
 export function setZone(next: string, dayStartsAt = 0) {

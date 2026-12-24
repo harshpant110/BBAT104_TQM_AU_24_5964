@@ -3,15 +3,17 @@ import { Link } from "react-router";
 import { type Booked, call, type DayReport } from "../api";
 import { useAct, useAlerts, useLive } from "../live";
 import { useMe } from "../session";
-import type { Stock } from "../stock";
+import { amount, type Stock } from "../stock";
 import { Button, Check, clock, dayName, Dialog, Loading, PageHead, post, Problem, Ranked, rupees, Section, Segments } from "../ui";
 import type { Spent } from "./Expenses";
 import { NowList, type Now as StaffNow } from "./StaffTimes";
 import { Bars, Collected, Revenue } from "./Reports";
+import { ClockCard } from "./MyWork";
+import { ActivityCard, BookingsCard, CollectCard, MyDayCard, MyTillCard, OrdersCard, OwedCard, PeriodCard, QuickCard, RefundsCard, TablesCard, TillsCard } from "./TodayCards";
 import { said, t } from "../words";
 
 type Now = {
-  orders: Record<"open" | "takeaway" | "closed" | "cancelled", number>;
+  orders: Record<"open" | "takeaway" | "closed" | "cancelled" | "online" | "all", number>;
   tables: Record<"all" | "busy" | "free" | "blocked", number>;
   kitchen: Record<"new" | "cooking" | "ready" | "late" | "plates", number>;
   booked: Booked;
@@ -29,6 +31,19 @@ type Home = {
 
 const NAMES: Record<string, string> = {
   waiting: t("Decisions that wait"),
+  quick: t("Quick buttons"),
+  clock: t("Clock"),
+  myday: t("My day"),
+  collect: t("To collect"),
+  mytill: t("My till today"),
+  orders: t("Running orders"),
+  tables: t("Tables"),
+  bookings: t("Bookings today"),
+  period: t("Profit and GST"),
+  owed: t("Money owed"),
+  refunds: t("Refunds today"),
+  tills: t("Tills, the last 30 days"),
+  activity: t("What happened last"),
   unusual: t("What stands out"),
   service: t("The running service"),
   staff: t("Who is here"),
@@ -40,9 +55,9 @@ const NAMES: Record<string, string> = {
   received: t("Money received today"),
   expenses: t("Expenses"),
 };
-const HALF = ["revenue", "received", "expenses"];
+const HALF = ["revenue", "received", "expenses", "collect", "tables", "bookings", "period", "owed", "refunds", "tills", "activity"];
 
-/** The first page of the Manager and the Owner. Each person chooses what is on it, and in which order. */
+/** The first page. Each person chooses what is on it, and in which order. False: this card is not for this person. */
 export function TodayScreen() {
   const me = useMe();
   const home = useLive<Home>("home");
@@ -51,28 +66,42 @@ export function TodayScreen() {
   const money = useLive<DayReport>(`days/${day}`, { on: Boolean(day) && me.permissions.includes("see_sales") });
   if (!home.data) return <Loading error={home.error} />;
   const { mine, unusual, trends, chart, target, expenses } = home.data;
+  const can = (...codes: string[]) => codes.some((code) => me.permissions.includes(code));
+  const sees = can("see_sales");
   const cards: Record<string, ReactNode> = {
-    waiting: <WaitingCard />,
-    unusual: unusual && unusual.length > 0 && <UnusualCard rows={unusual} />,
-    service: me.permissions.includes("watch_service") && <ServiceCard />,
-    staff: me.permissions.includes("plan_staff") && <StaffCard />,
-    stock: me.permissions.includes("see_stock") && <StockCard />,
-    target: target && money.data && <TargetCard target={target} sold={money.data.figures.revenue} />,
-    trends: trends && <TrendsCard rows={trends} />,
-    chart: chart && <ChartCard chart={chart} mine={mine} />,
-    revenue: money.data && <Revenue figures={money.data.figures} />,
-    received: money.data && <Collected figures={money.data.figures} />,
-    expenses: expenses && <ExpensesCard expenses={expenses} />,
+    waiting: can("approve_requests") && <WaitingCard />,
+    unusual: Boolean(unusual) && <UnusualCard rows={unusual!} />,
+    quick: <QuickCard />,
+    clock: can("keep_time") && <ClockCard />,
+    myday: can("take_orders") && <MyDayCard />,
+    collect: can("take_payments") && <CollectCard />,
+    mytill: can("take_payments") && <MyTillCard />,
+    service: can("watch_service") && <ServiceCard />,
+    orders: can("take_orders", "watch_service", "manage_orders") && <OrdersCard />,
+    tables: can("take_orders", "manage_tables") && <TablesCard />,
+    bookings: can("manage_bookings", "take_orders") && <BookingsCard />,
+    staff: can("plan_staff") && <StaffCard />,
+    stock: can("see_stock") && <StockCard />,
+    target: Boolean(target) && sees && (money.data ? <TargetCard target={target!} sold={money.data.figures.revenue} /> : null),
+    trends: Boolean(trends) && <TrendsCard rows={trends!} />,
+    chart: Boolean(chart) && <ChartCard chart={chart!} mine={mine} />,
+    revenue: sees && (money.data ? <Revenue figures={money.data.figures} /> : null),
+    received: sees && (money.data ? <Collected figures={money.data.figures} /> : null),
+    period: can("see_profit") && sees && <PeriodCard />,
+    owed: can("take_payments", "see_sales") && <OwedCard />,
+    refunds: sees && (money.data ? <RefundsCard rows={money.data.refunds} /> : null),
+    expenses: Boolean(expenses) && <ExpensesCard expenses={expenses!} />,
+    tills: can("approve_requests", "see_sales") && <TillsCard />,
+    activity: can("view_audit_log") && <ActivityCard />,
   };
-  // Not every card is for every role. The owner of the page only arranges what can be there.
-  const possible = mine.cards.filter((card) => (card === "unusual" ? unusual : card === "target" ? target : ["trends", "chart", "revenue", "received", "expenses"].includes(card) ? trends : card === "waiting" || cards[card]));
+  const possible = mine.cards.filter((card) => cards[card] !== false);
   return (
     <>
       <PageHead title={t("Today")}>
         <p className="text-quiet">{dayName(day!, { weekday: "long", day: "numeric", month: "long" })}</p>
         <Button onClick={() => setOpen(true)}>{t("Arrange")}</Button>
       </PageHead>
-      <div className="grid items-start gap-x-12 gap-y-10 md:grid-cols-2">
+      <div className="grid items-start gap-x-12 gap-y-10 md:grid-cols-2 [&_section]:mb-0">
         {mine.cards
           .filter((card) => !mine.hidden.includes(card) && cards[card])
           .map((card) => (
@@ -147,6 +176,7 @@ function WaitingCard() {
 
 function UnusualCard({ rows }: { rows: NonNullable<Home["unusual"]> }) {
   const seen = useAct((keys: string[]) => post("unusual/seen", { keys }));
+  if (!rows.length) return null;
   return (
     <section aria-label={t("What stands out")} className="rounded-lg border border-line bg-panel p-4">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
@@ -180,6 +210,7 @@ function ServiceCard() {
         {t("{free} free{blocked}", { free: data.tables.free, blocked: data.tables.blocked > 0 && t(", {blocked} blocked", { blocked: data.tables.blocked }) })}
       </Board>
       <Board title={t("Orders")} to="/orders" big={t("{open} open", { open: data.orders.open })}>
+        {data.orders.online > 0 && t("{online} of {all} from the internet. ", { online: data.orders.online, all: data.orders.all })}
         {t("{takeaway}{closed} completed, {cancelled} cancelled today", { takeaway: data.orders.takeaway > 0 && t("{takeaway} takeaway, ", { takeaway: data.orders.takeaway }), closed: data.orders.closed, cancelled: data.orders.cancelled })}
       </Board>
       <Board title={t("Kitchen")} big={t("{plates} to make", { plates: data.kitchen.plates })} alarm={data.kitchen.late > 0 && t("{late} late", { late: data.kitchen.late })}>
@@ -205,7 +236,9 @@ function StaffCard() {
 function StockCard() {
   const { data } = useLive<Stock>("stock/items");
   if (!data?.items.length) return null;
+  const low = data.items.filter((item) => item.is_low);
   return (
+    <div>
     <p className="flex flex-wrap gap-x-6 gap-y-1">
       <Link to="/stock" className={data.low ? "text-accent underline" : "underline decoration-line underline-offset-4"}>
         {data.low ? t("{low} stock {items} low", { low: data.low, items: data.low === 1 ? t("item runs") : t("items run") }) : t("No stock runs low")}
@@ -216,6 +249,13 @@ function StockCard() {
         </Link>
       )}
     </p>
+      {low.length > 0 && (
+        <p className="mt-1 text-quiet">
+          {low.slice(0, 8).map((item) => `${item.name} ${amount(item.on_hand, item.unit)}`).join(", ")}
+          {low.length > 8 && t(" and {n} more", { n: low.length - 8 })}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -249,7 +289,7 @@ function TrendsCard({ rows }: { rows: NonNullable<Home["trends"]> }) {
               <span className="block font-medium text-quiet">{said(row.name)}</span>
               <span className="block text-3xl font-semibold tabular-nums">{rupees(row.value)}</span>
               <span className="block text-quiet">
-                {change === null ? (row.before === 0 ? t("Nothing {than}", { than }) : "") : (
+                {change === null ? (row.before === 0 ? t("Nothing {than} by this time", { than }) : "") : (
                   <>
                     <span className={change < 0 ? "text-bad" : "text-good"}>{change < 0 ? `▼ ${-change}%` : `▲ ${change}%`}</span> {than}: {rupees(row.before)}
                   </>

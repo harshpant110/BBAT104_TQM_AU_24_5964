@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import type { Order, OrderRow } from "../api";
+import { Reach } from "../customers";
 import { useAct, useLive, useTick } from "../live";
+import { NOT_THIS_ORDER, Reason } from "../ready";
 import { useMe } from "../session";
 import { linkLook } from "../sheet";
-import { Actions, Button, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, rupees, type Tone } from "../ui";
+import { Actions, Button, Dialog, Form, Loading, Mark, PageHead, post, Problem, rupees, type Tone } from "../ui";
 import { forHowLong } from "./Tables";
 import { said, t } from "../words";
 
 type WaitsFor = Order["tickets"][number]["waits_for"];
 type Row = OrderRow & {
-  phone: string;
+  guest_phone: string;
+  whatsapp: string;
   note: string;
   stage: "waiting" | "to_pay" | "received" | "accepted" | "cooking" | "ready" | "served" | "collected" | "nothing";
   ticket_id: number | null;
@@ -75,13 +78,10 @@ export function GuestOrdersScreen() {
                 </Link>
                 <p className="text-quiet">
                   {t("{kiosk}{guest_name}, {opened_at} ago", { kiosk: order.source === "kiosk" ? t("Kiosk") : `#${order.id}`, guest_name: order.source === "platform" ? order.guest_name && `, ${order.guest_name}` : order.came_from && t(", from {came_from}", { came_from: order.came_from }), opened_at: forHowLong(order.opened_at) })}
-                  {order.phone && (
-                    <>
-                      ,{" "}
-                      <a href={`tel:${order.phone.replace(/[^+\d]/g, "")}`} className="underline">
-                        {order.phone}
-                      </a>
-                    </>
+                  {order.guest_phone && (
+                    <span className="block">
+                      <Reach phone={order.guest_phone} whatsapp={order.whatsapp} />
+                    </span>
                   )}
                 </p>
               </div>
@@ -137,7 +137,7 @@ export function AnswerTicket({ ticketId, waitsFor }: { ticketId: number; waitsFo
       {refusing && (
         <Dialog title={t("Decline this order?")} onClose={() => setRefusing(false)}>
           <Form className="grid gap-4" onSubmit={({ reason }) => answer.mutate({ accept: false, reason })}>
-            <Field label={t("Reason")} name="reason" autoComplete="off" maxLength={300} error={answer.error} hint={t("It is for the guest. For example: we are out of paneer today.")} />
+            <Reason forGuests={NOT_THIS_ORDER} error={answer.error} hint={t("It is for the guest. For example: we are out of paneer today.")} />
             <Problem error={answer.error} />
             <Actions onClose={() => setRefusing(false)} busy={answer.isPending} label={t("Decline")} kind="danger" />
           </Form>
