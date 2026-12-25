@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { call, newKey } from "./api";
+import { Printer as PrinterIcon } from "lucide-react";
+import { Fragment, useState } from "react";
+import { call, newKey, type Order } from "./api";
 import { besideThis } from "./beside";
 import { useAct, useLive } from "./live";
 import { useMe } from "./session";
-import { Button, PdfLink, post, Problem } from "./ui";
+import { asButton, Button, post } from "./ui";
 import { t } from "./words";
 
 export type Way = "network" | "usb" | "windows" | "phone";
@@ -33,60 +34,56 @@ export function useDrawer() {
   };
 }
 
-export function OpenDrawer() {
-  const printer = usePrinterHere();
-  const open = useAct(() => post(`printers/${printer!.id}/drawer`, { by_hand: true }));
-  if (!printer?.has_drawer) return null;
-  return (
-    <>
-      <Button disabled={open.isPending} onClick={() => open.mutate()}>
-        {t("Open the drawer")}
-      </Button>
-      <Problem error={open.error} />
-    </>
-  );
-}
-
-export const PrintBill = ({ billId }: { billId: number }) => <PrintHere path={`bills/${billId}/print`} pdf={`bills/${billId}/invoice.pdf`} label={t("Print the bill")} />;
+/** The paper of a bill: from the browser, or from the receipt printer beside this device. */
+export const PrintBill = ({ billId }: { billId: number }) => <PrintHere path={`bills/${billId}/print`} pdf={`bills/${billId}/invoice.pdf`} />;
 /** What the guests had until now and what it comes to, before there is a bill. */
-export const PrintSoFar = ({ orderId }: { orderId: number }) => <PrintHere path={`orders/${orderId}/print-so-far`} pdf={`orders/${orderId}/so-far.pdf`} label={t("Print the sums so far")} />;
+export const PrintSoFar = ({ orderId }: { orderId: number }) => <PrintHere path={`orders/${orderId}/print-so-far`} pdf={`orders/${orderId}/so-far.pdf`} />;
 
-/** On the receipt printer when there is one here, and otherwise as a PDF. */
-function PrintHere({ path, pdf, label }: { path: string; pdf: string; label: string }) {
+function PrintHere({ path, pdf }: { path: string; pdf: string }) {
   const printer = usePrinterHere();
   const [key, setKey] = useState(newKey);
-  const print = useAct(() => post<{ printer: string }>(path, { printer_id: printer!.id, key }), () => setKey(newKey()));
-  if (!printer) return <PdfLink path={pdf}>{label}</PdfLink>;
+  const print = useAct(async () => {
+    if (!printer) throw new Error(t("No receipt printer is chosen for this device. Choose one in your account, or print from the browser."));
+    return post<{ printer: string }>(path, { printer_id: printer.id, key });
+  }, () => setKey(newKey()));
   return (
     <>
-      <Button disabled={print.isPending} onClick={() => print.mutate()}>
-        {label}
+      <a href={`/api/${pdf}`} target="_blank" rel="noreferrer" className={asButton("plain", "tall")}>
+        <PrinterIcon aria-hidden /> {t("Print bill")}
+      </a>
+      <Button size="tall" disabled={print.isPending} onClick={() => print.mutate()}>
+        <PrinterIcon aria-hidden /> {t("Print bill (thermal)")}
       </Button>
-      <span role="status" className="self-center text-base text-good empty:hidden">
-        {print.isSuccess && t("Sent to {printer}", { printer: print.data.printer })}
-      </span>
-      <Problem error={print.error} />
+      <PrintedOn to={print.data?.printer} error={print.error} />
     </>
   );
 }
 
-/** Another copy of a ticket, from the kitchen printer. Without one, a PDF for the browser to print. */
-export function PrintTicket({ id, number }: { id: number; number: number }) {
-  const cooks = useMe().permissions.includes("work_kitchen");
-  const printers = usePrinters(cooks).data?.printers ?? [];
-  const [key, setKey] = useState(newKey);
-  const print = useAct(() => post<{ printer: string }>(`kitchen/tickets/${id}/print`, { key }), () => setKey(newKey()));
-  if (!printers.some((printer) => printer.is_on && printer.for_tickets)) {
-    return (
-      <a href={`/api/kitchen/tickets/${id}/slip.pdf`} target="_blank" rel="noreferrer" aria-label={t("Print KOT {number}", { number })} className="ml-3 inline-block underline">
-        {t("Print")}
-      </a>
-    );
-  }
+const PrintedOn = ({ to, error }: { to?: string; error: Error | null }) =>
+  to || error ? (
+    <span role="status" className={`col-span-full basis-full text-xs ${error ? "text-destructive" : "text-success"}`}>
+      {error?.message ?? t("Sent to {printer}", { printer: to! })}
+    </span>
+  ) : null;
+
+/** The kitchen tickets of an order: from the browser, or another copy from the kitchen printer. */
+export function PrintTickets({ order }: { order: Pick<Order, "tickets"> }) {
+  const print = useAct((id: number) => post<{ printer: string }>(`kitchen/tickets/${id}/print`, { key: newKey() }));
+  const sent = order.tickets.filter((ticket) => ticket.number);
+  const which = (number: number | null) => (sent.length > 1 ? ` ${number}` : "");
   return (
-    <button type="button" disabled={print.isPending} aria-label={t("Print a copy of KOT {number}", { number })} className="ml-3 underline disabled:opacity-60" onClick={() => print.mutate()}>
-      {print.isSuccess ? t("Sent to {printer}", { printer: print.data.printer }) : print.error ? print.error.message : t("Print a copy")}
-    </button>
+    <div className="flex flex-wrap gap-2">
+      {sent.map(({ id, number }) => (
+        <Fragment key={id}>
+          <a href={`/api/kitchen/tickets/${id}/slip.pdf`} target="_blank" rel="noreferrer" className={asButton("plain", "small")}>
+            <PrinterIcon aria-hidden /> {t("KOT{which} (browser)", { which: which(number) })}
+          </a>
+          <Button size="small" disabled={print.isPending} onClick={() => print.mutate(id)}>
+            <PrinterIcon aria-hidden /> {t("KOT{which} (thermal)", { which: which(number) })}
+          </Button>
+        </Fragment>
+      ))}
+      <PrintedOn to={print.data?.printer} error={print.error} />
+    </div>
   );
 }
-

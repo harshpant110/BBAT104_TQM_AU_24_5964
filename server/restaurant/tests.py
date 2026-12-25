@@ -59,7 +59,7 @@ class RestaurantTests(ApiTestCase):
                 with self.subTest(route):
                     self.assertEqual(Client().get("/" + re.sub(r":\w+", "7", route)).status_code, 200)
         self.assertContains(Client().get("/robots.txt"), "Disallow: /staff")
-        self.assertContains(Client().get("/sitemap.xml"), "/menu</loc>")
+        self.assertContains(Client().get("/sitemap.xml"), "/our-menu</loc>")
 
     def test_a_name_cannot_break_out_of_the_page(self):
         Restaurant.objects.update(name="</script><script>alert(1)</script>", tagline='"><img src=x>')
@@ -89,11 +89,24 @@ class RestaurantTests(ApiTestCase):
         self.assertEqual(len(found["closures"]), 2)
         self.assertEqual(self.call(self.client_for(Role.CASHIER), "get", "opening").status_code, 403)
 
+    def test_who_we_are_and_where(self):
+        owner, manager = self.client_for(Role.OWNER), self.client_for(Role.MANAGER)
+        body = self.call(manager, "get", "website").json()["identity"]
+        new = body | {"name": "Neem", "latitude": "18.52043", "longitude": "73.856743", "site_address": {"line1": "4 MG Road", "city": "Pune", "postal_code": "411001"}}
+        self.assertEqual(self.call(manager, "put", "website/identity", new).status_code, 403)
+        for wrong in ({"latitude": None}, {"latitude": "91"}, {"longitude": "x"}):
+            self.assertEqual(self.call(owner, "put", "website/identity", new | wrong).status_code, 422, wrong)
+        self.assertEqual(self.call(owner, "put", "website/identity", new).json()["latitude"], "18.52043")
+        site = Client().get("/api/site").json()
+        self.assertEqual((site["name"], site["address"]), ("Neem", "4 MG Road, 411001 Pune"))
+        self.assertIn("destination=18.520430,73.856743", site["map_link"])
+
     def test_the_website_takes_only_https_links(self):
-        manager = self.client_for(Role.MANAGER)
+        owner = self.client_for(Role.OWNER)
         for url in ("javascript:alert(1)", "http://example.com", "https://x", "https://a b.com"):
-            self.assertEqual(self.call(manager, "put", "website", {"links": [{"name": "Us", "url": url}]}).status_code, 422, url)
+            self.assertEqual(self.call(owner, "put", "website/identity", {"name": "Neem", "links": [{"name": "Us", "url": url}]}).status_code, 422, url)
         good = {"tagline": "Home food", "links": [{"name": "Reviews", "url": "https://example.com/us"}]}
-        self.assertEqual(self.call(manager, "put", "website", good).status_code, 200)
+        self.assertEqual(self.call(owner, "put", "website/identity", {"name": "Neem", "links": good["links"]}).status_code, 200)
+        self.assertEqual(self.call(self.client_for(Role.MANAGER), "put", "website", {"tagline": good["tagline"]}).status_code, 200)
         site = Client().get("/api/site").json()
         self.assertEqual((site["tagline"], site["links"]), (good["tagline"], good["links"]))

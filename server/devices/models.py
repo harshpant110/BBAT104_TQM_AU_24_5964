@@ -13,6 +13,9 @@ class CustomerScreen(models.Model):
     name = models.CharField(max_length=60)
     code = models.CharField(max_length=32, unique=True, default=new_code)
     is_on = models.BooleanField(default=True)
+    idle_seconds = models.PositiveSmallIntegerField(default=45)  # an order that nobody changes makes room for the adverts
+    advert_seconds = models.PositiveSmallIntegerField(default=10)  # for a picture; a video plays to its end
+    fills = models.BooleanField(default=False)  # pictures fill the screen, even when their edges are cut off
     seen_at = models.DateTimeField(null=True)  # when the screen last asked
     shows = models.JSONField(default=dict)  # what the till last sent, see screens.py
     shown_at = models.DateTimeField(null=True)
@@ -42,12 +45,10 @@ class Advert(models.Model):
 
     photo = models.ForeignKey(Photo, null=True, on_delete=models.PROTECT, related_name="+")
     clip = models.ForeignKey(Clip, null=True, on_delete=models.PROTECT, related_name="+")
-    text = models.CharField(max_length=120, blank=True)
+    text = models.CharField(max_length=120, blank=True)  # a title for the list of the staff
     screen = models.ForeignKey(CustomerScreen, null=True, on_delete=models.CASCADE, related_name="adverts")  # empty: every screen
     first_day = models.DateField(null=True)
     last_day = models.DateField(null=True)
-    seconds = models.PositiveSmallIntegerField(default=8)  # a video plays to its end
-    fills = models.BooleanField(default=False)  # the whole screen, even when its edges are cut off
     position = models.PositiveSmallIntegerField(default=0)
     is_on = models.BooleanField(default=True)
 
@@ -111,7 +112,7 @@ class PrintJob(models.Model):
     printer = models.ForeignKey(Printer, on_delete=models.CASCADE, related_name="jobs")
     key = models.CharField(max_length=80, unique=True)
     kind = models.CharField(max_length=10, choices=Kind)
-    ticket = models.ForeignKey(Ticket, null=True, on_delete=models.CASCADE, related_name="+")
+    ticket = models.ForeignKey(Ticket, null=True, on_delete=models.CASCADE, related_name="jobs")
     bill = models.ForeignKey("money.Bill", null=True, on_delete=models.CASCADE, related_name="+")
     order = models.ForeignKey("service.Order", null=True, on_delete=models.CASCADE, related_name="+")
     copy = models.PositiveSmallIntegerField(default=0)  # 0: the first one
@@ -136,11 +137,11 @@ class Buzzer(models.Model):
         ASKS = "asks", "Asks the server by itself"
         STATION = "station", "Hangs on a base station"
 
-    table = models.OneToOneField(Table, on_delete=models.PROTECT, related_name="buzzer")
-    name = models.CharField(max_length=40, blank=True)
-    number = models.CharField(max_length=10, blank=True)  # printed on it
+    table = models.OneToOneField(Table, null=True, on_delete=models.PROTECT, related_name="buzzer")
+    name = models.CharField(max_length=60, blank=True)
+    number = models.CharField(max_length=20, blank=True)  # printed on it
     way = models.CharField(max_length=10, choices=Way)
-    address = models.CharField(max_length=30, blank=True)  # of its base station
+    address = models.CharField(max_length=140, blank=True)  # of its base station: 192.168.1.60:80/ring
     code = models.CharField(max_length=32, unique=True, default=new_code)  # it shows this, and messages to a base station are signed with it
     is_on = models.BooleanField(default=True)
     seen_at = models.DateTimeField(null=True)
@@ -154,4 +155,4 @@ class Buzzer(models.Model):
 
     def __str__(self):
         own = " ".join(filter(None, (self.number, self.name)))
-        return f"Buzzer {own} of table {self.table.name}" if own else f"Buzzer of table {self.table.name}"
+        return " ".join(filter(None, ("Buzzer", own, self.table_id and f"of table {self.table.name}")))

@@ -51,7 +51,7 @@ class Bill(models.Model):
     customer_phone = models.CharField(max_length=20, blank=True)
     customer_gstin = models.CharField(max_length=15, blank=True)
     customer_firm = models.CharField(max_length=120, blank=True)  # the legal name that belongs to this GSTIN
-    with_service_charge = models.BooleanField(default=False)  # only when the guest agreed
+    with_service_charge = models.BooleanField(default=True)  # off when the guest does not want to pay it
 
     # Written once, when the bill is issued
     number = models.CharField(max_length=16, blank=True)
@@ -93,7 +93,7 @@ class Bill(models.Model):
         ]  # fmt: skip
 
     def __str__(self):
-        return f"Bill {self.number}" if self.number else f"Bill for order {self.order_id}"
+        return f"Bill {self.number}" if self.number else f"Bill for order {self.order.number}"
 
     @property
     def tax(self):
@@ -184,6 +184,7 @@ class Offer(models.Model):
     is_on = models.BooleanField(default=True)
     made_by = staff()
     made_at = models.DateTimeField(auto_now_add=True)
+    removed_at = models.DateTimeField(null=True)  # bills keep what they got from it
 
     class Meta:
         abstract = True
@@ -192,7 +193,7 @@ class Offer(models.Model):
 class Voucher(Offer):
     """A code the cashier types. It counts as used on every issued bill that has it, so it can never be used too often."""
 
-    code = models.CharField(max_length=24, unique=True)  # capital letters and digits
+    code = models.CharField(max_length=24)  # capital letters, digits, - and _
     smallest_bill = models.PositiveBigIntegerField(default=0)  # dishes, before discounts and GST
     most_off = models.PositiveBigIntegerField(null=True)
     first_day = models.DateField(null=True)
@@ -201,10 +202,10 @@ class Voucher(Offer):
 
     class Meta:
         ordering = ["-id"]
-        constraints = [models.CheckConstraint(condition=Q(percent__isnull=True) ^ Q(amount__isnull=True), name="voucher_percent_or_amount")]
+        constraints = [models.CheckConstraint(condition=Q(percent__isnull=True) ^ Q(amount__isnull=True), name="voucher_percent_or_amount"), models.UniqueConstraint(fields=["code"], condition=Q(removed_at=None), name="one_voucher_of_a_code")]
 
     def __str__(self):
-        return f"Voucher {self.code}"
+        return f"Coupon {self.code}"
 
 
 class HappyHour(Offer):
@@ -216,7 +217,7 @@ class HappyHour(Offer):
     ends = models.TimeField()
 
     class Meta:
-        ordering = ["name", "id"]
+        ordering = ["-id"]
         constraints = [models.CheckConstraint(condition=Q(percent__isnull=True) ^ Q(amount__isnull=True), name="happy_percent_or_amount")]
 
     def __str__(self):
@@ -273,7 +274,7 @@ class Shift(models.Model):
     class Meta:
         ordering = ["-id"]
         indexes = [models.Index(fields=["day"])]
-        constraints = [models.UniqueConstraint(fields=["cashier"], condition=~Q(status="closed"), name="one_till_per_cashier")]
+        constraints = [models.UniqueConstraint(fields=["cashier"], condition=Q(status="open"), name="one_open_till_per_cashier")]
 
     def __str__(self):
         return f"{self.cashier}'s till"
@@ -461,6 +462,8 @@ class OnlineRefund(models.Model):
     provider_ref = models.CharField(max_length=100, blank=True)
     problem = models.CharField(max_length=300, blank=True)
     refund = models.OneToOneField(Refund, null=True, on_delete=models.PROTECT, related_name="online")  # once it counts
+    solved_by = staff(null=True)  # who looked after one that the provider refused
+    solved_note = models.CharField(max_length=300, blank=True)
 
     class Meta:
         ordering = ["-id"]
@@ -471,6 +474,9 @@ class DayClose(models.Model):
     closed_at = models.DateTimeField(auto_now_add=True)
     closed_by = staff()
     note = models.CharField(max_length=300, blank=True)
+    opening_cash = models.PositiveBigIntegerField(null=True)  # these three are empty for days closed before cash was counted here
+    counted = models.PositiveBigIntegerField(null=True)
+    expected = models.BigIntegerField(null=True)
     summary = models.JSONField()  # the figures as they were signed off
     reopened_at = models.DateTimeField(null=True)
     reopened_by = staff(null=True)

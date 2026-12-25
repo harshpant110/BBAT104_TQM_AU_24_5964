@@ -87,7 +87,7 @@ def talk(action, *values):
 # ---------------------------------------------------------------- opening a page
 
 
-def amount_due(request, order):
+def amount_due(request, order, person=None):
     """What the guest pays now. At a table the bill is issued first, so nothing can be added to it while they pay."""
     from .bills import make_issued, money_on, start_bill, work_out_draft
 
@@ -97,13 +97,13 @@ def amount_due(request, order):
     if not bill:
         bill = start_bill(order.id, None)
     if bill.status == "draft":
-        if bill.cashier_id:
+        if bill.cashier_id and (not person or person.id != bill.cashier_id):
             raise Problem(409, "bill_in_work", "The cashier is making your bill. Please wait a moment.")
-        bill = make_issued(request, bill, work_out_draft(bill)[1].total, None)
+        bill = make_issued(request, bill, work_out_draft(bill)[1].total, bill.cashier)
     return money_on(bill).due
 
 
-def start_page(request, order, method, back_to, device=None):
+def start_page(request, order, method, back_to, device=None, person=None):
     """One open page per order. The same wish gives the same page; another method closes the first page before a new one opens."""
     provider = is_ready() and current()
     if not provider:
@@ -112,7 +112,7 @@ def start_page(request, order, method, back_to, device=None):
         raise Problem(409, "odd_payment", "We received a payment for this order that needs a look. Please do not pay again. Ask our staff.")
     if order.status != Order.Status.OPEN or order.is_paid:
         raise Problem(409, "already_paid", "There is nothing to pay on this order.")
-    amount = amount_due(request, order)
+    amount = amount_due(request, order, person)
     if not amount:
         raise Problem(409, "already_paid", "There is nothing to pay on this order.")
     page = order.online_payments.filter(status=Status.OPEN).first()
@@ -129,7 +129,7 @@ def start_page(request, order, method, back_to, device=None):
     key = f"rf-{order.id}-{secrets.token_hex(6)}"
     try:
         made = talk(lambda: provider.open_page(
-            key=key, amount=amount, what=f"{restaurant.name}, order {order.id}", method=method, back_to=back_to,
+            key=key, amount=amount, what=f"{restaurant.name}, order {order.number}", method=method, back_to=back_to,
             phone=order.guest_phone or restaurant.phone,
         ))  # fmt: skip
     except Refused as why:

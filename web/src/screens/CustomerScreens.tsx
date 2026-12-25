@@ -1,176 +1,240 @@
 import { useState } from "react";
 import { call } from "../api";
+import { besideThis, putBeside } from "../beside";
 import { useAct, useLive } from "../live";
-import { Actions, Button, Check, Choice, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Section, when } from "../ui";
-import { Saved } from "./Rules";
+import { say, sayWhy } from "../toast";
+import { asButton, Button, Card, Field, Form, Mark, post, Problem, Skeleton } from "../ui";
 import { t } from "../words";
 
-type Screen = { id: number; name: string; is_on: boolean; seen_at: string | null; link: string; qr: string };
-type Advert = { id: number; kind: "picture" | "video"; url: string; text: string; seconds: number; fills: boolean; screen_id: number | null; first_day: string | null; last_day: string | null; is_on: boolean };
-type Setup = { screens: Screen[]; adverts: Advert[]; rules: { screen_idle_seconds: number; screen_thanks_seconds: number } };
+type Screen = { id: number; name: string; is_on: boolean; seen_at: string | null; idle_seconds: number; advert_seconds: number; fills: boolean; link: string; qr: string };
+type Advert = { id: number; kind: "picture" | "video"; url: string; text: string; screen_id: number | null; first_day: string | null; last_day: string | null; is_on: boolean };
+type Setup = { screens: Screen[]; adverts: Advert[] };
+
+const MOMENT = 40_000; // the server notes a screen every 20 seconds
 
 /** The screens that face the guests at the tills, and what they show while nobody orders. */
 export function CustomerScreensScreen() {
-  const { data, error } = useLive<Setup>("customer-screens/setup");
-  const [open, setOpen] = useState<{ screen: Screen | null } | { advert: Advert } | null>(null);
-  const add = useAct(async (files: File[]) => {
-    for (const file of files) await post(`adverts/${file.type.startsWith("video/") ? "video" : "picture"}`, file);
-  });
-  const sort = useAct((ids: number[]) => post("adverts/sort", { ids }));
-  const save = useAct((values: Record<string, string>) => call("PUT", "customer-screens/rules", values));
-  if (!data) return <Loading error={error} />;
-  const forward = (i: number) => {
-    const ids = data.adverts.map((advert) => advert.id);
-    [ids[i - 1], ids[i]] = [ids[i]!, ids[i - 1]!];
-    sort.mutate(ids);
+  const { data } = useLive<Setup>("customer-screens/setup", { every: 10 });
+  const add = useAct((name: string) => post("customer-screens", { name }), () => setName(""));
+  const [name, setName] = useState("");
+  const [mine, setMine] = useState(() => Number(besideThis("customer-screen")));
+  const drive = (id: number) => {
+    putBeside("customer-screen", id ? String(id) : "");
+    setMine(id);
+    say(id ? t("This till will now drive that screen") : t("This till no longer drives a separate screen"));
   };
-  const names = new Map(data.screens.map((screen) => [screen.id, screen.name]));
   return (
     <>
-      <PageHead title={t("Customer screens")}>
-        <Button kind="main" onClick={() => setOpen({ screen: null })}>
-          {t("Add a screen")}
-        </Button>
-      </PageHead>
-      <p className="mb-6 max-w-2xl text-quiet">
-        {t("A tablet or monitor beside the till that faces the guests. It shows the order while it is typed, the total with the UPI code, and a thank-you. The cashier says under My account which screen stands beside their till.")}
-      </p>
-      <Section title={t("Screens")}>
-        <p className="mb-3 max-w-2xl text-quiet">{t("Touch the screen once after you open it. Then it rings when a payment has arrived.")}</p>
-        {data.screens.length === 0 ? (
-          <p className="text-quiet">{t("No screen yet.")}</p>
-        ) : (
-          <ul className="max-w-2xl divide-y divide-line rounded-lg border border-line bg-panel">
-            {data.screens.map((screen) => (
-              <li key={screen.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <span>
-                  <span className="font-semibold">{screen.name}</span> {!screen.is_on && <Mark tone="quiet">{t("Off")}</Mark>}
-                  <span className="block text-base text-quiet">{screen.seen_at ? t("Last used {seen_at}", { seen_at: when(screen.seen_at) }) : t("Not opened yet")}</span>
-                </span>
-                <Button onClick={() => setOpen({ screen })} aria-label={t("Address and name of {name}", { name: screen.name })}>
-                  {t("Address and name")}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-      <Section title={t("Pictures and videos")}>
-        <p className="mb-3 max-w-2xl text-quiet">{t("They play one after the other while nobody orders. Videos up to 60 MB, MP4 or WebM, always without sound.")}</p>
-        <label className="mb-4 inline-flex min-h-11 cursor-pointer items-center rounded-md border border-line px-4 font-medium hover:bg-raised has-focus-visible:outline-2">
-          {add.isPending ? t("Adding…") : t("Add pictures or videos")}
-          <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple disabled={add.isPending} onChange={(event) => { add.mutate([...(event.target.files ?? [])]); event.target.value = ""; }} />
-        </label>
-        <Problem error={add.error ?? sort.error} />
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {data.adverts.map((advert, i) => (
-            <li key={advert.id} className={advert.is_on ? "" : "opacity-60"}>
-              {advert.kind === "picture" ? (
-                <img src={advert.url} alt={advert.text} className="aspect-video w-full rounded-md bg-black object-contain" />
-              ) : (
-                <video src={advert.url} controls muted preload="metadata" className="aspect-video w-full rounded-md bg-black" aria-label={advert.text || t("Video")} />
-              )}
-              <p className="my-2 text-base text-quiet">
-                {[advert.is_on ? "" : t("Off"), advert.text, advert.screen_id ? names.get(advert.screen_id) : t("Every screen"), advert.first_day && t("from {first_day}", { first_day: advert.first_day }), advert.last_day && t("until {last_day}", { last_day: advert.last_day })].filter(Boolean).join(" · ")}
-              </p>
-              <div className="flex gap-2">
-                <Button className="!px-3" disabled={i === 0 || sort.isPending} aria-label={t("Play this one earlier")} onClick={() => forward(i)}>
-                  ←
-                </Button>
-                <Button className="flex-1" onClick={() => setOpen({ advert })}>
-                  {t("Change")}
-                </Button>
-              </div>
-            </li>
-          ))}
+      <Card>
+        <p className="font-medium">{t("How it behaves")}</p>
+        <ul className="flex list-disc flex-col gap-1 ps-5 text-muted-foreground [&_b]:font-bold [&_b]:text-foreground">
+          <li>
+            <b>{t("Idle:")}</b> {t("adverts play full screen. If there are no adverts it shows a welcome message.")}
+          </li>
+          <li>
+            <b>{t("Order started:")}</b> {t("the moment staff add the first item, the adverts are removed and the live order shows, with quantities, prices and the total as it changes. Adverts never sit on top of an order and never delay it.")}
+          </li>
+          <li>
+            <b>{t("Payment:")}</b> {t("the QR stays up for at least 3 minutes.")} <b>{t("Paid:")}</b> {t("“Thank you” for a few seconds.")}
+          </li>
+          <li>
+            <b>{t("Left alone:")}</b> {t("an order with no change for the idle time below goes back to adverts.")}
+          </li>
+          <li>
+            <b>{t("Connection lost:")}</b> {t("the screen keeps its last picture and shows a small “Reconnecting” note. The till keeps working.")}
+          </li>
         </ul>
-      </Section>
-      <Section title={t("Times")}>
-        <Form className="grid max-w-md gap-5" onSubmit={(values) => save.mutate(values)}>
-          <Field label={t("Seconds without an order until the pictures begin")} name="screen_idle_seconds" type="number" min={10} max={3600} defaultValue={data.rules.screen_idle_seconds} error={save.error} />
-          <Field label={t("Seconds the thank-you stays")} name="screen_thanks_seconds" type="number" min={3} max={60} defaultValue={data.rules.screen_thanks_seconds} error={save.error} />
-          <Problem error={save.error} />
-          <Saved label={t("Save")} busy={save.isPending} done={save.isSuccess} />
+      </Card>
+      <section aria-label={t("Screens")} className="flex flex-col gap-3">
+        <h2 className="text-sm font-semibold">{t("Screens")}</h2>
+        <Form className="flex gap-2" onSubmit={() => add.mutate(name.trim(), { onError: sayWhy })}>
+          <input className="control max-w-xs" aria-label={t("New screen name")} placeholder={t("Name, e.g. Counter 1")} maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />
+          <Button type="submit" disabled={!name.trim() || add.isPending}>
+            {t("Add screen")}
+          </Button>
         </Form>
-      </Section>
-      {open && "screen" in open && <ScreenForm screen={data.screens.find((one) => one.id === open.screen?.id) ?? null} onClose={() => setOpen(null)} />}
-      {open && "advert" in open && <AdvertForm advert={open.advert} screens={data.screens} onClose={() => setOpen(null)} />}
+        {!data ? (
+          <Skeleton className="h-28 rounded-xl!" />
+        ) : data.screens.length ? (
+          data.screens.map((screen) => <OneScreen key={screen.id} screen={screen} isMine={mine === screen.id} onDrive={drive} />)
+        ) : (
+          <Card className="py-10! text-center text-muted-foreground">{t("No customer screens yet. Add one, then open its link on the tablet or monitor facing the customer.")}</Card>
+        )}
+      </section>
+      {data && <Adverts {...data} />}
     </>
   );
 }
 
-function ScreenForm({ screen, onClose }: { screen: Screen | null; onClose: () => void }) {
-  const save = useAct((values: Record<string, string>) => {
-    const body = { name: values.name, is_on: !screen || "is_on" in values };
-    return screen ? call("PUT", `customer-screens/${screen.id}`, body) : post("customer-screens", body);
-  }, onClose);
-  const renew = useAct(() => post(`customer-screens/${screen!.id}/new-address`));
-  const remove = useAct(() => call("DELETE", `customer-screens/${screen!.id}`), onClose);
+function OneScreen({ screen, isMine, onDrive }: { screen: Screen; isMine: boolean; onDrive: (id: number) => void }) {
+  const path = `customer-screens/${screen.id}`;
+  const { name, is_on, idle_seconds, advert_seconds, fills } = screen;
+  const change = useAct((some: Partial<Screen>) => call("PUT", path, { name, is_on, idle_seconds, advert_seconds, fills, ...some }));
+  const renew = useAct(() => post(`${path}/new-address`), () => say(t("New link made")));
+  const remove = useAct(() => call("DELETE", path));
+  const isThere = screen.seen_at && Date.now() - Date.parse(screen.seen_at) < MOMENT;
+  const small = "flex flex-col gap-1 text-xs text-muted-foreground";
+  const seconds = (label: string, field: "idle_seconds" | "advert_seconds") => (
+    <label className={small}>
+      {label}
+      <input
+        key={screen[field]}
+        className="control"
+        inputMode="numeric"
+        defaultValue={screen[field]}
+        onBlur={(event) => {
+          const box = event.currentTarget;
+          if (Number(box.value) === screen[field]) return;
+          change.mutate({ [field]: Number(box.value) || 0 }, { onError: (error) => (sayWhy(error), (box.value = String(screen[field]))) });
+        }}
+      />
+    </label>
+  );
   return (
-    <Dialog title={screen ? screen.name : t("Add a screen")} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        {screen && (
-          <div className="grid justify-items-center gap-3 text-center">
-            <img src={screen.qr} alt={t("Code with the address of this screen")} className="w-48 rounded-lg bg-white p-2" />
-            <p>
-              {t("Open this address on the screen, once:")}
-              <a href={screen.link} target="_blank" rel="noreferrer" className="block break-all text-accent underline">
-                {screen.link}
-              </a>
-            </p>
-            <Button disabled={renew.isPending} onClick={() => renew.mutate()}>
-              {t("Give it a new address")}
-            </Button>
-            <p className="text-base text-quiet">{t("Whoever has the address sees what the screen shows. A new one stops the old one.")}</p>
+    <Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">{name}</span>
+        <Mark tone={isThere ? "accent" : "quiet"}>{isThere ? t("Connected") : screen.seen_at ? t("Not seen for a while") : t("Never connected")}</Mark>
+        {!is_on && <Mark tone="quiet">{t("Switched off")}</Mark>}
+        {isMine && <Mark tone="accent">{t("This till drives it")}</Mark>}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+        <div className="flex flex-col gap-2">
+          <label htmlFor={`link-${screen.id}`} className="leading-none font-medium">
+            {t("Open this link on the customer screen")}
+          </label>
+          <div className="flex gap-2">
+            <input id={`link-${screen.id}`} className="control" readOnly value={screen.link} onFocus={(event) => event.currentTarget.select()} />
+            <Button onClick={() => void navigator.clipboard?.writeText(screen.link).then(() => say(t("Copied")))}>{t("Copy")}</Button>
           </div>
-        )}
-        <Field label={t("Name")} name="name" defaultValue={screen?.name} maxLength={60} autoComplete="off" error={save.error} hint={t("For example: Counter 1.")} />
-        {screen && <Check name="is_on" label={t("Switched on")} defaultChecked={screen.is_on} />}
-        <Problem error={save.error ?? renew.error ?? remove.error} />
-        <Actions onClose={onClose} busy={save.isPending} label={screen ? t("Save") : t("Add")} />
-        {screen && (
-          <Button kind="danger" className="justify-self-start" disabled={remove.isPending} onClick={() => remove.mutate()}>
-            {t("Remove this screen")}
-          </Button>
-        )}
-      </Form>
-    </Dialog>
-  );
-}
-
-function AdvertForm({ advert, screens, onClose }: { advert: Advert; screens: Screen[]; onClose: () => void }) {
-  const save = useAct(
-    ({ text, screen_id, first_day, last_day, seconds, ...values }: Record<string, string>) =>
-      call("PUT", `adverts/${advert.id}`, { text, screen_id: Number(screen_id) || null, first_day: first_day || null, last_day: last_day || null, seconds: seconds ?? advert.seconds, fills: "fills" in values, is_on: "is_on" in values }),
-    onClose,
-  );
-  const remove = useAct(() => call("DELETE", `adverts/${advert.id}`), onClose);
-  return (
-    <Dialog title={advert.kind === "picture" ? t("This picture") : t("This video")} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <Field label={t("Text over it (optional)")} name="text" maxLength={120} defaultValue={advert.text} autoComplete="off" error={save.error} />
-        <Choice label={t("Where")} name="screen_id" defaultValue={advert.screen_id ?? ""}>
-          <option value="">{t("Every screen")}</option>
-          {screens.map((screen) => (
-            <option key={screen.id} value={screen.id}>
-              {t("Only {name}", { name: screen.name })}
-            </option>
-          ))}
-        </Choice>
-        <div className="grid grid-cols-2 gap-4">
-          <Field label={t("First day (optional)")} name="first_day" type="date" defaultValue={advert.first_day ?? ""} error={save.error} />
-          <Field label={t("Last day (optional)")} name="last_day" type="date" defaultValue={advert.last_day ?? ""} error={save.error} />
+          <div className="grid grid-cols-3 gap-2">
+            {seconds(t("Back to adverts after (s)"), "idle_seconds")}
+            {seconds(t("Advert each (s)"), "advert_seconds")}
+            <label className={small}>
+              {t("Fit")}
+              <select className="control h-9! px-2! text-base not-dark:bg-transparent md:text-sm" value={fills ? "all" : ""} disabled={change.isPending} onChange={(event) => change.mutate({ fills: Boolean(event.target.value) }, { onError: sayWhy })}>
+                <option value="">{t("Show whole picture")}</option>
+                <option value="all">{t("Fill screen (crops)")}</option>
+              </select>
+            </label>
+          </div>
         </div>
-        {advert.kind === "picture" && <Field label={t("Seconds")} name="seconds" type="number" min={3} max={120} defaultValue={advert.seconds} error={save.error} />}
-        <Check name="fills" label={t("Fill the whole screen")} hint={t("Edges that do not fit are cut off. Without this all of it shows, with black beside it.")} defaultChecked={advert.fills} />
-        <Check name="is_on" label={t("Play it")} defaultChecked={advert.is_on} />
-        <Problem error={save.error ?? remove.error} />
-        <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
-        <Button kind="danger" className="justify-self-start" disabled={remove.isPending} onClick={() => remove.mutate()}>
-          {t("Remove it")}
+        <img src={screen.qr} alt={t("Code with the address of this screen")} className="size-[118px] rounded-xl bg-white p-2" />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="small" kind={isMine ? "plain" : "main"} onClick={() => onDrive(isMine ? 0 : screen.id)}>
+          {isMine ? t("Stop driving it from this till") : t("Drive it from this till")}
         </Button>
-      </Form>
-    </Dialog>
+        <a className={`${asButton("plain", "small")} font-normal!`} href={screen.link} target="_blank" rel="noreferrer">
+          {t("Open")}
+        </a>
+        <Button size="small" disabled={change.isPending} onClick={() => change.mutate({ is_on: !is_on }, { onError: sayWhy })}>
+          {is_on ? t("Switch off") : t("Switch on")}
+        </Button>
+        <Button size="small" disabled={renew.isPending} onClick={() => confirm(t("The old link stops working. Open the new link on the screen.")) && renew.mutate(undefined, { onError: sayWhy })}>
+          {t("New link")}
+        </Button>
+        <Button size="small" kind="danger" disabled={remove.isPending} onClick={() => confirm(t("Delete {name}?", { name })) && remove.mutate(undefined, { onError: sayWhy })}>
+          {t("Delete")}
+        </Button>
+      </div>
+    </Card>
   );
 }
 
+function Adverts({ screens, adverts }: Setup) {
+  const [file, setFile] = useState<File | null>(null);
+  const [turn, setTurn] = useState(0); // a new, empty file box after each advert
+  const add = useAct(
+    ({ text = "", screen_id = "" }: Record<string, string>) => {
+      const about = new URLSearchParams({ text: text.trim(), ...(screen_id && { screen_id }) });
+      return post(`adverts/${file!.type.startsWith("video/") ? "video" : "picture"}?${about}`, file);
+    },
+    () => {
+      setFile(null);
+      setTurn(turn + 1);
+      say(t("Advert added"));
+    },
+  );
+  const label = "flex flex-col gap-1";
+  return (
+    <section aria-label={t("Adverts")} className="flex flex-col gap-3">
+      <h2 className="text-sm font-semibold">{t("Adverts")}</h2>
+      <Card>
+        <p className="text-muted-foreground">
+          {t("Supported: pictures (JPG, PNG, WebP, GIF, up to 12 MB) and videos (MP4 with H.264, or WebM, up to 60 MB; videos play muted). Best size: 1920×1080 for a landscape screen, 1080×1920 for a portrait one; other sizes are fitted to the screen (see Fit above). Keep video short (under a minute) and compressed.")}
+        </p>
+        <Form key={turn} className="flex flex-col gap-3" onSubmit={(values) => add.mutate(values)}>
+          <div className="grid gap-2 sm:grid-cols-[1fr_12rem_auto] sm:items-end">
+            <label className={label}>
+              {t("File")}
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            </label>
+            <label className={label}>
+              {t("Shown on")}
+              <select name="screen_id" className="control h-9! px-2! text-base not-dark:bg-transparent md:text-sm">
+                <option value="">{t("Every screen")}</option>
+                {screens.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit" kind="main" disabled={!file || add.isPending}>
+              {add.isPending ? t("Uploading…") : t("Add advert")}
+            </Button>
+          </div>
+          <input name="text" className="control max-w-sm" aria-label={t("Advert title")} placeholder={t("Title (optional, for your own list)")} maxLength={80} autoComplete="off" />
+          <Problem error={add.error} />
+        </Form>
+      </Card>
+      {adverts.length ? (
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {adverts.map((advert) => (
+            <li key={advert.id}>
+              <OneAdvert advert={advert} on={advert.screen_id ? (screens.find(({ id }) => id === advert.screen_id)?.name ?? t("One screen")) : t("All screens")} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t("No adverts yet. Until you add some, an idle screen shows a welcome message.")}</p>
+      )}
+    </section>
+  );
+}
+
+function OneAdvert({ advert, on }: { advert: Advert; on: string }) {
+  const { id, kind, url, text, screen_id, first_day, last_day, is_on } = advert;
+  const change = useAct((some: Partial<Advert>) => call("PUT", `adverts/${id}`, { text, screen_id, first_day, last_day, is_on, ...some }));
+  const remove = useAct(() => call("DELETE", `adverts/${id}`));
+  const look = "aspect-video w-full rounded-lg bg-black object-contain";
+  return (
+    <Card className="gap-2!">
+      {kind === "picture" ? <img src={url} alt={text || t("Advert")} className={look} /> : <video src={url} className={look} muted controls preload="metadata" />}
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate font-medium">{text || (kind === "picture" ? t("Picture") : t("Video"))}</span>
+        <Mark tone="quiet">{on}</Mark>
+      </div>
+      <div className="flex items-center gap-2 text-xs">
+        <label className="flex items-center gap-1.5">
+          <input type="checkbox" checked={is_on} disabled={change.isPending} onChange={(event) => change.mutate({ is_on: event.target.checked }, { onError: sayWhy })} />
+          {t("Playing")}
+        </label>
+        <Button size="small" kind="ghost" className="ms-auto h-6! px-2! text-xs!" disabled={remove.isPending} onClick={() => confirm(t("Delete this advert?")) && remove.mutate(undefined, { onError: sayWhy })}>
+          {t("Delete")}
+        </Button>
+      </div>
+      <details>
+        <summary className="cursor-pointer text-xs text-muted-foreground">{t("More details")}</summary>
+        <Form className="mt-2 flex items-end gap-2" onSubmit={(days) => change.mutate({ first_day: days.first_day || null, last_day: days.last_day || null }, { onSuccess: () => say(t("Saved")), onError: sayWhy })}>
+          <Field label={t("First day")} name="first_day" type="date" defaultValue={first_day ?? ""} />
+          <Field label={t("Last day")} name="last_day" type="date" defaultValue={last_day ?? ""} />
+          <Button type="submit" disabled={change.isPending}>
+            {t("Save")}
+          </Button>
+        </Form>
+      </details>
+    </Card>
+  );
+}

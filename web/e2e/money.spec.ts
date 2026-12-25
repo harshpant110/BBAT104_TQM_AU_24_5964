@@ -2,244 +2,281 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ask, go, look, signIn, visit } from "./people";
 
 const dialog = (page: Page): Locator => page.getByRole("dialog");
+const tab = (page: Page, name: string): Promise<void> => page.getByRole("tab", { name, exact: true }).click();
+const LIVE = { timeout: 2500 }; // everyone sees a change within about two seconds (ALL-012)
 type Named = { id: number; name: string };
-type Bill = { id: number; due: number; figures: { total: number } };
 
-test("money: other ways to pay, guests who pay later, handing a till over, expenses and the books", async ({ browser }) => {
+test("money: part payments and dues, expenses, the till, the books and every report", async ({ browser }) => {
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
   const { categories } = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
   const thali = await ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name: "Thali", price: 30000, food_type: "veg" });
 
   const cashier = await visit(browser, "tablet");
   const c = cashier.page;
   await signIn(c, "meera");
-  await expect(c.getByRole("heading", { level: 1 })).toBeVisible();
-  const order = async (quantity: number, guest = {}) => {
-    const made = await ask<Named>(c, "POST", "orders", { key: crypto.randomUUID(), kind: "takeaway", guest_name: "", ...guest });
+  await expect(c.getByRole("heading", { level: 1, name: "Cashier workspace" })).toBeVisible();
+  const order = async (quantity: number) => {
+    const made = await ask<Named>(c, "POST", "orders", { key: crypto.randomUUID(), kind: "takeaway", guest_name: "" });
     await ask(c, "POST", `orders/${made.id}/send`, { key: crypto.randomUUID(), items: [{ dish_id: thali.id, quantity }] });
-    return ask<Bill>(c, "POST", `orders/${made.id}/bill`);
   };
 
+  const owner = await visit(browser);
+  const o = owner.page;
   await test.step("The Owner sets the limits and the GST details", async () => {
-    const owner = await visit(browser);
-    const o = owner.page;
     await signIn(o, "asha");
-    await go(o, "Restaurant");
-    await o.getByLabel("GST registration").selectOption("regular");
-    await o.getByLabel("GSTIN").first().fill("29AAPFU0939F1ZR");
-    await o.getByLabel("State where guests are served").selectOption({ label: "Karnataka" });
-    await expect(o.getByLabel("HSN or SAC code")).toHaveValue("996331");
-    await o.getByRole("button", { name: "Save details" }).click();
-    await expect(o.getByText("Saved")).toBeVisible();
+    await go(o, "Settings");
+    await o.goto("/staff/settings/tax");
+    await o.getByLabel("GSTIN", { exact: true }).fill("29AAPFU0939F1ZR");
+    await o.getByLabel("State of registration").selectOption("29 · Karnataka");
+    await o.getByRole("button", { name: /^Save/ }).first().click();
+    await expect(o.getByText(/saved/i).first()).toBeVisible();
     await look(o, "money-gst");
-    await go(o, "Money rules");
-    await o.getByLabel("The most anyone can take off a bill, in percent").fill("50");
-    await o.getByLabel("You approve expenses above").fill("5000");
-    await o.getByRole("region", { name: "Limits for everyone" }).getByRole("button", { name: "Save", exact: true }).click();
-    await expect(o.getByText("Saved")).toBeVisible();
+    await o.getByRole("link", { name: "Limits and cash rules" }).click();
+    await o.getByLabel("Highest cashier discount (%)").fill("15");
+    const saved = () => o.waitForResponse((answer) => answer.request().method() === "PUT" && answer.url().endsWith("/money-rules") && answer.ok());
+    await Promise.all([saved(), o.getByRole("button", { name: "Save", exact: true }).first().click()]);
+    await o.getByText("More details").click();
+    await o.getByLabel("Expenses above").fill("5000");
+    await o.getByLabel("Expenses a cashier may write down alone, per day").fill("50");
+    await o.getByLabel("Sales target for a day").fill("800");
     await look(o, "money-rules");
-    expect(owner.problems).toEqual([]);
-    await o.context().close();
+    await Promise.all([saved(), o.getByRole("button", { name: "Save", exact: true }).last().click()]);
   });
 
-  await test.step("Part by wallet, and the rest later", async () => {
-    await go(c, "My till");
-    await c.getByLabel("Cash in the drawer now").fill("2000");
-    await c.getByRole("button", { name: "Open my till" }).click();
-    await expect(c.getByText("Cash that should be in the drawer")).toBeVisible();
-    const bill = await order(2);
-    await go(c, "Billing");
-    await c.goto(`/staff/bills/${bill.id}`);
-    await c.getByText("Guest’s name, phone or firm on the bill").click();
-    await c.getByLabel("Name", { exact: true }).fill("Nila Bose");
-    await c.getByLabel("Phone", { exact: true }).fill("98765 43210");
-    await c.getByRole("button", { name: "Put on the bill" }).click();
-    await expect(c.getByText("Nila Bose 98765 43210")).toBeVisible();
-    await c.getByRole("button", { name: /^Issue the bill/ }).click();
-    await c.getByLabel("Another way (optional)").selectOption({ label: "Wallet" });
-    await c.getByLabel("Amount").fill("100");
-    await c.getByRole("button", { name: "Record ₹100 by Wallet" }).click();
-    await expect(c.getByText("Take the rest, ₹530")).toBeVisible();
-    await c.getByText("They pay later").click();
-    await look(c, "money-pay-later");
-    await c.getByRole("button", { name: "Let Nila Bose pay later" }).click();
-    await expect(c.getByText(/Pays later, since/)).toBeVisible();
-    await go(c, "Money owed");
-    await expect(c.getByText("₹530 is owed by 1 known guest.")).toBeVisible();
-    await expect(c.getByRole("link", { name: "Remind on WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/919876543210\?text=Hello%20Nila/);
+  const till = c.getByRole("region", { name: "My till shift" });
+  await test.step("Part is paid, the rest stays on the guest's account", async () => {
+    await c.reload();
+    await expect(c.getByRole("region", { name: "Approval limits" })).toContainText("15%");
+    await c.getByLabel("Opening float").fill("2000");
+    await c.getByRole("button", { name: "Open my shift" }).click();
+    await expect(till).toContainText("₹2,000");
+    await order(2);
+    await go(c, "Orders", "Billing");
+    await c.getByRole("button", { name: "Collect Payment" }).click();
+    const sheet = c.getByRole("dialog", { name: /^Record a payment/ });
+    await sheet.getByRole("button", { name: /^More options/ }).click();
+    await sheet.getByRole("button", { name: "Add customer" }).click();
+    const add = c.getByRole("dialog", { name: "Add customer" });
+    await add.getByLabel("Name", { exact: true }).fill("Nila Bose");
+    await add.getByLabel("Phone", { exact: true }).fill("98765 43210");
+    await add.getByRole("button", { name: "Add customer" }).click();
+    await expect(add).toHaveCount(0);
+    await expect(sheet).toContainText("Nila Bose");
+    await sheet.getByRole("button", { name: "Other", exact: true }).click();
+    await sheet.getByLabel("Amount received").fill("100");
+    await expect(sheet.getByText("Part payment: ₹530.00 will stay due and the bill remains unpaid.")).toBeVisible();
+    await sheet.getByRole("button", { name: /^Record partial payment/ }).click();
+    await expect(c.getByText("Part payment of ₹100.00 recorded. ₹530.00 is still due.")).toBeVisible();
+    await c.keyboard.press("Escape");
+    await go(c, "Customers");
+    await c.getByRole("link", { name: "Customer dues" }).click();
+    const due = c.getByRole("article", { name: /^Bill #NC-/ });
+    await expect(due).toContainText("of ₹630.00 · paid ₹100.00");
+    await expect(due.getByRole("link", { name: "Remind on WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/919876543210\?text=Hello%20Nila/);
     await look(c, "money-owed");
   });
 
   await test.step("Expenses from the till, the box and the bank", async () => {
-    await go(c, "Expenses");
-    await c.getByRole("button", { name: "Write down an expense" }).click();
-    await dialog(c).getByLabel("Amount").fill("250");
-    await dialog(c).getByLabel("Category").selectOption({ label: "Cleaning" });
-    await dialog(c).getByLabel("What for").fill("Soap and cloths");
-    await look(c, "expense-form");
-    await dialog(c).getByRole("button", { name: "Write it down" }).click();
-    await expect(dialog(c).getByText("It counts once a Manager approves it.")).toBeVisible();
-    await dialog(c).getByRole("button", { name: "Done" }).click();
-    await expect(c.getByRole("cell", { name: "Cleaning" })).toBeVisible();
+    const expense = async (page: Page, amount: string, category: string, note: string) => {
+      await page.getByLabel("Expense category").fill(category);
+      await page.getByLabel("Expense amount").fill(amount);
+      await page.getByLabel("Expense note").fill(note);
+      await page.getByRole("button", { name: /^(Add expense|Submit for approval)$/ }).click();
+      await expect(page.getByLabel("Expense amount")).toHaveValue("");
+    };
+    await go(c, "Accounting");
+    await expect(c.getByRole("tab")).toHaveText(["Expenses", "Petty Cash"]); // the books are not for the Cashier
+    await c.getByLabel("Paid from till").check();
+    await expense(c, "250", "Cleaning", "Soap and cloths");
+    await expect(c.getByText("Expense of ₹250.00 sent for approval.")).toBeVisible();
+    await expect(c.getByText("Awaiting approval")).toBeVisible();
+    await tab(c, "Petty Cash");
+    await c.getByLabel("Top-up amount").fill("1000");
+    await c.getByLabel("Top-up note").fill("Taken out at the bank");
+    await c.getByRole("button", { name: "Add to box" }).click();
+    await expect(c.getByText("Added ₹1,000.00 to the box.")).toBeVisible();
 
-    await go(c, "Petty cash");
-    await c.getByRole("button", { name: "Put money in" }).click();
-    await dialog(c).getByLabel("Amount").fill("1000");
-    await dialog(c).getByLabel("Where it comes from").fill("Taken out at the bank");
-    await dialog(c).getByRole("button", { name: "Put it in" }).click();
-    await expect(c.getByRole("cell", { name: /Put in/ })).toBeVisible();
-
-    await go(m, "Approvals");
-    await m.getByRole("button", { name: /^Approve: Expense of ₹250 for Cleaning, paid from the till/ }).click();
-    await expect(m.getByText("Nothing is waiting for you.")).toBeVisible();
-    await go(m, "Expenses");
-    for (const [amount, category, note, from] of [["120", "Transport", "Rickshaw to the market", "Petty cash"], ["4800", "Repairs", "Oven door", "Bank or other"]] as const) {
-      await m.getByRole("button", { name: "Write down an expense" }).click();
-      await dialog(m).getByRole("button", { name: from }).click();
-      await dialog(m).getByLabel("Amount").fill(amount);
-      await dialog(m).getByLabel("Category").selectOption({ label: category });
-      await dialog(m).getByLabel("What for").fill(note);
-      await dialog(m).getByRole("button", { name: "Write it down" }).click();
-      await expect(dialog(m)).toHaveCount(0);
-    }
-    await expect(m.getByRole("region", { name: "Spent" }).getByText("₹5,170")).toBeVisible();
+    await go(m, "Accounting");
+    await m.getByRole("button", { name: "Reject" }).click(); // looks, and thinks again
+    await look(m, "expense-reject");
+    await m.keyboard.press("Escape");
+    await m.getByRole("button", { name: "Approve" }).click();
+    await expect(m.getByText("Awaiting approval")).toHaveCount(0);
+    await expense(m, "4800", "Repairs", "Oven door");
+    await expense(m, "999", "Repairs", "The same again");
+    await m.getByRole("button", { name: "Void", exact: true }).first().click();
+    await dialog(m).getByRole("button", { name: "Entered twice" }).click();
+    await dialog(m).getByRole("button", { name: "Void expense" }).click();
+    await expect(m.getByText("Total (approved)").locator("..")).toContainText("₹5,050.00");
     await look(m, "expenses");
-    await m.getByRole("link", { name: "Categories and limit" }).click();
-    await m.getByLabel("What a cashier may spend in a day without asking").fill("500");
-    await m.getByRole("button", { name: "Add a category" }).click();
-    await m.getByLabel("Category 12").fill("Flowers");
-    await look(m, "expense-setup");
-    await m.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(m.getByLabel("Category 5")).toHaveValue("Flowers"); // in its place in the alphabet
-
-    await go(c, "Petty cash");
-    await c.getByRole("button", { name: "Count the box" }).click();
-    await dialog(c).getByLabel("Money you counted").fill("870");
-    await expect(dialog(c).getByText("₹10 is missing.")).toBeVisible();
-    await dialog(c).getByLabel("What you know about it").fill("Parking, no receipt");
-    await dialog(c).getByRole("button", { name: "Save the count" }).click();
-    await expect(c.getByRole("region", { name: "In the box" }).getByText("₹870")).toBeVisible();
-    await look(c, "petty-cash");
+    await tab(m, "Petty Cash");
+    await m.getByLabel("Voucher amount").fill("120");
+    await m.getByLabel("Voucher category").fill("Transport");
+    await m.getByLabel("Paid to").fill("Rickshaw");
+    await m.getByRole("button", { name: "Pay out" }).click();
+    await expect(m.getByText("₹880.00", { exact: true })).toBeVisible();
+    await look(m, "petty-cash");
+    await c.getByLabel("Counted cash").fill("870");
+    await c.getByRole("button", { name: "Record count" }).click();
+    await expect(c.getByText("Recorded a difference of -₹10.00.")).toBeVisible();
+    await expect(c.getByText("₹870.00", { exact: true })).toBeVisible();
+    await look(c, "petty-count");
   });
 
-  await test.step("The till goes to the next cashier", async () => {
-    const bill = await order(1);
-    await ask(c, "POST", `bills/${bill.id}/issue`, { total: bill.figures.total });
-    await go(c, "My till");
-    await c.getByRole("button", { name: "Count and close" }).click();
-    await expect(dialog(c).getByText(/Not paid yet: .*₹315/)).toBeVisible();
-    await dialog(c).getByLabel("Cash you counted").fill("1750");
-    await expect(dialog(c).getByText("It matches.")).toBeVisible();
-    await look(c, "till-count");
-    await dialog(c).getByRole("button", { name: "Send to the Manager" }).click();
-    await expect(c.getByText("Waiting for approval")).toBeVisible();
-    await go(m, "Tills");
-    await m.getByRole("button", { name: "Approve and close" }).click();
-    await expect(m.getByRole("link", { name: "Excel" })).toHaveAttribute("href", /settlement\.xlsx$/);
+  await test.step("The rest is paid in cash, the till and the day are closed", async () => {
+    await go(c, "Customers");
+    await c.getByRole("link", { name: "Customer dues" }).click();
+    await c.getByRole("button", { name: "Record payment" }).click();
+    const sheet = c.getByRole("dialog", { name: /^Record a payment/ });
+    await expect(sheet.getByText("Discount and coupon are locked until this bill is settled.")).toBeVisible();
+    await sheet.getByRole("button", { name: "Cash", exact: true }).click();
+    await sheet.getByLabel("Amount received (cash)").fill("600");
+    await expect(sheet.getByRole("button", { name: "Complete payment · change ₹70.00" })).toBeVisible();
+    await look(c, "money-change");
+    await sheet.getByRole("button", { name: /^Complete payment/ }).click();
+    await expect(sheet.getByText("Payment status: PAID")).toBeVisible();
+    await sheet.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(c.getByText("No one owes anything for these filters.")).toBeVisible();
+
+    // Another one leaves without paying, so that something stays owed
+    await order(1);
+    await go(c, "Home", "Cashier workspace");
+    await till.getByLabel("Cash counted in the drawer").fill("2280");
+    await expect(till).toContainText("₹2,280.00"); // 2,000 + 530 − 250
+    await till.getByRole("button", { name: "Count and close my shift" }).click();
+    await expect(till).toContainText("Waiting for approval");
+    await go(m, "Home", "Manager workspace");
+    const counts = m.getByRole("region", { name: "Till counts to approve" });
+    await counts.getByRole("button", { name: "Review" }).click();
     await look(m, "tills");
+    await dialog(m).or(counts).getByRole("button", { name: /^Approve/ }).last().click();
+    await expect(counts).toContainText("No till counts are waiting for approval.");
+    await expect(till.getByRole("button", { name: "Open my shift" })).toBeVisible(LIVE);
+
+    await go(m, "Accounting");
+    await tab(m, "Cash Close");
+    await m.getByRole("textbox", { name: "Opening float" }).fill("2000");
+    await m.getByLabel("Counted cash").fill("2280");
+    await expect(m.getByText("Balanced")).toBeVisible();
+    await m.getByRole("button", { name: "Close day" }).click();
+    await expect(m.getByText("No closed days yet.")).toHaveCount(0);
+    await look(m, "cash-close");
   });
 
   await test.step("The Owner reads the books", async () => {
-    const owner = await visit(browser);
-    const o = owner.page;
-    await signIn(o, "asha");
-    await go(o, "Money owed");
-    await expect(o.getByText("₹845 is owed")).toBeVisible();
-    await expect(o.getByText("Nila")).toHaveCount(0);
-    await go(o, "Profit and loss");
-    await expect(o.getByRole("region", { name: "What is left" }).getByText("₹4,270")).toBeVisible(); // 900 of revenue, 5,170 spent
-    await expect(o.getByText(/nobody knows what these dishes cost to make/)).toBeVisible();
+    await go(o, "Accounting");
+    await expect(o.getByRole("tab")).toHaveCount(9);
+    await tab(o, "Profit & Loss");
+    // 630 taken, 30 of it tax, 5,170 spent
+    await expect(o.getByRole("main")).toContainText(/Collected from 1 paid orders \(excl\. tips\)\s*₹630\.00/);
+    await expect(o.getByRole("main")).toContainText(/Net profit\s*-₹4,570\.00/);
     await look(o, "profit");
-    await o.getByRole("button", { name: "Balance" }).click();
-    await expect(o.getByText("Owed by guests")).toBeVisible();
+    await tab(o, "Balance Sheet");
+    await expect(o.getByText("Management snapshot built from POS records, not a statutory balance sheet.")).toBeVisible();
     await look(o, "balance");
-    await o.getByRole("button", { name: "Journal" }).click();
-    await expect(o.getByRole("link", { name: "Excel" })).toHaveAttribute("href", /journal\.xlsx\?since=/);
-    await go(o, "Budgets");
-    await o.getByLabel("Budget for Repairs").fill("4000");
-    await o.getByLabel("Budget for Rent").fill("60000");
-    await o.getByRole("button", { name: "Save the budgets" }).click();
-    await expect(o.getByText("₹800 over")).toBeVisible();
+    await tab(o, "Budgets");
+    for (const [name, amount] of [["Repairs", "4000"], ["Rent", "60000"]] as const) {
+      await o.getByLabel("Expense category").fill(name);
+      await o.getByLabel("Budget", { exact: true }).fill(amount);
+      await o.getByRole("button", { name: "Set budget" }).click();
+      await expect(o.getByRole("row", { name: new RegExp(`^${name}`) })).toBeVisible();
+    }
+    await expect(o.getByRole("row", { name: /^Repairs/ })).toContainText("120%");
+    await expect(o.getByText("Spending with no budget: Cleaning (₹250.00), Transport (₹120.00)")).toBeVisible();
     await look(o, "budgets");
-    await go(o, "Bank statement");
-    const today = new Date().toLocaleDateString("en-GB");
+    await tab(o, "Bank");
+    const today = new Date().toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata" });
     const file = `Date,Narration,Debit,Credit\n${today},NEFT OVEN SERVICE,"4,800.00",\n${today},CASH AT MACHINE,1000,\n${today},UPI SETTLEMENT,,2500.50\n`;
-    await o.getByLabel("File from your bank, CSV or Excel").setInputFiles({ name: "bank.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
-    await o.getByRole("button", { name: "Look at the file" }).click();
-    await o.getByRole("button", { name: "Load 3 lines" }).click();
-    await expect(o.getByText("Loaded 3 lines, 1 matched by themselves.")).toBeVisible();
-    await expect(o.getByRole("cell", { name: "CASH AT MACHINE", exact: true })).toBeVisible();
+    await o.locator("input[type=file]").setInputFiles({ name: "bank.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
+    await expect(o.getByText("Imported 3 line(s), matched 1")).toBeVisible();
+    await expect(o.getByRole("row", { name: /NEFT OVEN SERVICE/ })).toContainText("Repairs · Oven door");
+    await o.getByRole("row", { name: /CASH AT MACHINE/ }).getByRole("button", { name: "Match" }).click();
+    await expect(o.getByText("No unmatched expenses nearby")).toBeVisible();
+    await o.getByRole("row", { name: /CASH AT MACHINE/ }).getByRole("button", { name: "Ignore" }).click();
+    await expect(o.getByRole("row", { name: /CASH AT MACHINE/ })).toContainText("Ignored");
     await look(o, "bank");
-    await o.getByRole("button", { name: /^Set aside CASH AT MACHINE/ }).click();
-    await expect(o.getByText("Every amount that went out this year belongs to something.")).toBeVisible();
-    await o.getByRole("button", { name: "Matched" }).click();
-    await expect(o.getByText("Repairs")).toBeVisible();
-    expect(owner.problems).toEqual([]);
-    await o.context().close();
+    await tab(o, "Gst");
+    await expect(o.getByRole("row", { name: /^Total/ })).toContainText("₹30.00");
+    await look(o, "books-gst");
+    await tab(o, "Branches");
+    await expect(o.getByRole("row").nth(1)).toContainText("₹630.00");
   });
 
   await test.step("Every report opens and downloads, and one goes out by email", async () => {
-    const owner = await visit(browser);
-    const o = owner.page;
-    await signIn(o, "asha");
     await go(o, "Reports");
     const { reports } = await o.evaluate(async () => (await fetch("/api/reports")).json() as Promise<{ reports: { code: string; name: string }[] }>);
     expect(reports.length).toBeGreaterThan(24);
-    for (const { code, name } of reports) {
-      await o.getByRole("navigation", { name: "Reports" }).getByRole("button", { name, exact: true }).click();
-      await expect(o.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
-      await expect(o.getByRole("link", { name: "PDF" })).toHaveAttribute("href", new RegExp(`/${code}\\.pdf\\?since=`));
-      if (["summary", "hours", "gst", "invoices", "cashiers"].includes(code)) await look(o, `report-${code}`);
+    const met = new Set<string>();
+    for (const section of ["Overview", "Sales", "Payments", "Orders", "Inventory", "Staff", "GST"]) {
+      await tab(o, section);
+      await expect(o.getByRole("tab", { name: section, exact: true })).toHaveAttribute("aria-selected", "true");
+      const reportsHere = o.getByRole("group", { name: "Reports in this section" });
+      const list = reportsHere.getByRole("button");
+      await expect(list.first()).toBeVisible();
+      for (const name of await list.allTextContents()) {
+        met.add(name);
+        await reportsHere.getByRole("button", { name, exact: true }).click();
+        await expect(o.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+        await expect(o.getByText("Loading")).toHaveCount(0);
+      }
+      await look(o, `reports-${section.toLowerCase()}`);
     }
+    expect(reports.filter((one) => !met.has(one.name))).toEqual([]);
+    for (const { code } of reports)
+      for (const kind of ["csv", "xlsx", "pdf"]) expect((await o.request.get(`/api/reports/files/${code}.${kind}`)).status(), `${code}.${kind}`).toBe(code === "counts" ? 422 : 200); // usage between counts needs a count first
     const [file] = await Promise.all([o.waitForEvent("download"), o.getByRole("link", { name: "Excel" }).click()]);
     expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
-    await o.getByRole("link", { name: "Reports by email" }).click();
-    await o.getByRole("button", { name: "Set up an email" }).click();
-    await dialog(o).getByLabel("Report").selectOption({ label: "GST: Invoice register" });
-    await dialog(o).getByLabel("When").selectOption("month");
-    await dialog(o).getByLabel("To").fill("books@example.com, asha@example.com");
-    await dialog(o).getByRole("button", { name: "Save" }).click();
-    await expect(o.getByText("books@example.com, asha@example.com")).toBeVisible();
+
+    await o.getByLabel("Frequency").selectOption("Monthly");
+    await o.getByLabel("File format").selectOption("PDF");
+    await o.getByLabel("Recipients").fill("books@example.com, asha@example.com");
+    await o.getByRole("button", { name: "Schedule", exact: true }).click();
+    await expect(o.getByText("Schedule created")).toBeVisible();
     await o.getByRole("button", { name: "Send now" }).click();
     await expect(o.getByText("The mail server did not take the email. Try again later.")).toBeVisible(); // there is none in this walkthrough
+    await o.getByRole("button", { name: "Pause" }).click();
+    await expect(o.getByRole("button", { name: "Resume" })).toBeVisible();
     await look(o, "report-mails");
-    await o.getByRole("button", { name: "Switch off" }).click();
-    await expect(o.getByText("Off", { exact: true })).toBeVisible();
-    await o.getByRole("button", { name: "Remove" }).click();
-    await expect(o.getByText("No emails are set up.")).toBeVisible();
-
-    await go(o, "Money rules");
-    await o.getByLabel("Sales target for a day").fill("800");
-    await o.getByRole("button", { name: "Save what I am told" }).click();
-    await expect(o.getByText("Saved")).toBeVisible();
-    await go(o, "Today");
-    const unusual = o.getByRole("region", { name: "What stands out" });
-    await expect(unusual.getByText("The target of ₹800 was reached: ₹900")).toBeVisible();
-    await expect(o.getByText("₹900 of ₹800, reached")).toBeVisible();
-    await look(o, "today-owner");
-    await unusual.getByRole("button", { name: "I have seen this" }).click();
-    await expect(unusual).toHaveCount(0);
-    await o.getByRole("button", { name: "Arrange" }).click();
-    await dialog(o).getByRole("checkbox", { name: "The running service" }).click();
-    await dialog(o).getByRole("button", { name: "Move up: Revenue over time" }).click();
-    await look(o, "today-arrange");
-    await dialog(o).getByRole("button", { name: "Save" }).click();
-    await expect(o.getByText("Bookings", { exact: true })).toHaveCount(1); // only in the menu now
-    await o.getByRole("button", { name: "12 months" }).click();
-    await expect(o.getByRole("button", { name: "12 months" })).toHaveAttribute("aria-pressed", "true");
-    await look(o, "today-own");
-    const phone = await visit(browser, "phone");
-    await signIn(phone.page, "asha");
-    await expect(phone.page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
-    await look(phone.page, "today-phone");
-    await phone.page.goto("/staff/reports?show=bills");
-    await expect(phone.page.getByLabel("Report", { exact: true })).toHaveValue("bills");
-    await look(phone.page, "report-phone");
-    for (const visitor of [owner, phone]) expect(visitor.problems).toEqual([]);
+    o.once("dialog", (question) => question.accept());
+    await o.getByRole("button", { name: "Delete" }).click();
+    await expect(o.getByRole("button", { name: "Resume" })).toHaveCount(0);
   });
 
-  for (const visitor of [manager, cashier]) expect(visitor.problems).toEqual([]);
+  await test.step("The Owner arranges the dashboard, and it stays like that", async () => {
+    await go(o, "Dashboard", /Asha/);
+    await expect(o.getByRole("link", { name: /^Today's Revenue ₹630\.00/ })).toBeVisible();
+    await o.getByRole("button", { name: "Customize" }).click();
+    await o.getByRole("button", { name: "Hide Order channels" }).click();
+    await o.getByRole("button", { name: "Move Revenue and waste charts up" }).click();
+    const kept = o.waitForResponse((answer) => answer.request().method() === "PUT" && answer.request().postDataJSON().days === 7);
+    await o.getByLabel("Chart period").selectOption("Last 7 days");
+    await look(o, "dashboard-customize");
+    await o.getByRole("region", { name: "Customize dashboard" }).getByRole("button", { name: "Done" }).click();
+    await expect(o.getByRole("heading", { name: /last 7 days/ }).first()).toBeVisible();
+    await expect(o.getByRole("heading", { name: "Order channels" })).toHaveCount(0);
+    await kept;
+    await o.reload();
+    await expect(o.getByRole("heading", { name: /last 7 days/ }).first()).toBeVisible();
+    await expect(o.getByRole("heading", { name: "Order channels" })).toHaveCount(0);
+    await look(o, "dashboard");
+    const phone = await visit(browser, "phone");
+    const p = phone.page;
+    await signIn(p, "asha");
+    await go(p, "Dashboard", /Asha/);
+    await look(p, "phone-dashboard");
+    for (const one of ["Expenses", "Petty Cash", "Cash Close", "Profit & Loss", "Balance Sheet", "Budgets", "Bank", "Gst", "Branches"]) {
+      await p.goto("/staff/accounting");
+      await tab(p, one);
+      await look(p, `phone-books-${one.replaceAll(/\W+/g, "-").toLowerCase()}`);
+    }
+    await p.goto("/staff/reports?show=bills");
+    await expect(p.getByRole("heading", { level: 2, name: /day book/ })).toBeVisible();
+    await look(p, "phone-reports");
+    expect(phone.problems).toEqual([]);
+  });
+
+  for (const visitor of [manager, cashier, owner]) expect(visitor.problems).toEqual([]);
 });

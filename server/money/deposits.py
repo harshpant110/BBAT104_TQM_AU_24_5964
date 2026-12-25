@@ -22,6 +22,7 @@ from .models import CashMove, Deposit, Method
 from .till import needs_cash, open_day, shift_for, total
 
 Why = Deposit.Why
+OPEN = [*HOLDS, Booking.Status.SEATED]  # money can still come in
 
 # ---------------------------------------------------------------- reading
 
@@ -38,10 +39,10 @@ def deposit_dict(booking, short=False):
     """What was asked for, came in and is still held. Nothing when nobody ever asked. Expects with_deposits for lists."""
     rows = list(booking.deposits.all())
     received = sum(row.change for row in rows if row.why == Why.IN)
-    if not rows and not (booking.deposit_asked and booking.status in [*HOLDS, Booking.Status.SEATED]):
+    if not rows and not (booking.deposit_asked and booking.status in OPEN):
         return None
     left, used = sum(row.change for row in rows), -sum(row.change for row in rows if row.why in (Why.USED, Why.BACK))
-    due = max(booking.deposit_asked - received, 0) if booking.status in HOLDS else 0  # nobody owes it for a booking that is over
+    due = max(booking.deposit_asked - received, 0) if booking.status in OPEN else 0  # nobody owes it for a booking that is over
     if received and not left:
         state = "used" if used else "returned"
     else:
@@ -72,20 +73,6 @@ def held_for(order):
     return Deposit.objects.filter(booking__in=of_order(order)).aggregate(sum=Sum("change"))["sum"] or 0
 
 
-def is_over(booking):
-    order = booking.order
-    while order and order.joined_into:
-        order = order.joined_into
-    return booking.status not in HOLDS and not (order and order.status == Order.Status.OPEN)
-
-
-def forgotten():
-    """Bookings that are over while the restaurant still holds the guest's money."""
-    with_money = Deposit.objects.values("booking").order_by().annotate(left=Sum("change")).filter(left__gt=0).values("booking")
-    found = Booking.objects.filter(pk__in=with_money).exclude(status__in=HOLDS).select_related("order__joined_into")
-    return [booking.pk for booking in found if is_over(booking)]
-
-
 # ---------------------------------------------------------------- changing
 
 
@@ -100,7 +87,7 @@ def write(booking, why, change, *, day, by, **about):
 @transaction.atomic
 def ask_for(request, booking_id, amount):
     booking = booking_locked(booking_id)
-    if booking.status not in HOLDS:
+    if booking.status not in OPEN:
         raise Problem(409, "wrong_state", "This booking is already over.")
     received = total(booking.deposits.filter(why=Why.IN), "change")
     if amount < received:
@@ -183,6 +170,25 @@ def write_back(request, booking, person, key, method, amount, reason, approval=N
 
 
 # ---------------------------------------------------------------- on a bill
+
+
+@transaction.atomic
+def put_on(request, booking_id, order_id):
+    """The money held for a booking counts for an open order from now on: the bill takes it off when it is paid."""
+    order = get_object_or_404(Order.objects.select_for_update(of=("self",)), pk=order_id)
+    booking = booking_locked(booking_id)
+    if order.status != Order.Status.OPEN:
+        raise Problem(409, "order_finished", "A deposit can only be applied to a bill that is still open.")
+    if not held(booking):
+        raise Problem(409, "nothing_held", "No deposit money is held for this reservation to apply.")
+    if booking.order_id == order.id:
+        return booking
+    if Booking.objects.filter(order=order).exists():
+        raise Problem(409, "other_booking", "Another booking belongs to that bill. Apply this deposit to its own bill.")
+    booking.order = order
+    booking.save(update_fields=["order"])
+    record(request, "deposit_applied", subject=f"Booking {booking.id}", order=str(order), amount=rupees(held(booking)))
+    return booking
 
 
 def spend(payment):

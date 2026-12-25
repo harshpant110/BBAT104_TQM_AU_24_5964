@@ -20,7 +20,7 @@ const server = (name: string, port: number, data = name) => ({
 // Each walkthrough has its own server and database, so they run side by side.
 export default defineConfig({
   testDir: "e2e",
-  timeout: 90_000,
+  timeout: 300_000, // a whole day in one test; each single step still has 8 seconds
   reporter: "list",
   use: { locale: "en-IN", timezoneId: "Asia/Kolkata", screenshot: "only-on-failure", actionTimeout: 8000 },
   projects: [

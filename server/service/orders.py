@@ -1,8 +1,8 @@
 """The rules for tables, orders and kitchen tickets. Every change happens inside a transaction, order row locked first."""
 
 from collections import Counter
-from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django.db import transaction
 from django.db.models import Q
@@ -15,7 +15,7 @@ from people.models import Staff
 from people.permissions import Role
 from restaurant.models import Restaurant
 
-from .bookings import HOLDS, booking_to_change, lock_tables, refuse_if_booked
+from .bookings import NEXT, lock_tables, move_on, refuse_if_booked
 from .kitchen import IN_KITCHEN, S, Wait, check_time, follow_meals, new_ticket
 from .models import Booking, Course, Dish, MealPart, Order, OrderLine, Table, Ticket, Waiting
 
@@ -30,10 +30,15 @@ def visible_orders(user):
     return Order.objects.filter(mine | Q(waiter=None) if user.can("handle_guest_orders") else mine)
 
 
+def works_everywhere(user):
+    """A Manager, and a Cashier who takes orders: at every table, not only at their own."""
+    return user.can("manage_orders") or (user.can("watch_service") and user.can("take_orders"))
+
+
 def may_change(user, order):
     if order.waiter_id is None and user.can("handle_guest_orders"):
         return True
-    return order.waiter_id == user.id or user.can("manage_orders")
+    return order.waiter_id == user.id or works_everywhere(user)
 
 
 def order_to_change(user, order_id):
@@ -51,14 +56,22 @@ def refuse_if_billed(order):
         raise Problem(409, "already_billed", "This order already has a bill. Cancel the bill first to change the order.")
 
 
-def free_table(table_id, booking=None):
+def free_table(table_id, for_strangers=False):
+    """A table without an open order. Staff may use a reserved one: they know who sits down. Somebody from the waiting list may not."""
     table = get_object_or_404(Table.objects.select_for_update(of=("self",)), pk=table_id, is_active=True)
-    if table.hold:
+    if table.hold and (for_strangers or table.hold != Table.Hold.RESERVED):
         raise Problem(409, "table_blocked", f"{table} {HELD[table.hold]}{table.hold_note and ': '}{table.hold_note}")
     if table.orders.filter(status=Order.Status.OPEN).exists():
         raise Problem(409, "table_busy", f"{table} already has an open order.")
-    refuse_if_booked(table, booking)
+    if for_strangers:
+        refuse_if_booked(table)
     return table
+
+
+def end_hold(table):
+    if table.hold:
+        table.hold, table.hold_note, table.held_at = "", "", timezone.now()
+        table.save(update_fields=["hold", "hold_note", "held_at"])
 
 
 def waiter_for(waiter_id):
@@ -69,7 +82,7 @@ def waiter_for(waiter_id):
 
 
 @transaction.atomic
-def open_order(request, *, key, kind, table_id=None, waiter_id=None, guests=None, guest_name="", guest_phone="", way="", booking=None):
+def open_order(request, *, key, kind, table_id=None, waiter_id=None, guests=None, guest_name="", guest_phone="", way="", for_strangers=False):
     user = request.user
     waiter = user if waiter_id in (None, user.id) else waiter_for(waiter_id)
     if waiter != user and not user.can("manage_orders"):
@@ -84,10 +97,15 @@ def open_order(request, *, key, kind, table_id=None, waiter_id=None, guests=None
     if already:
         return already
     if kind == Order.Kind.DINE_IN:
-        table = free_table(table_id, booking)
-        if table.waiter_id and table.waiter_id != waiter.id and not user.can("manage_orders"):
-            raise Problem(403, "not_your_table", f"{table} is looked after by {table.waiter}.")
-        guest_name = guest_phone = way = ""
+        table = free_table(table_id, for_strangers)
+        end_hold(table)
+        if table.waiter_id and table.waiter_id != waiter.id:
+            if not works_everywhere(user):
+                raise Problem(403, "not_your_table", f"{table} is looked after by {table.waiter}.")
+            # Whoever looks after the table serves this order too.
+            if waiter_id is None and table.waiter.is_active and table.waiter.can("take_orders"):
+                waiter = table.waiter
+        way = ""
     elif way == Order.Way.PHONE and not guest_phone:
         raise Problem(422, "no_phone", "Check the marked fields.", {"guest_phone": "Write down the number of the caller."})
     order, made = Order.objects.get_or_create(
@@ -121,24 +139,33 @@ def open_beside(request, order_id, *, key):
 
 
 @transaction.atomic
-def seat_booking(request, booking_id, *, key, waiter_id=None):
-    """The guests of a booking have come: their table opens, and the booking belongs to that order."""
-    already = Order.objects.filter(key=key, opened_by=request.user).first()
-    if already:
-        return already
+def set_booking(request, booking_id, status, reason=""):
+    """Staff move a booking on. When its guests arrive their table is occupied, when they leave it is free again unless they ordered."""
     lock_tables()
-    booking = booking_to_change(booking_id, *HOLDS)
-    if booking.starts_at > timezone.now() + timedelta(hours=3):
-        raise Problem(409, "too_early", "This booking is for later. Change its time first.")
-    order = open_order(
-        request, key=key, kind=Order.Kind.DINE_IN, table_id=booking.table_id, waiter_id=waiter_id, guests=booking.guests, booking=booking
-    )
-    order.guest_name, order.guest_phone, order.customer_id = booking.name, booking.phone, booking.customer_id
-    order.save(update_fields=["guest_name", "guest_phone", "customer"])
-    booking.status, booking.order = Booking.Status.SEATED, order
+    order_id = Booking.objects.filter(pk=booking_id).values_list("order", flat=True).first()
+    order = order_id and Order.objects.select_for_update(of=("self",)).get(pk=order_id)
+    booking = get_object_or_404(Booking.objects.select_for_update(of=("self",)), pk=booking_id)
+    if booking.status == status:
+        return booking  # a second tap
+    if status != Booking.Status.SEATED:
+        came = booking.status == Booking.Status.SEATED
+        move_on(request, booking, status, reason)
+        if came and order:
+            end_if_empty(request, order, "Guests left")
+        return booking
+    if status not in NEXT.get(booking.status, []):
+        raise Problem(409, "wrong_state", f"This booking is already closed: {booking.get_status_display().lower()}.")
+    if booking.table and not order:
+        order = occupy(request, booking.table)
+        if not Booking.objects.filter(order=order).exists():  # others may sit there already
+            booking.order = order
+            order.guests, order.guest_name = order.guests or booking.guests, order.guest_name or booking.name
+            order.guest_phone, order.customer_id = order.guest_phone or booking.phone, order.customer_id or booking.customer_id
+            order.save(update_fields=["guests", "guest_name", "guest_phone", "customer"])
+    booking.status = status
     booking.save(update_fields=["status", "order"])
-    record(request, "booking_seated", subject=booking, order=str(order))
-    return order
+    record(request, "booking_seated", subject=booking, **({"order": str(booking.order)} if booking.order else {}))
+    return booking
 
 
 @transaction.atomic
@@ -150,7 +177,7 @@ def seat_waiting(request, waiting_id, *, key, table_id, waiter_id=None):
     party = get_object_or_404(Waiting.objects.select_for_update(of=("self",)), pk=waiting_id)
     if party.status != Waiting.Status.WAITING:
         raise Problem(409, "already_seated", "This party is no longer waiting.")
-    order = open_order(request, key=key, kind=Order.Kind.DINE_IN, table_id=table_id, waiter_id=waiter_id, guests=party.guests)
+    order = open_order(request, key=key, kind=Order.Kind.DINE_IN, table_id=table_id, waiter_id=waiter_id, guests=party.guests, for_strangers=True)
     order.guest_name, order.guest_phone = party.name, party.phone
     order.save(update_fields=["guest_name", "guest_phone"])
     party.status, party.ended_at, party.order = Waiting.Status.SEATED, timezone.now(), order
@@ -190,8 +217,6 @@ def kilos(grams):
 def price_portion(dish, item, by_guest):
     """The name, the price and the size of what was chosen: whole, half, a weight, or a one-off portion."""
     if dish.per_kilo:
-        if by_guest:
-            raise Problem(409, "ask_staff", f"{dish} is sold by weight. Please ask our staff.")
         grams = (item.gross_grams or 0) - (item.tare_grams or 0)
         if not 0 < grams <= 50_000 or item.quantity != 1:
             raise Problem(422, "no_weight", f"Enter the weight of {dish}.", {"gross_grams": "More than the container."})
@@ -270,7 +295,7 @@ def priced_lines(items, by_guest=False, price=None, prices=None):
             portion["unit_price"] = price(portion["unit_price"])
             options = [{**option, "price": price(option["price"], is_option=True)} for option in options]
         portion["unit_price"] += sum(option["price"] for option in options)
-        course = dish.course if item.course_id is None else courses.get(item.course_id)
+        course = courses.get(dish.course_id if item.course_id is None else item.course_id)
         line = OrderLine(
             dish=dish, food_type=dish.food_type, options=options + [{"name": f"{count} × {part}" if count > 1 else part.name, "price": 0} for part, count in inside],
             quantity=item.quantity, note=item.note, seat=None if by_guest else item.seat, is_meal=dish.is_meal, course=None if dish.is_meal else course, **portion,
@@ -278,7 +303,7 @@ def priced_lines(items, by_guest=False, price=None, prices=None):
         line.inside = [
             OrderLine(
                 dish=part, name=part.name, food_type=part.food_type, unit_price=0, quantity=count * item.quantity, note=item.note,
-                course=part.course if item.course_id is None else courses.get(item.course_id),
+                course=courses.get(part.course_id if item.course_id is None else item.course_id),
             )
             for part, count in inside
         ]  # fmt: skip
@@ -300,11 +325,12 @@ def send_to_kitchen(request, order_id, *, key, items, is_priority=False, hold=Fa
     if order.source == Order.Source.PLATFORM:
         raise Problem(409, "app_order", "This order came from a delivery app. What is added has to be ordered there.")
     check_time(due_at)
-    if allergies is not None:
-        write_allergies(order, allergies)
+    at_seats = {str(item.seat): item.allergy for item in items if item.seat and item.allergy}
+    if allergies is not None or at_seats:
+        write_allergies(order, {**(order.allergies if allergies is None else allergies), **at_seats})
     lines = priced_lines(items)
-    for line in lines:
-        line.allergy = allergy_of(order, line.seat)
+    for line, item in zip(lines, items, strict=True):
+        line.allergy = with_own(allergy_of(order, line.seat), "" if item.seat else item.allergy)
     waits_for = Wait.TIME if due_at else Wait.HOLD if hold else ""
     new_ticket(order, lines, key=key, is_priority=is_priority, sent_by=request.user, waits_for=waits_for, due_at=due_at)
     return order
@@ -316,16 +342,22 @@ def allergy_of(order, seat):
     return ". ".join(note for note in dict.fromkeys(notes) if note)[:500]
 
 
+def with_own(note, own):
+    """The note for a seat or the table, and what was written on this one dish."""
+    return ". ".join(filter(None, [note, own]))[:500]
+
+
 def write_allergies(order, notes):
     """Allergies for the table or for a seat. Dishes that are already ordered get the new note too."""
     notes = {str(key): text for key, text in notes.items() if text}
     if notes == order.allergies:
         return
+    lines = [(line, line.allergy.removeprefix(allergy_of(order, line.seat)).removeprefix(". ")) for line in order.lines.exclude(status=S.CANCELLED)]
     order.allergies = notes
     order.save(update_fields=["allergies"])
-    for line in order.lines.exclude(status=S.CANCELLED):
-        if line.allergy != allergy_of(order, line.seat):
-            line.allergy = allergy_of(order, line.seat)
+    for line, own in lines:
+        if line.allergy != with_own(allergy_of(order, line.seat), own):
+            line.allergy = with_own(allergy_of(order, line.seat), own)
             line.save(update_fields=["allergy"])
 
 
@@ -333,6 +365,19 @@ def write_allergies(order, notes):
 def change_allergies(request, order_id, notes):
     order = order_to_change(request.user, order_id)
     write_allergies(order, notes)
+    return order
+
+
+@transaction.atomic
+def change_details(request, order_id, fields):
+    order = order_to_change(request.user, order_id)
+    refuse_if_billed(order)
+    changed = {name: value for name, value in fields.items() if value != getattr(order, name)}
+    if changed:
+        for name, value in changed.items():
+            setattr(order, name, value)
+        order.save(update_fields=list(changed))
+        record(request, "order_details_changed", subject=order)
     return order
 
 
@@ -447,6 +492,32 @@ def cancel_order(request, order_id, reason):
     return order
 
 
+def end_if_empty(request, order, reason):
+    """The dishes of an order nobody wants any more are cancelled; now the order goes too."""
+    if order.status == Order.Status.OPEN and not order.lines.exclude(status=S.CANCELLED).exists():
+        end_order(order, Order.Ended.STAFF, reason)
+        record(request, "order_cancelled", subject=order, reason=reason)
+
+
+def occupy(request, table):
+    """Guests sit down before anybody ordered: an order without dishes, for whoever looks after the table."""
+    order = table.orders.filter(status=Order.Status.OPEN).order_by("id").first()
+    if order:
+        return order
+    end_hold(table)
+    keeper = table.waiter if table.waiter and table.waiter.is_active and table.waiter.can("take_orders") else request.user
+    waiter = keeper if keeper.role in CAN_ANSWER else None
+    return Order.objects.create(key=uuid4(), kind=Order.Kind.DINE_IN, table=table, waiter=waiter, opened_by=request.user, day=Restaurant.current().day_of())
+
+
+def end_empty_orders(request, table):
+    """The table is free again. An order with dishes, or with a bill, has to be paid or cancelled first."""
+    for order in Order.objects.select_for_update(of=("self",)).filter(table=table, status=Order.Status.OPEN).order_by("id"):
+        end_if_empty(request, order, "Table set free")
+        if order.status == Order.Status.OPEN:
+            raise Problem(409, "table_busy", f"This table has an open bill (#{order.number}) - pay or cancel it first.")
+
+
 def end_order(order, how, reason, actor=None):
     """Cancels what is left of an order. The caller has checked who may do this, and that nothing is billed or paid."""
     page = order.online_payments.filter(status="open").first()
@@ -463,16 +534,16 @@ def end_order(order, how, reason, actor=None):
 
 
 @transaction.atomic
-def give_to_waiter(request, order_id, waiter_id):
-    return hand_over(request, order_to_change(request.user, order_id), waiter_id)
+def give_to_waiter(request, order_id, waiter_id, reason):
+    return hand_over(request, order_to_change(request.user, order_id), waiter_id, reason)
 
 
-def hand_over(request, order, waiter_id):
+def hand_over(request, order, waiter_id, reason=""):
     waiter, before = waiter_for(waiter_id), order.waiter
     if waiter != before:
         was, order.waiter = order.answerer, waiter
         order.save(update_fields=["waiter"])
-        record(request, "order_reassigned", subject=order, waiter=[was, waiter.full_name])
+        record(request, "order_reassigned", subject=order, waiter=[was, waiter.full_name], **({"reason": reason} if reason else {}))
     return order
 
 
@@ -485,6 +556,7 @@ def put_at_table(request, order, table_id):
     if order.kind != Order.Kind.DINE_IN:
         raise Problem(409, "no_table_needed", "A takeaway has no table.")
     before, order.table = str(order), free_table(table_id)
+    end_hold(order.table)
     order.save(update_fields=["table"])
     # Bills that were split off sit at the same table.
     Order.objects.filter(split_from=order, status=Order.Status.OPEN).update(table=order.table)
@@ -504,19 +576,20 @@ def ask_for_bill(request, order_id):
 
 
 @transaction.atomic
-def answer_call(request, order_id):
-    """The waiter went to the table that called."""
+def answer_call(request, order_id, what):
+    """Somebody went to the table that asked for a waiter, or for the bill."""
     order = order_to_change(request.user, order_id)
-    order.waiter_called_at = None
-    order.save(update_fields=["waiter_called_at"])
+    field = {"waiter": "waiter_called_at", "bill": "bill_asked_at"}[what]
+    setattr(order, field, None)
+    order.save(update_fields=[field])
     return order
 
 
 OF = {  # ways to look for orders by what they are
     "dine_in": Q(kind=Order.Kind.DINE_IN),
     "takeaway": Q(kind=Order.Kind.TAKEAWAY),
-    "online": ~Q(source=Order.Source.STAFF),
-    "staff": Q(source=Order.Source.STAFF),
+    "online": Order.ONLINE,
+    "staff": ~Order.ONLINE,
 }
 
 
@@ -535,9 +608,5 @@ def search_orders(user, *, status="", of="", waiter=None, table=None, since=None
     if until:
         orders = orders.filter(day__lte=until)
     if text:
-        number = text.lstrip("#")
-        match = Q(guest_name__icontains=text) | Q(table__name__iexact=text)
-        if number.isdecimal() and len(number) < 10:
-            match |= Q(pk=int(number))
-        orders = orders.filter(match)
+        orders = orders.filter(Q(guest_name__icontains=text) | Q(table__name__iexact=text) | Q(number__icontains=text.lstrip("#")))
     return orders.select_related("table", "waiter").prefetch_related("lines__ticket")

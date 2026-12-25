@@ -47,7 +47,7 @@ class ClockTests(RaceCase):
 class ClashTests(RaceCase):
     def test_the_same_tap_twice_at_the_same_moment_counts_once(self):
         h, category = self.helper, Category.objects.create(name="Tea")
-        body = {"key": str(uuid.uuid4()), "day": h.day(), "category_id": category.id, "amount": 10000, "paid_from": "bank", "note": "Tea for all"}
+        body = {"key": str(uuid.uuid4()), "day": h.day(), "category": category.name, "amount": 10000, "paid_from": "bank", "note": "Tea for all"}
         spend = lambda: h.call(h.manager, "post", "expenses", body)
         for _ in range(3):
             self.assertLessEqual(set(self.together(spend, spend, spend)), {200, 503})

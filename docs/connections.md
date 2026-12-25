@@ -1,20 +1,19 @@
 # Connecting other software
 
-Everything here is set up by the Owner under **Settings, Connections**. All money is in paise, before GST unless it says otherwise. All times carry their zone.
+Everything here is set up by the Owner under **Settings, Administration, Advanced** (API keys and webhooks). All money is in paise, before GST unless it says otherwise. All times carry their zone.
 
 ## Calling us with a key
 
-Send the key with every call: `Authorization: Bearer rf_…`. A key does only what the Owner allowed, until its last day, and makes at most 120 calls a minute. A refused call answers with `{"code", "message", "fields"}`.
+Send the key with every call: `Authorization: Bearer rf_…`. A key does only what the Owner allowed, until its last day or until it is revoked, and makes at most 120 calls a minute. A refused call answers with `{"code", "message", "fields"}`.
 
 | Call | Right | What it does |
 | --- | --- | --- |
-| `GET /api/connect/menu` | Read the menu | What guests can have now, with options, codes and the prices for takeaway |
-| `GET /api/connect/orders?day=2026-12-24&after=0` | Read orders | The orders of one working day, 100 at a time. `after` is the last id you have |
-| `GET /api/connect/orders/{id}` | Read orders | One order. With the right to see names it holds `name` and `phone` |
-| `POST /api/connect/orders` | Make orders | A takeaway order, paid at the counter |
-| `GET /api/connect/booking-times?day=2026-12-24&guests=4` | Make bookings | The times that are free |
-| `POST /api/connect/bookings` | Make bookings | `{"number", "starts_at", "guests", "name", "phone", "email", "note"}` |
-| `GET /api/connect/letters/{id}` | Send messages to customers | The text of a list made under Messages to customers, and who gets it, with names and phone numbers. Whoever said no since then is not in it |
+| `GET /api/connect/menu` | View menu | What guests can have now, with options, codes and the prices for takeaway |
+| `GET /api/connect/orders?day=2026-12-24&after=0` | View order status | The orders of one working day, 100 at a time. `after` is the last id you have |
+| `GET /api/connect/orders/{id}` | View order status | One order. With the right to view customer details it holds `name` and `phone` |
+| `POST /api/connect/orders` | Create orders | A takeaway order, paid at the counter |
+| `GET /api/connect/booking-times?day=2026-12-24&guests=4` | Book tables | The times that are free |
+| `POST /api/connect/bookings` | Book tables | `{"number", "starts_at", "guests", "name", "phone", "email", "note"}` |
 
 An order:
 
@@ -33,15 +32,21 @@ An order:
 - Prices are ours. Any price you send is ignored.
 - When one dish is unknown, sold out, or the restaurant is closed or paused, nothing is ordered.
 
+## Working as one of the staff, by MCP
+
+An AI client or a script can work in RestroFlow as the person who made a **personal key**: `POST /api/mcp` with `Authorization: Bearer rf_…`. It speaks the [Model Context Protocol](https://modelcontextprotocol.io), version 2026-07-28, and 2025-03-26 to 2025-11-25 for clients that still begin with a handshake. It keeps no session and sends no events by itself.
+
+Each tool is one of the calls our own screens make (the list is `TOOLS` in `server/connections/mcp.py`), so permissions, checks and the audit log are the same, and the log names the key. A person only sees the tools they may use. Accounts, roles, wages, backups, payments that arrive and keys cannot be reached. A key stops when it is revoked, or when the account is switched off or has to choose a new password.
+
 ## Messages from us
 
-We send `POST` with JSON to your https address within a minute after something happened: `order_made`, `order_paid`, `order_cancelled`, `booking_made` or `letter_made`.
+We send `POST` with JSON to your https address within a minute after something happened: `order.created`, `order.paid`, `order.cancelled`, `reservation.created` or `campaign.message`.
 
 ```json
-{"id": "5b0f…", "event": "order_paid", "at": "2026-12-24T13:05:11+05:30", "order": {"id": 812, "stage": "collected", "total": 25200, "is_paid": true}}
+{"id": "5b0f…", "event": "order.paid", "at": "2026-12-24T13:05:11+05:30", "order": {"id": 812, "stage": "collected", "total": 25200, "is_paid": true}}
 ```
 
-There are no names or phone numbers in it. Ask for the order with a key if you need them. `letter_made` says that a list for SMS or WhatsApp is there, with its text and how many people are on it; a program with the right key then gets the people and sends the messages.
+There are no names or phone numbers in it. Ask for the order with a key if you need them. The one exception is `campaign.message`, one for each guest of an SMS or WhatsApp campaign: `{"campaign": {"id", "channel", "to", "name", "message"}}`, where `to` is the phone number. Give it only to the program that sends these messages for you.
 
 Any answer from 200 to 299 within five seconds counts as received. We do not follow redirects. After a failure we try again after 1, 5, 30, 120 and 720 minutes with the same `id`, so a message can come twice: keep the ids you have seen.
 

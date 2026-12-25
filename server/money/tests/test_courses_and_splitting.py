@@ -50,10 +50,11 @@ class PortionTests(MoneyTestCase):
         line = self.one(self.fish, gross_grams=1005, tare_grams=150)
         self.assertEqual((line["name"], line["unit_price"], line["grams"]), ("Fish, 0.855 kg", 76950, 855))
 
-    def test_guests_cannot_choose_weights_or_their_own_price(self):
+    def test_guests_choose_a_weight_but_never_a_price(self):
         Restaurant.objects.update(online_takeaway=True)
         guest = Client()
-        self.no("ask_staff", guest, "post", "site/quote", {"items": [{"dish_id": self.fish.id, "quantity": 1, "gross_grams": 500}]})
+        self.assertEqual(self.ok(guest, "post", "site/quote", {"items": [{"dish_id": self.fish.id, "quantity": 1, "gross_grams": 500}]})["dishes"], 45000)
+        self.no("no_weight", guest, "post", "site/quote", {"items": [{"dish_id": self.fish.id, "quantity": 1}]})
         cheap = {"dish_id": self.dal.id, "quantity": 1, "portion": "own", "portion_name": "tiny", "portion_price": 100}
         self.assertEqual(self.ok(guest, "post", "site/quote", {"items": [cheap]})["dishes"], 20000)
         self.assertEqual(self.ok(guest, "post", "site/quote", {"items": [{"dish_id": self.dal.id, "quantity": 2, "portion": "half"}]})["dishes"], 24000)
@@ -138,7 +139,7 @@ class CourseTests(MoneyTestCase):
         Dish.objects.filter(pk=self.roti.pk).update(course=self.starters, station=self.tandoor)
 
     def seen(self):
-        return [[line["name"] for line in ticket["lines"]] for ticket in self.ok(self.chef, "get", "kitchen")["tickets"]]
+        return [[line["name"] for line in ticket["lines"]] for ticket in self.ok(self.chef, "get", "kitchen")["tickets"] if not ticket["waits"]]
 
     def test_the_next_course_waits_for_the_waiter(self):
         order = self.send(self.open(), (self.roti, 1), (self.dal, 1))
@@ -153,6 +154,39 @@ class CourseTests(MoneyTestCase):
         self.assertEqual(self.seen(), [["Roti"], ["Dal", "Dal"]])
         self.send(order, (self.dal, 1))  # mains are out already, so this one goes at once
         self.assertEqual(len(self.seen()), 3)
+
+    def test_every_station_reads_which_course_it_is(self):
+        naan = Dish.objects.create(category=self.dal.category, name="Naan", price=4000, food_type="veg", course=self.mains, station=self.tandoor)
+        order = self.send(self.open(), (self.roti, 1), (self.dal, 1), (naan, 1))
+        waiting = next(t for t in order["tickets"] if t["waits_for"] == "course")
+        after = self.ok(self.waiter, "post", f"tickets/{waiting['id']}/release")
+        self.assertEqual(sorted((t["station"], t["course"]) for t in after["tickets"]), [("", "Mains"), ("Tandoor", ""), ("Tandoor", "Mains")])
+
+    def test_the_kitchen_can_begin_a_course_by_itself(self):
+        order = self.send(self.open(), (self.roti, 1), (self.dal, 1))
+        [held] = [t for t in self.ok(self.chef, "get", "kitchen")["tickets"] if t["waits"]]
+        self.assertEqual((held["course"], held["number"], held["lines"][0]["name"]), ("Mains", None, "Dal"))
+        self.no("not_allowed", self.waiter, "post", f"kitchen/tickets/{held['id']}/move", {"to": "accepted"})
+        for _ in range(2):  # a double tap
+            fired = self.ok(self.chef, "post", f"kitchen/tickets/{held['id']}/move", {"to": "accepted"})
+        self.assertEqual((fired["waits"], fired["number"], fired["lines"][0]["status"]), (False, 2, "accepted"))
+        self.no("already_sent", self.waiter, "post", f"tickets/{held['id']}/release")
+        held = next(t for t in self.send(self.open(table=self.t3), (self.dal, 1), hold=True)["tickets"] if t["waits_for"] == "hold")
+        self.ok(self.chef, "post", f"kitchen/tickets/{held['id']}/refuse", {"reason": "Out of stock"})
+        self.assertEqual(OrderLine.objects.get(ticket=held["id"]).status, "cancelled")
+        self.assertEqual(len(self.ok(self.chef, "get", "kitchen")["tickets"]), 2)
+        self.ok(self.chef, "post", f"kitchen/tickets/{Ticket.objects.get(order=order['id'], number=1).id}/move", {"to": "cooking"})
+        self.ok(self.manager, "get", "kitchen")
+
+    def test_what_the_guest_must_pay_first_stays_out_of_the_kitchen(self):
+        self.send(self.open(), (self.dal, 1))
+        ticket = Ticket.objects.get()
+        for wait in ("staff", "payment", "time"):
+            Ticket.objects.update(waits_for=wait, number=None)
+            OrderLine.objects.update(status="waiting")
+            self.assertEqual(self.ok(self.chef, "get", "kitchen")["tickets"], [])
+            self.ok(self.chef, "post", f"kitchen/tickets/{ticket.id}/move", {"to": "cooking"})
+            self.assertEqual(OrderLine.objects.get().status, "waiting")
 
     def test_the_waiter_can_choose_another_course(self):
         items = [{"dish_id": self.roti.id, "quantity": 1}, {"dish_id": self.dal.id, "quantity": 1, "course_id": self.starters.id}]
@@ -214,7 +248,7 @@ class CourseTests(MoneyTestCase):
         self.no("not_allowed", self.waiter, "post", path, {"reason": "No dough left"})
         self.ok(self.chef, "post", path, {"reason": "No dough left"})
         after = self.ok(self.waiter, "get", f"orders/{order['id']}")
-        self.assertEqual((after["status"], after["total"]), ("open", 20000))
+        self.assertEqual((after["status"], after["total"]), ("open", 21000))
         self.assertTrue(any(a["key"].startswith("refused-") for a in self.ok(self.waiter, "get", "alerts")["alerts"]))
         waiting = next(t for t in after["tickets"] if t["waits_for"])
         self.ok(self.waiter, "post", f"tickets/{waiting['id']}/release")
@@ -290,7 +324,7 @@ class SplitTests(MoneyTestCase):
         same = key()
         other = self.split(order, (0, 1), (1, 2), key_=same).json()
         self.assertEqual(self.split(order, (0, 1), (1, 2), key_=same).json()["id"], other["id"])  # a double tap
-        self.assertEqual((self.total(order["id"]), self.total(other["id"])), (40000, 26000))
+        self.assertEqual((self.total(order["id"]), self.total(other["id"])), (42000, 27300))
         self.assertEqual({line["status"] for t in other["tickets"] for line in t["lines"]}, {"cooking"})
         self.assertEqual(other["related"][0]["id"], order["id"])
         self.kitchen("ready")
@@ -334,31 +368,30 @@ class SplitTests(MoneyTestCase):
         two = self.send(self.open(table=self.t3, client=self.manager), (self.roti, 3), client=self.manager)
         roti = two["tickets"][0]["lines"][0]["id"]
         moved = self.ok(self.manager, "post", f"orders/{two['id']}/move-dishes", {"to": one["id"], "items": [{"line_id": roti, "quantity": 1}]})
-        self.assertEqual((moved["total"], self.total(two["id"])), (43000, 6000))
+        self.assertEqual((moved["total"], self.total(two["id"])), (45200, 6300))
         places = {t["number"]: t["place"] for t in self.ok(self.chef, "get", "kitchen")["tickets"]}
         self.assertEqual(places, {1: "Table 1", 2: "Table 3 and Table 1"})
         self.no("same_order", self.manager, "post", f"orders/{one['id']}/join", {"to": one["id"]})
         self.no("not_found", self.waiter, "post", f"orders/{one['id']}/join", {"to": two["id"]})
         joined = self.ok(self.manager, "post", f"orders/{two['id']}/join", {"to": one["id"]})
-        self.assertEqual(joined["total"], 49000)
+        self.assertEqual(joined["total"], 51500)
         empty = self.ok(self.manager, "get", f"orders/{two['id']}")
         self.assertEqual((empty["status"], empty["joined_into"], empty["tickets"]), ("cancelled", one["id"], []))
         self.assertEqual(self.ok(self.manager, "get", "tables")["tables"][2]["state"], "free")
-        report = self.ok(self.manager, "get", f"days/{self.day()}")["orders"]
-        self.assertEqual((report["all"], report["cancelled"]), (1, 0))
+        found = self.ok(self.manager, "get", "reports/view/kinds")
+        self.assertEqual([row[1:5] for row in found["rows"]], [[1, 0, 0, 1]])
 
     def test_the_first_order_of_a_table_stays_when_its_split_is_joined(self):
         order = self.send(self.open(), (self.dal, 2))
         other = self.split(order, (0, 1)).json()
         joined = self.ok(self.waiter, "post", f"orders/{order['id']}/join", {"to": other["id"]})
-        self.assertEqual((joined["id"], joined["total"]), (order["id"], 40000))
+        self.assertEqual((joined["id"], joined["total"]), (order["id"], 42000))
 
-    def test_waiters_ask_to_move_and_to_hand_over(self):
+    def test_waiters_move_their_guests_and_ask_to_hand_over(self):
         order = self.send(self.open(), (self.dal, 1))
-        self.no("table_busy", self.waiter, "post", f"orders/{order['id']}/ask-to-move", {"table_id": self.t1.id, "reason": "Too loud"})
-        asked = self.ok(self.waiter, "post", f"orders/{order['id']}/ask-to-move", {"table_id": self.t3.id, "reason": "Too loud"})
-        self.ok(self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": True})
-        self.assertEqual(self.ok(self.waiter, "get", f"orders/{order['id']}")["place"], "Table 3")
+        self.no("table_busy", self.waiter, "post", f"orders/{order['id']}/table", {"table_id": self.t1.id})
+        self.no("not_found", self.client_for("waiter2"), "post", f"orders/{order['id']}/table", {"table_id": self.t3.id})
+        self.assertEqual(self.ok(self.waiter, "post", f"orders/{order['id']}/table", {"table_id": self.t3.id})["place"], "Table 3")
         pin = {"approver_id": self.staff["manager"].id, "pin": self.pin(self.manager)}
         self.ok(self.waiter, "post", f"orders/{order['id']}/ask-to-hand-over", {"waiter_id": self.waiter2.id, "reason": "End of my day", **pin})
         self.no("not_found", self.waiter, "get", f"orders/{order['id']}")
@@ -386,18 +419,26 @@ class SplittingAtOnce(RaceCase):
 
 class SharedChoiceTests(MoneyTestCase):
     def test_one_question_for_many_dishes(self):
-        body = {"name": "Extras", "pick_max": 2, "options": [{"name": "Butter", "price": 2000}], "dish_ids": [self.dal.id, self.roti.id]}
-        group = self.ok(self.manager, "post", "menu/groups", body)["groups"][0]
+        def save(dish, **more):
+            return self.ok(self.manager, "put", f"menu/dishes/{dish.id}", {"category_id": dish.category_id, "name": dish.name, "price": dish.price, "food_type": "veg", **more})
+
+        body = {"name": "Extras", "pick_max": 2, "options": [{"name": "Butter", "price": 2000}]}
+        [group] = save(self.dal, option_groups=[body])["option_groups"]
+        self.assertFalse(group["is_shared"])
+        [same] = save(self.roti, shared_group_ids=[group["id"]])["option_groups"]  # the question of another dish, from now on for both
+        self.assertEqual((same["id"], same["is_shared"]), (group["id"], True))
+        self.assertEqual([len(g["dish_ids"]) for g in self.ok(self.manager, "get", "menu/edit")["groups"]], [2])
         butter = group["options"][0]["id"]
         order = self.open()
         sent = self.send(order, items=[{"dish_id": self.dal.id, "quantity": 1, "options": [butter]}])
-        self.assertEqual(sent["total"], 22000)
-        changed = {**body, "options": [{"id": butter, "name": "Butter", "price": 2500}, {"name": "Ghee", "price": 3000}], "dish_ids": [self.roti.id]}
-        after = self.ok(self.manager, "put", f"menu/groups/{group['id']}", changed)["groups"][0]
-        self.assertEqual((after["options"][0]["id"], after["dish_ids"]), (butter, [self.roti.id]))
+        self.assertEqual(sent["total"], 23100)
+        changed = {**body, "id": group["id"], "options": [{"id": butter, "name": "Butter", "price": 2500}, {"name": "Ghee", "price": 3000}]}
+        save(self.roti, shared_group_ids=[group["id"]], option_groups=[changed])
+        [after] = save(self.dal)["option_groups"]  # nothing said about shared questions: they stay
+        self.assertEqual([(o["id"] == butter, o["price"]) for o in after["options"]], [(True, 2500), (False, 3000)])
+        self.assertEqual(save(self.dal, shared_group_ids=[])["option_groups"], [])
         self.no("bad_options", self.waiter, "post", f"orders/{order['id']}/send", {
             "key": key(), "items": [{"dish_id": self.dal.id, "quantity": 1, "options": [butter]}]})  # fmt: skip
-        self.assertEqual(self.ok(self.manager, "post", f"menu/groups/{group['id']}/remove")["groups"], [])
         self.assertEqual(self.ok(self.waiter, "get", f"orders/{order['id']}")["tickets"][0]["lines"][0]["options"][0]["name"], "Butter")
 
     def test_options_keep_what_the_kitchen_declared(self):

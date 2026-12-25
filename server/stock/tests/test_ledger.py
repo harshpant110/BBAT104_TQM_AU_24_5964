@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.db import DatabaseError, transaction
 
 from money.tests.base import RaceCase
-from stock.models import Batch, Entry, Item, Move, Placed
+from stock.models import Batch, Entry, Item, Move, Place, Placed
 
 from .base import StockTestCase
 
@@ -180,3 +180,16 @@ class StockRaceTests(RaceCase):
         waste = [lambda body=self.stock.entry_body("waste", [(self.stock.rice, 2)], why="spoiled"): self.stock.call(self.stock.manager, "post", "stock/entries", body) for _ in range(2)]
         self.assertEqual(self.together(*waste), [200, 409])
         self.assertEqual(self.stock.on_hand(self.stock.rice), 1)
+
+
+class OtherUnitTests(StockTestCase):
+    def test_a_kilo_can_be_so_many_pieces(self):
+        body = {"name": "Lemon", "unit": "kg", "lowest": "2", "place_name": "Walk-in fridge", "packs": [{"name": "piece", "per": "3"}, {"name": "crate", "amount": "10"}]}
+        lemon = self.ok(self.manager, "post", "stock/items", body)
+        self.assertEqual(Place.objects.get(pk=lemon["place_id"]).name, "Walk-in fridge")
+        self.goods({"item_id": lemon["id"], "amount": "3", "unit": "piece", "price": 1000}, {"item_id": lemon["id"], "amount": "1", "unit": "crate", "price": 9000, "batch_number": "B"})
+        self.assertEqual(Item.objects.get(pk=lemon["id"]).on_hand, 11)
+        self.ok(self.manager, "post", "stock/items", body | {"name": "Lime", "place_name": "walk-in fridge"})
+        self.assertEqual(Place.objects.filter(name__iexact="walk-in fridge").count(), 1)
+        self.no("check_fields", self.manager, "post", "stock/items", body | {"name": "Plum", "packs": [{"name": "g", "per": "1000"}]})
+        self.no("check_fields", self.manager, "post", "stock/items", body | {"name": "Plum", "packs": [{"name": "box"}]})

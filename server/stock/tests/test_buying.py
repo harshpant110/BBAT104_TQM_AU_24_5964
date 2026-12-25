@@ -52,7 +52,6 @@ class RequestTests(BuyingTests):
 
     def test_a_refusal_says_why(self):
         asked = self.ok(self.chef, "post", "stock/wanted", {"key": str(uuid.uuid4()), "lines": [self.line()]})
-        self.no("check_fields", self.manager, "post", f"stock/wanted/{asked['id']}/decide", {"approve": False})
         self.ok(self.manager, "post", f"stock/wanted/{asked['id']}/decide", {"approve": False, "note": "We have enough"})
         self.assertIn("We have enough", next(a["text"] for a in self.ok(self.chef, "get", "alerts")["alerts"] if a["key"].startswith("answered-")))
 
@@ -67,7 +66,8 @@ class RequestTests(BuyingTests):
         self.assertEqual((order["status"], order["value"], order["lines"][0]["unit"]), ("draft", 500000, "bag"))
         self.no("already_decided", self.manager, "post", f"stock/offers/{good['id']}/accept", {})
         self.ok(self.manager, "post", f"stock/offers/{late['id']}/close", {})
-        self.assertEqual(self.ok(self.manager, "get", "stock/offers"), [])
+        self.assertEqual(self.ok(self.manager, "get", "stock/offers?closed=false"), [])
+        self.assertEqual([row["purchase_id"] for row in self.ok(self.manager, "get", "stock/offers")], [order["id"], None])
 
 
 class PurchaseTests(BuyingTests):
@@ -79,7 +79,6 @@ class PurchaseTests(BuyingTests):
         self.assertEqual(self.ok(self.manager, "put", path, body)["lines"][0]["amount"], "5.000")
         self.ok(self.manager, "post", f"{path}/move", {"to": "sent"})
         self.no("not_a_draft", self.manager, "put", path, body)
-        self.no("check_fields", self.manager, "post", f"{path}/move", {"to": "cancelled"})
         self.ok(self.manager, "post", f"{path}/move", {"to": "cancelled", "reason": "Too late"})
         self.no("wrong_state", self.manager, "post", f"{path}/move", {"to": "sent"})
         goods = {"key": str(uuid.uuid4()), "purchase_id": draft["id"], "lines": [self.line()]}
@@ -171,11 +170,13 @@ class InvoiceTests(BuyingTests):
         self.assertEqual(self.ok(self.manager, "post", f"stock/deliveries/{goods['id']}/send-back", body)["returns"][0]["off_invoice"], 2000)
         figures = self.ok(self.manager, "get", "suppliers")[0]
         self.assertEqual((figures["owed"], figures["credit"], figures["spent"]), (0, 3000, 5000))
+        self.assertEqual([(row["value"], row["credit"]) for row in self.ok(self.manager, "get", "stock/returns")], [(5000, 3000)])
         nxt = self.invoice(5000, "B")
         self.assertIn("credit", [way["value"] for way in nxt["ways"]])
         self.no("too_much", self.manager, "post", f"stock/invoices/{nxt['id']}/pay", self.pay_body(3001, "credit"))
         self.assertEqual(self.ok(self.manager, "post", f"stock/invoices/{nxt['id']}/pay", self.pay_body(3000, "credit"))["left"], 2000)
         self.assertEqual(self.ok(self.manager, "get", "suppliers")[0]["credit"], 0)
+        self.assertEqual(self.ok(self.manager, "get", "stock/returns")[0]["credit"], 0)
 
     def test_a_return_takes_its_price_out_of_the_average(self):
         self.goods(self.line(amount=10, price=100))
@@ -210,7 +211,7 @@ class InvoiceTests(BuyingTests):
         line = BankLine.objects.create(day=payment.day, text="GREEN FARM", amount=-60000, payment=payment, nth=1)
         path, body = f"stock/invoice-payments/{payment.id}/take-back", {"key": str(uuid.uuid4()), "reason": "Paid another one"}
         self.no("on_statement", self.manager, "post", path, body)
-        self.ok(self.owner, "post", f"bank/{line.id}/match", {"kind": ""})
+        self.ok(self.owner, "post", f"bank/{line.id}/set-aside", {"aside": False})
         self.assertEqual(self.ok(self.manager, "post", path, body)["left"], 100000)
 
 

@@ -8,6 +8,7 @@ from ninja.errors import AuthenticationError, ValidationError
 from books.api import router as books_router
 from connections.api import router as connections_router
 from connections.keys import router as keys_router
+from connections.mcp import router as mcp_router
 from connections.platforms import router as platforms_router
 from devices.buzzers import router as buzzers_router
 from devices.printers import router as printers_router
@@ -72,6 +73,7 @@ api.add_router("", notes_router)
 api.add_router("", connections_router)
 api.add_router("", keys_router)
 api.add_router("", platforms_router)
+api.add_router("", mcp_router)
 api.add_router("", phones_router)
 api.add_router("", offline_router)
 api.add_router("", pulse_router)
@@ -144,7 +146,8 @@ def on_invalid(request, error):
     for problem in error.errors:
         # loc is ("body", "data", "<field>", ...)
         field = next((str(part) for part in problem["loc"][2:3]), "form")
-        plain = PROBLEM_MESSAGES.get(problem["type"], "").format(**problem.get("ctx", {}))
+        kind = "missing" if problem["type"] == "string_too_short" and problem["ctx"]["min_length"] == 1 else problem["type"]
+        plain = PROBLEM_MESSAGES.get(kind, "").format(**problem.get("ctx", {}))
         ours = problem["msg"].removeprefix("Value error, ") if problem["type"] == "value_error" else "Check how this is written."
         message = FIELD_MESSAGES.get(field) or plain or ours
         fields.setdefault(field, message)

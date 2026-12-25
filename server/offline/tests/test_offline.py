@@ -10,7 +10,7 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 from django.utils import timezone
 
-from books.models import BoxEntry, Category, Expense
+from books.models import BoxEntry, Expense
 from money import upi
 from money.maths import Item, work_out
 from money.models import Bill, HappyHour, Payment, Refund, TillCount
@@ -218,18 +218,15 @@ class CollectTests(Kept):
 
 class OtherTests(Kept):
     def test_an_expense(self):
-        category = Category.objects.first() or Category.objects.create(name="Milk")
         Restaurant.objects.update(expense_limit=100000)
         BoxEntry.objects.create(kind="put_in", amount=50000, note="Start", day=Restaurant.current().day_of(), by=Staff.objects.get(role="manager"))
-        body, key = {"category_id": category.id, "amount": 4000, "paid_from": "box", "note": "Two litres"}, str(uuid.uuid4())
+        body, key = {"category": "Milk", "amount": 4000, "paid_from": "box", "note": "Two litres"}, str(uuid.uuid4())
         for _ in range(2):
             self.came("offline/expenses", body, key=key, ago=timedelta(days=1))
         expense = Expense.objects.get()
         self.assertEqual((expense.day, expense.status), (Restaurant.current().day_of() - timedelta(days=1), "approved"))
-        self.refused("no_till", "offline/expenses", {**body, "paid_from": "till"})
-        self.ok(self.manager, "post", f"days/{expense.day}/close", {"note": "Fine"})
-        self.came("offline/expenses", body, ago=timedelta(days=1))
-        self.assertEqual(Expense.objects.latest("id").day, Restaurant.current().day_of())
+        self.came("offline/expenses", {**body, "paid_from": "till"}, ago=timedelta(days=1))
+        self.assertEqual(Expense.objects.latest("id").day, Restaurant.current().day_of())  # money from a till counts today
 
     def test_a_refund_and_the_count_of_the_till(self):
         Restaurant.objects.update(refund_limit=10000)

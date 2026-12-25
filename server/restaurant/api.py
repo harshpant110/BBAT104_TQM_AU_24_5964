@@ -11,7 +11,7 @@ from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from people import audit
 from people.access import Problem, needs
-from people.fields import Day, Email, GstRate, Limited, Name, Paise, Phone, Text
+from people.fields import Day, Email, GstRate, Limited, Name, Paise, Percent, Phone, Text
 
 from .gstin import STATES, is_valid_gstin
 from .hours import overlap
@@ -63,6 +63,8 @@ WebAddress = Annotated[Limited(500), AfterValidator(_https)]
 class RestaurantIn(Schema):
     name: Name
     legal_name: Limited(160) = ""
+    trade_name: Limited(160) = ""
+    branch_name: Limited(80, 1) = "Main Branch"
     address: Text = ""
     phone: Phone = ""
     email: Email = ""
@@ -74,6 +76,7 @@ class RestaurantIn(Schema):
     hsn: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^([0-9]{4}|[0-9]{6}|[0-9]{8})$")] = "996331"
     gst_rate: GstRate = Decimal("5.00")
     no_kitchen: bool = False
+    fast_kitchen: bool = False
     invoice_prefix: Annotated[Limited(3, to_upper=True), StringConstraints(pattern=r"^[A-Z0-9]*$")] = ""
 
     @model_validator(mode="after")
@@ -92,12 +95,38 @@ class WebsiteIn(Schema):
     """What the website says. Empty fields do not show there."""
 
     tagline: Limited(160) = ""
-    story: Limited(4000) = ""
-    directions: Limited(500) = ""
+    story: Limited(5000) = ""
+    booking_note: Limited(500) = ""
+    takeaway_note: Limited(500) = ""
+
+
+class SiteAddress(Schema):
+    line1: Limited(120) = ""
+    line2: Limited(120) = ""
+    city: Limited(80) = ""
+    region: Limited(80) = ""
+    postal_code: Limited(12) = ""
+    country: Limited(60) = ""
+
+
+class IdentityIn(Schema):
+    """Who the restaurant is and where: only the Owner changes it."""
+
+    name: Name
+    phone: Phone = ""
+    email: Email = ""
+    site_address: SiteAddress = SiteAddress()
+    latitude: Annotated[Decimal, Field(ge=-90, le=90, decimal_places=6)] | None = None
+    longitude: Annotated[Decimal, Field(ge=-180, le=180, decimal_places=6)] | None = None
+    directions: Limited(1000) = ""
     map_link: WebAddress = ""
-    links: list[LinkIn] = Field(default=[], max_length=10)
-    booking_note: Text = ""
-    takeaway_note: Text = ""
+    links: list[LinkIn] = Field(default=[], max_length=15)
+
+    @model_validator(mode="after")
+    def _both_or_none(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Give both latitude and longitude, or neither.")
+        return self
 
 
 class HoursIn(Schema):
@@ -111,7 +140,7 @@ class GuestRulesIn(Schema):
     bookings_wait: bool
     booking_emails: bool
     booking_reminders: bool
-    reminder_hours: Annotated[int, Field(ge=1, le=72)]
+    reminder_hours: Annotated[int, Field(ge=1, le=168)]
     table_ordering: bool
     first_table_order_waits: bool
     online_takeaway: bool
@@ -120,16 +149,10 @@ class GuestRulesIn(Schema):
 
 
 class ServiceSettingsIn(Schema):
-    service_charge_percent: Annotated[GstRate, Field(le=20)]
+    service_charge_percent: Percent
     service_charge_amount: Paise = 0
     round_to_rupee: bool
     kitchen_target_minutes: Annotated[int, Field(ge=1, le=240)]
-
-    @model_validator(mode="after")
-    def _one_service_charge(self):
-        if self.service_charge_percent and self.service_charge_amount:
-            raise ValueError("Choose a percentage or a fixed amount, not both.")
-        return self
 
 
 def read(schema):
@@ -140,7 +163,7 @@ def read(schema):
 def plain(values):
     """The way settings travel and are compared: percentages and days as text, so 5 and 5.00 are the same."""
     return {
-        k: f"{v:.2f}" if k.endswith(("_percent", "_rate")) and v is not None else v.isoformat() if isinstance(v, date) else v
+        k: f"{v.normalize():f}" if k in ("latitude", "longitude") and v is not None else f"{v:.2f}" if k.endswith(("_percent", "_rate")) and v is not None else v.isoformat() if isinstance(v, date) else v
         for k, v in values.items()
     }
 
@@ -184,7 +207,12 @@ EDITS_SITE = needs("edit_website")
 
 @router.get("/website", auth=EDITS_SITE)
 def read_website(request):
-    return read(WebsiteIn)
+    return {**read(WebsiteIn), "identity": read(IdentityIn)}
+
+
+@router.put("/website/identity", auth=needs("edit_restaurant"))
+def change_identity(request, data: IdentityIn):
+    return save(request, data, "restaurant_changed")
 
 
 @router.put("/website", auth=EDITS_SITE)

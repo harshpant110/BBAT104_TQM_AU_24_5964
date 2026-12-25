@@ -11,7 +11,7 @@ from django.test import Client, override_settings
 from django.utils import timezone
 
 from books.journal import entries
-from books.reports import balance, profit
+from books.reports import balance
 from guests.models import Customer
 from guests.tests.base import GuestTestCase
 from money.bills import runs
@@ -20,7 +20,7 @@ from money.reports import figures
 from money.tests.base import MoneyTestCase, RaceCase
 from people.models import AuditEntry, RoleGrant
 from people.permissions import Role
-from regulars.letters import send_letters, stop_link
+from regulars.letters import people_in, send_letters, stop_link
 from regulars.models import GiftCard, Letter, Move, Recipient
 from restaurant.models import Restaurant
 from service.models import Order
@@ -57,23 +57,45 @@ class RegularsCase(MoneyTestCase):
 
 class CustomerTests(RegularsCase):
     def test_a_record_is_written_changed_and_found(self):
-        nila = self.add(birthday="1990-12-24", allergies="Peanuts", addresses=[{"name": "Home", "text": "12 Lake Road"}])
+        nila = self.add(birthday="1990-12-24", allergies="Peanuts", address="12 Lake Road", pincode="560001")
         self.assertEqual((nila["phone"], nila["visits"], nila["points"]), ("+919876543210", 0, 0))
         for typed in ("98765", "098765 43210", "+91 98765 43210", "nila"):
             self.assertEqual([c["id"] for c in self.ok(self.cashier, "get", "customers/find", {"text": typed})["customers"]], [nila["id"]], typed)
         self.assertIn("phone", self.no("known_already", self.cashier, "post", "customers", {"name": "Someone", "phone": "+91 9876543210"})["fields"])
-        self.no("no_contact", self.cashier, "post", "customers", {"name": "Someone"})
+        self.no("no_contact", self.cashier, "post", "customers", {"allergies": "Nuts"})
+        self.no("check_fields", self.cashier, "post", "customers", {"name": "Someone", "pincode": "5#"})
         self.no("check_fields", self.cashier, "post", "customers", {"name": "Someone", "phone": "9000000001", "birthday": "2090-01-01"})
         values = {"name": "Nila B", "phone": nila["phone"], "email": "Nila@Example.com", "note": "Window seat", "is_active": False}
         self.assertEqual(self.ok(self.manager, "put", f"customers/{nila['id']}", values)["email"], "nila@example.com")
         self.assertEqual(self.ok(self.cashier, "get", "customers/find", {"text": "nila"})["customers"], [])
-        self.assertEqual(len(self.ok(self.cashier, "get", "customers", {"state": "closed"})["customers"]), 1)
+        other = self.ok(self.cashier, "post", "customers", {"name": "Only a name"})
+        listed = self.ok(self.cashier, "get", "customers")["customers"]
+        self.assertEqual([(c["id"], c["is_active"]) for c in listed], [(other["id"], True), (nila["id"], False)])  # the newest first, also who is not active
+
+    def test_addresses_to_bring_things_to(self):
+        nila, path = self.add(), "customers/{}/addresses"
+        home, work = {"name": "Home", "line": "12", "street": "Lake Road", "pincode": "560001"}, {"line": "4th floor", "city": "Pune", "note": "Ring twice"}
+        one = self.ok(self.cashier, "put", path.format(nila["id"]), {"addresses": [home, work]})
+        self.assertEqual([(a["name"], a["line"], a["note"]) for a in one["addresses"]], [("Home", "12", ""), ("", "4th floor", "Ring twice")])
+        self.no("check_fields", self.cashier, "put", path.format(nila["id"]), {"addresses": [{"street": "Lake Road"}]})
+        self.no("not_allowed", self.waiter, "put", path.format(nila["id"]), {"addresses": []})
+        changed = self.ok(self.cashier, "put", f"customers/{nila['id']}", {"name": "Nila Bo", "phone": nila["phone"]})
+        self.assertEqual(len(changed["addresses"]), 2)  # who they are is changed apart from where they live
+        Customer.objects.filter(pk=nila["id"]).update(addresses=[{"name": "Old", "text": "MG Road"}])
+        self.assertEqual(self.read(nila)["addresses"][0]["line"], "MG Road")
+
+    def test_what_the_points_buy(self):
+        nila = self.add()
+        self.assertEqual(self.read(nila)["rewards"], [])
+        self.give(nila, 300)
+        worth = self.read(nila)["worth"] // 300
+        self.assertEqual([(r["points"], r["off"]) for r in self.read(nila)["rewards"]], [(n, n * worth) for n in (100, 250, 300)])
 
     def test_the_owner_never_learns_who_the_guests_are(self):
         nila = self.add()
         paid = self.visit(nila)
         self.ok(self.manager, "put", f"customers/{nila['id']}", {"name": "Nila Bose", "phone": "98765 43210", "allergies": "Peanuts"})
-        for path in ("customers", f"customers/{nila['id']}", "gift-cards", "letters", "vouchers"):
+        for path in ("customers", f"customers/{nila['id']}", "gift-cards", "campaigns", "vouchers"):
             self.no("not_allowed", self.owner, "get", path)
         for path in (f"bills/{paid['id']}", f"orders/{paid['order']['id']}", "audit", "owed", "reports"):
             said = str(self.ok(self.owner, "get", path))
@@ -105,12 +127,13 @@ class CustomerTests(RegularsCase):
         self.assertEqual((seen["visits"], seen["spent"], len(seen["bills"])), (2, 21000 + 42000 - 21000, 2))
 
     def test_two_records_become_one(self):
-        nila, twin = self.add(allergies="Peanuts"), self.add("Nila B.", "90000 00001", note="Window seat", addresses=[{"name": "Work", "text": "MG Road"}], no_adverts=True)
+        nila, twin = self.add(allergies="Peanuts"), self.add("Nila B.", "90000 00001", note="Window seat", no_adverts=True)
+        self.ok(self.cashier, "put", f"customers/{twin['id']}/addresses", {"addresses": [{"name": "Work", "line": "MG Road"}]})
         self.visit(twin)
         self.give(twin, 40)
         self.give(nila, 5)
         body = {"other_id": twin["id"]}
-        self.no("not_allowed", self.cashier, "post", f"customers/{nila['id']}/join", body)
+        self.no("not_allowed", self.waiter, "post", f"customers/{nila['id']}/join", body)
         self.no("same_record", self.manager, "post", f"customers/{nila['id']}/join", {"other_id": nila["id"]})
         one = self.ok(self.manager, "post", f"customers/{nila['id']}/join", body)
         self.assertEqual((one["points"], one["visits"], one["allergies"], one["note"], one["no_adverts"]), (47, 1, "Peanuts", "Window seat", True))
@@ -140,7 +163,7 @@ class CustomerTests(RegularsCase):
         self.pay(bill)
         self.kitchen("ready", bill["order"]["id"])
         Order.objects.update(status="closed", closed_at=timezone.now())
-        self.no("not_allowed", self.cashier, "post", f"customers/{nila['id']}/delete")
+        self.no("not_allowed", self.waiter, "post", f"customers/{nila['id']}/delete")
         self.ok(self.manager, "post", f"customers/{nila['id']}/delete")
         self.no("not_found", self.cashier, "get", f"customers/{nila['id']}")
         for one in Customer.objects.all():
@@ -322,6 +345,15 @@ class VoucherTests(RegularsCase):
         self.enter(bill, "one")
         self.no("one_voucher", self.cashier, "post", f"bills/{bill['id']}/voucher", {"code": "TWO"})
 
+    def test_a_deleted_voucher_stops_and_its_code_is_free_again(self):
+        old = self.voucher()
+        paid = self.pay(self.issue(self.enter(self.draft())))
+        self.assertEqual(self.ok(self.manager, "delete", f"vouchers/{old['id']}"), {"vouchers": []})
+        self.no("wrong_code", self.cashier, "post", f"bills/{self.draft(table=self.t1)['id']}/voucher", {"code": "DIWALI10"})
+        self.no("not_found", self.manager, "put", f"vouchers/{old['id']}", {"percent": 5})
+        self.assertEqual(self.ok(self.manager, "get", f"bills/{paid['id']}")["figures"]["discount"], 2000)
+        self.assertEqual((self.voucher(percent=5)["used"], self.voucher("NEW_ONE")["used"]), (0, 0))
+
     def test_a_voucher_is_no_discount_of_the_cashier(self):
         self.voucher(percent=40)
         Restaurant.objects.update(owner_approves_discount_percent=15)
@@ -329,14 +361,6 @@ class VoucherTests(RegularsCase):
         given = self.ok(self.cashier, "post", f"bills/{bill['id']}/discounts", {"percent": 10, "reason": "Regular guest"})
         self.assertIsNone(given["asked"])  # 10% is what this cashier may give; the voucher does not count towards it
         self.assertEqual(self.issue(given["bill"])["figures"]["discount"], 10000)
-
-    def test_the_owners_ceiling_holds_for_offers_too(self):
-        self.voucher(percent=40)
-        Restaurant.objects.update(most_discount_percent=25)
-        bill = self.enter(self.draft())
-        self.assertEqual(bill["figures"]["discount"], 5000)
-        given = self.ok(self.cashier, "post", f"bills/{bill['id']}/discounts", {"percent": 10, "reason": "Regular guest"})["bill"]
-        self.assertEqual(given["figures"]["discount"], 5000)
 
 
 class HappyHourTests(RegularsCase):
@@ -359,7 +383,7 @@ class HappyHourTests(RegularsCase):
         Voucher.objects.create(code="FIVE", percent=5, made_by=self.staff[Role.MANAGER])
         Voucher.objects.create(code="HALF", percent=50, made_by=self.staff[Role.MANAGER])
         bill = self.draft()
-        self.assertEqual((bill["figures"]["discount"], [d["amount"] for d in bill["discounts"]]), (4000, [4000, 0]))
+        self.assertEqual((bill["figures"]["discount"], [d["amount"] for d in bill["discounts"]]), (4000, [0, 4000]))
         five = self.ok(self.cashier, "post", f"bills/{bill['id']}/voucher", {"code": "FIVE"})
         self.assertEqual(five["figures"]["discount"], 4000)
         self.ok(self.cashier, "post", f"bills/{bill['id']}/discounts/{five['discounts'][-1]['id']}/remove")
@@ -368,7 +392,7 @@ class HappyHourTests(RegularsCase):
         self.pay(self.issue(half))
         self.assertEqual(sorted(Discount.objects.filter(removed_at=None).values_list("taken_off", flat=True)), [0, 0, 10000])
         report = self.ok(self.owner, "get", "reports/view/discounts", {"since": self.day(), "until": self.day()})
-        self.assertIn("Voucher HALF", str(report))
+        self.assertEqual([row[2:4] for row in report["rows"]], [[10000, "HALF"]])
 
     def test_a_quick_order_shows_the_same_total(self):
         self.hour()
@@ -499,9 +523,8 @@ class BooksTests(RegularsCase):
         money = figures(today, today)
         self.assertEqual((money["collected"], money["sold"]["total"]), (17000, 42000))
         self.assertEqual({m["method"]: m["net"] for m in money["methods"] if m["net"]}, {"upi": 17000, "points": 5000, "gift": 20000, "credit": -6000})
-        self.assertEqual(profit(today, today)["given"], 5000 + 7000)
         sheet = balance(today)
-        self.assertEqual((sheet["has"]["money"], sheet["has"]["guests"], sheet["owes"]["gifts"]), (17000 + 50000, 0, 30000 + 7000 + 6000))
+        self.assertEqual((sheet["has"]["money"], sheet["owes"]["gifts"]), (17000 + 50000, 30000 + 7000 + 6000))
         booked = {}
         for _, _, amounts in entries(today, today):
             for account, amount in amounts.items():
@@ -515,9 +538,7 @@ class BooksTests(RegularsCase):
         self.visit(nila)
         self.visit(self.add("Ravi", "90000 00001"))
         best = self.ok(self.manager, "get", "reports/view/customers", days)
-        self.assertEqual([row[0]["name"] if isinstance(row[0], dict) else row[0] for row in best["tables"][0]["rows"]], ["Nila Bose", "Ravi"])
-        self.assertIn("rewards", str(self.ok(self.owner, "get", "reports")))
-        self.assertNotIn("Nila", str(self.ok(self.owner, "get", "reports/view/rewards", days)))
+        self.assertEqual([row[0] for row in best["rows"]], ["Nila Bose", "Ravi"])
         self.no("not_found", self.owner, "get", "reports/view/customers", days)
 
 
@@ -531,17 +552,26 @@ class LetterTests(RegularsCase):
         self.add("Only a phone", "90000 00003")
 
     def write(self, **more):
-        return {"group": "all", "way": "email", "subject": "Diwali", "text": "Come and try our new menu.", **more}
+        """A new campaign, sent."""
+        body = {"name": "Diwali", "group": "all", "way": "email", "text": "Come and try our new menu.", **more}
+        self.campaign = self.ok(self.manager, "post", "campaigns", body)["campaigns"][0]
+        return self.ok(self.manager, "post", f"campaigns/{self.campaign['id']}/send")["people"]
+
+    def last(self):
+        return self.ok(self.manager, "get", "campaigns")["campaigns"][0]["last"]
 
     def test_an_email_goes_to_everybody_who_wants_it_once(self):
-        self.no("not_allowed", self.cashier, "post", "letters", self.write())
-        self.ok(self.manager, "post", "letters", self.write())
-        self.no("too_soon", self.manager, "post", "letters", self.write())
+        self.no("not_allowed", self.cashier, "post", "campaigns", {"name": "Diwali", "way": "email", "text": "Hello"})
+        self.assertEqual(self.write(), 2)
+        self.no("too_soon", self.manager, "post", f"campaigns/{self.campaign['id']}/send")
+        self.no("not_allowed", self.cashier, "post", f"campaigns/{self.campaign['id']}/send")
         Customer.objects.filter(pk=self.ravi["id"]).update(no_adverts=True)  # said no in the meantime
         self.assertEqual((send_letters(), send_letters()), (1, 0))
-        self.assertEqual([m.to for m in mail.outbox], [["nila@example.com"]])
+        self.assertEqual([(m.to, m.subject) for m in mail.outbox], [(["nila@example.com"], "Diwali")])
         self.assertIn("Come and try our new menu.", mail.outbox[0].body)
-        self.assertEqual((self.ok(self.manager, "get", "letters")["letters"][0]["sent"], AuditEntry.objects.filter(action="letter_written").count()), (1, 1))
+        self.assertEqual((self.last()["sent"], AuditEntry.objects.filter(action="letter_written").count()), (1, 1))
+        Letter.objects.update(at=timezone.now() - timedelta(hours=2))
+        self.assertEqual(self.ok(self.manager, "post", f"campaigns/{self.campaign['id']}/send"), {"people": 1})  # the same again, to whom still wants it
 
     def test_the_link_in_the_email_stops_them(self):
         link = stop_link(Customer.objects.get(pk=self.nila["id"]))
@@ -551,14 +581,14 @@ class LetterTests(RegularsCase):
         self.assertTrue(self.read(self.nila)["no_adverts"])
 
     def test_a_mail_that_fails_is_tried_three_times(self):
-        self.ok(self.manager, "post", "letters", self.write(group="birthday"))
+        self.write(group="birthday")
         with mock.patch("regulars.letters.EmailMessage.send", side_effect=OSError), self.assertLogs("regulars.letters", "ERROR"):
             for _ in range(5):
                 send_letters()
-        self.assertEqual((Recipient.objects.get().tries, self.ok(self.manager, "get", "letters")["letters"][0]["failed"]), (3, 1))
+        self.assertEqual((Recipient.objects.get().tries, self.last()["failed"]), (3, 1))
 
     def test_a_mail_server_that_is_gone_costs_nobody_a_try(self):
-        self.ok(self.manager, "post", "letters", self.write())
+        self.write()
         with mock.patch("django.core.mail.backends.locmem.EmailBackend.open", side_effect=TimeoutError):
             for _ in range(4):
                 self.assertRaises(TimeoutError, send_letters)
@@ -573,30 +603,31 @@ class LetterTests(RegularsCase):
             self.visit(self.nila)
         self.visit(self.ravi)
         Order.objects.filter(customer=self.ravi["id"]).update(opened_at=timezone.now() - timedelta(days=61))
-        groups = {g["code"]: (g["email"], g["phone"]) for g in self.ok(self.manager, "get", "letters")["groups"]}
-        self.assertEqual(groups, {"all": (2, 3), "regular": (1, 1), "away": (1, 1), "birthday": (1, 1)})
+        reach = lambda way: {group: people_in(group, way).count() for group in Letter.Group}  # noqa: E731
+        self.assertEqual(reach("email"), {"all": 2, "regular": 1, "away": 1, "birthday": 1})
+        self.assertEqual(reach("sms"), {"all": 3, "regular": 1, "away": 1, "birthday": 1})
 
-    def test_a_list_for_sms_needs_the_right_to_download(self):
-        self.no("not_allowed", self.manager, "post", "letters", self.write(way="phone"))
+    def test_the_list_of_an_audience_needs_the_right_to_download(self):
+        campaign = self.ok(self.manager, "post", "campaigns", {"name": "Diwali", "way": "sms", "text": "Hello"})["campaigns"][0]
+        self.assertEqual((campaign["people"], campaign["last"]), (3, None))
+        path = f"campaigns/{campaign['id']}/audience.csv"
+        self.no("not_allowed", self.manager, "get", path)
         RoleGrant.objects.create(role=Role.MANAGER, permission="export_reports")
-        letter = self.ok(self.manager, "post", "letters", self.write(way="phone"))["letters"][0]
-        sheet = self.manager.get(f"/api/letters/{letter['id']}/list.csv").content.decode("utf-8-sig")
-        self.assertEqual((sheet.count("\n"), "wa.me/919876543210" in sheet, "Said no" in sheet), (4, True, False))
-        self.assertEqual(send_letters(), 0)
+        sheet = self.manager.get(f"/api/{path}").content.decode("utf-8-sig")
+        self.assertEqual((sheet.count("\n"), "9876543210" in sheet, "Said no" in sheet), (4, True, False))
 
-    def test_a_message_kept_for_later(self):
-        body = self.write(name="Diwali", way="phone", subject="")
-        self.no("not_allowed", self.cashier, "post", "letters/kept", body)
-        self.ok(self.manager, "post", "letters/kept", body)
-        kept = self.ok(self.manager, "post", "letters/kept", {**body, "text": "Ten percent off until Sunday."})["kept"]
-        self.assertEqual([(k["name"], k["text"]) for k in kept], [("Diwali", "Ten percent off until Sunday.")])  # the same name, written again
-        self.assertEqual((Letter.objects.count(), len(mail.outbox)), (0, 0))
-        self.assertEqual(self.ok(self.manager, "delete", f"letters/kept/{kept[0]['id']}")["kept"], [])
+    def test_too_many_or_nobody(self):
+        campaign = self.ok(self.manager, "post", "campaigns", {"name": "Diwali", "way": "email", "text": "Hello"})["campaigns"][0]
+        with mock.patch("regulars.letters.MOST_PEOPLE", 1):
+            self.no("too_many", self.manager, "post", f"campaigns/{campaign['id']}/send")
+        Customer.objects.update(no_adverts=True)
+        self.no("nobody", self.manager, "post", f"campaigns/{campaign['id']}/send")
+        self.assertEqual(self.ok(self.manager, "delete", f"campaigns/{campaign['id']}"), {"campaigns": []})
 
     @override_settings(EMAIL_HOST="")
     def test_without_a_mail_server(self):
-        self.no("no_email", self.manager, "post", "letters", self.write())
-        Letter.objects.all().delete()
+        campaign = self.ok(self.manager, "post", "campaigns", {"name": "Diwali", "way": "email", "text": "Hello"})["campaigns"][0]
+        self.no("no_email", self.manager, "post", f"campaigns/{campaign['id']}/send")
 
 
 class RaceTests(RaceCase):

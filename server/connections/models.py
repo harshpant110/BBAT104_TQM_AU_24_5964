@@ -26,10 +26,28 @@ class Key(models.Model):
         return self.name
 
 
+class PersonalKey(models.Model):
+    """Lets a program, such as an AI assistant, work here as one of the staff, with exactly their rights."""
+
+    person = models.ForeignKey(Staff, on_delete=models.CASCADE, related_name="+")
+    name = models.CharField(max_length=40)
+    secret_hash = models.CharField(max_length=64, unique=True)
+    ending = models.CharField(max_length=4)
+    made_at = models.DateTimeField(auto_now_add=True)
+    used_at = models.DateTimeField(null=True)
+    revoked_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.name
+
+
 class Address(models.Model):
     """Another system that is told what happens here."""
 
-    name = models.CharField(max_length=40)
+    name = models.CharField(max_length=40, blank=True)  # what it is for
     url = models.CharField(max_length=300)
     secret = models.TextField()  # signs the messages; locked
     events = models.JSONField(default=list)  # of EVENTS in messages.py
@@ -40,7 +58,7 @@ class Address(models.Model):
         ordering = ["id"]
 
     def __str__(self):
-        return self.name
+        return self.name or self.url[:160]
 
 
 class Message(models.Model):

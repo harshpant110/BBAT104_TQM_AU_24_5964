@@ -44,6 +44,21 @@ class Language(models.TextChoices):
     HINDI = "hi", "हिन्दी"
 
 
+class Theme(models.TextChoices):
+    """The colours of the staff screens, see web/src/theme.ts."""
+
+    DEFAULT_LIGHT = "default-light", "Default Light"
+    MIDNIGHT_DARK = "midnight-dark", "Midnight Dark"
+    OCEAN_BLUE = "ocean-blue", "Ocean Blue"
+    EMERALD_GREEN = "emerald-green", "Emerald Green"
+    VIOLET = "violet", "Violet"
+
+
+class ThemeMode(models.TextChoices):
+    LIGHT = "light", "Light"
+    DARK = "dark", "Dark"
+
+
 class Staff(AbstractBaseUser):
     """One person, one account. Accounts are switched off, never deleted, so history keeps its names."""
 
@@ -53,12 +68,14 @@ class Staff(AbstractBaseUser):
     phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
     language = models.CharField(max_length=5, choices=Language, blank=True)  # empty: whatever the device speaks
+    theme = models.CharField(max_length=20, choices=Theme, default=Theme.MIDNIGHT_DARK)
+    theme_mode = models.CharField(max_length=5, choices=ThemeMode, blank=True)  # empty: as the theme is by itself
     department = models.ForeignKey(Department, null=True, on_delete=models.SET_NULL, related_name="people")
     is_active = models.BooleanField(default=True)
     must_change_password = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
-    # What this person may take off a bill alone. 0% means every discount needs approval.
-    discount_percent_limit = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    # What this person may take off a bill alone, when it is less than the restaurant allows. 0% means every discount needs approval.
+    discount_percent_limit = models.DecimalField(max_digits=5, decimal_places=2, null=True)
     discount_amount_limit = models.PositiveIntegerField(null=True)  # paise; empty means the percentage alone decides
     home = models.JSONField(default=dict)  # how they arranged their first page
     pin = models.CharField(max_length=128, blank=True)  # hashed; signs in on a shared device, and lets an approver say yes on someone else's screen
@@ -124,6 +141,7 @@ class PersonGrant(models.Model):
     permission = models.CharField(max_length=60)
     gives = models.BooleanField()  # off: it is taken away
     until = models.DateTimeField(null=True)  # empty: until someone changes it
+    reason = models.CharField(max_length=200, blank=True)
 
     class Meta:
         ordering = ["permission"]

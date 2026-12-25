@@ -15,7 +15,6 @@ from django.db import connection, transaction
 from django.test import RequestFactory
 from django.utils import timezone
 
-from books.models import Category as ExpenseCategory
 from books.spending import write_expense
 from guests.kiosk import new_code
 from guests.management.commands.housekeeping import ROWS
@@ -29,7 +28,7 @@ from regulars.records import give_order, save_customer
 from restaurant.models import Restaurant
 from service import bookings, kitchen, orders
 from service.api import ItemIn
-from service.models import ALLERGENS, Booking, Category, Dish, FoodType, Layout, Option, OptionGroup, Order, OrderLine, Station, Table
+from service.models import ALLERGENS, Booking, Category, Dish, Floor, FoodType, Option, OptionGroup, Order, OrderLine, Station, Table
 from staffing.models import Stint
 from staffing.times import clock_in, clock_out
 from stock import allergens, buying, entries
@@ -150,7 +149,7 @@ class Filling:
             "booking_reminders": settings["booking_reminder_on"], "reminder_hours": settings["booking_reminder_hours_before"],
             "table_ordering": settings["staff_open_a_table_before_guests_order_from_their_phone"], "friends_on": settings["recommend_a_friend_on"],
             "kiosk_ways": "both", "kiosk_code": restaurant.kiosk_code or new_code(),
-            "allergens": list(ALLERGENS), "allergen_source": "The 14 allergens of the demo restaurant",
+            "allergens": list(ALLERGENS), "allergens_on": True, "allergen_source": "The 14 allergens of the demo restaurant",
         }  # fmt: skip
         for field, value in fields.items():
             setattr(restaurant, field, value)
@@ -173,7 +172,7 @@ class Filling:
             person = Staff(
                 username=row["username"], full_name=row["name"], role=role, email=row["email"],
                 must_change_password=row["must_choose_own_password_at_first_sign_in"],
-                discount_percent_limit=limit if role in (Role.MANAGER, Role.CASHIER) else 0,
+                discount_percent_limit=limit if role in (Role.MANAGER, Role.CASHIER) else None,
             )  # fmt: skip
             person.set_password(password)
             person.save()
@@ -182,14 +181,14 @@ class Filling:
     def tables(self):
         data = load("tables")
         self.table = {}
-        places = {room["name"]: {} for room in data["rooms"]}
+        Floor.objects.bulk_create(Floor(name=room["name"]) for room in data["rooms"])
         for row in data["tables"]:
             waiter = self.staff.get(row["usual_waiter"])
-            table = Table.objects.create(name=row["number"], section=row["room"], seats=row["seats"], waiter=waiter)
-            self.table[row["number"]] = table
-            places[row["room"]][str(table.id)] = place_on_plan(row)
-        for room, its_places in places.items():
-            Layout.objects.create(section=room, name="As it is", is_current=True, places=its_places)
+            shape = "long" if row["shape"] == "rectangle" else "square"
+            self.table[row["number"]] = Table.objects.create(
+                name=row["number"], section=row["room"], seats=row["seats"], waiter=waiter, shape=shape,
+                x=row["left"], y=row["top"], width=row["width"], height=row["height"],
+            )  # fmt: skip
 
     # ------------------------------------------------------------ the menu
 
@@ -249,14 +248,14 @@ class Filling:
     def allergens(self):
         """What the original confirmed. Where it says nothing, nothing is said here either: that is not "free of"."""
         allergens.lock()
-        known, manager = allergens.Known(), self.staff["manager"]
-        for kind, thing, contains in self.said:
+        manager = self.staff["manager"]
+        for kind, thing, contains in sorted(self.said, key=lambda row: ("item", "option", "dish").index(row[0])):  # a dish looks at its ingredients
             if contains:
-                basis = known.basis(kind, thing.id)
+                basis = allergens.Known().basis(kind, thing.id)
                 statement = Statement.objects.create(
-                    **{kind: thing}, name=thing.name, says={self.code_of[name]: "contains" for name in contains}, source="check", basis=basis, by=manager
+                    **{kind: thing}, name=thing.name, says={self.code_of[name]: "contains" for name in contains}, scope=f"The whole {thing.name}", source="check", basis=basis, by=manager
                 )
-                Confirmation.objects.create(statement=statement, basis=basis, by=manager)
+                Confirmation.objects.create(statement=statement, basis=basis, is_complete=False, by=manager)
         allergens.refresh()
 
     def delivery(self, row):
@@ -297,9 +296,10 @@ class Filling:
 
     def visit(self, row):
         if row["state"] == CAME:  # the original does not say which order was theirs
-            Booking.objects.filter(pk=row["id"]).update(status=Booking.Status.SEATED)
+            Booking.objects.filter(pk=row["id"]).update(status=Booking.Status.COMPLETED)
         else:
-            bookings.close_booking(self.as_("manager"), row["id"], Booking.Status.NO_SHOW if row["state"] == NO_SHOW else Booking.Status.CANCELLED)
+            change = Booking.Status.NO_SHOW if row["state"] == NO_SHOW else Booking.Status.CANCELLED
+            bookings.move_on(self.as_("manager"), Booking.objects.get(pk=row["id"]), change)
 
     # ------------------------------------------------------------ working times
 
@@ -344,11 +344,10 @@ class Filling:
         review_count(self.as_(row["approved_by"]), row["shift"].counts.get().id, True, row["approval_note"] or "")
 
     def expense(self, row):
-        category, _ = ExpenseCategory.objects.get_or_create(name=row["category"])
         with settings(owner_approves_expense=0 if row["approved_by"] == "owner" else None):
             expense = write_expense(
-                self.as_(row["recorded_by"]), key=uuid4(), day=self.last_day + timedelta(days=row["day"]), category_id=category.id, amount=row["amount"],
-                paid_from="bank", payee="", receipt="", note=row["what_for"],
+                self.as_(row["recorded_by"]), key=uuid4(), day=self.last_day + timedelta(days=row["day"]), category=row["category"], amount=row["amount"],
+                paid_from="bank", note=row["what_for"],
             )  # fmt: skip
         if expense.approval_id:
             decide(self.as_("owner"), expense.approval_id, True, "")
@@ -461,9 +460,3 @@ def stock_stays(yes):
         bills.sell = sell
 
 
-def place_on_plan(row):
-    """The original plan is 760 steps wide, ours 100."""
-    return {
-        "x": round(row["left"] / 7.6, 2), "y": round(row["top"] / 7.6, 2), "width": round(row["width"] / 7.6, 2), "height": round(row["height"] / 7.6, 2),
-        "turn": 0, "shape": "long" if row["shape"] == "rectangle" else "square", "colour": "",
-    }  # fmt: skip

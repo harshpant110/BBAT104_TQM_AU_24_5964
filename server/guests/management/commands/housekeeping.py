@@ -25,6 +25,7 @@ from restroflow.pulse import bump
 from service.bookings import end_missed
 from service.kitchen import send_due
 from service.models import Dish
+from stock.allergens import keep_watch
 
 log = logging.getLogger("housekeeping")
 
@@ -51,7 +52,7 @@ ROWS = [
     [send_messages],
     [send_booking_mails, send_letters, send_due_reports],
     [send_outside],
-    [forget_old, tidy_up, forget_notes, forget_phones, forget_sent],
+    [keep_watch, forget_old, tidy_up, forget_notes, forget_phones, forget_sent],
 ]
 
 

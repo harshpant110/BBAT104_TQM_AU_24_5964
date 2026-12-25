@@ -1,15 +1,12 @@
-import { useState } from "react";
-import { Link } from "react-router";
-import { type Approval, call, type Method, newKey } from "../api";
+import { type ReactNode, useState } from "react";
+import { type Approval, call, type Method, newKey, type OrderRow } from "../api";
 import { useAct, useLive } from "../live";
-import { OnTheSpot, onTheSpot } from "../OnTheSpot";
 import { useDrawer } from "../printing";
 import { useMe } from "../session";
-import { linkLook } from "../sheet";
-import { Actions, Button, BY_HAND, Choice, Dialog, Field, Form, inRupees, METHODS, MoneyField, paise, post, Problem, rupees, when } from "../ui";
-import { Asked } from "./Approvals";
-import type { Booking } from "./Bookings";
+import { say, sayWhy } from "../toast";
+import { Button, BY_HAND, Mark, METHODS, paise, post, Problem, rupees } from "../ui";
 import { said, t } from "../words";
+import type { Booking } from "./Bookings";
 
 export type Deposit = {
   asked: number;
@@ -17,126 +14,148 @@ export type Deposit = {
   held: number;
   due: number;
   state: "asked" | "part_paid" | "paid" | "used" | "returned";
-  rows: { id: number; why: string; why_name: string; method: Method | ""; change: number; reference: string; reason: string; at: string; by: string }[];
+  rows: { id: number; why: string; why_name: string; method: Method | ""; change: number; reference: string; reason: string }[];
 };
-const STATES = { asked: t("asked for"), part_paid: t("partly paid"), paid: t("paid"), used: t("used"), returned: t("given back") };
-export const depositText = ({ asked, received, held, due, state }: Deposit) =>
-  due > 0 ? t("{received} of {asked} deposit received", { received: rupees(received), asked: rupees(asked) }) : held > 0 ? t("{held} deposit held", { held: rupees(held) }) : t("Deposit {STATES}", { STATES: STATES[state] });
+type Answer = { deposit: Deposit | null; waiting: Approval[]; asked: { status: string } | null };
+const STATES = { asked: t("Requested"), part_paid: t("Partially paid"), paid: t("Paid"), used: t("Applied"), returned: t("Refunded") };
+const box = "h-8 min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
-/** Money a guest leaves ahead. It comes off the bill, or goes back to them. */
-export function DepositPart({ booking }: { booking: Booking }) {
-  const me = useMe();
-  const { data } = useLive<{ deposit: Deposit | null; waiting: Approval[] }>(`bookings/${booking.id}/deposit`);
-  const [doing, setDoing] = useState<"" | "ask" | "take" | "back">("");
+const Amount = ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
+  <input inputMode="decimal" placeholder={t("Amount")} aria-label={t("Amount")} value={value} onChange={(event) => onChange(event.target.value)} className={`${box} flex-1`} />
+);
+const Row = ({ children }: { children: ReactNode }) => <div className="flex gap-2 [&_button]:h-7">{children}</div>;
+
+/** Money a guest leaves ahead. It comes off their bill, or goes back to them. */
+export function DepositPart({ booking, heading }: { booking: Booking; heading: string }) {
+  const may = useMe().permissions;
+  const path = `bookings/${booking.id}/deposit`;
+  const { data } = useLive<Answer>(path);
+  const openDrawer = useDrawer();
+  const [key, setKey] = useState(newKey);
+  const [method, setMethod] = useState<Method>("cash");
+  const [part, setPart] = useState("");
+  const [back, setBack] = useState("");
+  const [reason, setReason] = useState("");
+  const [wanted, setWanted] = useState("");
+  const act = useAct((run: () => Promise<Answer>) => run());
   if (!data) return null;
   const { deposit } = data;
-  const open = ["asked", "confirmed"].includes(booking.status);
-  if (!deposit && !open) return null;
-  const close = () => setDoing("");
+  const comes = ["asked", "confirmed", "seated"].includes(booking.status);
+  const held = deposit?.held ?? 0;
+  const go = (run: () => Promise<Answer>, after: (answer: Answer) => void) =>
+    act.mutate(run, { onError: sayWhy, onSuccess: (answer) => (setKey(newKey()), after(answer)) });
+  const take = () =>
+    go(() => post(`${path}/payments`, { key, method, amount: paise(part), reference: "" }), () => {
+      say(t("Deposit payment recorded"));
+      setPart("");
+      if (method === "cash") openDrawer();
+    });
+  const giveBack = () =>
+    go(() => post(`${path}/refunds`, { key, method, amount: paise(back), reason: reason.trim() }), ({ asked }) => {
+      const waits = asked?.status === "waiting";
+      say(waits ? t("Sent for approval") : t("Deposit refunded"));
+      setBack("");
+      setReason("");
+      if (method === "cash" && !waits) openDrawer();
+    });
+  const ask = () =>
+    go(() => call("PUT", path, { amount: paise(wanted) }), () => {
+      say(t("Deposit amount saved"));
+      setWanted("");
+    });
   return (
-    <section aria-label={t("Deposit")} className="mb-5 grid gap-3 rounded-lg border border-line p-4">
-      <p className="font-medium">{deposit ? depositText(deposit) : t("No deposit asked for.")}</p>
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <h3 className={heading}>{t("Deposit")}</h3>
+        <Mark>{deposit ? STATES[deposit.state] : t("None")}</Mark>
+      </div>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {t("Requested {asked} · Received {received} · Held {held}", { asked: deposit?.asked ? rupees(deposit.asked) : "—", received: rupees(deposit?.received ?? 0), held: rupees(held) })}
+      </p>
       {deposit && deposit.rows.length > 0 && (
-        <ul className="grid gap-2">
-          {deposit.rows.map((row) => (
-            <li key={row.id} className="flex justify-between gap-4 text-base">
-              <span>
-                {said(row.why_name)}
-                {row.method && `, ${said(METHODS[row.method])}`}
-                <span className="block text-quiet">{[when(row.at), row.by, row.reference, row.reason].filter(Boolean).join(" · ")}</span>
-              </span>
-              <span className="whitespace-nowrap tabular-nums">{rupees(row.change)}</span>
+        <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+          {deposit.rows.toReversed().map((row) => (
+            <li key={row.id} className="flex items-center justify-between gap-3 tabular-nums">
+              <span>{[said(row.why_name), row.method && said(METHODS[row.method]), row.reference, row.reason].filter(Boolean).join(" · ")}</span>
+              <span className="whitespace-nowrap">{row.change < 0 ? "−" : "+"}{rupees(Math.abs(row.change))}</span>
             </li>
           ))}
         </ul>
       )}
-      {data.waiting.map((approval) => (
-        <Asked key={approval.id} approval={approval} />
-      ))}
-      <div className="flex flex-wrap gap-2">
-        {deposit && deposit.due > 0 && <Button onClick={() => setDoing("take")}>{t("Record money received")}</Button>}
-        {open && <Button onClick={() => setDoing("ask")}>{deposit ? t("Change the amount") : t("Ask for a deposit")}</Button>}
-        {deposit && deposit.held > 0 && me.permissions.includes("give_refunds") && <Button onClick={() => setDoing("back")}>{t("Give it back")}</Button>}
-        {deposit && deposit.held > 0 && booking.order_id && me.permissions.includes("take_payments") && (
-          <Link to={`/billing/${booking.order_id}`} className={linkLook}>
-            {t("Use it on the bill")}
-          </Link>
-        )}
-      </div>
-      {doing === "ask" && <AskFor booking={booking} deposit={deposit} onClose={close} />}
-      {doing === "take" && <Take booking={booking} due={deposit!.due} onClose={close} />}
-      {doing === "back" && <GiveBack booking={booking} held={deposit!.held} onClose={close} />}
+      {data.waiting.map((approval) => <Asked key={approval.id} approval={approval} />)}
+      {(comes || held > 0) && (
+        <Row>
+          {comes && <Amount value={part} onChange={setPart} />}
+          <select value={method} onChange={(event) => setMethod(event.target.value as Method)} aria-label={t("Payment method")} className={box}>
+            {BY_HAND.map((one) => <option key={one} value={one}>{said(METHODS[one])}</option>)}
+          </select>
+          {comes && <Button kind="main" size="small" disabled={act.isPending || !paise(part)} onClick={take}>{t("Record payment")}</Button>}
+        </Row>
+      )}
+      {held > 0 && may.includes("give_refunds") && (
+        <Row>
+          <Amount value={back} onChange={setBack} />
+          <input placeholder={t("Refund reason")} aria-label={t("Refund reason")} maxLength={300} value={reason} onChange={(event) => setReason(event.target.value)} className={`${box} flex-1`} />
+          <Button size="small" disabled={act.isPending || !paise(back) || !reason.trim()} onClick={giveBack}>{t("Refund deposit")}</Button>
+        </Row>
+      )}
+      {held > 0 && (booking.order_id && comes ? <p className="text-xs text-muted-foreground">{t("Bill #{number} takes it off when it is paid.", { number: booking.order_number })}</p> : <PutOnBill path={path} held={held} />)}
+      {comes && !deposit?.asked && (
+        <Row>
+          <Amount value={wanted} onChange={setWanted} />
+          <Button kind="soft" size="small" disabled={act.isPending || !paise(wanted)} onClick={ask}>{t("Set requested amount")}</Button>
+        </Row>
+      )}
     </section>
   );
 }
 
-function AskFor({ booking, deposit, onClose }: { booking: Booking; deposit: Deposit | null; onClose: () => void }) {
-  const ask = useAct((values: Record<string, string>) => call("PUT", `bookings/${booking.id}/deposit`, { amount: paise(values.amount || "0") }), onClose);
+function PutOnBill({ path, held }: { path: string; held: number }) {
+  const { data } = useLive<{ orders: OrderRow[] }>("orders?status=open");
+  const [chosen, setChosen] = useState("");
+  const [sure, setSure] = useState(false);
+  const put = useAct(() => post(`${path}/apply`, { order_id: Number(chosen) }), () => say(t("Deposit applied to bill")));
+  const orders = data?.orders ?? [];
+  if (data && !orders.length) return <p className="text-xs text-muted-foreground">{t("No open bills to apply this deposit to.")}</p>;
+  const order = orders.find((one) => String(one.id) === chosen);
   return (
-    <Dialog title={t("Ask for a deposit")} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => ask.mutate(values)}>
-        <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(deposit?.asked || null)} error={ask.error} hint={t("The guest reads it on the booking page and in the reminder. Nothing is charged by itself. 0 asks for nothing.")} />
-        <Problem error={ask.error} />
-        <Actions onClose={onClose} busy={ask.isPending} label={t("Ask for it")} />
-      </Form>
-    </Dialog>
+    <Row>
+      <select value={chosen} onChange={(event) => (setChosen(event.target.value), setSure(false))} aria-label={t("Choose a bill")} className={`${box} flex-1`}>
+        <option value="">{t("Choose a bill")}</option>
+        {orders.map((one) => (
+          <option key={one.id} value={one.id}>
+            #{one.number} · {rupees(one.total)}{one.place && ` · ${said(one.place)}`}
+          </option>
+        ))}
+      </select>
+      {sure && order ? (
+        <>
+          <Button kind="main" size="small" disabled={put.isPending} onClick={() => put.mutate(undefined, { onError: sayWhy })}>
+            {t("Apply {amount} to bill #{orderNumber}?", { amount: rupees(held), orderNumber: order.number })}
+          </Button>
+          <Button size="small" onClick={() => setSure(false)}>{t("Cancel")}</Button>
+        </>
+      ) : (
+        <Button size="small" disabled={!order} onClick={() => setSure(true)}>{t("Apply to bill")}</Button>
+      )}
+    </Row>
   );
 }
 
-function Way({ error }: { error: ReturnType<typeof useAct>["error"] }) {
+/** One of your own requests that is still waiting. */
+function Asked({ approval }: { approval: Approval }) {
+  const me = useMe();
+  const withdraw = useAct(() => post(`approvals/${approval.id}/withdraw`));
   return (
-    <Choice label={t("How")} name="method" defaultValue="upi" error={error}>
-      {BY_HAND.map((method) => (
-        <option key={method} value={method}>
-          {said(METHODS[method])}
-        </option>
-      ))}
-    </Choice>
+    <div className="rounded-lg border border-warning/40 bg-warning/5 p-3">
+      <p className="font-semibold">{t("Waiting for {a}", { a: approval.needs_owner ? t("the Owner") : t("a Manager") })}</p>
+      <p>{said(approval.summary)}</p>
+      <Problem error={withdraw.error} />
+      {approval.asked_by.id === me.id && (
+        <Button className="mt-3" disabled={withdraw.isPending} onClick={() => withdraw.mutate()}>
+          {t("Withdraw")}
+        </Button>
+      )}
+    </div>
   );
 }
-
-function Take({ booking, due, onClose }: { booking: Booking; due: number; onClose: () => void }) {
-  const [key] = useState(newKey);
-  const openDrawer = useDrawer();
-  const take = useAct((values: Record<string, string>) => post(`bookings/${booking.id}/deposit/payments`, { key, method: values.method, amount: paise(values.amount), reference: values.reference }), () => {
-    openDrawer();
-    onClose();
-  });
-  return (
-    <Dialog title={t("Deposit received")} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => take.mutate(values)}>
-        <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(due)} error={take.error} />
-        <Way error={take.error} />
-        <Field label={t("Reference (optional)")} name="reference" maxLength={60} autoComplete="off" error={take.error} hint={t("Such as the UPI transaction number.")} />
-        <p className="text-quiet">{t("Check that the money has arrived first. Cash goes into your till.")}</p>
-        <Problem error={take.error} />
-        <Actions onClose={onClose} busy={take.isPending} label={t("Record it")} />
-      </Form>
-    </Dialog>
-  );
-}
-
-function GiveBack({ booking, held, onClose }: { booking: Booking; held: number; onClose: () => void }) {
-  const [key] = useState(newKey);
-  const openDrawer = useDrawer();
-  const give = useAct(
-    (values: Record<string, string>) => post(`bookings/${booking.id}/deposit/refunds`, { key, method: values.method, amount: paise(values.amount), reason: values.reason, ...onTheSpot(values) }),
-    () => {
-      openDrawer();
-      onClose();
-    },
-  );
-  return (
-    <Dialog title={t("Give the deposit back")} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => give.mutate(values)}>
-        <MoneyField label={t("Amount")} name="amount" defaultValue={inRupees(held)} error={give.error} />
-        <Way error={give.error} />
-        <Field label={t("Reason")} name="reason" maxLength={300} autoComplete="off" error={give.error} />
-        <OnTheSpot error={give.error} />
-        <Problem error={give.error} />
-        <Actions onClose={onClose} busy={give.isPending} label={t("Give it back")} kind="danger" />
-      </Form>
-    </Dialog>
-  );
-}
-

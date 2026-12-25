@@ -211,7 +211,7 @@ def invoice(bill, *, hide_customer=False, copy=0):
     slip.pair("Date", moment(bill.issued_at))
     if bill.paid_offline_at:
         slip.pair("Paid", moment(bill.paid_offline_at))  # without a connection: the bill was made when that was back
-    slip.pair("Order", f"{bill.order_id}, {bill.order.place}")
+    slip.pair("Order", f"{bill.order.number}, {bill.order.place}")
     if bill.issued_by:
         slip.pair("Cashier", bill.issued_by.full_name)
     if not hide_customer:
@@ -238,7 +238,7 @@ def invoice(bill, *, hide_customer=False, copy=0):
         slip.pair("Taxable value, without GST" if bill.gst_inside else "Taxable value", rupees(bill.taxable))
     tax_rows(slip, [(t.rate, t.taxable, t.cgst, t.sgst, t.igst) for t in taxes])
     if bill.service_charge:
-        slip.pair("Service charge (voluntary)", rupees(bill.service_charge))
+        slip.pair("Service charge", rupees(bill.service_charge))
     if bill.rounding:
         slip.pair("Rounding", rupees(bill.rounding))
     slip.pair("Total", rupees(bill.total), bold=True, size=13)
@@ -270,12 +270,12 @@ def so_far(order):
 
     restaurant, bill = Restaurant.current(), order.bills.filter(status="draft").first() or Bill(order=order)
     lines, sums, _ = work_out_draft(bill)
-    slip = Slip(f"Order {order.id} so far")
+    slip = Slip(f"Order {order.number} so far")
     slip.text(restaurant.name, bold=True, size=14, centre=True)
     slip.text("Your bill so far", bold=True, size=11, centre=True)
     slip.text("Not a tax invoice. That comes when you pay.", size=8, centre=True)
     slip.rule()
-    slip.pair("Order", f"{order.id}, {order.place}")
+    slip.pair("Order", f"{order.number}, {order.place}")
     slip.pair("Time", moment(timezone.now()))
     slip.rule()
     for line, item in zip(lines, sums.items, strict=True):
@@ -292,7 +292,7 @@ def so_far(order):
         slip.pair("Taxable value, without GST", rupees(sums.taxable))
     tax_rows(slip, [(t.rate, t.taxable, t.cgst, t.sgst, t.igst) for t in sums.taxes])
     if sums.service_charge:
-        slip.pair("Service charge (voluntary)", rupees(sums.service_charge))
+        slip.pair("Service charge", rupees(sums.service_charge))
     if sums.rounding:
         slip.pair("Rounding", rupees(sums.rounding))
     slip.pair("Total so far", rupees(sums.total), bold=True, size=13)
@@ -342,11 +342,11 @@ def order_link(order_id):
 
 def order_number(order, total):
     """What the kiosk gives a guest: the number to pay with at the counter."""
-    slip = Slip(f"Order {order.id}")
+    slip = Slip(f"Order {order.number}")
     slip.text(Restaurant.current().name, bold=True, size=12, centre=True)
     slip.text(order.place, size=11, centre=True)
     slip.text("Your order number", size=10, centre=True)
-    slip.text(order.id, bold=True, size=36, centre=True)
+    slip.text(order.number, bold=True, size=30, centre=True)
     slip.rule()
     for line in order.lines.filter(part_of=None).exclude(status="cancelled"):
         slip.pair(f"{line.quantity} × {line.name}", rupees(line.amount))

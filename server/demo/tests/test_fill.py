@@ -161,7 +161,7 @@ class FillTest(TestCase):
         states = Counter(Booking.objects.values_list("status", flat=True))
         by_state = wanted["bookings_by_state"]
         self.assertEqual(
-            states, {"seated": by_state["came"], "no_show": by_state["did not come"], "cancelled": 1, "confirmed": by_state["confirmed"], "asked": by_state["waiting for an answer"]}
+            states, {"completed": by_state["came"], "no_show": by_state["did not come"], "cancelled": 1, "confirmed": by_state["confirmed"], "asked": by_state["waiting for an answer"]}
         )
 
     def test_nothing_lies_in_the_future_and_nobody_is_written_to(self):

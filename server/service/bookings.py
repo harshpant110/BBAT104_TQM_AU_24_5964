@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from django.db import transaction
 from django.db.models import Count, Min, Q, Sum
-from django.db.models.functions import TruncDate
+from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -51,7 +51,7 @@ def is_free(taken, start):
 
 
 def bookable_tables():
-    return Table.objects.filter(is_active=True, hold__in=["", "cleaning"]).order_by("seats", "id")
+    return Table.objects.filter(is_active=True, is_hidden=False, hold__in=["", "cleaning"]).order_by("seats", "id")
 
 
 def largest_party():
@@ -61,6 +61,7 @@ def largest_party():
 class Times(NamedTuple):
     times: list
     reason: str  # why there are none
+    taken: list = []  # those another guest had first
 
 
 def online_times(day, guests):
@@ -89,7 +90,7 @@ def online_times(day, guests):
         return Times([], "too_late")
     taken = taken_by_table(soon[0], soon[-1])
     free = [start for start in soon if any(is_free(taken[table.id], start) for table in tables)]
-    return Times(free, "" if free else "full")
+    return Times(free, "" if free else "full", [start for start in soon if start not in free])
 
 
 def free_tables(start, but=None):
@@ -121,17 +122,13 @@ def book_online(*, key, starts_at, guests, name, phone, email, note, customer=No
     )  # fmt: skip
 
 
-def table_for(start, guests, table_id, but=None):
-    """The table staff chose, or the smallest free one that seats the party."""
-    free = free_tables(start, but)
-    if table_id:
-        table = next((table for table in free if table.id == table_id), None)
-        if not table:
-            raise Problem(409, "table_taken", "That table is not free then. It needs an hour free before and after.", {"table_id": "Not free."})
-        return table
-    table = next((table for table in free if table.seats >= guests), None)
+def table_for(start, table_id, but=None):
+    """The table staff chose, if it is free then. They may also choose one later."""
+    if not table_id:
+        return None
+    table = next((table for table in free_tables(start, but) if table.id == table_id), None)
     if not table:
-        raise Problem(409, "no_table", "No single table is free for this party then. Choose a table yourself, or another time.")
+        raise Problem(409, "table_taken", "This table is already taken at that time. Bookings need an hour free before and after.", {"table_id": "Not free."})
     return table
 
 
@@ -143,7 +140,7 @@ def book_by_staff(request, *, key, table_id, starts_at, guests, **details):
         return already
     refuse_past(starts_at)
     booking = Booking.objects.create(
-        key=key, table=table_for(starts_at, guests, table_id), starts_at=starts_at, guests=guests, status=Status.CONFIRMED,
+        key=key, table=table_for(starts_at, table_id), starts_at=starts_at, guests=guests, status=Status.ASKED,
         made_by=request.user, **details,
     )  # fmt: skip
     record(request, "booking_made", subject=booking, at=moment(starts_at), guests=guests)
@@ -171,29 +168,17 @@ def booking_to_change(booking_id, *statuses):
 def change_booking(request, booking_id, *, table_id, starts_at, guests, **details):
     lock_tables()
     booking = booking_to_change(booking_id, *HOLDS)
-    before = {"table": str(booking.table), "at": moment(booking.starts_at), "guests": booking.guests}
+    before = {"table": str(booking.table or "none"), "at": moment(booking.starts_at), "guests": booking.guests}
     if starts_at != booking.starts_at:
         refuse_past(starts_at)
     if (starts_at, table_id) != (booking.starts_at, booking.table_id):
-        booking.table = table_for(starts_at, guests, table_id, but=booking)
+        booking.table = table_for(starts_at, table_id, but=booking)
     booking.starts_at, booking.guests = starts_at, guests
     for field, value in details.items():
         setattr(booking, field, value)
     booking.save()
-    after = {"table": str(booking.table), "at": moment(booking.starts_at), "guests": booking.guests}
+    after = {"table": str(booking.table or "none"), "at": moment(booking.starts_at), "guests": booking.guests}
     record(request, "booking_changed", subject=booking, **{k: [before[k], after[k]] for k in after if before[k] != after[k]})
-    return booking
-
-
-@transaction.atomic
-def answer_booking(request, booking_id, say_yes, reason):
-    booking = booking_to_change(booking_id, Status.ASKED)
-    if say_yes:
-        booking.status = Status.CONFIRMED
-        booking.save(update_fields=["status"])
-    else:
-        end_booking(booking, Status.DECLINED, reason)
-    record(request, "booking_confirmed" if say_yes else "booking_declined", subject=booking, reason=reason)
     return booking
 
 
@@ -202,15 +187,29 @@ def end_booking(booking, status, reason="", by_guest=False):
     booking.save(update_fields=["status", "end_reason", "ended_at", "ended_by_guest"])
 
 
-@transaction.atomic
-def close_booking(request, booking_id, status, reason=""):
-    """Cancelled by the restaurant, or the guests did not come."""
-    booking = booking_to_change(booking_id, *HOLDS)
-    if status == Status.NO_SHOW and booking.starts_at > timezone.now():
-        raise Problem(409, "too_early", "The guests still have time to come.")
-    end_booking(booking, status, reason)
-    record(request, "booking_no_show" if status == Status.NO_SHOW else "booking_cancelled", subject=booking, reason=reason)
-    return booking
+NEXT = {
+    Status.ASKED: [Status.CONFIRMED, Status.SEATED, Status.CANCELLED, Status.NO_SHOW],
+    Status.CONFIRMED: [Status.SEATED, Status.CANCELLED, Status.NO_SHOW],
+    Status.SEATED: [Status.COMPLETED, Status.CANCELLED],
+}
+WRITTEN = {
+    Status.CONFIRMED: "booking_confirmed", Status.DECLINED: "booking_declined", Status.CANCELLED: "booking_cancelled",
+    Status.NO_SHOW: "booking_no_show", Status.COMPLETED: "booking_completed",
+}  # fmt: skip
+
+
+def move_on(request, booking, status, reason=""):
+    """One step of a booking that is locked: confirmed, over, cancelled, or the guests never came. Arrivals are in orders.py."""
+    if status not in NEXT.get(booking.status, []):
+        raise Problem(409, "wrong_state", f"A {booking.get_status_display().lower()} reservation cannot be changed to {Status(status).label.lower()}.")
+    if status == Status.CANCELLED and booking.status == Status.ASKED and not booking.made_by_id:
+        status = Status.DECLINED
+    if status == Status.CONFIRMED:
+        booking.status = status
+        booking.save(update_fields=["status"])
+    else:
+        end_booking(booking, status, reason)
+    record(request, WRITTEN[status], subject=booking, reason=reason)
 
 
 @transaction.atomic
@@ -228,7 +227,7 @@ def next_bookings():
     """The next booking of each table: {table id: booking}."""
     found = {}
     rows = Booking.objects.filter(status__in=HOLDS, starts_at__gt=timezone.now() - STAY, starts_at__lt=timezone.now() + timedelta(hours=18))
-    for booking in rows.order_by("-starts_at").select_related("table"):
+    for booking in rows.exclude(table=None).order_by("-starts_at").select_related("table"):
         found[booking.table_id] = booking
     return found
 
@@ -238,13 +237,11 @@ def is_held(booking):
     return booking.starts_at - GAP <= timezone.now()
 
 
-def refuse_if_booked(table, booking=None):
-    held = Booking.objects.filter(
-        table=table, status__in=HOLDS, starts_at__gt=timezone.now() - STAY, starts_at__lte=timezone.now() + GAP
-    ).exclude(pk=booking and booking.pk).order_by("starts_at").first()  # fmt: skip
+def refuse_if_booked(table):
+    held = Booking.objects.filter(table=table, status__in=HOLDS, starts_at__gt=timezone.now() - STAY, starts_at__lte=timezone.now() + GAP).order_by("starts_at").first()
     if held:
         clock = f"{timezone.localtime(held.starts_at):%I:%M %p}".lstrip("0")
-        raise Problem(409, "table_booked", f"{table} is booked for {clock}. Seat those guests, or move their booking to another table.")
+        raise Problem(409, "table_booked", f"{table} is booked for {clock}. Choose another table, or move that booking.")
 
 
 def seen_by(user):
@@ -254,11 +251,29 @@ def seen_by(user):
     return Booking.objects.filter(Q(table__waiter=user) | Q(order__waiter=user))
 
 
-def per_day(found, first):
-    """The days of a month that begins with `first` and how many come: [{day, count, guests, asked}]."""
-    start, end = hours.at(first, "00:00"), hours.at((first + timedelta(days=32)).replace(day=1), "00:00")
-    rows = found.exclude(status__in=ENDED).filter(starts_at__gte=start, starts_at__lt=end).values(day=TruncDate("starts_at")).order_by("day")
-    return list(rows.annotate(count=Count("id"), guests=Sum("guests"), asked=Count("id", filter=Q(status=Status.ASKED))))
+def month_of(first):
+    """From the first moment of a month to the first of the next."""
+    return hours.at(first, "00:00"), hours.at((first + timedelta(days=32)).replace(day=1), "00:00")
+
+
+def per_day(first):
+    """The days of a month that begins with `first`: all bookings, those that still count, and how many people that is."""
+    start, end = month_of(first)
+    rows = Booking.objects.filter(starts_at__gte=start, starts_at__lt=end).values(day=TruncDate("starts_at")).order_by("day")
+    counts = Q(status__in=[*HOLDS, Status.SEATED])
+    return list(rows.annotate(count=Count("id"), active=Count("id", filter=counts), guests=Coalesce(Sum("guests", filter=counts), 0)))
+
+
+def setup_problem():
+    """Why nobody can book on the website although the Owner wants that."""
+    if not Restaurant.current().online_bookings:
+        return ""
+    return "no_hours" if not hours.has_any() else "" if largest_party() else "no_tables"
+
+
+def unanswered():
+    """Requests from the website that nobody answered yet."""
+    return Booking.objects.filter(status=Status.ASKED, made_by=None)
 
 
 def booked_today():
@@ -267,7 +282,7 @@ def booked_today():
     start, end = (hours.at(today + timedelta(days=n), "00:00") for n in (0, 1))
     coming = Booking.objects.filter(status__in=HOLDS, starts_at__range=(max(start, timezone.now() - STAY), end))
     found = coming.aggregate(count=Count("id"), guests=Sum("guests"), next=Min("starts_at"))
-    return {**found, "guests": found["guests"] or 0, "to_answer": Booking.objects.filter(status=Status.ASKED).count()}
+    return {**found, "guests": found["guests"] or 0, "to_answer": unanswered().count()}
 
 
 def end_missed():
@@ -280,5 +295,5 @@ def end_one(booking_id):
     booking = Booking.objects.select_for_update(of=("self",)).get(pk=booking_id)
     if booking.status not in HOLDS or booking.starts_at >= timezone.now() - STAY:
         return False  # seated, answered or moved just now
-    end_booking(booking, Status.NO_SHOW if booking.status == Status.CONFIRMED else Status.DECLINED, "Closed by itself")
+    end_booking(booking, Status.NO_SHOW if booking.for_the_guest == Status.CONFIRMED else Status.DECLINED, "Closed by itself")
     return True

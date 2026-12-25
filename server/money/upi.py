@@ -19,4 +19,4 @@ def link(amount, what):
 def code(amount, what):
     """The link and its picture, or nothing when the Owner has set no UPI address."""
     found = link(amount, what)
-    return {"link": found, "qr": qr_code(found), "amount": amount, "to": Restaurant.current().upi_address} if found else None
+    return {"link": found, "qr": qr_code(found), "amount": amount, "to": Restaurant.current().upi_address, "name": Restaurant.current().upi_name} if found else None

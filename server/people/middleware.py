@@ -11,12 +11,12 @@ class StrictCsrfMiddleware(CsrfViewMiddleware):
     """Checks every form post and API write. Ignores the 'exempt' mark that Django Ninja puts on its views.
 
     These addresses are left out, because they never look at who is signed in. Payment providers sign their messages, which only make us
-    ask them back. Delivery apps sign their orders. The program that prints on a Windows computer, the buzzers and other software show
+    ask them back. Delivery apps sign their orders. The program that prints on a Windows computer, the buzzers, other software and AI assistants show
     their own secret.
     """
 
     def process_view(self, request, callback, callback_args, callback_kwargs):
-        if request.path.startswith(("/api/pay/message/", "/api/print-helper/", "/api/buzzer/", "/api/connect/", "/api/orders-from/")):
+        if request.path.startswith(("/api/pay/message/", "/api/print-helper/", "/api/buzzer/", "/api/connect/", "/api/orders-from/", "/api/mcp")):
             return None
         return super().process_view(request, lambda r: None, callback_args, callback_kwargs)
 

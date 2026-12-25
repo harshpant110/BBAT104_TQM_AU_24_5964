@@ -1,377 +1,206 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { type ApiError, call, type Member, type Named, type NewPassword, type Team } from "../api";
+import { type FormEvent, useState } from "react";
+import { useSearchParams } from "react-router";
+import { type Member, type Team } from "../api";
 import { useAct, useLive } from "../live";
-import { queries, useMe } from "../session";
-import { Actions, Button, Choice, Dialog, Field, Form, Loading, Mark, PageHead, Problem, when } from "../ui";
+import { iso } from "../period";
+import { useMe } from "../session";
+import { dayBefore } from "../stock";
+import { say, sayWhy } from "../toast";
+import { Button, Card, clock, dayName, Loading, Mark, PageHead, post, rupees, Skeleton, Tabs } from "../ui";
 import { said, t } from "../words";
+import { type Leave, KIND, short, span, STATUS } from "./Attendance";
+import { Payroll } from "./Payroll";
 
-type Open = { what: "add" | "departments" | "devices" } | { what: "edit" | "password" | "switch" | "rights"; member: Member } | { what: "slip"; slip: NewPassword } | null;
+type Tab = "staff" | "schedule" | "leave" | "payroll" | "performance";
+const TABS: { value: Tab; name: string; needs: string }[] = [
+  { value: "staff", name: t("Staff"), needs: "manage_team" },
+  { value: "schedule", name: t("Schedule"), needs: "plan_staff" },
+  { value: "leave", name: t("Leave"), needs: "plan_staff" },
+  { value: "payroll", name: t("Payroll"), needs: "pay_wages" },
+  { value: "performance", name: t("Performance"), needs: "plan_staff" },
+];
 
 export function TeamScreen() {
-  const team = useQuery({ queryKey: ["team"], queryFn: () => call<Team>("GET", "team") });
-  const [open, setOpen] = useState<Open>(null);
-  const [group, setGroup] = useState("");
-  const setsRights = useMe().permissions.includes("edit_roles");
-  if (!team.data) return <Loading error={team.error} />;
-
-  const { members, roles, departments } = team.data;
-  const close = () => setOpen(null);
-  const canAdd = roles.length > 0;
+  const mine = useMe().permissions;
+  const [query, setQuery] = useSearchParams();
+  const tabs = TABS.filter((one) => mine.includes(one.needs));
+  const tab = (tabs.find((one) => one.value === query.get("tab")) ?? tabs[0])?.value;
   return (
     <>
-      <PageHead title={t("Team")}>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setOpen({ what: "devices" })}>{t("Shared devices")}</Button>
-          <Button onClick={() => setOpen({ what: "departments" })}>{t("Departments")}</Button>
-          {canAdd && (
-            <Button kind="main" onClick={() => setOpen({ what: "add" })}>
-              {roles.length === 1 ? t("Add a {name}", { name: said(roles[0]!.name) }) : t("Add a person")}
-            </Button>
-          )}
-        </div>
-      </PageHead>
-      {departments.length > 0 && (
-        <div className="mb-4 max-w-xs">
-          <Choice label={t("Show")} name="department" value={group} onChange={(event) => setGroup(event.target.value)}>
-            <option value="">{t("Everybody ({n})", { n: members.length })}</option>
-            {departments.map((one) => (
-              <option key={one.id} value={one.id}>
-                {one.name} ({members.filter((member) => member.department === one.id).length})
-              </option>
-            ))}
-            <option value="none">{t("Without a department ({n})", { n: members.filter((member) => !member.department).length })}</option>
-          </Choice>
-        </div>
-      )}
-      <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
-        {members.filter((member) => !group || String(member.department ?? "none") === group).map((member) => (
-          <li key={member.id} className="grid items-center gap-x-6 gap-y-2 px-4 py-3 lg:grid-cols-[1fr_14rem_27rem]">
-            <div className="min-w-0">
-              <p className={`font-semibold ${member.is_active ? "" : "text-quiet line-through"}`}>{member.full_name}</p>
-              <p className="text-base text-quiet">
-                {said(member.role_name)}
-                {member.department && `, ${departments.find((one) => one.id === member.department)?.name}`}
-                {member.username && ` · ${member.username}`}
-                {member.phone && ` · ${member.phone}`}
-              </p>
-            </div>
-            <p className="text-base text-quiet">{status(member)}</p>
-            <div className="flex flex-wrap gap-2 lg:justify-end">
-              {setsRights && member.role !== "owner" && (
-                <Button onClick={() => setOpen({ what: "rights", member })} aria-label={t("Rights of {full_name}", { full_name: member.full_name })}>
-                  {t("Rights")}
-                </Button>
-              )}
-              {member.can_edit && (
-                <>
-                  <Button onClick={() => setOpen({ what: "edit", member })} aria-label={t("Edit {full_name}", { full_name: member.full_name })}>
-                    {t("Edit")}
-                  </Button>
-                  {member.is_active && (
-                    <Button onClick={() => setOpen({ what: "password", member })} aria-label={t("New password for {full_name}", { full_name: member.full_name })}>
-                      {t("New password")}
-                    </Button>
-                  )}
-                  <Button onClick={() => setOpen({ what: "switch", member })} aria-label={t("Switch {on} {full_name}", { on: member.is_active ? t("off") : t("on"), full_name: member.full_name })}>
-                    {member.is_active ? t("Switch off") : t("Switch on")}
-                  </Button>
-                </>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      {open?.what === "add" && <PersonForm roles={roles} departments={departments} onClose={close} onSlip={(slip) => setOpen({ what: "slip", slip })} />}
-      {open?.what === "edit" && <PersonForm member={open.member} roles={roles} departments={departments} onClose={close} />}
-      {open?.what === "devices" && <Devices onClose={close} />}
-      {open?.what === "departments" && <DepartmentsForm departments={departments} onClose={close} />}
-      {open?.what === "rights" && <RightsForm member={open.member} onClose={close} />}
-      {open?.what === "password" && (
-        <NewPasswordForm member={open.member} onClose={close} onSlip={(slip) => setOpen({ what: "slip", slip })} />
-      )}
-      {open?.what === "switch" && <SwitchForm member={open.member} onClose={close} />}
-      {open?.what === "slip" && <Slip slip={open.slip} onClose={close} />}
+      <PageHead title={t("Team")} about={t("Staff directory, schedules, leave, payroll and performance")} />
+      <div className="flex flex-col gap-6">
+        {tab && <Tabs label={t("Team")} small value={tab} options={tabs} onChange={(next) => setQuery({ tab: next }, { replace: true })} />}
+        {tab === "staff" && <Directory />}
+        {tab === "schedule" && <Schedule />}
+        {tab === "leave" && <LeaveRequests />}
+        {tab === "payroll" && <Payroll />}
+        {tab === "performance" && <Performance />}
+      </div>
     </>
   );
 }
 
-function status(member: Member) {
-  if (!member.is_active) return t("Switched off");
-  if (member.waiting_for_password) return t("Has a temporary password");
-  return member.last_sign_in ? t("Last in {last_sign_in}", { last_sign_in: when(member.last_sign_in) }) : t("Never signed in");
-}
+export const contactOf = (member: Member, between = " · ") => [member.email, member.phone].filter(Boolean).join(between) || "—";
+const Nothing = ({ children }: { children: string }) => <p className="p-6 text-center text-sm text-muted-foreground">{children}</p>;
 
-type Device = { id: number; name: string; by: string; at: string; used_at: string | null; is_this: boolean };
-
-/** Tablets and tills that several people use. Only on them people sign in with a PIN. */
-function Devices({ onClose }: { onClose: () => void }) {
-  const { data, error } = useLive<{ devices: Device[] }>("shared-devices");
-  const change = useAct((run: () => Promise<unknown>) => run());
+function Directory() {
+  const { data, error } = useLive<Team>("team");
+  if (!data) return error ? <Loading error={error} /> : <Skeleton className="h-64 rounded-xl!" />;
   return (
-    <Dialog title={t("Shared devices")} onClose={onClose}>
-      <div className="grid gap-4">
-        <p className="text-quiet">{t("On a shared device people tap their name and type their PIN. Everyone chooses their PIN under their own name in the menu. The Owner, and people with a code app, always use their password.")}</p>
-        {!data ? (
-          <Loading error={error} />
-        ) : (
-          <>
-            <ul className="divide-y divide-line empty:hidden">
-              {data.devices.map((device) => (
-                <li key={device.id} className="flex items-center justify-between gap-4 py-2">
-                  <span>
-                    <span className="font-medium">{device.name}</span> {device.is_this && <Mark tone="good">{t("This device")}</Mark>}
-                    <span className="block text-base text-quiet">
-                      {t("Since {at}, by {by}. {not}", { at: when(device.at), by: device.by, not: device.used_at ? t("Last used {used_at}.", { used_at: when(device.used_at) }) : t("Not used yet.") })}
-                    </span>
-                  </span>
-                  <Button disabled={change.isPending} onClick={() => change.mutate(() => call("POST", `shared-devices/${device.id}/stop`))} aria-label={t("Stop sharing {name}", { name: device.name })}>
-                    {t("Stop")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            {!data.devices.some((device) => device.is_this) && (
-              <Form className="grid gap-4" onSubmit={(values) => change.mutate(() => call("POST", "shared-devices", values))}>
-                <Field label={t("Name for this device")} name="name" maxLength={60} autoComplete="off" error={change.error} hint={t("Such as Tablet at the bar. It is only for the device you are using now.")} />
-                <Button type="submit" kind="main" className="justify-self-start" disabled={change.isPending}>
-                  {t("Share this device")}
-                </Button>
-              </Form>
-            )}
-            <Problem error={change.error} />
-          </>
-        )}
-        <Button className="justify-self-end" onClick={onClose}>
-          {t("Close")}
-        </Button>
-      </div>
-    </Dialog>
+    <Card className="overflow-x-auto px-0!">
+      <table className="w-full text-left text-sm">
+        <thead className="text-xs text-muted-foreground">
+          <tr className="border-b border-border">
+            {[t("Name"), t("Role"), t("Contact"), t("Branch"), t("Status")].map((name) => (
+              <th key={name} scope="col" className="px-4 py-3 font-medium">{name}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {data.members.map((member) => (
+            <tr key={member.id} className="text-muted-foreground *:px-4 *:py-3">
+              <td className="font-medium text-foreground">{member.full_name}</td>
+              <td>{said(member.role_name)}</td>
+              <td>{contactOf(member)}</td>
+              <td>{t("Main Branch")}</td>
+              <td>{member.is_active ? <Mark>{t("Active")}</Mark> : <Mark tone="quiet">{t("Inactive")}</Mark>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
   );
 }
 
-const refresh = () => queries.invalidateQueries({ queryKey: ["team"] });
+type Shift = { id: number; person: number; name: string; day: string; starts_at: string; ends_at: string; note: string };
+type Plan = { people: { id: number; name: string }[]; shifts: Shift[] };
+const later = (day: string, by: number) => {
+  const date = new Date(`${day}T12:00:00`);
+  date.setDate(date.getDate() + by);
+  return iso(date);
+};
 
-function DepartmentsForm({ departments, onClose }: { departments: Named[]; onClose: () => void }) {
-  const [rows, setRows] = useState<{ key: number; id?: number; name: string }[]>(departments.map((one) => ({ key: one.id, ...one })));
-  const save = useMutation<Team, ApiError>({
-    mutationFn: () => call("PUT", "departments", { names: rows.filter((row) => row.name.trim()).map(({ id, name }) => ({ id: id ?? null, name })) }),
-    onSuccess: () => {
-      refresh();
-      onClose();
-    },
-  });
+/** Seven days of planned work, and a line above to plan more of it. */
+function Schedule() {
+  const [from, setFrom] = useState(() => iso(new Date()));
+  const until = later(from, 6);
+  const { data } = useLive<Plan>(`shifts?since=${from}&until=${until}`, { keep: true });
+  const [ask, setAsk] = useState({ person: "", day: iso(new Date()), started_at: "09:00", ended_at: "17:00" });
+  const add = useAct(() => {
+    const { started_at, ended_at } = span(ask);
+    return post("shifts", { person: Number(ask.person), starts_at: started_at, ends_at: ended_at });
+  }, () => say(t("Shift added")));
+  const remove = useAct((id: number) => post(`shifts/${id}/remove`));
+  const field = (key: keyof typeof ask, label: string, type: string) => (
+    <input type={type} aria-label={label} className="control" value={ask[key]} onChange={(event) => setAsk({ ...ask, [key]: event.target.value })} />
+  );
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (ask.person) add.mutate(undefined, { onError: sayWhy });
+    else say(t("Pick a staff member"), true);
+  };
   return (
-    <Dialog title={t("Departments")} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={() => save.mutate()}>
-        <p className="text-quiet">{t("Such as Floor, Kitchen or Bar. Put people in them with Edit.")}</p>
-        {rows.map((row, i) => (
-          <div key={row.key} className="flex gap-2">
-            <input className="control" aria-label={t("Department {i}", { i: i + 1 })} value={row.name} onChange={(event) => setRows(rows.map((one) => (one === row ? { ...row, name: event.target.value } : one)))} />
-            <Button onClick={() => setRows(rows.filter((one) => one !== row))} aria-label={t("Remove {name}", { name: row.name || t("this one") })}>
-              {t("Remove")}
-            </Button>
+    <div className="flex flex-col gap-4">
+      <Card className="p-4">
+        <form noValidate onSubmit={submit} className="grid gap-3 sm:grid-cols-5">
+          <select aria-label={t("Staff")} className="control field h-[38px]" value={ask.person} onChange={(event) => setAsk({ ...ask, person: event.target.value })}>
+            <option value="">{t("Staff…")}</option>
+            {data?.people.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+          </select>
+          {field("day", t("Day"), "date")}
+          {field("started_at", t("From"), "time")}
+          {field("ended_at", t("Until"), "time")}
+          <Button type="submit" kind="main" disabled={add.isPending}>{t("Add shift")}</Button>
+        </form>
+      </Card>
+      <div className="flex items-center gap-2 text-sm">
+        <Button size="small" onClick={() => setFrom(later(from, -7))}>{t("← Prev")}</Button>
+        <span className="text-muted-foreground" aria-live="polite">{short(from)} – {short(until)}</span>
+        <Button size="small" onClick={() => setFrom(later(from, 7))}>{t("Next →")}</Button>
+      </div>
+      <Card className="divide-y divide-border px-2!">
+        {!data && <Skeleton className="m-4 h-12" />}
+        {data?.shifts.map((shift) => (
+          <div key={shift.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+            <span className="font-medium">{shift.name}</span>
+            <span className="text-muted-foreground">
+              {short(shift.day)} · {clock(shift.starts_at)} – {clock(shift.ends_at)}
+            </span>
+            <Button size="small" disabled={remove.isPending} aria-label={t("Remove the shift of {name}, {day}", { name: shift.name, day: dayName(shift.day) })} onClick={() => remove.mutate(shift.id, { onError: sayWhy })}>{t("Remove")}</Button>
           </div>
         ))}
-        <Button className="justify-self-start" onClick={() => setRows([...rows, { key: -Date.now(), name: "" }])}>
-          {t("Add a department")}
-        </Button>
-        <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
-      </Form>
-    </Dialog>
+        {data && !data.shifts.length && <Nothing>{t("No shifts this week.")}</Nothing>}
+      </Card>
+    </div>
   );
 }
 
-type Right = { code: string; label: string; help: string; by_role: boolean; own: boolean | null; until: string | null };
-
-/** What one person has more or less than their role. */
-function RightsForm({ member, onClose }: { member: Member; onClose: () => void }) {
-  const path = `team/${member.id}/rights`;
-  const { data, error } = useQuery<{ rights: Right[] }, ApiError>({ queryKey: ["team", path], queryFn: () => call("GET", path), staleTime: 0 });
-  const [changed, setChanged] = useState<Record<string, Pick<Right, "own" | "until">>>({});
-  const rights = data?.rights.map((right) => ({ ...right, ...changed[right.code] }));
-  const save = useMutation<unknown, ApiError>({
-    mutationFn: () => call("PUT", path, { rights: rights!.filter((right) => right.own !== null).map(({ code, own, until }) => ({ code, gives: own, until: until || null })) }),
-    onSuccess: () => {
-      refresh();
-      onClose();
-    },
-  });
+function LeaveRequests() {
+  const { data } = useLive<Leave[]>("leave");
+  const decide = useAct(({ id, approve }: { id: number; approve: boolean }) => post(`leave/${id}/decide`, { approve }));
   return (
-    <Dialog title={t("Rights of {full_name}", { full_name: member.full_name })} onClose={onClose} wide>
-      {!rights ? (
-        <Loading error={error} />
-      ) : (
-        <Form className="grid gap-4" onSubmit={() => save.mutate()}>
-          <p className="text-quiet">{t("Everything here comes from the role {role_name}. Change a line only when this one person should differ.", { role_name: said(member.role_name) })}</p>
-          <ul className="divide-y divide-line">
-            {rights.map((right) => (
-              <li key={right.code} className="grid items-center gap-x-4 gap-y-2 py-3 sm:grid-cols-[1fr_12rem]">
-                <span>
-                  <span className="block font-medium">{said(right.label)}</span>
-                  <span className="block text-base text-quiet">{said(right.help)}</span>
-                </span>
-                <span className="grid gap-2">
-                  <select
-                    className="control"
-                    aria-label={said(right.label)}
-                    value={right.own === null ? "" : String(right.own)}
-                    onChange={(event) => setChanged({ ...changed, [right.code]: { own: event.target.value === "" ? null : event.target.value === "true", until: right.until } })}
-                  >
-                    <option value="">{right.by_role ? t("Yes, by role") : t("No, by role")}</option>
-                    {right.by_role ? <option value="false">{t("No, only this person")}</option> : <option value="true">{t("Yes, only this person")}</option>}
-                    {right.own === right.by_role && <option value={String(right.own)}>{t("{no}, always", { no: right.own ? t("Yes") : t("No") })}</option>}
-                  </select>
-                  {right.own !== null && (
-                    <label className="flex items-center gap-2 text-base text-quiet">
-                      {t("Until")}
-                      <input type="date" className="control" aria-label={t("{label}, last day", { label: said(right.label) })} value={right.until ?? ""} onChange={(event) => setChanged({ ...changed, [right.code]: { own: right.own, until: event.target.value } })} />
-                    </label>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <Problem error={save.error} />
-          <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
-        </Form>
-      )}
-    </Dialog>
+    <Card className="divide-y divide-border px-2!">
+      {!data && <Skeleton className="m-4 h-12" />}
+      {data?.map((one) => (
+        <div key={one.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+          <div>
+            <p className="font-medium">{one.name} · {KIND[one.kind]}</p>
+            <p className="text-xs text-muted-foreground">{[`${short(one.since)} – ${short(one.until)}`, one.reason].filter(Boolean).join(" · ")}</p>
+          </div>
+          {one.status === "waiting" ? (
+            <div className="flex gap-2">
+              <Button size="small" kind="main" disabled={decide.isPending} aria-label={t("Approve the leave of {name}", { name: one.name })} onClick={() => decide.mutate({ id: one.id, approve: true }, { onError: sayWhy })}>{t("Approve")}</Button>
+              <Button size="small" disabled={decide.isPending} aria-label={t("Reject the leave of {name}", { name: one.name })} onClick={() => decide.mutate({ id: one.id, approve: false }, { onError: sayWhy })}>{t("Reject")}</Button>
+            </div>
+          ) : (
+            <span className="text-xs text-muted-foreground">{STATUS[one.status]}</span>
+          )}
+        </div>
+      ))}
+      {data && !data.length && <Nothing>{t("No leave requests.")}</Nothing>}
+    </Card>
   );
 }
 
-function PersonForm({
-  member,
-  departments,
-  roles,
-  onClose,
-  onSlip,
-}: {
-  member?: Member;
-  departments: Named[];
-  roles: Team["roles"];
-  onClose: () => void;
-  onSlip?: (slip: NewPassword) => void;
-}) {
-  const save = useMutation<Member | NewPassword, ApiError, Record<string, string>>({
-    mutationFn: ({ department, ...rest }) => {
-      const values = { ...rest, department: department ? Number(department) : null };
-      return member ? call("PUT", `team/${member.id}`, values) : call("POST", "team", values);
-    },
-    onSuccess: (result) => {
-      refresh();
-      if ("temporary_password" in result) onSlip?.(result);
-      else onClose();
-    },
-  });
-  return (
-    <Dialog title={member ? t("Edit {full_name}", { full_name: member.full_name }) : t("Add a person")} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <Field label={t("Full name")} name="full_name" defaultValue={member?.full_name} autoComplete="off" error={save.error} />
-        {!member && (
-          <Field label={t("Username")} name="username" autoComplete="off" autoCapitalize="none" error={save.error} hint={t("They sign in with this. It cannot change later.")} />
-        )}
-        <Choice label={t("Role")} name="role" defaultValue={member?.role ?? roles[0]?.code} error={save.error}>
-          {roles.map((role) => (
-            <option key={role.code} value={role.code}>
-              {said(role.name)}
-            </option>
-          ))}
-        </Choice>
-        {departments.length > 0 && (
-          <Choice label={t("Department")} name="department" defaultValue={member?.department ?? ""} error={save.error}>
-            <option value="">{t("None")}</option>
-            {departments.map((one) => (
-              <option key={one.id} value={one.id}>
-                {one.name}
-              </option>
-            ))}
-          </Choice>
-        )}
-        <Field label={t("Phone (optional)")} name="phone" type="tel" defaultValue={member?.phone ?? ""} autoComplete="off" error={save.error} />
-        <Field label={t("Email (optional)")} name="email" type="email" defaultValue={member?.email ?? ""} autoComplete="off" error={save.error} />
-        <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label={member ? t("Save") : t("Add and show password")} />
-      </Form>
-    </Dialog>
-  );
-}
+type Performed = { id: number; name: string; orders: number; sales: number; tips: number; hours: number; per_hour: number | null };
 
-function NewPasswordForm({ member, onClose, onSlip }: { member: Member; onClose: () => void; onSlip: (slip: NewPassword) => void }) {
-  const give = useMutation<NewPassword, ApiError>({
-    mutationFn: () => call("POST", `team/${member.id}/password`),
-    onSuccess: (slip) => {
-      refresh();
-      onSlip(slip);
-    },
-  });
-  const reset = useMutation<Member, ApiError>({
-    mutationFn: () => call("POST", `team/${member.id}/two-step/reset`),
-    onSuccess: () => {
-      refresh();
-      onClose();
-    },
-  });
+function Performance() {
+  const [since, setSince] = useState(() => dayBefore(29));
+  const [until, setUntil] = useState(() => dayBefore(0));
+  const { data, error } = useLive<Performed[]>(`staff-performance?since=${since}&until=${until}`, { keep: true, on: Boolean(since && until) });
   return (
-    <Dialog title={t("New password for {full_name}?", { full_name: member.full_name })} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={() => give.mutate()}>
-        <p className="text-quiet">{t("Their old password and PIN stop working and they are signed out everywhere.")}</p>
-        {member.two_step && (
-          <p>
-            {t("They also need the code from their app. ")}
-            <button type="button" className="min-h-11 text-accent underline" disabled={reset.isPending} onClick={() => reset.mutate()}>
-              {t("Their phone is lost: switch the code app off")}
-            </button>
-          </p>
-        )}
-        <Problem error={give.error ?? reset.error} />
-        <Actions onClose={onClose} busy={give.isPending} label={t("Make a new password")} />
-      </Form>
-    </Dialog>
-  );
-}
-
-function SwitchForm({ member, onClose }: { member: Member; onClose: () => void }) {
-  const off = member.is_active;
-  const change = useMutation<Member, ApiError, Record<string, string>>({
-    mutationFn: (values) => call("POST", `team/${member.id}/switch-${off ? "off" : "on"}`, values),
-    onSuccess: () => {
-      refresh();
-      onClose();
-    },
-  });
-  return (
-    <Dialog title={t("Switch {on} {full_name}?", { on: off ? t("off") : t("on"), full_name: member.full_name })} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => change.mutate(values)}>
-        <p className="text-quiet">
-          {off ? t("They are signed out at once and cannot sign in. Their past work stays in the records.") : t("They can sign in again with their old password.")}
-        </p>
-        <Field label={t("Reason")} name="reason" autoComplete="off" error={change.error} hint={t("This goes in the audit log.")} />
-        <Problem error={change.error} />
-        <Actions onClose={onClose} busy={change.isPending} label={off ? t("Switch off") : t("Switch on")} kind={off ? "danger" : "main"} />
-      </Form>
-    </Dialog>
-  );
-}
-
-function Slip({ slip, onClose }: { slip: NewPassword; onClose: () => void }) {
-  return (
-    <Dialog title={t("Give this to {full_name}", { full_name: slip.member.full_name })} onClose={onClose}>
-      <dl className="ticket mb-4">
-        <dt>{t("Username")}</dt>
-        <dd className="mb-3 text-xl font-semibold">{slip.member.username}</dd>
-        <dt>{t("Temporary password")}</dt>
-        <dd className="text-xl font-semibold break-all select-all">{slip.temporary_password}</dd>
-      </dl>
-      <p className="mb-4 text-quiet">{t("You will not see it again. They choose their own password when they first sign in.")}</p>
-      <div className="flex justify-end">
-        <Button kind="main" onClick={onClose}>
-          {t("Done")}
-        </Button>
+    <div className="flex flex-col gap-4">
+      <div className="flex gap-2">
+        <input type="date" className="control w-40" aria-label={t("From date")} value={since} onChange={(event) => setSince(event.target.value)} />
+        <input type="date" className="control w-40" aria-label={t("To date")} value={until} onChange={(event) => setUntil(event.target.value)} />
       </div>
-    </Dialog>
+      <Card className="overflow-x-auto p-4">
+        {!data ? (
+          error ? <Loading error={error} /> : <Skeleton className="h-16" />
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr className="*:font-bold">
+                <th scope="col" className="py-1">{t("Staff")}</th>
+                {[t("Orders"), t("Sales"), t("Tips"), t("Hours")].map((name) => <th key={name} scope="col">{name}</th>)}
+                <th scope="col" className="text-right">{t("Sales / hour")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((row) => (
+                <tr key={row.id} className="border-t border-border">
+                  <td className="py-1.5">{row.name}</td>
+                  <td>{row.orders}</td>
+                  <td>{rupees(row.sales)}</td>
+                  <td>{rupees(row.tips)}</td>
+                  <td>{row.hours}</td>
+                  <td className="text-right">{row.per_hour === null ? "—" : rupees(row.per_hour)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    </div>
   );
 }
-

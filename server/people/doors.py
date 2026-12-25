@@ -5,6 +5,7 @@ from datetime import timedelta
 from typing import Annotated
 
 from django.conf import settings
+from django.contrib.auth import logout
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
 from django.http import HttpResponse
@@ -23,6 +24,7 @@ from .api import describe, member_to_change, session_state, sign_in_as, too_many
 from .audit import record
 from .fields import Limited, Password
 from .models import SharedDevice
+from .permissions import Role
 from .shared import COOKIE, hashed, this_device, with_pin
 
 router = Router()
@@ -78,24 +80,14 @@ def finish_two_step(request, data: CodeIn):
     return {**session_state(request), "recovery_codes": codes}
 
 
-class AnyCodeIn(Schema):
+class StopIn(ProofIn):
     code: Limited(20, 6)  # from the app, or one from paper
 
 
-@router.post("/me/two-step/codes", auth=SignedIn())
-def new_recovery_codes(request, data: AnyCodeIn):
-    if not request.user.two_step:
-        raise Problem(409, "start_again", "Start again, please.")
-    twostep.require(request, request.user, data.code)
-    with transaction.atomic():
-        codes = twostep.new_recovery(request.user)
-        record(request, "recovery_codes_made")
-    return {**session_state(request), "recovery_codes": codes}
-
-
 @router.post("/me/two-step/off", auth=SignedIn())
-def stop_two_step(request, data: AnyCodeIn):
+def stop_two_step(request, data: StopIn):
     if request.user.two_step:
+        check_own_password(request, data.password)
         twostep.require(request, request.user, data.code)
         with transaction.atomic():
             twostep.switch_off(request.user)
@@ -213,3 +205,30 @@ def stop_device(request, device_id: int):
     device.delete()
     record(request, "device_stopped", subject=device.name)
     return device_list(request)
+
+
+# ---------------------------------------------------------------- leaving
+
+
+class LeaveIn(Schema):
+    password: Password
+
+
+@router.post("/me/delete", auth=SignedIn())
+@transaction.atomic
+def delete_my_account(request, data: LeaveIn):
+    """Forgets who somebody was. Their orders and bills stay, under "Deleted user"; the audit log keeps the name they had."""
+    check_own_password(request, data.password)
+    person = request.user
+    if person.role == Role.OWNER:
+        raise Problem(409, "only_owner", "You are the only Owner, so this account stays.")
+    record(request, "account_deleted")
+    person.notes.all().delete()
+    person.phones.all().delete()
+    person.username, person.full_name = f"deleted-{person.pk}", "Deleted user"
+    person.phone = person.email = person.pin = person.two_step = ""
+    person.recovery, person.home, person.is_active = [], {}, False
+    person.set_unusable_password()  # ends their open sessions
+    person.save()
+    logout(request)
+    return session_state(request)

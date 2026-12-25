@@ -3,12 +3,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import type { KitchenTicket, Me } from "../api";
-import { priceOf } from "../dishes";
+import { priceOf, put } from "../dishes";
 import { isOver, keep, type Kept, type Pack, putAside, sendAgain, ticketsNow, useKept, usePack } from "../kept";
 import { billSum } from "../sums";
 import { useAct, useTick } from "../live";
-import { Actions, Button, Choice, clock, Dialog, Field, Form, Mark, METHODS, MoneyField, PageHead, paise, rupees, Section, Segments, Sum, UpiCode, when } from "../ui";
-import { empty, Picker, useCart, wanted } from "./PickDishes";
+import { Actions, Button, clock, Dialog, Field, Form, Mark, METHODS, MoneyField, PageHead, paise, rupees, Section, Segments, Sum, UpiCode, when } from "../ui";
+import { box, CartLine, DishGrid, fresh, type Item, useDrafts } from "./Pos";
 import { many, said, setZone, t } from "../words";
 
 type Way = "cash" | "upi" | "card";
@@ -45,7 +45,7 @@ export function OfflineScreen({ me }: { me?: Me }) {
     return (
       <>
         <PageHead title={t("Without a connection")} />
-        <p className="text-quiet">{t("Nothing is ready on this device yet. It gets ready by itself while you are signed in and connected.")}</p>
+        <p className="text-muted-foreground">{t("Nothing is ready on this device yet. It gets ready by itself while you are signed in and connected.")}</p>
         <Waiting kept={kept} me={me} isReachable={isReachable} />
       </>
     );
@@ -69,7 +69,7 @@ export function OfflineScreen({ me }: { me?: Me }) {
       <PageHead title={t("Without a connection")} />
       {isReachable ? (
         <div className="mb-6 flex flex-wrap items-center gap-3">
-          <p className="text-good">{me ? t("The connection is back. Go on with the usual screens, they know more.") : t("The connection is back.")}</p>
+          <p className="text-success">{me ? t("The connection is back. Go on with the usual screens, they know more.") : t("The connection is back.")}</p>
           {!me && <GoOn />}
         </div>
       ) : (
@@ -84,16 +84,16 @@ export function OfflineScreen({ me }: { me?: Me }) {
                   type="button"
                   disabled={what === "count" && (!pack.till!.is_open || isCounted(mine))}
                   onClick={() => setDoing(what)}
-                  className="h-full w-full rounded-lg border border-line bg-panel p-4 text-left hover:bg-raised disabled:opacity-60"
+                  className="h-full w-full rounded-lg border border-border bg-card p-4 text-left hover:bg-secondary disabled:opacity-60"
                 >
-                  <span className="block text-lg font-semibold">{name}</span>
-                  <span className="block text-base text-quiet">{about}</span>
+                  <span className="block text-base font-semibold">{name}</span>
+                  <span className="block text-xs text-muted-foreground">{about}</span>
                 </button>
               </li>
             ),
         )}
       </ul>
-      <p className="mb-8 text-base text-quiet">{t("As {person} saw it on {when}. What others did since is not here.", { person: pack.person, when: when(pack.now) })}</p>
+      <p className="mb-8 text-xs text-muted-foreground">{t("As {person} saw it on {when}. What others did since is not here.", { person: pack.person, when: when(pack.now) })}</p>
       <Waiting kept={kept} me={me} isReachable={isReachable} />
       {doing === "collect" && <Collect {...props} />}
       {doing === "refund" && <Refund {...props} />}
@@ -132,13 +132,13 @@ function Waiting({ kept, me, isReachable }: { kept: Kept[]; me?: Me; isReachable
     >
       {me && unsure.length > 0 && <p className="mb-3">{t("These were made while nobody was signed in here. Look at them before they are sent in your name.")}</p>}
       {me && others.length > 0 && <p className="mb-3">{t("What {names} kept here is sent once they sign in on this device.", { names: others.join(", ") })}</p>}
-      <ul className="divide-y divide-line">
+      <ul className="divide-y divide-border">
         {kept.map((entry) => (
           <li key={entry.key} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <span className="min-w-0">
               <span className="block font-medium">{entry.what}</span>
-              <span className="block text-base text-quiet">{entry.person_id === me?.id ? when(entry.made_at) : `${entry.person}, ${when(entry.made_at)}`}</span>
-              {entry.refused && <span className="block text-base text-bad">{t("Refused: {reason}", { reason: said(entry.refused) })}</span>}
+              <span className="block text-xs text-muted-foreground">{entry.person_id === me?.id ? when(entry.made_at) : `${entry.person}, ${when(entry.made_at)}`}</span>
+              {entry.refused && <span className="block text-xs text-destructive">{t("Refused: {reason}", { reason: said(entry.refused) })}</span>}
             </span>
             {entry.person_id !== me?.id ? (
               <Mark tone="quiet">{t("Waiting")}</Mark>
@@ -200,7 +200,7 @@ function PayForm({ total, pack, mine, children, onPaid, onClose }: { total: numb
     <Form className="grid gap-4" onSubmit={(values) => tooLittle || onPaid({ method, tendered, reference: values.reference ?? "" }, values)}>
       {children}
       <Segments label={t("Paid by")} value={method} onChange={setMethod} options={ways.map((value) => ({ value, name: said(METHODS[value]) }))} />
-      {!cash && <p className="text-base text-quiet">{t("Cash needs your till to be open.")}</p>}
+      {!cash && <p className="text-xs text-muted-foreground">{t("Cash needs your till to be open.")}</p>}
       {method === "cash" && (
         <MoneyField label={t("Cash given (optional)")} name="given" value={given} onChange={(event) => setGiven(event.target.value)} hint={tendered === null ? undefined : tooLittle ? t("That is less than the amount to pay.") : t("Change: {amount}", { amount: rupees(tendered - total) })} />
       )}
@@ -211,7 +211,7 @@ function PayForm({ total, pack, mine, children, onPaid, onClose }: { total: numb
         </>
       )}
       {method !== "cash" && <Field label={t("Reference (optional)")} name="reference" autoComplete="off" maxLength={60} />}
-      <p className="text-base text-quiet">{t("Check that the money has arrived first.")}</p>
+      <p className="text-xs text-muted-foreground">{t("Check that the money has arrived first.")}</p>
       <Actions onClose={onClose} label={t("{total} received by {METHODS}", { total: rupees(total), METHODS: said(METHODS[method]) })} />
     </Form>
   );
@@ -219,35 +219,36 @@ function PayForm({ total, pack, mine, children, onPaid, onClose }: { total: numb
 const paidBody = (paid: Paid, total: number) => ({ total, method: paid.method, tendered: paid.tendered, reference: paid.reference });
 
 function Sell({ pack, mine, isSure, onClose }: Props) {
-  const [cart, setCart] = useCart("offline");
+  const [drafts, save] = useDrafts();
+  const { items } = drafts.offline ?? fresh();
+  const setItems = (next: Item[]) => save("offline", { ...fresh(), items: next });
   const [paying, setPaying] = useState(false);
   const [done, setDone] = useState<{ total: number; change: number } | null>(null);
   const sell = pack.sell!;
   const dishes = new Map(sell.menu.categories.flatMap((category) => category.dishes).map((dish) => [dish.id, dish]));
-  const known = cart.items.filter((item) => dishes.has(item.dish_id));
+  const known = items.filter((item) => dishes.has(item.dish_id));
   const sums = billSum(known.map((item) => ({ amount: priceOf(dishes.get(item.dish_id), item), rate: sell.rates[item.dish_id] ?? "0" })), sell.is_igst, sell.round_to_rupee, sell.with_gst);
   return (
     <>
-      <Picker
-        cart={cart}
-        setCart={setCart}
-        own={sell.menu}
-        title={t("Without a connection")}
-        next={t("Check and pay")}
-        head={
-          <PageHead title={t("Sell without a connection")}>
-            <Button onClick={onClose}>{t("Back")}</Button>
-          </PageHead>
-        }
-        foot={() => (
-          <>
-            <p className="text-base text-quiet">{t("The kitchen does not get this. Call out what has to be cooked.")}</p>
-            <Button kind="main" className="text-lg" disabled={known.length < cart.items.length || !sums.total} onClick={() => setPaying(true)}>
-              {t("Take the payment")}
-            </Button>
-          </>
-        )}
-      />
+      <PageHead title={t("Sell without a connection")}>
+        <Button onClick={onClose}>{t("Back")}</Button>
+      </PageHead>
+      <div className="grid gap-6 lg:h-[calc(100dvh-13rem)] lg:grid-cols-[minmax(0,1fr)_22.5rem]">
+        <div className={`${box} flex h-[60dvh] min-h-0 min-w-0 flex-col overflow-hidden p-3 sm:p-5 lg:h-auto`}>
+          <DishGrid menu={sell.menu} seats={false} onPick={(dish, chosen) => setItems(put(items, dish, chosen, 99))} />
+        </div>
+        <div className={`${box} flex min-h-0 flex-col gap-3 p-4 text-sm lg:px-5`}>
+          <ul className="flex min-h-0 flex-1 flex-col divide-y divide-border overflow-y-auto">
+            {items.map((item) => (
+              <CartLine key={item.id} plain item={item} dish={dishes.get(item.dish_id)} onChange={(values) => setItems(items.flatMap((one) => (one.id !== item.id ? [one] : values ? [{ ...one, ...values }] : [])))} />
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">{t("The kitchen does not get this. Call out what has to be cooked.")}</p>
+          <Button kind="main" size="tall" disabled={known.length < items.length || !sums.total} onClick={() => setPaying(true)}>
+            {t("Take the payment")}
+          </Button>
+        </div>
+      </div>
       {paying && (
         <Dialog title={t("Take the payment")} onClose={() => setPaying(false)}>
           <PayForm
@@ -258,12 +259,12 @@ function Sell({ pack, mine, isSure, onClose }: Props) {
             onPaid={(paid, { note = "" }) => {
               keep(
                 {
-                  kind: "sale", amount: sums.total, about: "", path: "offline/sales", body: { ...paidBody(paid, sums.total), prices: sell.prices, items: wanted(cart), note },
+                  kind: "sale", amount: sums.total, about: "", path: "offline/sales", body: { ...paidBody(paid, sums.total), prices: sell.prices, items: items.map(({ id: _, ...item }) => item), note },
                   what: t("Sale, {amount} by {method}", { amount: rupees(sums.total), method: said(METHODS[paid.method]) }),
                 },
                 isSure,
               );
-              setCart(empty());
+              setItems([]);
               setPaying(false);
               setDone({ total: sums.total, change: paid.tendered === null ? 0 : paid.tendered - sums.total });
             }}
@@ -276,8 +277,8 @@ function Sell({ pack, mine, isSure, onClose }: Props) {
       {done && (
         <Dialog title={t("Kept, {total}", { total: rupees(done.total) })} onClose={() => setDone(null)}>
           <div className="grid gap-4">
-            {done.change > 0 && <p className="text-xl font-semibold">{t("Change: {amount}", { amount: rupees(done.change) })}</p>}
-            <p>{t("The bill gets its number once the connection is back. Then you find it under Bills.")}</p>
+            {done.change > 0 && <p className="text-lg font-semibold">{t("Change: {amount}", { amount: rupees(done.change) })}</p>}
+            <p>{t("The bill gets its number once the connection is back. Then you find it under Orders.")}</p>
             <Button kind="main" onClick={() => setDone(null)}>
               {t("Next order")}
             </Button>
@@ -297,11 +298,11 @@ function Pick<T>({ title, rows, none, name, side, children, onClose }: { title: 
         children(chosen)
       ) : (
         <div className="grid gap-4">
-          {rows.length === 0 && <p className="text-quiet">{none}</p>}
-          <ul className="divide-y divide-line">
+          {rows.length === 0 && <p className="text-muted-foreground">{none}</p>}
+          <ul className="divide-y divide-border">
             {rows.map((row, i) => (
               <li key={i}>
-                <button type="button" onClick={() => setChosen(row)} className="flex min-h-12 w-full items-center justify-between gap-4 px-1 py-2 text-left hover:bg-raised">
+                <button type="button" onClick={() => setChosen(row)} className="flex min-h-9 w-full items-center justify-between gap-4 px-1 py-2 text-left hover:bg-secondary">
                   <span className="font-medium">{name(row)}</span>
                   <span className="tabular-nums">{side(row)}</span>
                 </button>
@@ -344,7 +345,7 @@ function Collect({ pack, mine, isSure, onClose }: Props) {
           }}
         >
           <Sum parts={[]} total={[said(row.place), rupees(row.due)]} />
-          <p className="text-base text-quiet">{t("If they ordered more since {when}, the server refuses this and says so.", { when: clock(pack.now) })}</p>
+          <p className="text-xs text-muted-foreground">{t("If they ordered more since {when}, the server refuses this and says so.", { when: clock(pack.now) })}</p>
         </PayForm>
       )}
     </Pick>
@@ -402,10 +403,10 @@ function RefundForm({ ways, most, title, onDone, onClose }: { ways: string[]; mo
         required
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
-        hint={isWrong ? <span className="text-bad">{t("At most {amount} without a connection.", { amount: rupees(most(method)) })}</span> : t("At most {amount} without a connection.", { amount: rupees(most(method)) })}
+        hint={isWrong ? <span className="text-destructive">{t("At most {amount} without a connection.", { amount: rupees(most(method)) })}</span> : t("At most {amount} without a connection.", { amount: rupees(most(method)) })}
       />
       <Field label={t("Why")} name="reason" required minLength={3} maxLength={300} autoComplete="off" />
-      <p className="text-base text-quiet">{t("The bill gets smaller and a credit note is made.")}</p>
+      <p className="text-xs text-muted-foreground">{t("The bill gets smaller and a credit note is made.")}</p>
       <Actions onClose={onClose} label={t("Give it back")} />
     </Form>
   );
@@ -415,33 +416,30 @@ function Expense({ pack, mine, isSure, onClose }: Props) {
   const hasTill = isTillOpen(pack, mine);
   const [from, setFrom] = useState<"till" | "box">(hasTill ? "till" : "box");
   const [problem, setProblem] = useState(false);
-  const { categories } = pack.expense!;
   return (
     <Dialog title={t("Expense")} onClose={onClose}>
       <Form
         className="grid gap-4"
-        onSubmit={({ category_id, amount: typed, note }) => {
+        onSubmit={({ category = "", amount: typed, note }) => {
           const amount = paise(typed);
           if (!amount) return setProblem(true);
-          const name = categories.find((one) => String(one.id) === category_id)?.name ?? "";
           keep(
             {
-              kind: "expense", amount, about: name, path: "offline/expenses", body: { category_id: Number(category_id), amount, paid_from: from, note },
-              what: t("Expense of {amount}, {name}", { amount: rupees(amount), name }),
+              kind: "expense", amount, about: category, path: "offline/expenses", body: { category, amount, paid_from: from, note },
+              what: t("Expense of {amount}, {name}", { amount: rupees(amount), name: category }),
             },
             isSure,
           );
           onClose();
         }}
       >
-        <Choice label={t("What for")} name="category_id" required>
-          {categories.map((one) => (
-            <option key={one.id} value={one.id}>
-              {one.name}
-            </option>
+        <Field label={t("What for")} name="category" list="known-expenses" required maxLength={60} autoComplete="off" />
+        <datalist id="known-expenses">
+          {pack.expense!.categories.map((name) => (
+            <option key={name} value={name} />
           ))}
-        </Choice>
-        <MoneyField label={t("Amount")} name="amount" required hint={problem && <span className="text-bad">{t("Type an amount, for example 120.50")}</span>} />
+        </datalist>
+        <MoneyField label={t("Amount")} name="amount" required hint={problem && <span className="text-destructive">{t("Type an amount, for example 120.50")}</span>} />
         {hasTill && <Segments label={t("Paid from")} value={from} onChange={setFrom} options={[{ value: "till", name: t("My till") }, { value: "box", name: t("Petty cash box") }]} />}
         <Field label={t("Note")} name="note" required minLength={3} maxLength={300} autoComplete="off" />
         <Actions onClose={onClose} label={t("Save")} />
@@ -464,7 +462,7 @@ function Count({ isSure, onClose }: Props) {
         }}
       >
         <p>{t("It is sent after everything else that is kept here. After the count, this device takes no more cash.")}</p>
-        <MoneyField label={t("Cash you counted")} name="counted" required hint={problem && <span className="text-bad">{t("Type an amount, for example 120.50")}</span>} />
+        <MoneyField label={t("Cash you counted")} name="counted" required hint={problem && <span className="text-destructive">{t("Type an amount, for example 120.50")}</span>} />
         <Field label={t("Note (optional)")} name="note" maxLength={300} autoComplete="off" />
         <Actions onClose={onClose} label={t("Keep the count")} />
       </Form>
@@ -494,7 +492,7 @@ function Kitchen({ pack, mine, isSure, onClose }: Props) {
       <PageHead title={t("Kitchen without a connection")}>
         <Button onClick={onClose}>{t("Back")}</Button>
       </PageHead>
-      <p className="mb-4 text-quiet">{t("New orders do not arrive here now. Ask the waiters.")}</p>
+      <p className="mb-4 text-muted-foreground">{t("New orders do not arrive here now. Ask the waiters.")}</p>
       <ul className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {tickets.map((ticket) => {
           const step = stepOf(ticket);
@@ -503,32 +501,32 @@ function Kitchen({ pack, mine, isSure, onClose }: Props) {
               <article aria-label={`KOT ${ticket.number}`} className="ticket !px-4">
                 <header className="mb-2 flex justify-between gap-2">
                   <span>
-                    <span className="block text-2xl font-semibold">{said(ticket.place)}</span>
+                    <span className="block text-xl font-semibold">{said(ticket.place)}</span>
                     {t("KOT {number}{station}", { number: ticket.number, station: ticket.station && `, ${ticket.station}` })}
                   </span>
                   <span className="text-right">
-                    <span className="block text-xl font-semibold tabular-nums">{t("{minutes} min", { minutes: Math.max(0, Math.floor((Date.now() + pack.ahead - Date.parse(ticket.sent_at)) / 60_000)) })}</span>
+                    <span className="block text-lg font-semibold tabular-nums">{t("{minutes} min", { minutes: Math.max(0, Math.floor((Date.now() + pack.ahead - Date.parse(ticket.sent_at)) / 60_000)) })}</span>
                     {NAMES[step]}
                   </span>
                 </header>
                 {ticket.is_priority && <p className="mb-2 font-semibold">{t("Priority")}</p>}
                 {ticket.note && <p className="mb-2 rounded border border-current px-2 py-1 font-semibold">{ticket.note}</p>}
-                {ticket.allergy && <p className="mb-2 rounded bg-late px-2 py-1 font-semibold text-white">{t("Allergy at this table: {allergy}", { allergy: ticket.allergy })}</p>}
-                <ul className="mb-3 divide-y divide-ground/20">
+                {ticket.allergy && <p className="mb-2 rounded bg-destructive px-2 py-1 font-semibold text-white">{t("Allergy at this table: {allergy}", { allergy: ticket.allergy })}</p>}
+                <ul className="mb-3 divide-y divide-background/20">
                   {ticket.lines.map((line) => (
-                    <li key={line.id} className={`py-2 text-lg leading-snug ${isOver(line) ? "line-through opacity-60" : ""}`}>
+                    <li key={line.id} className={`py-2 text-base leading-snug ${isOver(line) ? "line-through opacity-60" : ""}`}>
                       <span className="font-semibold">
                         {line.quantity} × {line.name}
                       </span>
-                      {line.options.length > 0 && <span className="block text-base">{line.options.join(", ")}</span>}
+                      {line.options.length > 0 && <span className="block text-xs">{line.options.join(", ")}</span>}
                       {line.allergy && line.allergy !== ticket.allergy && <span className="block font-semibold">{t("Allergy: {allergy}", { allergy: line.allergy })}</span>}
-                      {line.note && <span className="block text-base font-semibold">{line.note}</span>}
+                      {line.note && <span className="block text-xs font-semibold">{line.note}</span>}
                     </li>
                   ))}
                 </ul>
                 <div className="flex gap-2">
                   {NEXT[step].map((to) => (
-                    <button key={to} type="button" onClick={() => move(ticket, to)} className="min-h-12 flex-1 rounded-md border border-current px-2 font-semibold">
+                    <button key={to} type="button" onClick={() => move(ticket, to)} className="min-h-9 flex-1 rounded-md border border-current px-2 font-semibold">
                       {step === "ready" ? t("Back to cooking") : LABELS[to]}
                     </button>
                   ))}
@@ -538,7 +536,7 @@ function Kitchen({ pack, mine, isSure, onClose }: Props) {
           );
         })}
       </ul>
-      {tickets.length === 0 && <p className="text-quiet">{t("There was no ticket when the connection broke.")}</p>}
+      {tickets.length === 0 && <p className="text-muted-foreground">{t("There was no ticket when the connection broke.")}</p>}
     </>
   );
 }

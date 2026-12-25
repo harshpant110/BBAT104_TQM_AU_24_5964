@@ -4,7 +4,7 @@ import { said, t } from "./words";
 
 /* What people type again and again, ready to tap. */
 
-const tap = "min-h-9 rounded-md border border-line px-3 text-base hover:bg-raised";
+const tap = "min-h-9 rounded-md border border-border px-3 text-xs hover:bg-secondary";
 
 /** Buttons that fill the field above them. They change what is typed, they send nothing. */
 export function Usual({ options, onPick }: { options: { name: string; value: string }[]; onPick: (value: string) => void }) {
@@ -29,7 +29,3 @@ export function Reason({ usual = [], forGuests = [], label = t("Reason"), ...pro
     </div>
   );
 }
-
-/** Answers for guests, in the words of scripts/guest-texts.json. */
-export const NOT_THIS_ORDER = ["We are out of one of these dishes.", "The kitchen is very busy right now.", "The kitchen is closing."] as const;
-export const NOT_THIS_BOOKING = ["We are full at that time.", "We are closed on that day.", "This is a double booking."] as const;

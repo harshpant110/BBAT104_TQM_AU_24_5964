@@ -39,18 +39,18 @@ YES_NO = {"yes": True, "y": True, "true": True, "1": True, "no": False, "n": Fal
 
 
 @router.get("/menu/file.{kind}", auth=needs("manage_menu"))
-def download_menu(request, kind: str, empty: bool = False):
-    """The menu as it is now, or an empty file with one example line."""
+def download_menu(request, kind: str, empty: bool = False, example: bool = False):
+    """The menu as it is now, or an empty file, with an example line if wanted."""
     if kind not in ("xlsx", "csv"):
         raise Problem(404, "not_found", "That was not found.")
     rows = [[heading for heading, _ in COLUMNS.values()]]
-    if empty:
-        rows.append([example for _, example in COLUMNS.values()])
-    else:
+    if example:
+        rows.append([cell for _, cell in COLUMNS.values()])
+    elif not empty:
         found = Dish.objects.filter(is_active=True, category__is_active=True, is_meal=False, per_kilo=False)
         for dish in found.select_related("category", "course", "station").order_by("category__position", "category_id", "position", "id"):
             rows.append([shown(dish, field) for field in COLUMNS])
-    return download("menu-example" if empty else "menu", {"Menu": rows}, kind)
+    return download("menu-example" if example else "menu-empty" if empty else "menu", {"Menu": rows}, kind)
 
 
 def shown(dish, field):
@@ -102,7 +102,7 @@ def understand(field, text):
 
 @router.post("/menu/file", auth=needs("manage_menu"))
 @transaction.atomic
-def import_menu(request, save: bool = False, skip_problems: bool = False, food_type: str = ""):
+def import_menu(request, save: bool = False, skip_problems: bool = False, update: bool = True):
     """Without `save` it only says what would happen. A line with a problem stops the whole file, unless it may be skipped."""
     lines = read_sheet(request, HEADINGS)
     menu = Known()
@@ -110,12 +110,12 @@ def import_menu(request, save: bool = False, skip_problems: bool = False, food_t
     later = needs_owner(request.user)
     for line, cells in lines:
         try:
-            dish, what, text = menu.take(cells, FOOD.get(food_type), prices if later else None)
+            dish, what, text = menu.take(cells, prices if later else None, update)
         except ValueError as problem:
             rows.append({"line": line, "name": cells.get("name", ""), "what": "problem", "text": f"{problem}"[:1].upper() + f"{problem}"[1:]})
             continue
         rows.append({"line": line, "name": dish.name, "what": what, "text": text})
-        if what != "same":
+        if what in ("new", "change"):
             ready.append(dish)
     tally = Counter(row["what"] for row in rows)
     if save:
@@ -126,8 +126,8 @@ def import_menu(request, save: bool = False, skip_problems: bool = False, food_t
             ask_prices(request, {dish.id: new for dish, new in prices.items()}, f"New prices from a menu file, {len(prices)} dishes", "Menu file")
         record(request, "menu_imported", new=tally["new"], changed=tally["change"], skipped=tally["problem"])
     return {
-        "rows": rows, "new": tally["new"], "changed": tally["change"], "same": tally["same"], "problems": tally["problem"],
-        "categories": [c.name for c in menu.new_categories], "prices_wait": len(prices), "saved": save,
+        "rows": rows, "new": tally["new"], "changed": tally["change"], "same": tally["same"], "skipped": tally["skipped"], "problems": tally["problem"],
+        "categories": [c.name for c in menu.new_categories], "stations": [s.name for s in menu.new_stations], "prices_wait": len(prices), "saved": save,
         **({"menu": menu_state(full=True)} if save else {}),
     }  # fmt: skip
 
@@ -143,7 +143,7 @@ class Known:
         self.by_code, self.by_name, self.by_barcode = {}, {}, {}
         for dish in dishes.order_by("id"):
             self.remember(dish)
-        self.new_categories, self.seen = [], set()
+        self.new_categories, self.new_stations, self.seen = [], [], set()
 
     def remember(self, dish):
         self.by_name.setdefault((dish.category.name.lower(), dish.name.lower()), dish)
@@ -152,7 +152,7 @@ class Known:
         if dish.barcode:
             self.by_barcode[dish.barcode] = dish
 
-    def take(self, cells, usual_food, prices):
+    def take(self, cells, prices, update=True):
         """Reads one line into a dish, without saving it. Empty cells change nothing."""
         values = {field: understand(field, text) for field, text in cells.items() if text}
         name, category, code = values.get("name", ""), values.pop("category", ""), values.get("code", "").lower()
@@ -163,26 +163,29 @@ class Known:
             missing = [COLUMNS[f][0] for f, v in (("name", name), ("category", category), ("price", values.get("price"))) if v in ("", None)]
             if missing:
                 raise ValueError(f"{' and '.join(missing)} missing")
-            values.setdefault("food_type", usual_food)
-            if not values["food_type"]:
+            if "food_type" not in values:
                 raise ValueError("food type missing: veg, egg or non-veg")
             dish = Dish()
         elif id(dish) in self.seen:
             raise ValueError("this dish is in the file twice")
+        elif not update:
+            self.seen.add(id(dish))
+            return dish, "skipped", "already on the menu"
         if dish.is_meal or dish.per_kilo:
             raise ValueError("set meals and dishes sold by weight are changed on the Menu screen")
-        for field, known in (("course", self.courses), ("station", self.stations)):
-            if field in values:
-                if values[field].lower() not in known:
-                    raise ValueError(f"there is no {field} “{values[field]}”")
-                values[field] = known[values[field].lower()]
+        if "course" in values:
+            if values["course"].lower() not in self.courses:
+                raise ValueError(f"there is no course “{values['course']}”")
+            values["course"] = self.courses[values["course"].lower()]
         owner = self.by_barcode.get(values.get("barcode"))
         if owner and owner is not dish:
             raise ValueError(f"{owner} already has this barcode")
         if code and self.by_code.get(code, dish) is not dish:
             raise ValueError(f"{self.by_code[code]} already has this code")
         if category:
-            values["category"] = self.category(category)
+            values["category"] = self.known(category, Category, self.categories, self.new_categories)
+        if "station" in values:
+            values["station"] = self.known(values["station"], Station, self.stations, self.new_stations)
         changed = {field: value for field, value in values.items() if is_new or getattr(dish, field) != value}
         before = {field: shown(dish, field) for field in changed} if not is_new else {}
         old = {field: getattr(dish, field) for field in changed} if not is_new else {}
@@ -206,22 +209,22 @@ class Known:
                 setattr(dish, field, old[field])
         return dish, "change" if changed else "same", text
 
-    def category(self, name):
-        found = self.categories.get(name.lower())
+    def known(self, name, model, there, new):
+        found = there.get(name.lower())
         if not found:
-            found = self.categories[name.lower()] = Category(name=name)
-            self.new_categories.append(found)
+            found = there[name.lower()] = model(name=name)
+            new.append(found)
         return found
 
     def save(self, dishes):
-        last = Category.objects.aggregate(last=Max("position"))["last"] or 0
-        wanted = {id(dish.category) for dish in dishes}
-        for i, category in enumerate((c for c in self.new_categories if id(c) in wanted), start=1):
-            category.position = last + i
-            category.save()
+        wanted = {id(one) for dish in dishes for one in (dish.category, dish.station)}
+        for new in (self.new_categories, self.new_stations):
+            for one in (one for one in new if id(one) in wanted):
+                one.position = (type(one).objects.aggregate(last=Max("position"))["last"] or 0) + 1
+                one.save()
         positions = dict(Dish.objects.values_list("category").annotate(last=Max("position")))
         for dish in dishes:
-            dish.category = dish.category  # copies the id of a category that was saved a moment ago
+            dish.category, dish.station = dish.category, dish.station  # copies the ids of what was saved a moment ago
             if not dish.pk:
                 dish.position = positions[dish.category_id] = positions.get(dish.category_id, 0) + 1
             dish.save()

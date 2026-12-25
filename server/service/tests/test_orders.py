@@ -56,13 +56,13 @@ class OrderTests(ServiceTestCase):
     def test_which_tables_can_be_opened(self):
         body = lambda table: {"key": str(uuid.uuid4()), "kind": "dine_in", "table_id": table.id}  # noqa: E731
         self.no("not_your_table", self.waiter, "post", "orders", body(self.t2))
-        self.open(table=self.t3)  # nobody's table
+        self.send(self.open(table=self.t3), (self.dal, 1))  # nobody's table
         self.no("table_busy", self.client_for("waiter2"), "post", "orders", body(self.t3))
-        self.ok(self.manager, "post", f"tables/{self.t1.id}/hold", {"hold": "blocked", "note": "Broken chair"})
+        self.ok(self.manager, "post", f"tables/{self.t1.id}/state", {"state": "blocked"})
         self.no("table_blocked", self.waiter, "post", "orders", body(self.t1))
-        self.no("table_busy", self.manager, "post", f"tables/{self.t3.id}/hold", {"hold": "blocked", "note": "Cleaning"})
+        self.no("table_busy", self.manager, "post", f"tables/{self.t3.id}/state", {"state": "blocked"})
         self.no("no_table", self.waiter, "post", "orders", {"key": str(uuid.uuid4()), "kind": "dine_in"})
-        self.ok(self.manager, "post", f"tables/{self.t1.id}/hold", {"hold": ""})
+        self.ok(self.manager, "post", f"tables/{self.t1.id}/state", {"state": "free"})
         self.open()
 
     def test_waiters_see_only_their_own_orders(self):
@@ -74,18 +74,26 @@ class OrderTests(ServiceTestCase):
             self.no("not_found", other, method, f"orders/{order['id']}{path}", body)
         table = next(t for t in self.ok(other, "get", "tables")["tables"] if t["name"] == "1")
         self.assertEqual((table["state"], table["order"]), ("busy", None))
-        # The cashier may look, but not change
-        self.assertEqual(self.ok(self.cashier, "get", f"orders/{order['id']}")["can_change"], False)
-        self.no("not_your_order", self.cashier, "post", f"orders/{order['id']}/serve")
+        # The cashier works on every order. Without the right to see them all, only on their own.
+        self.assertEqual(self.ok(self.cashier, "get", f"orders/{order['id']}")["can_change"], True)
+        self.send(order, (self.dal, 1), client=self.cashier)
+        RoleGrant.objects.filter(role=Role.CASHIER, permission="watch_service").delete()
+        self.no("not_found", self.cashier, "post", f"orders/{order['id']}/serve")
+
+    def test_an_order_at_a_table_belongs_to_whoever_looks_after_it(self):
+        self.t2.waiter = self.waiter2
+        self.t2.save()
+        order = self.open(client=self.cashier, table=self.t2)
+        self.assertEqual(self.ok(self.client_for("waiter2"), "get", f"orders/{order['id']}")["is_mine"], True)
 
     def test_a_reassigned_order_leaves_the_first_waiter_at_once(self):
         order = self.open()
-        self.ok(self.manager, "post", f"orders/{order['id']}/waiter", {"waiter_id": self.waiter2.id})
+        self.ok(self.manager, "post", f"orders/{order['id']}/waiter", {"waiter_id": self.waiter2.id, "reason": "End of shift"})
         self.no("not_found", self.waiter, "get", f"orders/{order['id']}")
         self.ok(self.client_for("waiter2"), "get", f"orders/{order['id']}")
         entry = AuditEntry.objects.get(action="order_reassigned")
         self.assertEqual(entry.details["waiter"], ["Waiter Person", "Waiter Person"])
-        self.no("not_a_waiter", self.manager, "post", f"orders/{order['id']}/waiter", {"waiter_id": self.staff[Role.CHEF].id})
+        self.no("not_a_waiter", self.manager, "post", f"orders/{order['id']}/waiter", {"waiter_id": self.staff[Role.CHEF].id, "reason": "Too busy"})
 
     def test_a_manager_opens_orders_for_a_waiter_and_moves_tables(self):
         order = self.open(client=self.manager, waiter_id=self.staff[Role.WAITER].id)
@@ -113,7 +121,7 @@ class OrderTests(ServiceTestCase):
         self.assertEqual(after["total"], 2 * 20000 + 2 * 3000)
         self.no("no_reason", self.manager, "post", f"orders/{order['id']}/cancel")
         done = self.ok(self.manager, "post", f"orders/{order['id']}/cancel", {"reason": "Guest left"})
-        self.assertEqual((done["status"], done["total"]), ("cancelled", 0))
+        self.assertEqual((done["status"], done["total"]), ("cancelled", 66000))
         self.no("order_finished", self.waiter, "post", f"orders/{order['id']}/serve")
 
     def test_options_and_sold_out_dishes_are_checked_by_the_server(self):
@@ -147,7 +155,7 @@ class OrderTests(ServiceTestCase):
             return {o["id"] for o in self.ok(self.manager, "get", "orders", query)["orders"]}
 
         self.assertEqual(found(), {mine["id"], takeaway["id"]})
-        self.assertEqual(found(text=f"#{mine['id']}"), {mine["id"]})
+        self.assertEqual(found(text=f"#{mine['number']}"), {mine["id"]})
         self.assertEqual(found(text="nil"), {takeaway["id"]})
         self.assertEqual(found(table=self.t1.id), {mine["id"]})
         self.assertEqual(found(waiter=self.staff[Role.WAITER].id, status="open"), {mine["id"]})
@@ -158,7 +166,7 @@ class OrderTests(ServiceTestCase):
 
     def test_the_overview(self):
         self.send(self.open(), (self.dal, 2))
-        self.ok(self.manager, "post", f"tables/{self.t2.id}/hold", {"hold": "blocked", "note": "Wobbly"})
+        self.ok(self.manager, "post", f"tables/{self.t2.id}/state", {"state": "blocked"})
         today = self.ok(self.owner, "get", "today")
         self.assertEqual(today["tables"], {"blocked": 1, "busy": 1, "all": 3, "free": 1})
         self.assertEqual((today["orders"]["open"], today["kitchen"]["new"], today["kitchen"]["plates"]), (1, 1, 2))
@@ -227,6 +235,7 @@ class MenuAndTableTests(ServiceTestCase):
         sorted_menu = self.ok(self.manager, "put", "menu/order", {"ids": ids[::-1]})
         self.assertEqual([c["name"] for c in sorted_menu["categories"]], ["Drinks", "Mains"])
         self.no("menu_changed", self.manager, "put", "menu/order", {"ids": ids[:1]})
+        self.no("menu_changed", self.manager, "put", "menu/order", {"ids": ids, "seen": ids})  # somebody else sorted them meanwhile
         page = json.dumps(Client().get("/api/site/menu").json())
         self.assertLess(page.index("Drinks"), page.index("Mains"))
         self.assertIn('"price": 5000', page)

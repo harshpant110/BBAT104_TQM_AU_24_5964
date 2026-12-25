@@ -2,9 +2,9 @@
 
 A system for running one restaurant: staff, menu, tables, orders, kitchen, billing and the restaurant's own website.
 
-This branch is a new program written from an empty folder. It shares no code or history with the other branches of this repository, and it must never be merged with them. Read [how it was made](docs/how-it-was-made.md) before you work on it.
+By Harsh Pant. The code on this branch is its own; its screens and functions follow the branch `feature/restroflow-development`. Never merge the two. Read [how it was made](docs/how-it-was-made.md) before you work on it.
 
-**Ready now:** staff accounts, roles and audit log ([stage 0](docs/stage-0.md)); menu, tables, orders, kitchen and the QR menu ([stage 1](docs/stage-1.md)); GST bills, payments, discounts, refunds, till, day closing, reports and backups ([stage 2](docs/stage-2.md)); the restaurant's website, bookings, takeaway, table ordering and online payment ([stage 3](docs/stage-3.md)); set meals, courses, kitchen stations, split bills, floor plans, a waiting list, stock, recipes, buying, expenses, reports, working times, wages, and customers with points, vouchers and gift cards ([stage 4](docs/stage-4.md)). Backups to storage outside, a code app and PINs for sign-in, booking deposits, UPI codes, a customer screen, receipt printers, a kiosk, scanning, table buzzers, allergen versions, equipment, documents, notes, table tags, connections for other software and delivery apps, 20 languages for guests, English and Hindi for the staff, the app on phones, and selling without a connection ([stage 5](docs/stage-5.md)). Every screen was compared with those of the older system, and what was less here was added ([stage 6](docs/stage-6.md)). The rules behind it all are in [docs/rules.md](docs/rules.md).
+**Ready now:** staff accounts, roles and audit log ([stage 0](docs/stage-0.md)); menu, tables, orders, kitchen and the QR menu ([stage 1](docs/stage-1.md)); GST bills, payments, discounts, refunds, till, day closing, reports and backups ([stage 2](docs/stage-2.md)); the restaurant's website, bookings, takeaway, table ordering and online payment ([stage 3](docs/stage-3.md)); set meals, courses, kitchen stations, split bills, floor plans, a waiting list, stock, recipes, buying, expenses, reports, working times, wages, and customers with points, coupons and gift cards ([stage 4](docs/stage-4.md)). Backups to storage outside, a code app and PINs for sign-in, booking deposits, UPI codes, a customer screen, receipt printers, a kiosk, scanning, table buzzers, allergen versions, equipment, documents, notes, table tags, connections for other software and delivery apps, 20 languages for guests, English and Hindi for the staff, the app on phones, and selling without a connection ([stage 5](docs/stage-5.md)). Since 25 December 2026 all screens follow the branch `feature/restroflow-development`: what was compared for every module and role, and what still differs, is in [docs/parity.md](docs/parity.md). The stage pages tell how things were before that. The rules behind it all are in [docs/rules.md](docs/rules.md).
 
 ## Run it
 
@@ -15,17 +15,16 @@ git clone --single-branch --branch restroflow https://github.com/harshpant110/BB
 cd restroflow-new
 cp .env.example .env        # then fill in SECRET_KEY and POSTGRES_PASSWORD
 docker compose up --build --detach --wait
-docker compose logs app     # shows the setup code
+docker compose logs app     # shows the setup token
 ```
 
-Open <http://localhost:8000/staff/>, enter the setup code and create the Owner. Then, in this order:
+Open <http://localhost:8000/staff/>, enter the setup token and create the Owner. Then, in this order:
 
-1. The Owner fills in **Restaurant** (address, GST registration, opening hours) and adds a Manager under **Team**.
-2. The Manager adds the staff, the **Menu** and, under **Tables**, the tables.
-3. The Owner sets each cashier's discount limit and the refund limit under **Money rules**. Until then every discount and refund needs approval.
-4. The Manager and the Owner choose an approval PIN under **My account**, so they can approve on a cashier's screen.
-
-5. For guests: the Manager writes the **Website** and its opening hours, and the Owner decides under **Online ordering** what guests can do. Everything there is off at first.
+1. The Owner fills in **Settings** (address, tax and GST, opening hours) and adds a Manager under **Settings, Staff**.
+2. The Owner or the Manager adds the staff, and the Manager writes the **Menu** and sets up the **Tables**.
+3. The Owner sets the limits for discounts and refunds under **Settings, Limits and cash rules**. Until then a cashier may take off 20 percent, and every refund needs approval.
+4. The Manager and the Owner choose an approval PIN under **My account** (behind their name at the top right), so they can approve on a cashier's screen.
+5. For guests: the Manager writes the **Restaurant website** and its opening hours, and the Owner decides under **Settings, Customer experience** what guests can do. Ordering at the table is on at first, once staff open the table; bookings and takeaway are off.
 
 **To look around first**, fill the empty system with an example restaurant that has been working for three weeks, right after the start and before you type in anything of your own:
 
@@ -35,7 +34,7 @@ docker compose exec app python manage.py fill_demo
 
 It asks for a password for `owner` and all the staff. It cannot be taken out again, so real work starts with a new database. What is in it: [docs/demo.md](docs/demo.md).
 
-Guests see the website at <http://localhost:8000/>. The codes to print for the tables are under **QR codes**. The containers and database have their own name (`restroflow-scratch`), so the older system can keep running beside it.
+Guests see the website at <http://localhost:8000/>. The codes to print for the tables are under **Tables, Table cards (QR + NFC)**. The containers and database have their own name (`restroflow-scratch`), so the older system can keep running beside it.
 
 To update: `git pull`, then the same `docker compose up` command. The database updates itself.
 
@@ -55,11 +54,11 @@ The container `clock` does what has to happen by itself every minute: it asks th
 
 ### The app on phones
 
-The staff screens install as an app from your own address, without an app store. A Manager opens **Staff, Phones** and shows the code there: on Android choose “Install app” in the menu of Chrome, on an iPhone tap Share in Safari and then “Add to Home Screen”. Whoever wants messages while the app is closed switches them on under **My account**.
+The staff screens install as an app from your own address, without an app store. Open the address of the staff screens in the browser of the phone: on Android choose “Install app” in the menu of Chrome, on an iPhone tap Share in Safari and then “Add to Home Screen”. Whoever wants messages while the app is closed switches them on under **My account**.
 
 Both need an `https` address, see above. The container `phones` sends the messages through the services of Google, Apple, Mozilla and Microsoft, so the server needs the internet for them. They cannot read them: each message is locked for the one phone that gets it.
 
-A lost phone is blocked on the same screen. It is signed out at once.
+The Owner blocks a lost phone under **Settings, Phones and devices**. It is signed out at once.
 
 ### When the connection breaks
 
@@ -71,7 +70,7 @@ The staff screens then say so, with a link to **Go on without a connection**. Th
 
 ### Printers
 
-A Manager adds receipt printers under **Settings, Printers**: on the network, by USB on the server, on a Windows computer, or by Bluetooth from a phone. The container `printing` sends the paper. Without a printer everything opens as a PDF.
+The Owner adds receipt printers under **Settings, Printing and alerts**: on the network, by USB on the server, on a Windows computer, or by Bluetooth from a phone. The container `printing` sends the paper. Without a printer everything opens as a PDF.
 
 - **On the network** is the simplest and the one to buy. The printer needs an address that stays the same.
 - **By USB on the server** works on Linux: add `COMPOSE_FILE=compose.yaml:deploy/usb-printer.yaml` to `.env`.
@@ -80,19 +79,19 @@ A Manager adds receipt printers under **Settings, Printers**: on the network, by
 
 ### Kiosk, scanner and table buzzers
 
-- **Kiosk.** The Owner switches it on under **Menu and guests, Kiosk** and opens the address shown there on a tablet or a touch screen.
+- **Kiosk.** The Owner switches it on under **Settings, Customer experience** and opens the address shown there on a tablet or a touch screen.
 - **Scanner.** Any scanner that types like a keyboard and ends with Enter works as it is. Type the code of a dish into its form once.
-- **Buzzers.** A Manager adds one for a table under **Settings, Buzzers**. An old phone or tablet opens the address shown there.
+- **Buzzers.** The Owner adds one for each table under **Settings, Buzzers**. An old phone or tablet opens the address shown there.
 
-**Tags on tables.** A Manager adds one for a table under **Menu and guests, Table tags** and writes the address and the keys shown there on an NTAG 424 DNA tag, with an app such as NXP TagWriter. Change all three keys, or anybody can rewrite the tag. A simple tag without keys can carry the link of the QR code instead, and is then worth as much as that code.
+**Tags on tables.** A Manager adds one for a table under **Tables, Ordering mode & NFC tags** and writes the address and the keys shown there on an NTAG 424 DNA tag, with an app such as NXP TagWriter. Change all three keys, or anybody can rewrite the tag. A simple tag without keys can carry the link of the QR code instead, and is then worth as much as that code.
 
 A device of your own sends `POST /api/buzzer/ask` with the header `X-Buzzer: its code`, waits the seconds in `ask_again`, and asks again. It rings while `ring` is true. When its button is pressed it sends `POST /api/buzzer/pressed`.
 
-A base station gets `POST /ring` from the server with `{"buzzer", "table", "ring", "call", "seconds"}`. The header `X-Signature` is the HMAC-SHA256, in hexadecimal, of the header `X-Time`, a full stop and the body, with the code as the key. Any answer from 200 to 299 counts as received.
+A base station inside the own network gets `POST /ring`, or the path typed behind its address, from the server with `{"buzzer", "table", "ring", "call", "seconds"}`. The header `X-Signature` is the HMAC-SHA256, in hexadecimal, of the header `X-Time`, a full stop and the body, with the code of that buzzer as the key. Any answer from 200 to 299 counts as received.
 
 ### Backup
 
-Every day a copy of the database is put in the folder `backups`, restored into a spare database and compared with the original. Under **Settings, Backups** the Owner chooses when and how many, makes one now, downloads one, puts one back, and sends every new copy to storage outside this computer (Amazon S3, Cloudflare R2, Backblaze B2 and others that speak the S3 language). Do set that up, and keep `.env` somewhere safe too.
+Every day a copy of the database is put in the folder `backups`, restored into a spare database and compared with the original. Under **Settings, Backup** the Owner chooses when and how many, makes one now, downloads one, puts one back, and sends every new copy to storage outside this computer (Amazon S3, Cloudflare R2, Backblaze B2 and others that speak the S3 language). Do set that up, and keep `.env` somewhere safe too.
 
 A copy from elsewhere, for example after moving to a new computer, goes into the folder `backups` and then shows up on that screen. A copy from an older version is brought up to date within a minute; one from a newer version is refused.
 

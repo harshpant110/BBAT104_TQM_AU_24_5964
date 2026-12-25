@@ -2,10 +2,9 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { ask, go, look, signIn, visit } from "./people";
 
-const dialog = (page: Page): Locator => page.getByRole("dialog").last();
 type Named = { id: number; name: string };
 
 /** A receipt printer on this computer's own address: it says that it is well, and keeps what it gets. */
@@ -29,13 +28,16 @@ async function pretendPrinter() {
   });
   const all = () => Buffer.concat(got);
   return {
-    address: `${here}:${port}`,
+    host: here,
+    port,
     paper: (there: boolean) => (has_paper = there),
     count: (what: number[]) => all().toString("latin1").split(String.fromCharCode(...what)).length - 1,
     keep: (name: string) => (mkdirSync("shots", { recursive: true }), writeFileSync(`shots/${name}.bin`, all())),
     close: () => server.close(),
   };
 }
+/** Paper takes its time, more so on a busy computer. */
+const soon = (what: () => number) => expect.poll(what, { timeout: 20_000 });
 const CUT = [0x1d, 0x56, 0x42, 0x00];
 const KICK = [0x1b, 0x70, 0x00, 0x19, 0xfa];
 
@@ -51,91 +53,102 @@ test("printers: tickets by themselves, a fault, bills, the drawer, and a phone w
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
   await ask(m, "PUT", "menu/stations", { rows: [{ name: "Tandoor", target_minutes: 10 }, { name: "Bar", target_minutes: 5 }] });
   const { categories } = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
   const thali = await ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name: "Thali with paneer butter masala", price: 40000, food_type: "veg" });
 
-  await test.step("A Manager adds the kitchen printer, and it prints a test", async () => {
-    await go(m, "Printers");
-    await m.getByRole("button", { name: "Add a printer" }).click();
-    await dialog(m).getByLabel("Name", { exact: true }).fill("Kitchen");
-    await dialog(m).getByLabel("Its address").fill("8.8.8.8");
-    await dialog(m).getByLabel("Kitchen tickets").check();
-    await dialog(m).getByRole("button", { name: "Add", exact: true }).click();
-    await expect(m.getByText("This is not an address inside your own network.")).toBeVisible();
-    await dialog(m).getByLabel("Its address").fill(printer.address);
-    await look(m, "printer-form");
-    await dialog(m).getByRole("button", { name: "Add", exact: true }).click();
-    await expect(m.getByRole("dialog")).toHaveCount(0);
-    await m.getByRole("button", { name: "Test print on Kitchen" }).click();
-    await expect(m.getByRole("row", { name: /Test print Kitchen .* Printed/ })).toBeVisible();
-    expect(printer.count(CUT)).toBe(1);
+  const owner = await visit(browser);
+  const o = owner.page;
+  const save = () => o.getByRole("button", { name: "Save printer" }).click();
+  await test.step("The Owner sets up the kitchen printer, and it prints a test", async () => {
+    await signIn(o, "asha");
+    await go(o, "Settings");
+    await o.getByRole("link", { name: "Operations", exact: true }).click();
+    await o.getByRole("link", { name: "Printing and alerts" }).click();
+    await expect(o.getByText("No printer detected")).toBeVisible();
+    await o.getByText("Network (IP address)").click();
+    await o.getByLabel("Printer address").fill("8.8.8.8");
+    await save();
+    await expect(o.getByText("This is not an address inside your own network.").first()).toBeVisible();
+    await o.getByLabel("Printer address").fill(printer.host);
+    await o.getByLabel("Port", { exact: true }).fill(String(printer.port));
+    await o.getByText("More details").last().click();
+    await o.getByLabel("Name", { exact: true }).fill("Kitchen");
+    if (await o.getByLabel("Prints bills and receipts").isChecked()) await o.getByLabel("Prints bills and receipts").uncheck();
+    await look(o, "printer-form");
+    await save();
+    await expect(o.getByText("Printer settings saved")).toBeVisible();
+    await o.getByRole("button", { name: "Send test print" }).click();
+    await soon(() => printer.count(CUT)).toBe(1);
+    await o.getByRole("button", { name: "Test kitchen ticket" }).click();
+    await soon(() => printer.count(CUT)).toBe(2);
+    await look(o, "printer");
   });
 
   const cashier = await visit(browser, "tablet");
   const c = cashier.page;
   await signIn(c, "meera");
-  await expect(c.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await expect(c.getByRole("heading", { level: 1, name: "Cashier workspace" })).toBeVisible();
+  await c.getByLabel("Opening float").fill("2000");
+  await c.getByRole("button", { name: "Open my shift" }).click();
+  await expect(c.getByRole("region", { name: "My till shift" })).toContainText("₹2,000");
   const order = await ask<Named>(c, "POST", "orders", { key: crypto.randomUUID(), kind: "takeaway", guest_name: "" });
   const cook = () => ask(c, "POST", `orders/${order.id}/send`, { key: crypto.randomUUID(), items: [{ dish_id: thali.id, quantity: 2, note: "Less spicy" }] });
 
   const chef = await visit(browser, "tablet");
   const k = chef.page;
   await signIn(k, "farah");
-  await test.step("A ticket prints by itself, and a copy is marked", async () => {
+  await expect(k.getByRole("heading", { level: 1, name: "Kitchen workspace" })).toBeVisible();
+  await go(k, "Kitchen Display");
+  await test.step("A ticket prints by itself, and once more by hand", async () => {
     await cook();
-    await expect(k.getByRole("button", { name: "Print a copy of KOT 1" })).toBeVisible();
-    await expect.poll(() => printer.count(CUT)).toBe(2);
-    await k.getByRole("button", { name: "Print a copy of KOT 1" }).click();
-    await expect(k.getByText("Sent to Kitchen")).toBeVisible();
-    await expect.poll(() => printer.count(CUT)).toBe(3);
+    await soon(() => printer.count(CUT)).toBe(3);
+    await k.getByRole("button", { name: "Reprint ticket" }).click();
+    await soon(() => printer.count(CUT)).toBe(4);
+    await look(k, "kitchen-printed");
   });
 
-  await test.step("Without paper the kitchen is told, and nothing is lost", async () => {
+  await test.step("Without paper people are told, and nothing is lost", async () => {
     printer.paper(false);
     await cook();
-    await expect(k.getByRole("status").getByText("Printer Kitchen: The paper is out.")).toBeVisible({ timeout: 15_000 });
-    await k.getByRole("status").getByText("Printer Kitchen: The paper is out.").click();
-    await expect(k.getByRole("heading", { level: 1, name: "Printers" })).toBeVisible();
-    await expect(k.getByText(/^The paper is out\. Since/)).toBeVisible();
-    await expect(k.getByRole("button", { name: "Add a printer" })).toHaveCount(0);
+    await expect(k.getByText("Printer Kitchen: The paper is out.")).toBeVisible({ timeout: 15_000 });
+    await expect(o.getByText(/^The paper is out\. Since/)).toBeVisible({ timeout: 15_000 });
     await look(k, "printers-fault");
     printer.paper(true);
-    await expect(k.getByText(/^The paper is out\. Since/)).toHaveCount(0, { timeout: 20_000 });
-    expect(printer.count(CUT)).toBe(4);
+    await expect(o.getByText(/^The paper is out\. Since/)).toHaveCount(0, { timeout: 20_000 });
+    expect(printer.count(CUT)).toBe(5);
   });
 
   await test.step("Bills and the drawer at the till", async () => {
-    await m.getByRole("button", { name: "Add a printer" }).click();
-    await dialog(m).getByLabel("Name", { exact: true }).fill("Counter 1");
-    await dialog(m).getByLabel("Its address").fill(printer.address);
-    await dialog(m).getByLabel("Bills and receipts").check();
-    await dialog(m).getByLabel("Print the receipt by itself when a bill is paid").check();
-    await dialog(m).getByLabel(/^A cash drawer hangs on it/).check();
-    await dialog(m).getByRole("button", { name: "Add", exact: true }).click();
-    await expect(m.getByRole("dialog")).toHaveCount(0);
-    await go(c, "My till");
-    await c.getByLabel("Cash in the drawer now").fill("2000");
-    await c.getByRole("button", { name: "Open my till" }).click();
-    await expect(c.getByText("Cash that should be in the drawer")).toBeVisible();
-    const bill = await ask<{ id: number }>(c, "POST", `orders/${order.id}/bill`);
-    await c.goto(`/staff/bills/${bill.id}`);
-    await c.getByRole("button", { name: /^Issue the bill/ }).click();
-    await c.getByRole("button", { name: "Print the bill" }).click();
-    await expect(c.getByText("Sent to Counter 1")).toBeVisible();
-    await expect.poll(() => printer.count(CUT)).toBe(5);
-    expect(printer.count(KICK)).toBe(0); // only a look at the bill: the drawer stays shut
-    await c.getByRole("button", { name: "Cash", exact: true }).click();
-    await c.getByRole("button", { name: /^Record .* by Cash$/ }).click();
-    await expect.poll(() => printer.count(KICK)).toBe(1);
-    await expect.poll(() => printer.count(CUT)).toBe(6);
+    await o.getByRole("button", { name: "Add another printer" }).click();
+    await o.getByText("Network (IP address)").click();
+    await o.getByLabel("Printer address").fill(printer.host);
+    await o.getByLabel("Port", { exact: true }).fill(String(printer.port));
+    if (!(await o.getByLabel("Name", { exact: true }).isVisible())) await o.getByText("More details").last().click();
+    await o.getByLabel("Name", { exact: true }).fill("Counter 1");
+    await o.getByLabel("Prints kitchen tickets").uncheck();
+    await o.getByLabel("Prints bills and receipts").check();
+    await o.getByLabel("Prints the receipt by itself when a bill is paid").check();
+    await o.getByLabel("A cash drawer is plugged into it").check();
+    await save();
+    await expect(o.getByText("Printer settings saved")).toBeVisible();
+    await o.getByRole("button", { name: "Open cash drawer" }).click();
+    await soon(() => printer.count(KICK)).toBe(1);
+    await go(c, "Orders", "Billing");
+    await c.getByRole("button", { name: "Collect Payment" }).click();
+    const sheet = c.getByRole("dialog", { name: /^Record a payment/ });
+    await sheet.getByRole("button", { name: "Print bill (thermal)" }).click();
+    await soon(() => printer.count(CUT)).toBe(6);
+    expect(printer.count(KICK)).toBe(1); // only a look at the bill: the drawer stays shut
+    await sheet.getByRole("button", { name: /^Complete payment/ }).click();
+    await soon(() => printer.count(KICK)).toBe(2);
+    await soon(() => printer.count(CUT)).toBe(7);
     await look(c, "bill-printed");
     printer.keep("paper");
   });
 
   await test.step("A phone prints by Bluetooth", async () => {
-    await ask(m, "POST", "printers", { name: "Garden", way: "phone", paper: 58, for_tickets: true });
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     await phone.addInitScript(() => {
       const got: number[] = [];
@@ -143,39 +156,47 @@ test("printers: tickets by themselves, a fault, bills, the drawer, and a phone w
       const gatt = { connected: false, connect: async () => ((gatt.connected = true), gatt), disconnect: () => (gatt.connected = false), getPrimaryServices: async () => [{ getCharacteristics: async () => [spot] }] };
       Object.defineProperty(navigator, "bluetooth", { value: { requestDevice: async () => ({ name: "MTP-2", gatt }) } });
       Object.assign(window, { got });
+      const real = window.matchMedia.bind(window);
+      window.matchMedia = (what) => (what.includes("standalone") ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : real(what)); // as an installed app
     });
     const p = await phone.newPage();
     await p.goto("/staff/");
-    await signIn(p, "farah");
+    await signIn(p, "asha");
     await expect(p.getByRole("navigation").first()).toBeVisible();
-    await p.goto("/staff/printers");
-    await p.getByRole("button", { name: "Print from this phone" }).click();
-    await expect(p.getByText("This phone prints on MTP-2.")).toBeVisible();
-    await look(p, "printer-phone");
-    const other = await ask<Named>(c, "POST", "orders", { key: crypto.randomUUID(), kind: "takeaway", guest_name: "" });
-    await ask(c, "POST", `orders/${other.id}/send`, { key: crypto.randomUUID(), items: [{ dish_id: thali.id, quantity: 1 }] });
+    await p.goto("/staff/settings/printing");
+    await p.getByRole("button", { name: "Choose printer" }).click();
+    await expect(p.getByText("Printer: MTP-2")).toBeVisible();
+    await p.getByRole("button", { name: "Print test slip" }).click();
+    await expect(p.getByText("Test slip sent.")).toBeVisible();
     await expect.poll(() => p.evaluate(() => String.fromCharCode(...(window as unknown as { got: number[] }).got.slice(-4)))).toBe(String.fromCharCode(...CUT));
+    await look(p, "phone-printing");
+    await p.getByRole("button", { name: "Forget" }).click();
+    await expect(p.getByText("No printer chosen yet.")).toBeVisible();
     await phone.close();
   });
 
-  await test.step("The program for a Windows computer", async () => {
-    await m.reload();
-    await m.getByRole("button", { name: "Add a printer" }).click();
-    await dialog(m).getByLabel("Name", { exact: true }).fill("Office");
-    await dialog(m).getByLabel("How it is connected").selectOption("On a Windows computer");
-    await dialog(m).getByLabel("Its name in Windows").fill("EPSON TM-T20");
-    await dialog(m).getByLabel("Kitchen tickets").check();
-    await dialog(m).getByLabel("Bar").check();
-    await dialog(m).getByRole("button", { name: "Add", exact: true }).click();
-    await expect(m.getByText(/^Not running yet/)).toBeVisible();
-    await m.getByRole("button", { name: "Change Office" }).click();
-    const download = m.waitForEvent("download");
-    await dialog(m).getByRole("link", { name: "Download the program" }).click();
+  await test.step("The program for a Windows computer, and removing a printer", async () => {
+    await o.getByRole("button", { name: "Add another printer" }).click();
+    await o.getByLabel("Windows printer name").fill("EPSON TM-T20");
+    if (!(await o.getByLabel("Name", { exact: true }).isVisible())) await o.getByText("More details").last().click();
+    await o.getByLabel("Name", { exact: true }).fill("Office");
+    await save();
+    const download = o.waitForEvent("download");
+    await o.getByRole("link", { name: "Download the program" }).click();
     await (await download).saveAs("shots/print.ps1");
-    await look(m, "printer-windows");
-    await dialog(m).getByRole("button", { name: "Close" }).click();
-    await look(m, "printers");
+    await look(o, "printer-windows");
+    o.on("dialog", (question) => question.accept());
+    if (!(await o.getByRole("button", { name: "Remove this printer" }).isVisible())) await o.getByText("More details").last().click();
+    await o.getByRole("button", { name: "Remove this printer" }).click();
+    await expect(o.getByText("Office", { exact: true })).toHaveCount(0);
+    await o.getByRole("switch", { name: "Generate kitchen tickets" }).click();
+    await expect(o.getByRole("switch", { name: "Generate kitchen tickets" })).not.toBeChecked();
+    const before = printer.count(CUT);
+    const quick = await ask<Named>(c, "POST", "orders", { key: crypto.randomUUID(), kind: "takeaway", guest_name: "" });
+    await ask(c, "POST", `orders/${quick.id}/send`, { key: crypto.randomUUID(), items: [{ dish_id: thali.id, quantity: 1 }] });
+    expect((await ask<{ tickets: unknown[] }>(k, "GET", "kitchen")).tickets).toHaveLength(2); // the two from before
+    expect(printer.count(CUT)).toBe(before);
   });
   printer.close();
-  for (const { problems } of [manager, cashier, chef]) expect(problems).toEqual([]);
+  for (const { problems } of [manager, owner, cashier, chef]) expect(problems).toEqual([]);
 });

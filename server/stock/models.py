@@ -225,9 +225,11 @@ class Entry(models.Model):
     key = models.UUIDField(unique=True)
     kind = models.CharField(max_length=12, choices=Kind)
     status = models.CharField(max_length=10, choices=Status, default=Status.DRAFT)
-    day = models.DateField(null=True)  # the working day it was posted on, with a number that starts again every day
+    happened_at = models.DateTimeField(db_default=Now())  # what people typed; the stock itself moves when it is posted
+    day = models.DateField(null=True)  # the working day it happened on, with a number that starts again every day
     number = models.PositiveIntegerField(null=True)
-    note = models.CharField(max_length=500, blank=True)
+    note = models.CharField(max_length=500, blank=True)  # why, or what for
+    remarks = models.CharField(max_length=1000, blank=True)
     shift = models.CharField(max_length=30, blank=True)
     place = models.ForeignKey(Place, null=True, on_delete=models.PROTECT, related_name="+")
     # Waste
@@ -236,13 +238,18 @@ class Entry(models.Model):
     dish = models.ForeignKey(Dish, null=True, on_delete=models.PROTECT, related_name="+")
     portions = models.PositiveSmallIntegerField(null=True)
     in_batch = models.BooleanField(default=False)  # its batch has taken it out of stock already: this only says why
+    of_entry = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="+")  # that batch
     look = models.CharField(max_length=10, choices=Look, blank=True, default=Look.NONE)
     looked_by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")
     looked_at = models.DateTimeField(null=True)
     look_note = models.CharField(max_length=300, blank=True)
     # Production
+    batch = models.CharField(max_length=60, blank=True)  # for every product without a number of its own
+    made_on = models.DateField(null=True)
+    purchase = models.ForeignKey("Purchase", null=True, on_delete=models.PROTECT, related_name="+")  # the order the goods came with
+    recipe = models.ForeignKey("KeptRecipe", null=True, on_delete=models.SET_NULL, related_name="+")  # the one it was planned with; empty: the one in use
     recipe_copy = models.JSONField(default=list)  # [{"item": ..., "amount": ..., "unit": ...}] as it was that day
-    costs = models.JSONField(default=dict)  # paise: {"labour": ..., "energy": ..., "packing": ..., "recovered": ...}
+    costs = models.JSONField(default=dict)  # paise: {"labour": ..., "energy": ..., "packing": ..., "other": ..., "recovered": ...}
     quality = models.CharField(max_length=10, choices=Quality, blank=True, default=Quality.NONE)
     grade = models.CharField(max_length=30, blank=True)
     quality_note = models.CharField(max_length=300, blank=True)
@@ -262,8 +269,12 @@ class Entry(models.Model):
         constraints = [models.UniqueConstraint(fields=["day", "number"], name="entry_number_once")]
         indexes = [models.Index(fields=["kind", "day"])]
 
+    @property
+    def code(self):
+        return f"{'PR' if self.kind == self.Kind.PRODUCTION else 'SJ'}-{self.day:%Y%m%d}-{self.number:03}" if self.number else ""
+
     def __str__(self):
-        return f"{self.get_kind_display()} {self.number}, {self.day:%d %b %Y}" if self.number else f"{self.get_kind_display()} (draft)"
+        return f"{self.get_kind_display()} {self.code or '(draft)'}"
 
 
 class EntryLine(models.Model):
@@ -278,6 +289,9 @@ class EntryLine(models.Model):
     expected = Amount(null=True)  # used: by the recipe. Made: what was planned. Counted: what the system thought.
     rejected = Amount(default=0)
     share = models.DecimalField(max_digits=5, decimal_places=2, null=True)  # its part of the cost, in percent
+    only_for = models.ForeignKey(Item, null=True, on_delete=models.PROTECT, related_name="+")  # used for this product alone
+    why = models.CharField(max_length=12, choices=Entry.Why, blank=True)  # waste: when it is not the same for the whole entry
+    note = models.CharField(max_length=300, blank=True)
     place = models.ForeignKey(Place, null=True, on_delete=models.PROTECT, related_name="+")
     to_place = models.ForeignKey(Place, null=True, on_delete=models.PROTECT, related_name="+")
     batch_number = models.CharField(max_length=60, blank=True)
@@ -298,6 +312,8 @@ class PayWay(models.TextChoices):
     BANK = "bank", "Bank transfer"
     CARD = "card", "Card"
     CHEQUE = "cheque", "Cheque"
+    WALLET = "wallet", "Wallet"
+    OTHER = "other", "Other"
     CREDIT = "credit", "Their credit"  # goods that went back were paid already
 
 
@@ -568,9 +584,11 @@ class Statement(models.Model):
     option = models.ForeignKey(Option, null=True, on_delete=models.SET_NULL, related_name="statements")  # options can be deleted, what was said cannot
     name = models.CharField(max_length=180)  # as it was called then
     says = models.JSONField()  # {allergen: "contains", "may" or "no"}; what is not in it is unknown
-    source = models.CharField(max_length=10, choices=Source)
+    scope = models.CharField(max_length=2000, blank=True)  # which product, recipe and suppliers it is about
+    sources = models.JSONField(default=list)  # [{supplier_id, reference, evidence_date, valid_until, says}]; `says` above is what they add up to
+    source = models.CharField(max_length=10, choices=Source, blank=True)  # source and proof: from before there could be many
     proof = models.CharField(max_length=200, blank=True)
-    holds_until = models.DateField(null=True)
+    holds_until = models.DateTimeField(null=True)  # the first of its sources to run out
     basis = models.JSONField(default=dict)  # what it was about, see allergens.Known.basis
     by = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="+")  # empty: from before versions were kept
     at = models.DateTimeField(db_default=Now())
@@ -583,13 +601,21 @@ class Statement(models.Model):
             )
         ]
 
+    @property
+    def evidence(self):
+        """Its sources. An older one has a single source, kept in its own fields."""
+        until = self.holds_until and self.holds_until.isoformat()
+        reference = ": ".join(filter(None, [self.get_source_display(), self.proof]))
+        return self.sources or [{"supplier_id": None, "reference": reference, "evidence_date": self.at.date().isoformat(), "valid_until": until, "says": self.says}]
+
 
 class Confirmation(models.Model):
     """Somebody looked at where a statement comes from and found it right."""
 
     statement = models.ForeignKey(Statement, on_delete=models.PROTECT, related_name="confirmations")
     basis = models.JSONField()
-    look_again = models.DateField(null=True)
+    is_complete = models.BooleanField(null=True)  # whether nothing was left unknown then; empty: from before this was kept
+    look_again = models.DateTimeField(null=True)
     by = models.ForeignKey(Staff, on_delete=models.PROTECT, related_name="+")
     at = models.DateTimeField(db_default=Now())
 

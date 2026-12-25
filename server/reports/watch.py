@@ -10,16 +10,14 @@ from books.models import Expense
 from books.reports import month_of
 from guests.kiosk import MANY, bursts
 from money.models import Bill, Refund, Shift
-from money.reports import buckets
 from people.models import Staff
 from restaurant.backups import is_late
 from restaurant.models import Restaurant
 from restaurant.words import percent, rupees
 from service.models import OrderLine
 
-from .catalog import report
+from .desk import settled_by_day
 from .models import SeenAlert
-from .tables import Made, Table
 
 MONTHS = 3  # what an expense category is compared with
 
@@ -60,8 +58,7 @@ def unusual(since, until):
         found += risen(until, rules.watch_expense_rise)
     if rules.sales_target:
         today = rules.day_of()
-        for row in buckets(since, min(until, today), "day"):
-            day, sold = row["from"], row["revenue"]
+        for day, sold in settled_by_day(since, min(until, today)).items():
             if sold >= rules.sales_target:
                 add(f"target-{day}", day, "Target", f"The target of {rupees(rules.sales_target)} was reached: {rupees(sold)}", "/reports")
             elif sold and day < today:  # nothing sold at all: the restaurant was closed
@@ -98,9 +95,3 @@ def news():
 def forget_old():
     SeenAlert.objects.filter(at__lt=timezone.now() - timedelta(days=60)).delete()
     return 0
-
-
-@report("unusual", "Owner", "Unusual activity", "High discounts and refunds, many cancellations, till differences, expenses that rise, and the sales target.", "edit_money_rules")
-def unusual_report(since, until):
-    rows = [[row["day"], row["kind"], row["text"]] for row in unusual(since, until)]
-    return Made([], [Table("What stood out", [("Day", "day"), ("What", "text"), ("Details", "text")], rows)], "The limits are under Money rules.")

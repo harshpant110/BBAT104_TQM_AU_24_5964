@@ -13,7 +13,7 @@ const send = (body: string) => {
 };
 
 /** Shows the guest what is typed or billed here, a moment after it stops changing. Leaving the page clears it. */
-export function useCustomerScreen(shows: { items?: unknown[]; bill_id?: number; amount?: number; paying?: boolean } | null) {
+export function useCustomerScreen(shows: { items?: unknown[]; bill_id?: number; order_id?: number; amount?: number; paying?: boolean } | null) {
   const body = JSON.stringify(shows ?? {});
   useEffect(() => {
     const timer = setTimeout(() => send(body), 250);

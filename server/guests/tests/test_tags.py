@@ -79,7 +79,7 @@ class TagTests(GuestTestCase):
         self.tag.refresh_from_db()
         self.no("tap_again", Client(), "post", f"site/tags/{self.tag.code}/tap", old)
         self.assertEqual(self.tap(1, Client()).status_code, 200)  # the new tag counts from the start
-        touches = self.ok(self.manager, "get", "table-tags")["touches"]
+        touches = self.ok(self.manager, "get", f"{path}/touches")["touches"]
         self.assertEqual([one["problem"] for one in touches], ["", "The keys do not fit", "Switched off", ""])
 
     def test_checking_an_address_uses_nothing_up(self):
@@ -93,6 +93,26 @@ class TagTests(GuestTestCase):
         self.assertEqual(said(address.replace("&c=", "&c=0")), "The keys do not fit")
         self.assertEqual(said("https://example.com/menu"), "This is not the address of a tag here")
         self.assertEqual(Touch.objects.count(), 1)
+
+    def test_the_first_good_check_ties_the_tag_to_its_chip(self):
+        proof = self.touch(5)
+        self.ok(self.manager, "post", "table-tags/check", {"address": f"https://example.com/tag/{self.tag.code}?e={proof['who']}&c={proof['proof'][::-1]}"})
+        self.assertEqual(self.ok(self.manager, "get", "table-tags")["tags"][0]["number"], "")
+        self.ok(self.manager, "post", "table-tags/check", {"address": f"https://example.com/tag/{self.tag.code}?e={proof['who']}&c={proof['proof']}"})
+        self.assertEqual(self.ok(self.manager, "get", "table-tags")["tags"][0]["number"], "04A1B2C3D4E5F6")
+
+    def test_replacing_a_tag_and_ordinary_cards(self):
+        tags = self.ok(self.manager, "post", f"table-tags/{self.tag.id}/replace")["tags"]
+        self.assertEqual([(tag["is_on"], tag["replaces"]) for tag in tags], [(False, False), (True, True)])
+        self.assertEqual(self.tap(1).json()["code"], "tag_off")
+        self.assertEqual(self.tap(1, tag=Tag.objects.last()).status_code, 200)
+        card = self.ok(self.manager, "post", "table-tags", {"table_id": self.t1.id, "is_secure": False})["id"]
+        shown = self.ok(self.manager, "post", f"table-tags/{card}/keys")
+        self.assertEqual((shown["address"].endswith(f"/t/{self.t1.code}"), shown["keys"]), (True, []))
+        self.no("no_keys", self.manager, "post", f"table-tags/{card}/new-keys")
+        # Without keys it proves nothing, so it never opens a table.
+        forged = {"who": "00" * 16, "proof": "00" * 8}
+        self.no("tap_again", self.guest, "post", f"site/tags/{Tag.objects.get(pk=card).code}/tap", forged)
 
     def test_a_tap_joins_without_the_code(self):
         order = self.at_table()

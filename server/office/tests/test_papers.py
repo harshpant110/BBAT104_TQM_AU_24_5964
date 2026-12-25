@@ -43,7 +43,7 @@ class MachineTests(PaperCase):
         machine = self.machine(last_service=str(self.today - timedelta(days=100)))
         self.assertEqual((machine["state"], machine["next_service"]), ("late", str(self.today - timedelta(days=10))))
         self.assertIn("Tandoor needs a service", [a["text"] for a in self.ok(self.manager, "get", "alerts")["alerts"] if a["kind"] == "machine"][0])
-        body = {"day": str(self.today - timedelta(days=80)), "cost": 250000, "remark": "New burner"}
+        body = {"day": str(self.today - timedelta(days=85)), "cost": 250000, "remark": "New burner"}
         machine = self.ok(self.manager, "post", f"equipment/{machine['id']}/services", body)["machines"][0]
         self.assertEqual((machine["state"], machine["services"][0]["cost"], machine["services"][0]["remark"]), ("soon", 250000, "New burner"))
         self.assertEqual([a for a in self.ok(self.manager, "get", "alerts")["alerts"] if a["kind"] == "machine"], [])
@@ -52,7 +52,7 @@ class MachineTests(PaperCase):
 
     def test_a_note_about_a_service_can_go_with_a_reason(self):
         machine = self.machine()
-        self.assertEqual(machine["state"], "late")  # nobody knows when the last one was
+        self.assertEqual((machine["state"], machine["next_service"]), ("fine", None))  # nobody knows when the last one was
         self.no("check_fields", self.manager, "post", f"equipment/{machine['id']}/services", {"day": str(self.today + timedelta(days=1))})
         self.ok(self.manager, "post", f"equipment/{machine['id']}/services", {"day": str(self.today)})
         service = Upkeep.objects.get()

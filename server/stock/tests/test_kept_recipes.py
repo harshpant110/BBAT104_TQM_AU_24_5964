@@ -2,8 +2,6 @@
 
 from decimal import Decimal
 
-from books.reports import profit
-from restaurant.models import Restaurant
 from stock.models import Item, KeptRecipe, Move, Recipe
 
 from .base import StockTestCase
@@ -35,11 +33,12 @@ class KeptRecipeTests(StockTestCase):
         self.assertEqual((recipe.makes, recipe.lines.get().amount), (5, 1))
         self.no("not_allowed", self.chef, "post", f"stock/recipes/kept/{first['id']}/use")
 
-    def test_a_retired_recipe_can_come_back_but_not_the_one_in_use(self):
+    def test_a_retired_recipe_can_come_back(self):
         self.recipe(self.gravy, (self.rice, 1), kind="item", makes=5)
         self.recipe(self.gravy, (self.rice, 9), kind="item", makes=40, name="Big pot")
         usual, big = KeptRecipe.objects.get(name="Usual"), KeptRecipe.objects.get(name="Big pot")
-        self.no("in_use", self.manager, "post", f"stock/recipes/kept/{big.id}/retire", {"retired": True})
+        self.ok(self.manager, "post", f"stock/recipes/kept/{big.id}/retire", {"retired": True})
+        self.assertEqual(Recipe.objects.get(item=self.gravy).makes, 40)  # still what it is made of, for its cost and its allergens
         self.ok(self.manager, "post", f"stock/recipes/kept/{usual.id}/retire", {"retired": True})
         self.assertTrue(KeptRecipe.objects.get(name="Usual").is_retired)
         self.ok(self.manager, "post", f"stock/recipes/kept/{usual.id}/use")
@@ -80,13 +79,20 @@ class JournalTests(StockTestCase):
         self.assertNotIn("Cream", file)
         self.assertEqual(self.call(self.chef, "get", "stock/entries/file.csv").status_code, 403)
 
+    def test_the_items_file_takes_back_what_it_gave(self):
+        self.ok(self.manager, "post", "stock/items", {"name": "Lemon", "unit": "kg", "packs": [{"name": "piece", "per": "3"}, {"name": "crate", "amount": "10"}]})
+        file = self.call(self.manager, "get", "stock/files/items.csv").content.decode()
+        self.assertIn("piece = 1/3; crate = 10", file)
+        before = Item.objects.get(name="Lemon").packs
+        Item.objects.filter(name="Lemon").update(packs=[])
+        self.assertEqual(self.manager.post("/api/stock/file?save=1", file.encode(), content_type="text/csv").status_code, 200)
+        self.assertEqual(Item.objects.get(name="Lemon").packs, before)
+
     def test_the_stock_of_the_first_day_is_no_gain(self):
         text = "Name,Unit,Opening amount,Cost of one\nSugar,kg,10,45.50\n"
         response = self.manager.post("/api/stock/file?save=1", text.encode(), content_type="text/csv")
         self.assertEqual(response.status_code, 200, response.content)
         move = Move.objects.get(item__name="Sugar")
         self.assertEqual((move.kind, move.value), ("opening", Decimal("45500.00")))
-        today = Restaurant.current().day_of()
-        self.assertEqual(profit(today, today)["other"], 0)
         self.assertIsNotNone(next(i for i in self.ok(self.manager, "get", "stock/items")["items"] if i["name"] == "Sugar")["last_at"])
         self.assertEqual(Item.objects.get(name="Sugar").on_hand, 10)

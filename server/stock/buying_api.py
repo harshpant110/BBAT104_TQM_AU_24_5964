@@ -170,8 +170,8 @@ def offer_dict(offer):
 
 
 @router.get("/stock/offers", auth=RUN)
-def list_offers(request, closed: bool = False):
-    found = Offer.objects.filter(is_active=not closed).select_related("supplier", "by").prefetch_related("lines__item")
+def list_offers(request, closed: bool | None = None):
+    found = Offer.objects.filter(**({} if closed is None else {"is_active": not closed})).select_related("supplier", "by").prefetch_related("lines__item")
     return [offer_dict(offer) for offer in found[:200]]
 
 
@@ -231,12 +231,12 @@ def list_purchases(request, status: Literal["", "open", *Purchase.Status.values]
 
 @router.get("/stock/purchases/{int:purchase_id}", auth=RUN)
 def read_purchase(request, purchase_id: int):
-    purchase = get_object_or_404(Purchase.objects.select_related("supplier", "made_by").prefetch_related("lines__item", "deliveries__by"), pk=purchase_id)
+    purchase = get_object_or_404(Purchase.objects.select_related("supplier", "made_by").prefetch_related("lines__item", "deliveries__by", "deliveries__lines"), pk=purchase_id)
     return {
         **purchase_row(purchase),
         "contact": {field: getattr(purchase.supplier, field) for field in ("contact", "phone", "email", "address", "gstin")},
         "lines": [line_dict(line, received=line.received, place_id=line.item.place_id) for line in purchase.lines.all()],
-        "deliveries": [{"id": d.id, "day": d.day, "by": person(d.by), "note": d.note, "invoice_id": d.invoice_id} for d in purchase.deliveries.all()],
+        "deliveries": [{"id": d.id, "day": d.day, "by": person(d.by), "note": d.note, "invoice_id": d.invoice_id, "items": len(d.lines.all())} for d in purchase.deliveries.all()],
     }  # fmt: skip
 
 
@@ -342,6 +342,17 @@ def receive_goods(request, data: DeliveryIn):
         lines=typed(data.lines), invoice_id=data.invoice_id, invoice=data.invoice.dict() if data.invoice else None,
     )  # fmt: skip
     return read_delivery(request, delivery.id)
+
+
+@router.get("/stock/returns", auth=RUN)
+def list_returns(request):
+    return [
+        {
+            "id": gone.id, "day": gone.day, "supplier": str(gone.delivery.supplier or ""), "delivery_id": gone.delivery_id, "reason": gone.reason, "value": gone.value, "credit": credit,
+            "lines": [{"item": line.line.item.name, "unit": line.line.item.unit, "amount": line.amount} for line in gone.lines.all()],
+        }
+        for gone, credit in buying.returns()[:200]
+    ]  # fmt: skip
 
 
 class BackLineIn(Schema):

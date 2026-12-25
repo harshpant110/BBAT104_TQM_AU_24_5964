@@ -49,6 +49,20 @@ class SetupTests(TestCase):
         self.assertEqual(response.json()["code"], "wrong_code")
         self.assertFalse(Staff.objects.exists())
 
+    def test_an_email_address_is_enough(self):
+        body = setup_body(email="asha.rao@example.com")
+        del body["username"]
+        client = Client()
+        self.assertEqual(post(client, "setup", body).status_code, 200)
+        self.assertEqual(client.get("/api/session").json()["me"]["username"], "asharao")
+        self.assertEqual(post(Client(), "sign-in", {"username": "Asha.Rao@example.com", "password": body["password"]}).status_code, 200)
+
+    def test_without_a_name_to_sign_in_with_nothing_is_made(self):
+        body = setup_body()
+        del body["username"]
+        self.assertEqual(post(Client(), "setup", body).json()["fields"], {"email": "Enter an email address."})
+        self.assertFalse(Staff.objects.exists())
+
     def test_guessing_the_code_is_slowed_down(self):
         for _ in range(10):
             post(Client(), "setup", setup_body(code="nope"))
@@ -220,6 +234,28 @@ class PasswordTests(ApiTestCase):
         self.assertEqual((me["full_name"], me["role"], me["username"]), ("Ravi K", "waiter", "waiter"))
         entry = AuditEntry.objects.get(action="profile_changed")
         self.assertNotIn("98765", str(entry.details))
+
+    def test_everybody_has_their_own_colours(self):
+        client = self.client_for(Role.WAITER)
+        me = self.call(client, "get", "session").json()["me"]
+        self.assertEqual((me["theme"], me["theme_mode"]), ("midnight-dark", ""))
+        self.assertEqual(self.call(client, "put", "me/theme", {"theme": "ocean-blue", "theme_mode": "dark"}).status_code, 200)
+        me = self.call(client, "get", "session").json()["me"]
+        self.assertEqual((me["theme"], me["theme_mode"]), ("ocean-blue", "dark"))
+        self.assertEqual(self.call(client, "put", "me/theme", {"theme": "pink"}).status_code, 422)
+        self.assertEqual(self.call(self.client_for(Role.CASHIER), "get", "session").json()["me"]["theme"], "midnight-dark")
+
+    def test_deleting_the_own_account_forgets_the_person(self):
+        client = self.client_for(Role.WAITER)
+        person = Staff.objects.get(role=Role.WAITER)
+        self.assertEqual(self.call(client, "post", "me/delete", {"password": "wrong"}).status_code, 400)
+        self.assertIsNone(self.call(client, "post", "me/delete", {"password": PASSWORD}).json()["me"])
+        person.refresh_from_db()
+        self.assertEqual((person.full_name, person.phone, person.email, person.is_active), ("Deleted user", "", "", False))
+        self.assertEqual(self.call(client, "get", "alerts").status_code, 401)
+        self.assertTrue(AuditEntry.objects.filter(action="account_deleted").exists())
+        owner = self.client_for(Role.OWNER)
+        self.assertEqual(self.call(owner, "post", "me/delete", {"password": PASSWORD}).status_code, 409)
 
     def test_everybody_chooses_the_language_of_their_own_screens(self):
         client = self.client_for(Role.WAITER)

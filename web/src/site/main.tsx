@@ -7,6 +7,9 @@ import { queries } from "./data";
 import { choose } from "./language";
 import { SiteApp } from "./SiteApp";
 
+// Some browsers show a page exactly as it was left. By then the payment or the order it shows has moved on.
+addEventListener("pageshow", (event) => event.persisted && location.reload());
+
 const start = () =>
   createRoot(document.getElementById("root")!).render(
     <StrictMode>

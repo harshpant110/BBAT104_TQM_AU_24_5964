@@ -56,7 +56,7 @@ def about_booking(booking):
         Booking.Status.CONFIRMED: f"your {table} is booked. We look forward to seeing you.",
         Booking.Status.DECLINED: f"we are sorry, we cannot offer you a {table}.",
         Booking.Status.CANCELLED: f"your booking at {name} on {when} is cancelled.",
-    }.get(booking.status, f"this is {name} about your visit on {when}.")
+    }.get(booking.for_the_guest, f"this is {name} about your visit on {when}.")
     return f"Hello {booking.name}, {said}"
 
 
@@ -90,17 +90,19 @@ def send_booking_mails():
     if restaurant.booking_emails:
         news = with_mail.filter(status__in=OPENING, starts_at__gt=now).filter(
             Q(mailed_for=None) | ~Q(mailed_for=F("starts_at")) | ~Q(mailed_status=F("status"))
+        ).exclude(  # staff wrote it down, so the guest already read that the table is booked
+            status=Booking.Status.ASKED, made_by__isnull=False, mailed_for=F("starts_at"), mailed_status=Booking.Status.CONFIRMED
         )
         for booking in news:
-            subject, opening = OPENING[booking.status]
-            if booking.mailed_for and booking.status == Booking.Status.CONFIRMED and booking.mailed_status == booking.status:
+            subject, opening = OPENING[booking.for_the_guest]
+            if booking.mailed_for and booking.for_the_guest == booking.mailed_status == Booking.Status.CONFIRMED:
                 subject, opening = "Your booking has a new time", "Your booking has changed. This is the new time."
             if booking.status == Booking.Status.CANCELLED and booking.ended_by_guest:
                 opening = "You cancelled your booking. We hope to see you another time."
             letters.append((booking, f"{subject}, {restaurant.name}", booking_text(booking, restaurant, opening), "mailed_for"))
     if restaurant.booking_reminders:
         soon = now + timedelta(hours=restaurant.reminder_hours)
-        due = with_mail.filter(status=Booking.Status.CONFIRMED, starts_at__range=(now, soon)).filter(Q(reminded_for=None) | ~Q(reminded_for=F("starts_at")))
+        due = with_mail.filter(status__in=[Booking.Status.ASKED, Booking.Status.CONFIRMED], starts_at__range=(now, soon)).exclude(status=Booking.Status.ASKED, made_by=None).filter(Q(reminded_for=None) | ~Q(reminded_for=F("starts_at")))
         # Someone who booked shortly before the visit just had an email.
         for booking in due.exclude(made_at__gt=F("starts_at") - timedelta(hours=restaurant.reminder_hours)):
             text = booking_text(booking, restaurant, "We look forward to your visit. If you cannot come, please cancel, so someone else can have the table.")
@@ -123,6 +125,6 @@ def deliver(mails, booking, subject, text, field):
         # There is no such address. Asking for it every minute would only get the restaurant on a list of spammers.
     done = {field: booking.starts_at}
     if field == "mailed_for":
-        done["mailed_status"] = booking.status
+        done["mailed_status"] = booking.for_the_guest
     Booking.objects.filter(pk=booking.pk).update(**done)
     return 1

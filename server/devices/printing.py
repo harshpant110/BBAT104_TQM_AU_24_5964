@@ -326,7 +326,7 @@ def title(job):
     if job.kind == Kind.GONE:
         return f"The cancelled dishes of KOT {job.ticket.number}"
     if job.kind == Kind.NUMBER:
-        return f"Number of order {job.order_id}"
+        return f"Number of order {job.order.number}"
     if job.kind == Kind.SO_FAR:
-        return f"The bill so far of order {job.order_id}"
+        return f"The bill so far of order {job.order.number}"
     return f"Bill {job.bill.number}" if job.kind == Kind.BILL else job.get_kind_display()

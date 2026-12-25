@@ -11,7 +11,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import F, Sum
+from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -20,7 +20,6 @@ from money.models import Payment
 from people.access import Problem
 from people.audit import record
 from people.models import Staff
-from people.permissions import Role
 from restaurant.models import Restaurant
 from restaurant.words import rupees
 
@@ -46,7 +45,7 @@ def day_pay(pay, day):
 def work_out(since, until, tips="", corrections=None):
     """One dict for each person who gets wages for these days."""
     corrections, found, rows = corrections or {}, facts(since, until), []
-    for pay in Pay.objects.exclude(person__role=Role.OWNER).select_related("person").order_by("person__full_name", "person_id"):
+    for pay in Pay.objects.select_related("person").order_by("person__full_name", "person_id"):
         first, last = max(since, pay.since or since), min(until, pay.until or until)
         theirs, days = found[pay.person_id], [first + timedelta(days=n) for n in range((last - first).days + 1)]
         worked = {day: seconds for day, seconds in theirs.days.items() if first <= day <= last}
@@ -164,9 +163,6 @@ def correct(request, run_id, person_id, extras):
     """What is added to the wages of one person or taken off them. The new list replaces the one before."""
     run = run_to_change(run_id, "draft")
     person = get_object_or_404(Staff, pk=person_id, pay__isnull=False)
-    for i, one in enumerate(extras):
-        if one["kind"] in ("more", "less") and len(one["note"]) < 3:
-            raise Problem(422, "say_why", "Say what it is for.", {f"note-{i}": "It is on the payslip."})
     amount = sum(one["amount"] * EXTRAS[one["kind"]][1] for one in extras)
     before = run.corrections.pop(str(person_id), {}).get("amount", 0)
     if extras:
@@ -222,19 +218,6 @@ def drop(request, run_id):
 
 
 # ---------------------------------------------------------------- what the books need
-
-
-def costs(since, until):
-    """{last day of the wages: what they cost}, finished ones only. Tips are the guests' money, so they are no cost."""
-    lines = PayLine.objects.filter(run__until__range=(since, until)).order_by("run__until")
-    return dict(lines.values("run__until").annotate(sum=Sum(F("total") - F("tips"))).values_list("run__until", "sum"))
-
-
-def owed_and_paid(day):
-    """Up to a day, without tips: (still to pay, paid out)."""
-    earned = sum(costs(PayRun.objects.order_by("until").values_list("until", flat=True).first() or day, day).values())
-    paid = PayLine.objects.filter(run__status="paid", run__paid_on__lte=day).aggregate(sum=Sum(F("total") - F("tips")))["sum"] or 0
-    return earned - paid, paid
 
 
 def by_run(runs):

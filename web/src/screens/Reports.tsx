@@ -1,509 +1,428 @@
-import { type ReactNode, useState } from "react";
-import { Link, useSearchParams } from "react-router";
-import { call, type CancelledBill, type Discounts, type Figures, type OrdersReport, type RefundRow, type Sales } from "../api";
+import { useQuery } from "@tanstack/react-query";
+import { Download, Info, Printer } from "lucide-react";
+import { type KeyboardEvent, useState } from "react";
+import { useSearchParams } from "react-router";
+import { type ApiError, call, type Method } from "../api";
+import { DayLine, LyingBars } from "../chart";
 import { useAct, useLive } from "../live";
-import { type Period, PeriodPicker, thisWeek } from "../period";
-import { Browse, PrintButton } from "../browse";
-import { linkLook } from "../sheet";
-import { Actions, Button, Choice, dayName, Dialog, Field, Form, Loading, Mark, METHODS, PageHead, post, Problem, Rows, rupees, Section, Segments, Sum, USUAL, when } from "../ui";
-import { locale, said, t } from "../words";
+import { iso } from "../period";
+import { useMe } from "../session";
+import { say, sayWhy } from "../toast";
+import { Button, Card, dayName, Dialog, exactly, Mark, METHODS, PageHead, post, Problem, rupees, Skeleton } from "../ui";
+import { locale, said, t, workingDay } from "../words";
+import { useOrderWindow } from "./OrderDialog";
 
-type Kind = "text" | "number" | "amount" | "money" | "percent" | "minutes" | "day" | "moment" | "bill" | "any";
-type Value = string | number | null | { id: number; number: string } | { kind: Kind; value: Value };
-type Table = { title: string; head: { name: string; kind: Kind }[]; rows: Value[][]; count: number; foot: Value[] | null; chart: [number, number] | null };
-type Report = { code: string; name: string; since: string; until: string; figures: { name: string; kind: Kind; value: Value }[]; tables: Table[]; note: string };
-type Listed = { code: string; group: string; name: string; help: string };
+type Days = { since: string; until: string };
+type Cell = string | number | null;
+type Found = { name: string; head: { name: string; kind: string }[]; rows: Cell[][]; foot: Cell[] | null; opens: number[] | null };
+type Listed = { reports: { code: string; group: string; name: string }[]; can_take: boolean };
 
-const RIGHT: Kind[] = ["number", "amount", "money", "percent", "minutes", "any"];
+/* The parts of the page. Their reports carry the same name as group; the first part borrows the most asked ones. */
+const PARTS = [
+  { code: "overview", name: t("Overview"), group: "", about: t("The headline numbers for the period: revenue, bills, refunds and discounts.") },
+  { code: "sales", name: t("Sales"), group: "Sales", about: t("What sold, by item, category and day.") },
+  { code: "payments", name: t("Payments"), group: "Payments", about: t("Money collected by method, refunds, unpaid bills and cashier shifts.") },
+  { code: "orders", name: t("Orders"), group: "Orders", about: t("Orders by type and status, cancellations, voids, tables and reservations.") },
+  { code: "inventory", name: t("Inventory"), group: "Inventory", about: t("Stock on hand, movements, waste and valuation.") },
+  { code: "staff", name: t("Staff"), group: "Staff", about: t("Attendance, hours worked and sales by staff member.") },
+  { code: "gst", name: t("GST"), group: "GST", about: t("Taxable value and CGST, SGST and IGST on bills, for your accountant. RestroFlow does not file returns.") },
+];
+const MOST_ASKED = ["days", "bills", "payments"];
+const ABOUT: Record<string, string> = {
+  production: t("All posted production inputs in the selected period, in each ingredient's stock unit. A dash means unavailable: if any voucher lacks an expected quantity, the expected total and variance are unknown. A zero expectation has no percentage variance. Quantities are not totalled across ingredients."),
+  counts: t("Between the opening count (latest stock count on or before the start date) and the closing count (latest on or before the end date). Actual usage is what physically disappeared: opening + received − sent back − closing. An ingredient not counted at both ends shows a dash. Book usage and waste are what the ledger recorded; count corrections are the stock-take adjustments themselves."),
+};
 
-function shown(kind: Kind, value: Value): ReactNode {
-  if (value === null) return "";
-  if (typeof value === "object") return "kind" in value ? shown(value.kind, value.value) : billLink(value.id, value.number);
-  if (typeof value === "string" && kind !== "percent" && kind !== "amount" && kind !== "day" && kind !== "moment") return said(value);
-  if (value === "Total") return said(value); // the last line, under a column of days
-  if (kind === "money") return rupees(Number(value));
-  if (kind === "percent") return `${Number(value)}%`;
-  if (kind === "minutes") return t("{value} min", { value });
-  if (kind === "day") return <Day day={String(value)} />;
-  if (kind === "moment") return <span className="whitespace-nowrap">{when(String(value))}</span>;
-  return Number(value).toLocaleString(locale, { maximumFractionDigits: 3 });
+/** Days before today's working day. */
+const back = (days: number) => {
+  const day = new Date(`${workingDay()}T12:00:00`);
+  day.setDate(day.getDate() - days);
+  return iso(day);
+};
+const usualDays = (): [string, Days][] => {
+  const today = back(0);
+  const from = (since: string, until = today) => ({ since, until });
+  return [
+    [t("Today"), from(today)],
+    [t("Yesterday"), from(back(1), back(1))],
+    [t("Last 7 days"), from(back(6))],
+    [t("Last 15 days"), from(back(14))],
+    [t("Last 30 days"), from(back(29))],
+    [t("This month"), from(`${today.slice(0, 8)}01`)],
+    [t("Last 90 days"), from(back(89))],
+    [t("This year"), from(`${today.slice(0, 4)}-01-01`)],
+    [t("All time"), from(back(1829))],
+  ];
+};
+
+const count = (value: number, places?: number) => value.toLocaleString(locale, { minimumFractionDigits: places, maximumFractionDigits: places ?? 3 });
+/** A figure above the lists, or behind a point of a chart. */
+const told = (kind: string, value: Cell) =>
+  value === null ? "—" : kind === "money" ? rupees(Number(value)) : kind === "hours" ? t("{hours} h", { hours: Number(value).toLocaleString(locale, { maximumFractionDigits: 1 }) }) : kind === "day" ? dayName(String(value), {}) : kind === "text" ? said(String(value)) : count(Number(value));
+/** What a list says: money without its sign, because the whole column is money. */
+function written(kind: string, value: Cell) {
+  if (value === null) return "—";
+  if (kind === "text") return String(value).split(" + ").map(said).join(" + ");
+  if (kind === "money") return typeof value === "number" ? count(value / 100, 2) : said(value);
+  if (kind === "day" || kind === "month") return /^\d{4}-/.test(String(value)) ? (kind === "day" ? dayName(String(value), {}) : dayName(`${value}-01`, { month: "long", year: "numeric" })) : said(String(value));
+  return Number.isNaN(Number(value)) ? said(String(value)) : count(Number(value));
 }
 
-/** A day leads to its bills. */
-const Day = ({ day, until = day, children }: { day: string; until?: string; children?: ReactNode }) => (
-  <Link to={`/bills?since=${day}&until=${until}`} className="whitespace-nowrap underline decoration-line underline-offset-4">
-    {children ?? dayName(day)}
-  </Link>
-);
-
-/** What a cell is sorted and searched by. */
-const bare = (value: Value): string | number | null => (value === null || typeof value !== "object" ? value : "kind" in value ? bare(value.value) : value.number);
-/** Amounts of stock and percentages travel as text, so that no digit is lost. */
-const plain = (kind: Kind, value: Value) => (RIGHT.includes(kind) && bare(value) !== null && !Number.isNaN(Number(bare(value))) ? Number(bare(value)) : typeof bare(value) === "string" ? said(String(bare(value))) : bare(value));
-
-/** Every report on one page: the overview, and those the server lists for this person. */
 export function ReportsScreen() {
-  const [period, setPeriod] = useState(thisWeek);
-  const [query, setQuery] = useSearchParams();
-  const list = useLive<{ reports: Listed[]; can_take: boolean }>("reports");
-  const code = query.get("show") ?? "";
-  const days = `since=${period.since}&until=${period.until}`;
-  if (!list.data) return <Loading error={list.error} />;
-  const { reports } = list.data;
-  const report = reports.find((one) => one.code === code);
-  const groups = [...new Set(reports.map((one) => one.group))];
-  const open = (next: string) => setQuery(next ? { show: next } : {}, { replace: true });
+  const [asked, setAsked] = useSearchParams();
+  const { permissions } = useMe();
+  const { data: listed, error } = useLive<Listed>("reports");
+  const [days, setDays] = useState<Days>({ since: back(6), until: back(0) });
+  const [find, setFind] = useState("");
+  const all = listed?.reports ?? [];
+  const of = (part: (typeof PARTS)[number]) => all.filter((one) => (part.group ? one.group === part.group : MOST_ASKED.includes(one.code)));
+  const wanted = all.find((one) => one.code === asked.get("show"));
+  const part = PARTS.find((one) => one.code === asked.get("part")) ?? PARTS.find((one) => one.group === wanted?.group) ?? PARTS[0]!;
+  const reports = of(part);
+  const code = (reports.find((one) => one === wanted) ?? reports[0])?.code ?? "";
+  const go = (to: { part?: string; show?: string }) => {
+    setFind("");
+    setAsked({ part: to.part ?? part.code, ...(to.show && { show: to.show }) }, { replace: true });
+  };
+  const query = `since=${days.since}&until=${days.until}`;
+  const report = useLive<Found>(`reports/view/${code}?${query}`, { on: Boolean(code) && days.since <= days.until });
+  const [reading, setReading] = useState<number | null>(null);
+  const openOrder = useOrderWindow();
+  const button = "rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground";
   return (
     <>
-      <PageHead title={t("Reports")}>
-        {list.data.can_take && (
-          <Link to="/reports/emails" className={`${linkLook} print:hidden`}>
-            {t("Reports by email")}
-          </Link>
-        )}
-      </PageHead>
-      <div className="grid gap-x-10 print:block lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <div className="mb-5 lg:hidden">
-          <Choice label={t("Report")} name="report" value={report ? code : ""} onChange={(event) => open(event.target.value)}>
-            <option value="">{t("Overview")}</option>
-            {groups.map((group) => (
-              <optgroup key={group} label={said(group)}>
-                {reports.filter((one) => one.group === group).map((one) => (
-                  <option key={one.code} value={one.code}>
-                    {said(one.name)}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </Choice>
-        </div>
-        <nav aria-label={t("Reports")} className="hidden content-start gap-1 lg:grid print:hidden">
-          <ReportLink on={!report} onClick={() => open("")}>
-            {t("Overview")}
-          </ReportLink>
-          {groups.map((group) => (
-            <div key={group}>
-              <p className="mt-3 mb-1 px-3 text-base text-quiet">{said(group)}</p>
-              {reports.filter((one) => one.group === group).map((one) => (
-                <ReportLink key={one.code} on={one.code === code} onClick={() => open(one.code)}>
-                  {said(one.name)}
-                </ReportLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="min-w-0">
-          <p className="mb-4 hidden print:block">
-            {dayName(period.since)} {t("until")} {dayName(period.until)}
-          </p>
-          <PeriodPicker value={period} onChange={setPeriod} />
-          {report ? <ReportPart key={code} report={report} days={days} canTake={list.data.can_take} /> : <Overview period={period} days={days} onStep={(step) => setPeriod({ ...period, step })} />}
-        </div>
+      <div className="print:hidden">
+        <PageHead title={t("Reports")} about={t("Pick a period, read the summary, then open any report below to search, sort, print or export it")} />
       </div>
+      <Problem error={error} />
+      <div role="tablist" aria-label={t("Report sections")} className="mb-6 flex gap-1 overflow-x-auto border-b border-border print:hidden">
+        {PARTS.map((one) => (
+          <button key={one.code} type="button" role="tab" aria-selected={one === part} onClick={() => go({ part: one.code })} className="-mb-px shrink-0 border-b-2 border-transparent px-4 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-selected:border-primary aria-selected:text-foreground">
+            {one.name}
+          </button>
+        ))}
+      </div>
+      <div className="flex min-w-0 flex-col gap-4">
+        <p className="text-sm text-muted-foreground print:hidden">{part.about}</p>
+        <div role="group" aria-label={t("Period")} className="flex flex-wrap gap-2 print:hidden">
+          {usualDays().map(([name, one]) => (
+            <button key={name} type="button" aria-pressed={one.since === days.since && one.until === days.until} onClick={() => setDays(one)} className={button}>
+              {name}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <span className="text-xs text-muted-foreground">{t("Custom")}</span>
+          <input type="date" aria-label={t("Report from date")} className="control w-40" value={days.since} onChange={(event) => event.target.value && setDays({ ...days, since: event.target.value })} />
+          <input type="date" aria-label={t("Report to date")} className="control w-40" value={days.until} onChange={(event) => event.target.value && setDays({ ...days, until: event.target.value })} />
+          <input aria-label={t("Search this report")} placeholder={report.data?.opens ? t("Find bill, customer, payment…") : t("Search this report")} className="control w-56" value={find} onChange={(event) => setFind(event.target.value)} />
+          <Button size="small" onClick={() => window.print()}>
+            <Printer aria-hidden className="mr-2" /> {t("Print")}
+          </Button>
+          {listed?.can_take &&
+            [["xlsx", t("Excel")], ["pdf", "PDF"], ["csv", "CSV"]].map(([kind, name]) => (
+              <a key={kind} href={`/api/reports/files/${code}.${kind}?${query}`} download className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
+                <Download aria-hidden className="size-4" /> {name}
+              </a>
+            ))}
+        </div>
+        {(part.code !== "staff" || permissions.includes("plan_staff")) && days.since <= days.until && <Summary key={part.code} part={part.code} query={query} />}
+        {reports.length > 1 && (
+          <div role="group" aria-label={t("Reports in this section")} className="flex flex-wrap gap-2 print:hidden">
+            {reports.map((one) => (
+              <button key={one.code} type="button" aria-pressed={one.code === code} onClick={() => go({ show: one.code })} className="rounded-lg border border-border px-3 py-1.5 text-sm transition-colors hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+                {said(one.name)}
+              </button>
+            ))}
+          </div>
+        )}
+        {code && (
+          <Card className="overflow-x-auto">
+            <h2 className="text-lg font-semibold">{said(all.find((one) => one.code === code)!.name)}</h2>
+            {ABOUT[code] && <p className="max-w-4xl text-muted-foreground">{ABOUT[code]}</p>}
+            <p className="hidden text-xs text-muted-foreground print:block">{t("{since} to {until}", { since: dayName(days.since, {}), until: dayName(days.until, {}) })}</p>
+            <div className="mt-3">
+              {report.error ? (
+                <p role="alert" className="text-destructive">{report.error.message}</p>
+              ) : !report.data ? (
+                <Skeleton className="h-32" />
+              ) : (
+                <List
+                  key={code + query}
+                  found={report.data}
+                  find={find}
+                  about={code === "days" ? (row) => t("Show every bill on {day}", { day: dayName(String(row[0]), {}) }) : undefined}
+                  onOpen={
+                    code === "days"
+                      ? (row) => {
+                          setDays({ since: String(row[0]), until: String(row[0]) });
+                          go({ part: "payments", show: "bills" });
+                        }
+                      : (_, order) => order && (permissions.includes("take_orders") ? openOrder(order) : setReading(order))
+                  }
+                />
+              )}
+            </div>
+          </Card>
+        )}
+        {listed?.can_take && code && <Mails code={code} names={all} />}
+      </div>
+      {reading && <ReadOrder orderId={reading} onClose={() => setReading(null)} />}
     </>
   );
 }
 
-const ReportLink = ({ on, ...props }: { on: boolean; onClick: () => void; children: ReactNode }) => (
-  <button type="button" aria-current={on ? "page" : undefined} className={`block min-h-9 w-full rounded-md px-3 text-left hover:bg-raised ${on ? "bg-raised font-medium text-accent" : ""}`} {...props} />
-);
-
-function Overview({ period, days, onStep }: { period: Period; days: string; onStep: (step: Period["step"]) => void }) {
-  const { data, error } = useLive<Sales>(`reports/sales?${days}&step=${period.step}`, { keep: true });
-  return data ? <SalesPart sales={data} step={period.step} onStep={onStep} /> : <Loading error={error} />;
+type Figures = {
+  cards: { name: string; kind: string; value: Cell; hint: string }[];
+  ranked: { title: string; kind: string; rows: { name: string; value: Cell }[] }[];
+  line: { title: string; kind: string; days: { day: string; value: number }[] } | null;
+};
+function Summary({ part, query }: { part: string; query: string }) {
+  const { data, error } = useLive<Figures>(`reports/summary/${part}?${query}`);
+  if (error) return <p role="alert" className="text-destructive">{error.message}</p>;
+  if (!data) return <Skeleton className="h-40" />;
+  const { line } = data;
+  // Money comes as paise, and the axis of the line is in rupees.
+  const paise = line?.kind === "money" ? 100 : 1;
+  return (
+    <div className="flex flex-col gap-4 print:hidden">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+        {data.cards.map((card) => (
+          <Card key={card.name} className="gap-1!">
+            <h3 className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+              {said(card.name)}
+              <Info aria-hidden className="size-3" />
+            </h3>
+            <p className="truncate text-xl font-semibold tabular-nums">{told(card.kind, card.value)}</p>
+            <p className="text-xs text-muted-foreground">{said(card.hint)}</p>
+          </Card>
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {line && (
+          <Card className="gap-6!">
+            <h3 className="font-medium">{said(line.title)}</h3>
+            <DayLine framed label={said(line.title)} colour="var(--primary)" days={line.days.map((one) => ({ day: one.day, value: one.value / paise }))} tell={(value) => told(line.kind, value * paise)} />
+          </Card>
+        )}
+        {data.ranked.map((one) => (
+          <Card key={one.title} className="gap-6!">
+            <h3 className="font-medium">{said(one.title)}</h3>
+            <LyingBars label={said(one.title)} rows={one.rows.map((row) => ({ name: said(row.name), value: Number(row.value) }))} tell={(value) => told(one.kind, value)} />
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
 }
 
-function ReportPart({ report, days, canTake }: { report: Listed; days: string; canTake: boolean }) {
-  const { data, error } = useLive<Report>(`reports/view/${report.code}?${days}`, { keep: true });
+const PAGE = 50;
+const inOrder = (a: Cell, b: Cell) => (typeof a === "number" && typeof b === "number" ? a - b : String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true }));
+/** The rows of a report: a click on a heading sorts, `find` leaves what matches, and a row that stands for a bill or a day opens it. */
+function List({ found, find, about, onOpen }: { found: Found; find: string; about?: (row: Cell[]) => string; onOpen: (row: Cell[], order?: number) => void }) {
+  const [sort, setSort] = useState<{ by: number; down: boolean } | null>(null);
+  const [turned, setTurned] = useState({ find, page: 0 });
+  const words = (row: Cell[]) => row.map((cell, i) => written(found.head[i]!.kind, cell));
+  const text = find.trim().toLowerCase();
+  const rows = found.rows.map((row, i) => ({ row, order: found.opens?.[i], id: i })).filter(({ row }) => !text || [...row, ...words(row)].some((cell) => String(cell ?? "").toLowerCase().includes(text)));
+  if (sort) rows.sort((a, b) => inOrder(a.row[sort.by]!, b.row[sort.by]!) * (sort.down ? -1 : 1));
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE));
+  const page = turned.find === find ? Math.min(turned.page, pages - 1) : 0;
+  const turn = (by: number) => setTurned({ find, page: page + by });
+  if (!found.rows.length) return <p className="py-8 text-center text-muted-foreground">{t("No data for this period.")}</p>;
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2>{said(report.name)}</h2>
-          <p className="max-w-xl text-quiet">{said(report.help)}</p>
-        </div>
-        <div className="flex flex-wrap gap-2 print:hidden">
-          <PrintButton />
-          {canTake &&
-            ["Excel", "CSV", "PDF"].map((name) => (
-              <a key={name} href={`/api/reports/files/${report.code}.${name === "Excel" ? "xlsx" : name.toLowerCase()}?${days}`} className={linkLook}>
-                {name}
-              </a>
+      <table className="w-full tabular-nums">
+        <thead className="text-left text-xs text-muted-foreground">
+          <tr>
+            {found.head.map(({ name }, i) => (
+              <th key={name} scope="col" aria-sort={sort?.by === i ? (sort.down ? "descending" : "ascending") : undefined} className="py-1 pr-4 font-medium">
+                <button type="button" className="text-left hover:text-foreground" onClick={() => setSort({ by: i, down: sort?.by === i && !sort.down })}>
+                  {said(name)}
+                  {sort?.by === i && (sort.down ? " ↓" : " ↑")}
+                </button>
+              </th>
             ))}
-        </div>
-      </div>
-      {!data ? (
-        <Loading error={error} />
-      ) : (
-        <>
-          {data.figures.length > 0 && (
-            <dl className="mb-8 flex flex-wrap gap-x-10 gap-y-4">
-              {data.figures.map((figure) => (
-                <div key={figure.name}>
-                  <dt className="text-quiet">{said(figure.name)}</dt>
-                  <dd className="text-2xl font-semibold tabular-nums">{figure.value === null ? "–" : shown(figure.kind, figure.value)}</dd>
-                </div>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(page * PAGE, (page + 1) * PAGE).map(({ row, order, id }) => {
+            const open = order || about ? () => onOpen(row, order) : undefined;
+            return (
+              <tr
+                key={id}
+                className={`border-t border-border ${open ? "cursor-pointer hover:bg-secondary/50" : ""}`}
+                {...(open && {
+                  role: "button",
+                  tabIndex: 0,
+                  "aria-label": about?.(row) ?? t("Open bill {number}", { number: String(row[found.head.findIndex(({ name }) => name === "Bill no." || name === "Order")] ?? "") }),
+                  onClick: open,
+                  onKeyDown: (event: KeyboardEvent) => ["Enter", " "].includes(event.key) && (event.preventDefault(), open()),
+                })}
+              >
+                {words(row).map((cell, i) => (
+                  <td key={i} className="py-1.5 pr-4">
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+        {found.foot && (
+          <tfoot>
+            <tr className="border-t-2 border-border font-semibold">
+              {words(found.foot).map((cell, i) => (
+                <td key={i} className="py-2 pr-4">
+                  {cell}
+                </td>
               ))}
-            </dl>
-          )}
-          {data.tables.map((table) => (
-            <Section key={table.title} title={said(table.title)}>
-              {table.chart && table.rows.length > 1 && <TableBars table={table} />}
-              <Browse
-                head={table.head.map((column) => said(column.name))}
-                right={table.head.flatMap((column, i) => (RIGHT.includes(column.kind) ? [i] : []))}
-                empty={t("Nothing in this period.")}
-                rows={table.rows}
-                cells={(row) => row.map((value, i) => shown(table.head[i]!.kind, value))}
-                plain={(row) => row.map((value, i) => plain(table.head[i]!.kind, value))}
-                foot={table.foot?.map((value, i) => shown(table.head[i]!.kind, value))}
-              />
-              {table.count > table.rows.length && (
-                <p className="mt-2 text-quiet">
-                  {t("The first {rows} of {count} lines. {choose}", { rows: table.rows.length, count: table.count.toLocaleString(locale), choose: canTake ? t("The Excel file has them all.") : t("Choose fewer days to see the rest.") })}
-                </p>
-              )}
-            </Section>
-          ))}
-          {data.note && <p className="max-w-2xl text-quiet">{said(data.note)}</p>}
-        </>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+      {pages > 1 && (
+        <div className="mt-3 flex items-center justify-end gap-2 print:hidden">
+          <Button size="small" disabled={!page} onClick={() => turn(-1)}>
+            {t("Previous")}
+          </Button>
+          <span className="text-muted-foreground">{t("Page {page} of {pages}", { page: page + 1, pages })}</span>
+          <Button size="small" disabled={page + 1 >= pages} onClick={() => turn(1)}>
+            {t("Next")}
+          </Button>
+        </div>
       )}
     </>
   );
 }
 
-function TableBars({ table }: { table: Table }) {
-  const [name, value] = table.chart!;
-  const kind = table.head[value]!.kind;
-  const short = (day: Value) => (table.head[name]!.kind === "day" ? dayName(String(day), { day: "numeric", month: "short" }) : said(String(day)));
-  return <Bars label={said(table.head[value]!.name)} money={kind === "money"} rows={table.rows.map((row) => ({ name: short(row[name]!), value: Number(row[value]), more: said(table.head[value]!.name) }))} />;
-}
-
-// ---------------------------------------------------------------- by email
-
-type Mail = { id: number; report: string; name: string; every: keyof typeof EVERY; kind: "pdf" | "xlsx" | "csv"; addresses: string[]; by: string; is_on: boolean; sent_at: string | null; problem: string };
-const EVERY = { day: t("Every day, about the day before"), week: t("Every Monday, about the week before"), month: t("On the 1st, about the month before") };
-
-export function ReportMailsScreen() {
-  const { data, error } = useLive<{ mails: Mail[]; has_server: boolean }>("report-mails");
-  const [open, setOpen] = useState<Mail | "new" | null>(null);
-  const change = useAct((mail: Mail) => call("PUT", `report-mails/${mail.id}`, mail));
-  const send = useAct((mail: Mail) => post<{ since: string; until: string }>(`report-mails/${mail.id}/send`));
-  const remove = useAct((mail: Mail) => call("DELETE", `report-mails/${mail.id}`));
-  if (!data) return <Loading error={error} />;
+type Money = { method: Method; amount: number };
+type Behind = {
+  number: string;
+  status: "open" | "closed" | "cancelled" | "paid" | "voided";
+  kind: string;
+  place: string;
+  at: string | null;
+  guest: string;
+  by: string;
+  lines: { id: number; name: string; quantity: number; amount: number; off: boolean }[];
+  payments: (Money & { reference: string })[];
+  refunds: (Money & { reason: string })[];
+} & Record<"items_total" | "discount" | "tax" | "service_charge" | "tip" | "total", number>;
+const STATES = { open: t("Open"), closed: t("Open"), cancelled: t("Cancelled"), paid: t("Paid"), voided: t("Voided") };
+/** The bill behind a line, only to read. Whoever takes orders gets the full window of the order instead. */
+function ReadOrder({ orderId, onClose }: { orderId: number; onClose: () => void }) {
+  const { data, error } = useQuery<Behind, ApiError>({ queryKey: ["live", `reports/orders/${orderId}`], queryFn: () => call("GET", `reports/orders/${orderId}`) });
+  const sums: [string, number, string][] = data
+    ? [[t("Subtotal"), data.items_total, ""], [t("Discount"), data.discount, "−"], [t("Tax included"), data.tax, ""], [t("Service charge"), data.service_charge, ""], [t("Tip"), data.tip, ""]]
+    : [];
   return (
-    <>
-      <PageHead title={t("Reports by email")}>
-        <Button kind="main" onClick={() => setOpen("new")}>
-          {t("Set up an email")}
-        </Button>
-      </PageHead>
-      <p className="mb-6 max-w-2xl text-quiet">{t("Each email goes out once, in the morning after its period is over. Whoever gets it needs no account here, so check the addresses.")}</p>
-      {!data.has_server && <p className="mb-6 max-w-2xl rounded-md border border-accent p-3">{t("No mail server is set up on this computer yet, so nothing goes out. Whoever looks after the computer can add one.")}</p>}
-      <div className="mb-4 max-w-3xl empty:hidden">
-        <Problem error={change.error ?? send.error ?? remove.error} />
-      </div>
-      <ul className="grid max-w-3xl gap-3">
-        {data.mails.map((mail) => (
-          <li key={mail.id} className="rounded-lg border border-line bg-panel p-4">
-            <p>
-              <span className="font-semibold">{mail.name}</span> {t("as {excel}", { excel: mail.kind === "xlsx" ? t("Excel") : mail.kind.toUpperCase() })} {!mail.is_on && <Mark>{t("Off")}</Mark>}
-            </p>
-            <p className="text-quiet">{EVERY[mail.every]}</p>
-            <p className="break-words">{mail.addresses.join(", ")}</p>
-            <p className="text-base text-quiet">
-              {t("Set up by {by}. {not}", { by: mail.by, not: mail.sent_at ? t("Last sent {sent_at}.", { sent_at: when(mail.sent_at) }) : t("Not sent yet.") })}
-            </p>
-            {mail.problem && <p className="text-bad">{said(mail.problem)}</p>}
-            {send.data && send.variables?.id === mail.id && <p className="text-good">{t("Sent, about {since}.", { since: send.data.since === send.data.until ? dayName(send.data.since) : t("{since} to {until}", { since: dayName(send.data.since), until: dayName(send.data.until) }) })}</p>}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button onClick={() => setOpen(mail)}>{t("Change")}</Button>
-              <Button onClick={() => change.mutate({ ...mail, is_on: !mail.is_on })}>{mail.is_on ? t("Switch off") : t("Switch on")}</Button>
-              <Button disabled={!data.has_server || send.isPending} onClick={() => send.mutate(mail)}>
-                {t("Send now")}
-              </Button>
-              <Button kind="danger" onClick={() => remove.mutate(mail)}>
-                {t("Remove")}
-              </Button>
+    <Dialog
+      title={
+        <span className="flex items-center gap-2">
+          {t("Bill {number}", { number: data?.number ?? "" })}
+          {data && <Mark>{STATES[data.status]}</Mark>}
+        </span>
+      }
+      onClose={onClose}
+    >
+      {error ? (
+        <p role="alert" className="text-destructive">{error.message}</p>
+      ) : !data ? (
+        <Skeleton className="h-40" />
+      ) : (
+        <div className="flex flex-col gap-3">
+          <p className="text-muted-foreground">
+            {[data.at ? exactly(data.at) : t("Not billed"), said(data.kind), data.place && t("table {name}", { name: data.place }), data.guest || t("Walk-in"), data.by && t("billed by {name}", { name: data.by })].filter(Boolean).join(" · ")}
+          </p>
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {data.lines.map((line) => (
+              <li key={line.id} className="flex justify-between px-3 py-2">
+                <span className={line.off ? "text-muted-foreground line-through" : ""}>{line.quantity}× {line.name}</span>
+                <span className="tabular-nums">{rupees(line.amount)}</span>
+              </li>
+            ))}
+          </ul>
+          <dl className="flex flex-col gap-1 rounded-lg bg-secondary/40 px-3 py-2 tabular-nums">
+            {sums.filter(([, amount], i) => !i || amount > 0).map(([name, amount, sign]) => (
+              <div key={name} className="flex justify-between">
+                <dt>{name}</dt>
+                <dd>{sign}{rupees(amount)}</dd>
+              </div>
+            ))}
+            <div className="flex justify-between font-semibold">
+              <dt>{t("Total")}</dt>
+              <dd>{rupees(data.total)}</dd>
             </div>
-          </li>
-        ))}
-      </ul>
-      {data.mails.length === 0 && <p className="text-quiet">{t("No emails are set up.")}</p>}
-      {open && <MailForm mail={open === "new" ? null : open} onClose={() => setOpen(null)} />}
-    </>
-  );
-}
-
-function MailForm({ mail, onClose }: { mail: Mail | null; onClose: () => void }) {
-  const list = useLive<{ reports: Listed[] }>("reports");
-  const save = useAct(
-    (values: Record<string, string>) =>
-      call(mail ? "PUT" : "POST", mail ? `report-mails/${mail.id}` : "report-mails", { ...values, addresses: values.addresses!.split(/[\s,;]+/).filter(Boolean), is_on: mail?.is_on ?? true }),
-    onClose,
-  );
-  return (
-    <Dialog title={mail ? t("Change the email") : t("Set up an email")} onClose={onClose}>
-      {list.data && (
-        <Form className="grid gap-5" onSubmit={(values) => save.mutate(values)}>
-          <Choice label={t("Report")} name="report" defaultValue={mail?.report}>
-            {list.data.reports.map((one) => (
-              <option key={one.code} value={one.code}>
-                {said(one.group)}: {said(one.name)}
-              </option>
-            ))}
-          </Choice>
-          <Choice label={t("When")} name="every" defaultValue={mail?.every ?? "week"}>
-            {Object.entries(EVERY).map(([value, name]) => (
-              <option key={value} value={value}>
-                {name}
-              </option>
-            ))}
-          </Choice>
-          <Choice label={t("As")} name="kind" defaultValue={mail?.kind ?? "pdf"}>
-            <option value="pdf">PDF</option>
-            <option value="xlsx">{t("Excel")}</option>
-            <option value="csv">CSV</option>
-          </Choice>
-          <Field label={t("To")} name="addresses" defaultValue={mail?.addresses.join(", ")} required error={save.error} hint={t("Up to 10 email addresses, with a comma between them.")} />
-          <Problem error={save.error} />
-          <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
-        </Form>
+          </dl>
+          {data.payments.length > 0 && <p className="text-muted-foreground">{t("Paid: {list}", { list: data.payments.map((one) => `${t(METHODS[one.method])} ${rupees(one.amount)}${one.reference && ` (${one.reference})`}`).join(" + ") })}</p>}
+          {data.refunds.length > 0 && <p className="text-muted-foreground">{t("Refunded: {list}", { list: data.refunds.map((one) => `${rupees(one.amount)} ${t(METHODS[one.method])}${one.reason && ` (${one.reason})`}`).join("; ") })}</p>}
+        </div>
       )}
     </Dialog>
   );
 }
 
-// ---------------------------------------------------------------- the overview, and parts that other pages use
-
-function SalesPart({ sales, step, onStep }: { sales: Sales; step: Period["step"]; onStep: (step: Period["step"]) => void }) {
-  const { figures, steps } = sales;
-  const last = (from: string) => {
-    const day = new Date(`${from}T12:00:00Z`);
-    if (step === "week") day.setUTCDate(day.getUTCDate() + 6);
-    if (step === "month") day.setUTCMonth(day.getUTCMonth() + 1, 0);
-    const end = day.toISOString().slice(0, 10);
-    return end < sales.until ? end : sales.until;
-  };
-  const name = (from: string) => (step === "month" ? dayName(from, { month: "short", year: "numeric" }) : dayName(from, { day: "numeric", month: "short" }));
+const EVERY = { day: t("Daily"), week: t("Weekly"), month: t("Monthly") };
+const KINDS = { xlsx: t("Excel (.xlsx)"), pdf: "PDF", csv: "CSV" };
+type Mail = { id: number; report: string; every: keyof typeof EVERY; kind: keyof typeof KINDS; addresses: string[]; is_on: boolean; sent_at: string | null; problem: string };
+/** Reports that go out by email, each time a day, a week or a month is over. */
+function Mails({ code, names }: { code: string; names: Listed["reports"] }) {
+  const { data } = useLive<{ mails: Mail[]; has_server: boolean }>("report-mails");
+  const [every, setEvery] = useState<Mail["every"]>("week");
+  const [kind, setKind] = useState<Mail["kind"]>("xlsx");
+  const [to, setTo] = useState("");
+  const add = useAct(() => post("report-mails", { report: code, every, kind, addresses: to.split(/[,;\s]+/).filter(Boolean) }), () => {
+    setTo("");
+    say(t("Schedule created"));
+  });
+  const change = useAct(({ id, ...mail }: Mail) => call("PUT", `report-mails/${id}`, mail));
+  const remove = useAct((id: number) => call("DELETE", `report-mails/${id}`));
+  const send = useAct((id: number) => post(`report-mails/${id}/send`), () => say(t("Report emailed")));
+  const wrong = { onError: sayWhy };
+  const select = "h-9 rounded-lg border border-border bg-background px-2";
   return (
-    <>
-      <div className="mb-10 grid gap-x-12 gap-y-8 md:grid-cols-2">
-        <Revenue figures={figures} />
-        <Collected figures={figures} />
+    <Card className="gap-4! print:hidden">
+      <div>
+        <h3 className="font-medium">{t("Email this report on a schedule")}</h3>
+        <p className="text-xs text-muted-foreground">
+          {t("Sent through your own SMTP server at 06:00 branch time.")}
+          {data && !data.has_server && ` ${t("Email is not set up on this server yet (EMAIL_HOST).")}`}
+        </p>
       </div>
-      <Section
-        title={t("Revenue over time")}
-        side={
-          <span className="flex flex-wrap gap-2 print:hidden">
-          <PrintButton />
-          <Segments
-            label={t("Per")}
-            value={step}
-            onChange={onStep}
-            options={[
-              { value: "day", name: t("Day") },
-              { value: "week", name: t("Week") },
-              { value: "month", name: t("Month") },
-            ]}
-          />
-          </span>
-        }
-      >
-        {steps.length > 1 && <Bars rows={steps.map((row) => ({ name: name(row.from), value: row.revenue, more: t("{bills} {bills2}, {collected} collected", { bills: row.bills, bills2: row.bills === 1 ? t("bill") : t("bills"), collected: rupees(row.collected) }) }))} />}
-        <Rows
-          head={[step === "week" ? t("Week from") : step === "month" ? t("Month") : t("Day"), t("Bills"), t("Revenue"), "GST", t("Collected")]}
-          right={[1, 2, 3, 4]}
-          rows={steps.toReversed().map((row) => [<Day key="day" day={row.from} until={last(row.from)}>{name(row.from)}</Day>, row.bills, rupees(row.revenue), rupees(row.gst), rupees(row.collected)])}
-          foot={[t("Total"), figures.bills, rupees(figures.revenue), rupees(figures.gst), rupees(figures.collected)]}
-        />
-      </Section>
-    </>
-  );
-}
-
-export function Revenue({ figures }: { figures: Figures }) {
-  const { sold } = figures;
-  return (
-    <section aria-label={t("Revenue")}>
-      <h2>{t("Revenue")}</h2>
-      <p className="mb-1 text-4xl font-semibold">{rupees(figures.revenue)}</p>
-      <p className="mb-4 text-quiet">{t("Food and drinks sold, after discounts and refunds, before GST.")}</p>
-      <Sum
-        parts={[
-          [t("Dishes at menu price"), rupees(sold.items_total)],
-          sold.discount > 0 && [t("Discounts"), `−${rupees(sold.discount)}`],
-          sold.gst_inside > 0 && [t("GST inside the prices"), `−${rupees(sold.gst_inside)}`],
-          figures.credit_notes.count > 0 && [t("Refunds on bills"), `−${rupees(figures.credit_notes.taxable)}`],
-        ]}
-        total={[t("Revenue"), rupees(figures.revenue)]}
-      />
-      <div className="mt-4">
-        <Sum
-          parts={[
-            [t("Bills"), figures.bills],
-            [t("Average bill"), rupees(figures.average_bill)],
-            [t("GST collected for the government"), rupees(figures.gst)],
-            sold.service_charge > 0 && [t("Voluntary service charge"), rupees(sold.service_charge)],
-            figures.tips > 0 && [t("Tips"), rupees(figures.tips)],
-          ]}
-        />
+      <div className="flex flex-wrap items-end gap-3">
+        <select aria-label={t("Frequency")} className={select} value={every} onChange={(event) => setEvery(event.target.value as Mail["every"])}>
+          {Object.entries(EVERY).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+        </select>
+        <select aria-label={t("File format")} className={select} value={kind} onChange={(event) => setKind(event.target.value as Mail["kind"])}>
+          {Object.entries(KINDS).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+        </select>
+        <input aria-label={t("Recipients")} placeholder="owner@cafe.com, accountant@firm.com" className="control min-w-64 flex-1" value={to} onChange={(event) => setTo(event.target.value)} />
+        <Button kind="main" disabled={!to.trim() || add.isPending} onClick={() => add.mutate(undefined, wrong)}>
+          {t("Schedule")}
+        </Button>
       </div>
-    </section>
-  );
-}
-
-export function Collected({ figures }: { figures: Figures }) {
-  const money = figures.methods.filter((m) => m.is_money);
-  const other = figures.methods.filter((m) => !m.is_money && (m.count || m.refunded));
-  const back = money.reduce((sum, m) => sum + m.refunded, 0);
-  return (
-    <section aria-label={t("Money received")}>
-      <h2>{t("Money received")}</h2>
-      <p className="mb-1 text-4xl font-semibold">{rupees(figures.collected)}</p>
-      <p className="mb-4 text-quiet">
-        {figures.outstanding > 0 ? t("{outstanding} is still to be paid.", { outstanding: rupees(figures.outstanding) }) : t("Every bill is paid.")}
-      </p>
-      <Rows
-        head={[t("Paid by"), t("Taken"), t("Given back"), t("Kept")]}
-        right={[1, 2, 3]}
-        rows={money.filter((m) => m.count || m.refunded || USUAL.includes(m.method)).map((m) => [<span key="way" className="whitespace-normal">{said(m.name)} {m.count > 0 && <span className="text-base text-quiet">({m.count})</span>}</span>, rupees(m.taken), m.refunded ? rupees(m.refunded) : "", rupees(m.net)])}
-        foot={[`${t("Total")} (${money.reduce((sum, m) => sum + m.count, 0)})`, rupees(money.reduce((sum, m) => sum + m.taken, 0)), back ? rupees(back) : "", rupees(figures.collected)]}
-      />
-      {other.length > 0 && (
-        <div className="mt-6">
-          <Rows head={[t("Paid without money"), t("Payments"), t("Used"), t("Given back")]} right={[1, 2, 3]} rows={other.map((m) => [said(m.name), m.count, rupees(m.taken), m.refunded ? rupees(m.refunded) : ""])} />
-        </div>
-      )}
-    </section>
-  );
-}
-
-const billLink = (id: number, number: string) => (
-  <Link to={`/bills/${id}`} className="whitespace-nowrap text-accent underline">
-    {number}
-  </Link>
-);
-
-export function DiscountTables({ discounts }: { discounts: Discounts }) {
-  if (!discounts.rows.length) return <p className="mb-10 text-quiet">{t("No discounts were given.")}</p>;
-  return (
-    <>
-      <div className="mb-8 grid gap-8 md:grid-cols-2">
-        <Rows head={[t("Given by"), t("Amount")]} right={[1]} rows={discounts.by_cashier.map((row) => [row.name, rupees(row.amount)])} foot={[t("Total"), rupees(discounts.total)]} />
-        <Rows head={[t("Reason"), t("Amount")]} right={[1]} rows={discounts.by_reason.map((row) => [row.name, rupees(row.amount)])} foot={[t("Total"), rupees(discounts.total)]} />
-      </div>
-      <Rows
-        head={[t("Day"), t("Bill"), t("Given by"), t("Reason"), t("Approved by"), t("Amount")]}
-        right={[5]}
-        rows={discounts.rows.map((row) => [dayName(row.day), billLink(row.bill_id, row.bill), row.by, row.reason, row.approved_by || t("Within the limit"), rupees(row.amount)])}
-      />
-    </>
-  );
-}
-
-export const RefundTable = ({ refunds }: { refunds: RefundRow[] }) => (
-  <Rows
-    head={[t("Day"), t("Bill"), t("What"), t("Reason"), t("By"), t("Approved by"), t("Amount")]}
-    right={[6]}
-    empty={t("No refunds.")}
-    rows={refunds.map((row) => [
-      dayName(row.day),
-      billLink(row.bill_id, row.bill),
-      `${row.lowers_bill ? t("Refund") : t("Payment undone")}, ${said(METHODS[row.method])}`,
-      row.reason,
-      row.by,
-      row.approved_by || t("Within the limit"),
-      rupees(row.amount),
-    ])}
-  />
-);
-
-export const CancelledTable = ({ cancelled }: { cancelled: CancelledBill[] }) => (
-  <Rows
-    head={[t("Day"), t("Bill"), t("Reason"), t("Cancelled by"), t("Amount")]}
-    right={[4]}
-    empty={t("No bills were cancelled.")}
-    rows={cancelled.map((row) => [dayName(row.day), billLink(row.id, row.number), row.reason, row.by, rupees(row.total)])}
-  />
-);
-
-export function OrderFigures({ orders }: { orders: OrdersReport }) {
-  return (
-    <>
-      <div className="mb-8 max-w-md">
-        <Sum
-          parts={[
-            [t("Completed"), orders.closed],
-            [t("Still open"), orders.open],
-            [t("Cancelled"), orders.cancelled],
-            [t("Dine-in and takeaway"), t("{dine_in} and {takeaway}", { dine_in: orders.dine_in, takeaway: orders.takeaway })],
-            [t("Guests"), orders.guests ?? 0],
-            [t("Dishes cancelled"), orders.cancelled_dishes],
-            [t("Kitchen time per dish, on average"), orders.kitchen_minutes === null ? "–" : t("{kitchen_minutes} min", { kitchen_minutes: orders.kitchen_minutes })],
-          ]}
-          total={[t("Orders"), orders.all]}
-        />
-      </div>
-      <div className="grid gap-8 md:grid-cols-2">
-        <Section title={t("By waiter")}>
-          <Rows head={[t("Waiter"), t("Orders"), t("Dishes sold for")]} right={[1, 2]} rows={orders.waiters.map((row) => [row.who, row.orders, rupees(row.amount)])} />
-        </Section>
-        <Section title={t("Dishes sold most")}>
-          <Rows head={[t("Dish"), t("Sold"), t("For")]} right={[1, 2]} rows={orders.dishes.map((row) => [row.name, row.sold, rupees(row.amount)])} />
-        </Section>
-      </div>
-    </>
-  );
-}
-
-/** One bar per day, week, month or hour. The table under it holds the same figures. */
-export function Bars({ rows, label = t("Revenue"), money = true, note = t("The table below has the same figures.") }: { rows: { name: string; value: number; more: string }[]; label?: string; money?: boolean; note?: string }) {
-  const [at, setAt] = useState<number | null>(null);
-  const one = money ? 100 : 1; // a rupee, or one order: no lines between them
-  const top = Math.max(...rows.map((row) => row.value), one);
-  const unit = Math.max(10 ** Math.floor(Math.log10(top / one)), money ? 0 : 1) * one;
-  const step = [1, 2, 5, 10].map((n) => n * unit).find((n) => top / n <= 4) ?? top;
-  const ticks = Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step);
-  const high = Math.max(top, ticks.at(-1)! || 1) * 1.08;
-  const every = Math.ceil(rows.length / 8);
-  const short = (value: number) => `${money ? "₹" : ""}${(value / one).toLocaleString("en-IN", value >= 10_000 * one ? { notation: "compact", maximumFractionDigits: 1 } : {})}`;
-  const row = at === null ? null : rows[at]!;
-  return (
-    <figure className="mb-6" aria-label={t("{label} as bars. {note}", { label, note })}>
-      <div className="relative ml-14 h-56" onPointerLeave={() => setAt(null)}>
-        {ticks.map((tick) => (
-          <div key={tick} className="absolute inset-x-0 border-t border-line" style={{ bottom: `${(tick / high) * 100}%` }}>
-            <span className="absolute right-full -translate-y-1/2 pr-2 text-base whitespace-nowrap text-quiet tabular-nums">{short(tick)}</span>
-          </div>
-        ))}
-        <div className="absolute inset-0 flex items-end">
-          {rows.map((bar, i) => (
-            <div key={i} className="group flex h-full min-w-0 flex-1 items-end justify-center px-px" onPointerEnter={() => setAt(i)}>
-              <div className={`w-full max-w-6 rounded-t bg-bar ${at === null || at === i ? "" : "opacity-50"}`} style={{ height: `${(Math.max(0, bar.value) / high) * 100}%` }} />
-            </div>
+      {Boolean(data?.mails.length) && (
+        <ul className="flex flex-col divide-y divide-border">
+          {data!.mails.map((mail) => (
+            <li key={mail.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div>
+                <p className="font-medium">
+                  {said(names.find((one) => one.code === mail.report)?.name ?? mail.report)} <span className="font-normal text-muted-foreground">· {mail.kind.toUpperCase()} · {EVERY[mail.every]}</span>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {[t("To {addresses}", { addresses: mail.addresses.join(", ") }), mail.sent_at && t("last sent {when}", { when: exactly(mail.sent_at) }), said(mail.problem)].filter(Boolean).join(" · ")}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button size="small" disabled={send.isPending} onClick={() => send.mutate(mail.id, wrong)}>{t("Send now")}</Button>
+                <Button size="small" onClick={() => change.mutate({ ...mail, is_on: !mail.is_on }, wrong)}>{mail.is_on ? t("Pause") : t("Resume")}</Button>
+                <Button size="small" onClick={() => remove.mutate(mail.id, wrong)}>{t("Delete")}</Button>
+              </div>
+            </li>
           ))}
-        </div>
-        {row && (
-          <div
-            className="pointer-events-none absolute z-1 -translate-x-1/2 rounded-md border border-line bg-raised px-3 py-1.5 text-base whitespace-nowrap"
-            style={{ left: `clamp(5rem, ${((at! + 0.5) / rows.length) * 100}%, calc(100% - 5rem))`, bottom: `min(${(Math.max(0, row.value) / high) * 100}% + 0.5rem, 100% - 4rem)` }}
-          >
-            <span className="block font-semibold">
-              {row.name}: {money ? rupees(row.value) : row.value.toLocaleString("en-IN")}
-            </span>
-            <span className="block text-quiet">{row.more}</span>
-          </div>
-        )}
-      </div>
-      <div aria-hidden="true" className="mt-1 ml-14 flex text-base text-quiet">
-        {rows.map((bar, i) => (
-          <span key={i} className="relative h-6 min-w-0 flex-1">
-            {i % every === 0 && <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap">{bar.name}</span>}
-          </span>
-        ))}
-      </div>
-    </figure>
+        </ul>
+      )}
+    </Card>
   );
 }
-

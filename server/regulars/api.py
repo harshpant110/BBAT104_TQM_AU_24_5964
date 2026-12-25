@@ -1,10 +1,10 @@
 """Customers, points, vouchers, happy hours, gift cards and messages."""
 
+import re
 from datetime import date, time
 from typing import Annotated, Literal
 from uuid import UUID
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404
@@ -19,16 +19,16 @@ from money.bills import uses, why_not, with_due
 from money.models import BY_HAND, Bill, HappyHour, Voucher
 from people.access import Problem, needs
 from people.audit import record
-from people.fields import Day, Email, Limited, Name, Paise, Percent, Phone, Reason, SomePaise
+from people.fields import Day, Email, Limited, Paise, Percent, Phone, Reason, SomePaise
 from restaurant.api import read, save
 from restaurant.models import Restaurant
 from restaurant.sheets import download
 from restaurant.words import percent as percent_text
-from restaurant.words import rupees, whatsapp
+from restaurant.words import rupees
 from service.api import order_dict
 
 from . import ledger, letters, records
-from .models import GiftCard, KeptLetter, Letter, Move
+from .models import Campaign, GiftCard, Letter, Move
 
 router = Router()
 SEES, OFFERS, RULES = needs("see_customers"), needs("manage_offers"), needs("edit_money_rules")
@@ -41,7 +41,7 @@ SomePercent = Annotated[Percent, Field(gt=0)]
 def customer_row(c):
     return {
         "id": c.id, "name": c.name, "phone": c.phone, "email": c.email, "points": c.points, "credit": c.credit, "is_active": c.is_active,
-        "has_account": bool(c.password),
+        "has_account": bool(c.password), "pincode": c.pincode,
     }  # fmt: skip
 
 
@@ -50,12 +50,13 @@ def visits_row(c):
 
 
 @router.get("/customers", auth=SEES)
-def list_customers(request, text: Limited(60) = "", state: Literal["active", "closed"] = "active", page: int = 1):
-    found = records.known().filter(is_active=state == "active")
+def list_customers(request, text: Limited(60) = "", page: int = 1):
+    """The newest first, also those who are not active."""
+    found = records.known()
     if text:
         found = found.filter(records.matching(text))
     start = (max(1, min(page, 10_000)) - 1) * PAGE
-    rows = list(records.with_visits(found.order_by("name", "id"))[start : start + PAGE + 1])
+    rows = list(records.with_visits(found.order_by("-id"))[start : start + PAGE + 1])
     return {"customers": [visits_row(c) for c in rows[:PAGE]], "more": len(rows) > PAGE}
 
 
@@ -82,26 +83,53 @@ def in_the_past(day):
 Birthday = Annotated[date, Field(ge=date(1900, 1, 1)), AfterValidator(in_the_past)]
 
 
+def a_pincode(code):
+    code = code.strip()
+    if code and not re.fullmatch(r"[A-Za-z0-9 -]{3,10}", code):
+        raise ValueError("Enter a valid PIN / postal code (3-10 letters or digits).")
+    return code
+
+
+Pincode = Annotated[str, AfterValidator(a_pincode)]
+
+
 class AddressIn(Schema):
-    name: Limited(40) = ""
-    text: Limited(300, 3)
+    name: Limited(40) = ""  # Home, Office
+    line: Limited(200, 1)
+    street: Limited(200) = ""
+    landmark: Limited(200) = ""
+    city: Limited(100) = ""
+    state: Limited(100) = ""
+    pincode: Pincode = ""
+    note: Limited(300) = ""
 
 
 class CustomerIn(Schema):
-    name: Name
+    name: Limited(120) = ""
     phone: Phone = ""
     email: Email = ""
     birthday: Birthday | None = None
     anniversary: Birthday | None = None
     allergies: Limited(300) = ""
     note: Limited(500) = ""
-    addresses: list[AddressIn] = Field([], max_length=records.MOST_ADDRESSES)
+    address: Limited(300) = ""
+    pincode: Pincode = ""
     is_active: bool = True
     no_adverts: bool = False
 
 
 class NewCustomerIn(CustomerIn):
     friend_code: Limited(12) = ""
+
+
+EMPTY = AddressIn(line="-").dict() | {"line": ""}  # an address from before had only a name and a text
+STEPS = [100, 250, 500, 1000, 2500, 5000]
+
+
+def rewards(points, worth):
+    """What the points buy, in steps a guest can remember."""
+    steps = [step for step in STEPS if step < points] + ([points] if points else [])
+    return [{"points": step, "off": step * worth} for step in steps]
 
 
 def move_dict(m):
@@ -118,15 +146,16 @@ def customer_dict(c):
     used = Voucher.objects.filter(discounts__bill__order__customer=c, discounts__bill__status="issued", discounts__taken_off__gt=0, discounts__removed_at=None)
     twins = records.known().filter(phone=c.phone).exclude(pk=c.pk) if c.phone else []
     return {
-        **visits_row(c), "birthday": c.birthday, "anniversary": c.anniversary, "allergies": c.allergies, "note": c.note, "addresses": c.addresses,
-        "no_adverts": c.no_adverts, "since": c.created_at, "spent": records.spent(c), "worth": c.points * restaurant.point_worth,
+        **visits_row(c), "birthday": c.birthday, "anniversary": c.anniversary, "allergies": c.allergies, "note": c.note, "address": c.address, "addresses": [{**EMPTY, "line": one.get("text", ""), **one} for one in c.addresses],
+        "no_adverts": c.no_adverts, "since": c.created_at, "spent": records.spent(c), "worth": c.points * restaurant.point_worth, "rewards": rewards(c.points, restaurant.point_worth),
+        "brought_points": c.moves.filter(why=Move.Why.FRIEND).aggregate(sum=Sum("change"))["sum"] or 0,
         "owes": sum(b.due for b in bills if b.due > 0),
-        "bills": [{"id": b.id, "number": b.number, "day": b.day, "place": b.order.place, "total": b.total, "due": b.due} for b in bills[:20]],
+        "bills": [{"id": b.id, "order_id": b.order_id, "order_number": b.order.number, "number": b.number, "day": b.day, "place": b.order.place, "total": b.total, "due": b.due} for b in bills[:50]],
         "moves": [move_dict(m) for m in c.moves.select_related("by", "bill")[:50]],
         "vouchers": list(used.values("code").order_by("code").annotate(times=Count("discounts"), off=Sum("discounts__taken_off"))),
         "gift_cards": [card_dict(card) for card in c.gift_cards.select_related("customer", "by")],
         "friends_on": restaurant.friends_on, "friend_code": records.friend_code(c) if restaurant.friends_on and c.is_active else "",
-        "brought_by": c.brought_by and c.brought_by.name, "brought_at": c.brought_at, "brought": c.brought.count(),
+        "brought_by": c.brought_by and c.brought_by.name, "brought_at": c.brought_at, "brought": c.brought.count(), "brought_paid": c.brought.exclude(brought_at=None).count(),
         "twins": [{"id": t.id, "name": t.name} for t in twins],
     }  # fmt: skip
 
@@ -153,6 +182,16 @@ def change_customer(request, customer_id: int, data: CustomerIn):
     return customer_dict(records.save_customer(request, get_object_or_404(records.known(), pk=customer_id), data.dict()))
 
 
+class AddressesIn(Schema):
+    addresses: list[AddressIn] = Field(max_length=records.MOST_ADDRESSES)
+
+
+@router.put("/customers/{int:customer_id}/addresses", auth=SEES)
+def save_addresses(request, customer_id: int, data: AddressesIn):
+    """The whole list, the usual one first. Orders keep the address they had."""
+    return customer_dict(records.save_customer(request, get_object_or_404(records.known(), pk=customer_id), data.dict(), whole=False))
+
+
 class FriendIn(Schema):
     friend_code: Limited(12, 1)
 
@@ -166,12 +205,12 @@ class JoinIn(Schema):
     other_id: int
 
 
-@router.post("/customers/{int:customer_id}/join", auth=OFFERS)
+@router.post("/customers/{int:customer_id}/join", auth=SEES)
 def join_customers(request, customer_id: int, data: JoinIn):
     return customer_dict(records.join(request, customer_id, data.other_id))
 
 
-@router.post("/customers/{int:customer_id}/delete", auth=OFFERS)
+@router.post("/customers/{int:customer_id}/delete", auth=SEES)
 def delete_customer(request, customer_id: int):
     records.delete_customer(request, customer_id)
     return {"deleted": True}
@@ -271,7 +310,7 @@ class NewVoucherIn(VoucherIn):
 
 
 def vouchers():
-    return {"vouchers": [voucher_dict(v) for v in Voucher.objects.all()[:200]]}
+    return {"vouchers": [voucher_dict(v) for v in Voucher.objects.filter(removed_at=None)[:500]]}
 
 
 @router.get("/vouchers", auth=OFFERS)
@@ -282,9 +321,9 @@ def list_vouchers(request):
 @router.post("/vouchers", auth=OFFERS)
 @transaction.atomic
 def add_voucher(request, data: NewVoucherIn):
-    voucher, made = Voucher.objects.get_or_create(code=data.code, defaults={**data.dict(exclude={"code"}), "made_by": request.user})
+    voucher, made = Voucher.objects.get_or_create(code=data.code, removed_at=None, defaults={**data.dict(exclude={"code"}), "made_by": request.user})
     if not made:
-        raise Problem(409, "code_used", "This code was used before. Choose another one.", {"code": "Already used."})
+        raise Problem(409, "code_used", "That coupon code already exists.", {"code": "That coupon code already exists."})
     record(request, "voucher_saved", subject=voucher, off=voucher_dict(voucher)["off"])
     return vouchers()
 
@@ -293,7 +332,7 @@ def add_voucher(request, data: NewVoucherIn):
 @transaction.atomic
 def change_voucher(request, voucher_id: int, data: VoucherIn):
     """Bills that are issued keep what they got."""
-    voucher = get_object_or_404(Voucher.objects.select_for_update(), pk=voucher_id)
+    voucher = get_object_or_404(Voucher.objects.select_for_update(), pk=voucher_id, removed_at=None)
     for field, value in data.dict().items():
         setattr(voucher, field, value)
     voucher.save()
@@ -301,8 +340,22 @@ def change_voucher(request, voucher_id: int, data: VoucherIn):
     return vouchers()
 
 
+def remove_offer(request, offer, action):
+    """It stops at once. Bills that got something from it still say so."""
+    offer.is_on, offer.removed_at = False, timezone.now()
+    offer.save(update_fields=["is_on", "removed_at"])
+    record(request, action, subject=offer, removed=True)
+
+
+@router.delete("/vouchers/{int:voucher_id}", auth=OFFERS)
+@transaction.atomic
+def remove_voucher(request, voucher_id: int):
+    remove_offer(request, get_object_or_404(Voucher.objects.select_for_update(), pk=voucher_id, removed_at=None), "voucher_saved")
+    return vouchers()
+
+
 class HappyHourIn(OfferIn):
-    name: Limited(60, 2)
+    name: Limited(60, 1)
     days: list[Annotated[int, Field(ge=0, le=6)]] = Field(min_length=1, max_length=7)
     starts: time
     ends: time
@@ -316,7 +369,7 @@ class HappyHourIn(OfferIn):
 
 
 def happy_hours():
-    return {"happy_hours": [{**offer_dict(h), "name": h.name, "days": h.days, "starts": h.starts, "ends": h.ends} for h in HappyHour.objects.all()]}
+    return {"happy_hours": [{**offer_dict(h), "name": h.name, "days": h.days, "starts": h.starts, "ends": h.ends} for h in HappyHour.objects.filter(removed_at=None)]}
 
 
 @router.get("/happy-hours", auth=OFFERS)
@@ -335,11 +388,18 @@ def add_happy_hour(request, data: HappyHourIn):
 @router.put("/happy-hours/{int:hour_id}", auth=OFFERS)
 @transaction.atomic
 def change_happy_hour(request, hour_id: int, data: HappyHourIn):
-    hour = get_object_or_404(HappyHour.objects.select_for_update(), pk=hour_id)
+    hour = get_object_or_404(HappyHour.objects.select_for_update(), pk=hour_id, removed_at=None)
     for field, value in data.dict().items():
         setattr(hour, field, value)
     hour.save()
     record(request, "happy_hour_saved", subject=hour, off=offer_dict(hour)["off"], is_on=hour.is_on)
+    return happy_hours()
+
+
+@router.delete("/happy-hours/{int:hour_id}", auth=OFFERS)
+@transaction.atomic
+def remove_happy_hour(request, hour_id: int):
+    remove_offer(request, get_object_or_404(HappyHour.objects.select_for_update(), pk=hour_id, removed_at=None), "happy_hour_saved")
     return happy_hours()
 
 
@@ -423,76 +483,62 @@ def switch_card(request, card_id: int, data: SwitchIn):
     return card_dict(card)
 
 
-# ---------------------------------------------------------------- messages
+# ---------------------------------------------------------------- campaigns
 
 
-class LetterIn(Schema):
-    group: Literal[tuple(Letter.Group)]
+class CampaignIn(Schema):
+    name: Limited(80, 1)
+    group: Literal[tuple(Letter.Group)] = "all"
     way: Literal[tuple(Letter.Way)]
-    subject: Limited(120) = ""
-    text: Limited(600, 5)
+    text: Limited(600, 1)
 
 
-def letter_dict(letter):
-    return {
-        "id": letter.id, "group": letter.get_group_display(), "group_code": letter.group, "way": letter.way, "way_name": letter.get_way_display(), "subject": letter.subject, "text": letter.text,
-        "at": letter.at, "by": letter.by.full_name, "people": letter.people, "sent": letter.sent, "failed": letter.failed,
-    }  # fmt: skip
-
-
-@router.get("/letters", auth=OFFERS)
-def list_letters(request):
+def campaigns():
     unsent = Q(recipients__sent_at=None)
-    rows = Letter.objects.select_related("by").annotate(
-        people=Count("recipients"), sent=Count("recipients", filter=~unsent), failed=Count("recipients", filter=unsent & Q(recipients__tries__gte=letters.MOST_TRIES))
-    )
+    sent = Letter.objects.exclude(campaign=None).annotate(sent=Count("recipients", filter=~unsent), failed=Count("recipients", filter=unsent & Q(recipients__tries__gte=letters.MOST_TRIES)))
+    last = {letter.campaign_id: {"at": letter.at, "sent": letter.sent, "failed": letter.failed} for letter in sent.order_by("id")}
     return {
-        "letters": [letter_dict(row) for row in rows[:50]],
-        "kept": list(KeptLetter.objects.values("id", "name", "group", "way", "subject", "text")),
-        "groups": [
-            {"code": group.value, "name": group.label, **{way.value: letters.people_in(group, way).count() for way in Letter.Way}} for group in Letter.Group
-        ],
-        "email_works": bool(settings.EMAIL_HOST), "can_take_list": request.user.can("export_reports"), "most": letters.MOST_PEOPLE,
+        "campaigns": [
+            {
+                "id": c.id, "name": c.name, "way": c.get_way_display(), "group": c.get_group_display(), "text": c.text, "people": letters.people_in(c.group, c.way).count(), "last": last.get(c.id),
+            }
+            for c in Campaign.objects.all()
+        ]
     }  # fmt: skip
 
 
-class KeptLetterIn(LetterIn):
-    name: Limited(60, 2)
+@router.get("/campaigns", auth=OFFERS)
+def list_campaigns(request):
+    return campaigns()
 
 
-@router.post("/letters/kept", auth=OFFERS)
-def keep_letter(request, data: KeptLetterIn):
-    """The same name again replaces what was kept under it."""
-    if KeptLetter.objects.exclude(name=data.name).count() >= 50:
-        raise Problem(409, "enough", "There are 50 kept messages already. Remove one first.")
-    kept, _ = KeptLetter.objects.update_or_create(name=data.name, defaults=data.dict(exclude={"name"}))
-    record(request, "letter_kept", subject=kept)
-    return list_letters(request)
+@router.post("/campaigns", auth=OFFERS)
+def add_campaign(request, data: CampaignIn):
+    if Campaign.objects.count() >= 100:
+        raise Problem(409, "enough", "There are 100 campaigns already. Delete one first.")
+    record(request, "letter_kept", subject=Campaign.objects.create(**data.dict()))
+    return campaigns()
 
 
-@router.delete("/letters/kept/{int:kept_id}", auth=OFFERS)
-def drop_kept_letter(request, kept_id: int):
-    kept = get_object_or_404(KeptLetter, pk=kept_id)
-    record(request, "letter_kept", subject=kept, removed=True)
-    kept.delete()
-    return list_letters(request)
+@router.delete("/campaigns/{int:campaign_id}", auth=OFFERS)
+def remove_campaign(request, campaign_id: int):
+    campaign = get_object_or_404(Campaign, pk=campaign_id)
+    record(request, "letter_kept", subject=campaign, removed=True)
+    campaign.delete()
+    return campaigns()
 
 
-@router.post("/letters", auth=OFFERS)
-def write_letter(request, data: LetterIn):
-    letters.write_letter(request, **data.dict())
-    return list_letters(request)
+@router.post("/campaigns/{int:campaign_id}/send", auth=OFFERS)
+def send_campaign(request, campaign_id: int):
+    return {"people": letters.send_campaign(request, campaign_id)}
 
 
-@router.get("/letters/{int:letter_id}/list.{kind}", auth=OFFERS)
-def take_list(request, letter_id: int, kind: Literal["csv", "xlsx"]):
-    """Names and numbers for an SMS service, with a link for each that opens WhatsApp with the message written."""
-    letter = get_object_or_404(Letter, pk=letter_id, way=Letter.Way.PHONE)
+@router.get("/campaigns/{int:campaign_id}/audience.csv", auth=OFFERS)
+def take_audience(request, campaign_id: int):
+    campaign = get_object_or_404(Campaign, pk=campaign_id)
     if not request.user.can("export_reports"):
-        raise Problem(403, "not_allowed", "Only people who may download reports can get a list of phone numbers.")
-    # Whoever said no since then is not on it any more.
-    people = Customer.objects.filter(letters__letter=letter, no_adverts=False, is_active=True).exclude(phone="").order_by("name", "id")
-    record(request, "report_taken", subject=letter, file=kind)
-    rows = [["Name", "Phone", "Message", "WhatsApp"], *([c.name, c.phone, letter.text, whatsapp(c.phone, letter.text)] for c in people)]
-    return download(f"message-{letter.id}", {"People": rows}, kind)
-
+        raise Problem(403, "not_allowed", "Only people who may download reports can get a list of customers.")
+    by_email = campaign.way == Letter.Way.EMAIL
+    record(request, "report_taken", subject=campaign, file="csv")
+    rows = [["Name", "Email" if by_email else "Phone", "Message"], *([c.name, c.email if by_email else c.phone, campaign.text] for c in letters.people_in(campaign.group, campaign.way))]
+    return download("audience", {"People": rows}, "csv")

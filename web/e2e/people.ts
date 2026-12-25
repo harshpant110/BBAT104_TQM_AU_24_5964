@@ -21,9 +21,15 @@ export async function visit(browser: Browser, size: keyof typeof SIZES = "deskto
 }
 
 export async function signIn(page: Page, username: string, password = PASSWORD) {
-  await page.getByLabel("Username").fill(username);
+  await page.getByLabel("Email or phone number").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+/** What stands under the name at the top right. */
+export async function mine(page: Page, person: string, what: string) {
+  await page.getByRole("banner").getByRole("button", { name: person }).click();
+  await page.getByRole("menuitem", { name: what }).click();
 }
 
 export async function look(page: Page, name: string) {
@@ -34,15 +40,16 @@ export async function look(page: Page, name: string) {
   expect(spill, `${name} scrolls sideways`).toBeLessThanOrEqual(0);
 }
 
-/** To another screen through the menu, opening its group first when that is closed. */
-export async function go(page: Page, name: string, title = name) {
-  const menu = page.getByRole("navigation", { name: "Main" });
-  const link = menu.getByRole("link", { name: new RegExp(`^${name}( \\d+)?$`) });
-  await expect(menu.getByRole("link").first()).toBeVisible();
-  const closed = menu.getByRole("button", { expanded: false });
-  while (!(await link.isVisible()) && (await closed.count())) await closed.first().click();
+/** To another screen through the menu. On a phone it opens with "More". */
+export async function go(page: Page, name: string, title: string | RegExp = name) {
+  const more = page.getByRole("button", { name: "More", exact: true });
+  await expect(page.getByRole("banner")).toBeVisible();
+  const cart = page.getByRole("button", { name: "Back to menu" }); // on a phone the cart lies over the menu
+  if (await cart.isVisible()) await cart.click();
+  const link = page.getByRole("link", { name, exact: true }).filter({ visible: true }).first();
+  if ((await more.isVisible()) && !(await link.isVisible())) await more.click();
   await link.click();
-  await expect(page.getByRole("heading", { level: 1, name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
 /** For filling the menu quickly. Everything a person would do by hand is done by hand at least once below. */

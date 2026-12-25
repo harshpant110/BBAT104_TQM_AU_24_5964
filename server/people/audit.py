@@ -27,8 +27,10 @@ ACTIONS = {
     "staff_added": "Added a staff account",
     "staff_changed": "Changed a staff account",
     "staff_password_reset": "Gave a new temporary password",
+    "staff_deleted": "Deleted a staff account",
     "staff_switched_off": "Switched off a staff account",
     "staff_switched_on": "Switched on a staff account",
+    "account_deleted": "Deleted their own account",
     "role_changed": "Changed what a role can do",
     "restaurant_changed": "Changed restaurant details",
     "backup_asked": "Asked for a copy of all data",
@@ -57,6 +59,8 @@ ACTIONS = {
     "key_added": "Made a key for other software",
     "key_changed": "Changed a key for other software",
     "key_removed": "Removed a key for other software",
+    "personal_key_added": "Made a personal API key",
+    "personal_key_revoked": "Revoked a personal API key",
     "message_address_added": "Added an address that gets messages",
     "message_address_changed": "Changed an address that gets messages",
     "message_address_removed": "Removed an address that got messages",
@@ -87,6 +91,8 @@ ACTIONS = {
     "table_unblocked": "Unblocked a table",
     "table_held": "Marked a table",
     "table_released": "Made a table free again",
+    "floor_added": "Added a floor",
+    "floor_changed": "Renamed a floor",
     "layout_added": "Added a floor plan",
     "layout_changed": "Changed a floor plan",
     "layout_used": "Put a floor plan in use",
@@ -95,6 +101,7 @@ ACTIONS = {
     "order_opened_for": "Opened an order for someone",
     "order_cancelled": "Cancelled an order",
     "order_reassigned": "Gave an order to another waiter",
+    "order_details_changed": "Changed the guest or the note of an order",
     "order_moved": "Moved an order to another table",
     "dishes_cancelled": "Cancelled dishes",
     "ticket_refused": "Refused a kitchen ticket",
@@ -104,6 +111,8 @@ ACTIONS = {
     "guest_order_accepted": "Accepted a guest's order",
     "guest_order_declined": "Declined a guest's order",
     "table_visit_reset": "Made the guests of a table join again",
+    "table_visit_opened": "Opened a table for its guests",
+    "table_visit_closed": "Closed a table for its guests",
     "table_code_changed": "Replaced the QR code of a table",
     "online_orders_paused": "Paused orders from guests",
     "online_orders_resumed": "Let guests order again",
@@ -113,6 +122,7 @@ ACTIONS = {
     "booking_declined": "Declined a booking",
     "booking_cancelled": "Cancelled a booking",
     "booking_no_show": "Marked a booking as not shown up",
+    "booking_completed": "Marked a booking as completed",
     "booking_seated": "Seated the guests of a booking",
     "issue_noted": "Wrote down an issue",
     "issue_solved": "Solved an issue",
@@ -124,6 +134,8 @@ ACTIONS = {
     "provider_changed": "Changed online payments",
     "online_payment_received": "Received an online payment",
     "online_payment_odd": "Received an online payment that does not fit",
+    "online_refund_solved": "Looked after a refund that the provider refused",
+    "provider_keys_removed": "Removed keys for online payments",
     "online_payment_solved": "Settled an online payment by hand",
     "bill_taken_over": "Took over a bill",
     "bill_on_account": "Let a guest pay later",
@@ -206,8 +218,8 @@ ACTIONS = {
     "wages_reopened": "Opened wages again",
     "wages_paid": "Noted that wages are paid",
     "wages_dropped": "Removed a draft of wages",
-    "voucher_entered": "Entered a voucher",
-    "voucher_saved": "Changed a voucher",
+    "voucher_entered": "Entered a coupon",
+    "voucher_saved": "Changed a coupon",
     "happy_hour_saved": "Changed a happy hour",
     "gift_card_made": "Made a gift card",
     "deposit_asked": "Asked for a deposit",
@@ -217,6 +229,7 @@ ACTIONS = {
     "buzzers_changed": "Changed the buzzers",
     "adverts_changed": "Changed the adverts",
     "deposit_taken": "Took a deposit",
+    "deposit_applied": "Put a booking deposit on a bill",
     "deposit_returned": "Gave a deposit back",
     "gift_card_switched": "Switched a gift card on or off",
     "points_rules_changed": "Changed the rules for points and friends",
@@ -225,11 +238,36 @@ ACTIONS = {
     "customer_changed": "Changed a customer's record",
     "customers_joined": "Joined two customer records",
     "customer_deleted": "Deleted a customer's data",
-    "letter_kept": "Changed a kept message to customers",
-    "letter_written": "Wrote to customers",
+    "letter_kept": "Changed a campaign",
+    "letter_written": "Sent a campaign",
     "emergency_started": "Started emergency access",
     "emergency_ended": "Ended emergency access",
 }
+
+# What an action is about, by the start of its code. The first that fits counts.
+ABOUT = {
+    "Allergens": ("allergen",),
+    "Account": ("signed", "sign_in", "wrong", "two_step", "recovery", "password", "profile", "account", "pin", "emergency", "device", "phone"),
+    "Staff": ("staff", "role", "rights", "departments", "time", "shift", "leave", "pay_", "wages"),
+    "Table": ("table_", "tables", "tag_", "floor", "layout"),
+    "Booking": ("booking", "deposit"),
+    "Order": ("order", "dishes_", "guest_order", "online_orders", "ticket", "offline"),
+    "Menu": ("category", "dish", "menu", "prices", "courses", "stations", "group"),
+    "Bill": ("bill", "discount_given", "discount_removed", "payment", "refund", "approval", "online_payment", "online_refund"),
+    "Till": ("till", "cash_in", "day_closed", "drawer"),
+    "Accounting": ("expense", "box", "budget", "statement", "journal"),
+    "Report": ("report",),
+    "Purchase": ("supplier", "goods_wanted", "goods_received", "goods_sent", "wanted", "purchase"),
+    "Stock": ("stock_i", "stock_e", "places", "recipe", "waste", "batch", "goods"),
+    "Customer": ("customer", "points_corrected", "gift", "issue"),
+    "Marketing": ("voucher", "happy", "letter"),
+    "Equipment": ("equipment", "machine", "service_removed", "document"),
+    "Settings": ("",),
+}
+
+
+def about(action):
+    return next(name for name, starts in ABOUT.items() if action.startswith(starts))
 
 
 def client_address(request):
@@ -249,6 +287,8 @@ def record(request, action, *, actor=None, who="", subject="", reason="", **deta
         raise ValueError(f"Unknown audit action: {action}")
     if made_at := getattr(request, "made_at", None):
         details["made_at"] = made_at.isoformat(timespec="seconds")  # a device kept it until there was a connection
+    if through := getattr(request, "through", None):
+        details["through"] = through  # the personal key of a program that works for them
     actor = actor or (request.user if request and not who and request.user.is_authenticated else None)
     AuditEntry.objects.create(
         actor=actor,

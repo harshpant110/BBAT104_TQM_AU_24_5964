@@ -1,382 +1,290 @@
-import { useEffect, useState } from "react";
-import { call, type FoodType, type Kitchen, type KitchenTicket, type LineStatus } from "../api";
-import { useAct, useLive, useTick } from "../live";
-import { PrintTicket } from "../printing";
-import { keepSignedIn } from "../session";
-import { NOT_THIS_ORDER, Reason } from "../ready";
-import { Actions, Button, Check, clock, Dialog, Field, FoodMark, Form, Loading, Mark, PageHead, post, Problem, Segments } from "../ui";
-import { useMe } from "../session";
-import { isSoundOn, ring } from "../sound";
-import { Reach } from "../customers";
-import { SayDialog, Talks } from "./Orders";
-import { forHowLong } from "./Tables";
-import { said, t } from "../words";
+import { Check, CircleAlert, Clock, Flame, Gauge, Globe, Phone, Printer, Star, Timer, User, Volume2, VolumeX, WifiOff, X } from "lucide-react";
+import { use, useEffect, useRef, useState } from "react";
+import { type Kitchen, type KitchenTicket, type LineStatus, newKey } from "../api";
+import { BrandMark } from "../brand";
+import { Connected, useAct, useLive, useTick } from "../live";
+import { keepSignedIn, useMe } from "../session";
+import { isSoundOn, ring, switchSound } from "../sound";
+import { say, sayWhy } from "../toast";
+import { asButton, Button, Card, Dialog, Loading, Note, post, Skeleton } from "../ui";
+import { many, said, t } from "../words";
+import { ReasonDialog } from "./OrderDialog";
 
-type Step = "new" | "accepted" | "cooking" | "ready";
-const STEPS: { value: Step; name: string }[] = [
-  { value: "new", name: t("New") },
-  { value: "accepted", name: t("Accepted") },
-  { value: "cooking", name: t("Cooking") },
-  { value: "ready", name: t("Ready") },
-];
-const active = (ticket: KitchenTicket) => ticket.lines.filter((line) => !["served", "cancelled"].includes(line.status));
+type Step = "new" | "held" | "accepted" | "cooking" | "ready";
+const COLUMNS: [Step, string][] = [["new", t("New")], ["held", t("Held")], ["accepted", t("Accepted")], ["cooking", t("Preparing")], ["ready", t("Ready")]];
+const isOver = (line: KitchenTicket["lines"][number]) => line.status === "served" || line.status === "cancelled";
+const FRESH = 2; // minutes a new ticket catches the eye
 
-/** A ticket stands where its slowest dish stands. */
+/** A ticket is as far as the dish on it that is least far. */
 function stepOf(ticket: KitchenTicket): Step {
-  const lines = active(ticket);
-  if (lines.some((line) => line.status === "new")) return "new";
-  if (lines.every((line) => line.status === "ready")) return "ready";
-  return lines.every((line) => ["accepted", "ready"].includes(line.status)) ? "accepted" : "cooking";
+  if (ticket.waits || ticket.on_hold) return "held";
+  const at = ticket.lines.filter((line) => !isOver(line)).map((line) => line.status);
+  const steps = ["new", "accepted", "cooking", "ready"] as const;
+  return steps.find((step) => at.includes(step)) ?? "ready";
 }
 
 export function KitchenScreen() {
-  useTick(5000);
+  useTick(15_000);
   useStayAwake();
   const { data, error, dataUpdatedAt } = useLive<Kitchen>("kitchen");
-  const [step, setStep] = useState<Step>("new");
-  const [station, setStation] = useState(localStorage.getItem("station") ?? "");
-  const move = useAct(({ what, id, to }: { what: "tickets" | "lines"; id: number; to: LineStatus }) => post(`kitchen/${what}/${id}/move`, { to }));
-  if (!data) return <Loading error={error} />;
-
-  const now = Date.parse(data.now) + Date.now() - dataUpdatedAt; // the kitchen tablet's own clock may be wrong
-  const minutes = (ticket: KitchenTicket) => Math.max(0, Math.floor((now - Date.parse(ticket.sent_at)) / 60_000));
-  const target = (ticket: KitchenTicket) => data.stations.find((one) => one.id === ticket.station_id)?.target_minutes ?? data.target_minutes;
-  const isLate = (ticket: KitchenTicket) => !ticket.on_hold && stepOf(ticket) !== "ready" && minutes(ticket) >= target(ticket);
-  const here = data.stations.find((one) => String(one.id) === station);
+  const [saved, setSaved] = useState(() => localStorage.getItem("station") ?? "");
+  const here = data?.stations.find((one) => String(one.id) === saved);
+  const choose = (id: string) => (localStorage.setItem("station", id), setSaved(id));
   // Dishes without a station are everybody's work.
-  const seen = here ? data.tickets.filter((ticket) => !ticket.station_id || ticket.station_id === here.id) : data.tickets;
-  const took = here ? data.performance.stations.find((one) => one.name === here.name) : data.performance.all;
-  const tickets = seen.toSorted((a, b) => Number(b.is_priority) - Number(a.is_priority) || a.id - b.id);
-  const inStep = (value: Step) => tickets.filter((ticket) => !ticket.on_hold && stepOf(ticket) === value);
-  const aside = tickets.filter((ticket) => ticket.on_hold);
-  // Many kitchens start at once and never accept first: then the column is not needed.
-  const steps = STEPS.filter(({ value }) => value !== "accepted" || inStep(value).length > 0);
-  const shown = steps.some(({ value }) => value === step) ? step : "cooking";
-  const plates = tickets.flatMap(active).reduce((sum, line) => sum + (line.status === "ready" ? 0 : line.quantity), 0);
-  const late = tickets.filter(isLate).length;
+  const tickets = (data?.tickets ?? []).filter((one) => !here || !one.station_id || one.station_id === here.id).sort((a, b) => +b.is_priority - +a.is_priority || a.id - b.id);
+  const columns = COLUMNS.map(([step, name]) => ({ step, name, tickets: tickets.filter((one) => stepOf(one) === step) })).filter(({ step, tickets }) => step !== "held" || tickets.length);
+  const now = data ? Date.parse(data.now) + Date.now() - dataUpdatedAt : 0; // the clock of a kitchen tablet may be wrong
+  const limit = (one: KitchenTicket) => data!.stations.find(({ id }) => id === one.station_id)?.target_minutes ?? data!.target_minutes;
+  const fresh = columns[0]!.tickets.length;
   return (
-    <>
-      <PageHead title={t("Kitchen")}>
-        <p className="text-lg">
-          <span className="font-semibold tabular-nums">{plates}</span> {t("{plates} to make", { plates: plates === 1 ? t("plate") : t("plates") })}
-          <SoundSwitch />
-          {late > 0 && (
-            <span className="ml-3 font-semibold text-bad">
-              {t("{late} late{here}", { late, here: (here || !data.stations.some((one) => one.target_minutes)) && t(" (over {target_minutes} min)", { target_minutes: here?.target_minutes ?? data.target_minutes }) })}
-            </span>
-          )}
-        </p>
-      </PageHead>
-      <SoundHint />
-      {data.to_answer.length > 0 && (
-        <section aria-label={t("New from guests")} className="mb-6">
-          <h2 className="mb-3">{t("New from guests")}</h2>
-          <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {data.to_answer.map((order) => (
-              <FromGuests key={order.id} order={order} />
-            ))}
-          </ul>
-        </section>
-      )}
-      {data.stations.length > 0 && (
-        <div className="mb-4">
-          <Segments
-            label={t("Station")}
-            value={here ? station : ""}
-            onChange={(value) => {
-              localStorage.setItem("station", value);
-              setStation(value);
-            }}
-            options={[{ value: "", name: t("All stations") }, ...data.stations.map((one) => ({ value: String(one.id), name: one.name }))]}
-          />
+    <div className="flex min-h-[calc(100dvh-10rem)] flex-col gap-4 lg:h-[calc(100dvh-8rem)]">
+      <p role="status" className="sr-only">{data && many(fresh, "{n} new ticket", "{n} new tickets")}</p>
+      <div>
+        <h1 className="text-2xl sm:text-[32px] sm:leading-normal">{t("Kitchen Display")}</h1>
+        <p className="text-sm text-muted-foreground">{t("Live order tickets by station")}</p>
+      </div>
+      <Sound />
+      {data && data.stations.length > 0 && (
+        <div role="group" aria-label={t("Station")} className="flex flex-wrap gap-2">
+          {[{ id: "", name: t("All stations") }, ...data.stations.toSorted((a, b) => a.name.localeCompare(b.name))].map(({ id, name }) => {
+            const on = here ? here.id === id : id === "";
+            return (
+              <button key={id} type="button" aria-pressed={on} onClick={() => choose(String(id))} className={`min-h-11 rounded-full border px-4 text-sm font-medium transition-colors ${on ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:bg-secondary"}`}>
+                {name}
+              </button>
+            );
+          })}
         </div>
       )}
-      {took && (
-        <p className="mb-4 text-quiet">
-          {t("Today {tickets} {tickets2} ready, {minutes} minutes each on average, {late} late.", { tickets: took.tickets, tickets2: took.tickets === 1 ? t("ticket") : t("tickets"), minutes: took.minutes, late: took.late || t("none") })}
-        </p>
-      )}
-      {data.booked.count > 0 && (
-        <p className="mb-4 text-quiet">
-          {t("Still to come today: {guests} guests in {count} {bookings}, the next at {next}.", { guests: data.booked.guests, count: data.booked.count, bookings: data.booked.count === 1 ? t("booking") : t("bookings"), next: clock(data.booked.next!) })}
-        </p>
-      )}
-      <Problem error={move.error} />
-      <div className="mb-4 lg:hidden">
-        <Segments label={t("Which tickets")} value={shown} onChange={setStep} options={steps.map((s) => ({ ...s, count: inStep(s.value).length }))} />
-      </div>
-      <div className={`grid items-start gap-6 ${steps.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-        {steps.map(({ value, name }) => (
-          <section key={value} aria-label={name} className={value === shown ? "" : "max-lg:hidden"}>
-            <h2 className="mb-3 max-lg:sr-only">
-              {name} <span className="text-quiet tabular-nums">{inStep(value).length}</span>
-            </h2>
-            <ul className="grid gap-4 sm:max-lg:grid-cols-2">
-              {inStep(value).map((ticket) => (
-                <li key={ticket.id}>
-                  <Slip ticket={ticket} step={value} buzzer={data.buzzers.find((one) => one.table_id === ticket.table_id)} minutes={minutes(ticket)} late={isLate(ticket)} busy={move.isPending} onMove={move.mutate} />
-                </li>
-              ))}
-            </ul>
-            {inStep(value).length === 0 && <p className="text-quiet">{{ new: t("No new tickets."), accepted: "", cooking: t("Nothing is cooking."), ready: t("Nothing is waiting to be served.") }[value]}</p>}
-          </section>
-        ))}
-      </div>
-      {aside.length > 0 && (
-        <section aria-label={t("Set aside")} className="mt-8">
-          <h2 className="mb-3">
-            {t("Set aside")} <span className="text-quiet tabular-nums">{aside.length}</span>
+      {data && saved && !here && <p role="status" className="text-xs text-warning">{t("The station saved on this screen no longer exists, so all stations are shown. Pick a station to pin it.")}</p>}
+      {data && data.to_answer.length > 0 && (
+        <section aria-label={t("Incoming orders")} className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">
+            {t("Incoming - needs a decision")} <span className="ml-1 rounded-full bg-destructive px-2 py-0.5 text-xs text-white">{data.to_answer.length}</span>
           </h2>
-          <ul className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {aside.map((ticket) => (
-              <li key={ticket.id}>
-                <Slip ticket={ticket} step={stepOf(ticket)} minutes={minutes(ticket)} late={false} busy={move.isPending} onMove={move.mutate} />
-              </li>
-            ))}
-          </ul>
+          <div className="flex gap-3 overflow-x-auto p-0.5 pb-2">{data.to_answer.map((order) => <Incoming key={order.id} order={order} now={now} />)}</div>
         </section>
       )}
-    </>
+      {data && data.performance.stations.length > 0 && (
+        <Card className="items-center gap-4 overflow-x-auto px-3!">
+          <p className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground"><Gauge aria-hidden className="size-3.5" /> {t("Avg. time to ready today")}</p>
+          {data.performance.stations.map((one) => (
+            <p key={one.name} className="flex shrink-0 items-baseline gap-1.5 text-sm">
+              <span className="text-muted-foreground">{said(one.name)}</span>
+              <span className="font-semibold tabular-nums">{t("{m}m", { m: one.minutes })}</span>
+              <span className="text-xs text-muted-foreground">({one.tickets})</span>
+            </p>
+          ))}
+        </Card>
+      )}
+      {error && !data ? (
+        <Loading error={error} />
+      ) : (
+        <div className={`flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto sm:grid sm:snap-none sm:grid-cols-2 sm:gap-4 sm:overflow-hidden ${columns.length > 4 ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
+          {columns.map((column) => (
+            <section key={column.step} aria-label={column.name} className="flex w-[85%] shrink-0 snap-center flex-col gap-3 overflow-hidden rounded-2xl bg-secondary/40 p-3 sm:w-auto sm:shrink">
+              <h2 className="flex items-center justify-between px-1 text-sm font-semibold">
+                {column.name} <span className="text-xs font-medium text-muted-foreground">{column.tickets.length}</span>
+              </h2>
+              <div className="flex flex-1 flex-col gap-3 overflow-y-auto pb-2">
+                {!data && [1, 2].map((n) => <Skeleton key={n} className="h-32 rounded-2xl!" />)}
+                {data && column.tickets.map((one) => (
+                  <Slip key={one.id} ticket={one} step={column.step} minutes={Math.max(0, Math.floor((now - Date.parse(one.sent_at)) / 60_000))} limit={limit(one)} fast={data.starts_at_once} buzzer={data.buzzers.find(({ table_id }) => table_id === one.table_id)} />
+                ))}
+                {data && !column.tickets.length && <p className="py-6 text-center text-xs text-muted-foreground">{t("No tickets")}</p>}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
-/** What guests ordered alone. The kitchen may take it, or say why not. */
-function FromGuests({ order }: { order: Kitchen["to_answer"][number] }) {
+const warning = "flex items-start gap-1 rounded-lg bg-warning/10 px-2 py-1.5 text-xs text-warning";
+const pill = "flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium tabular-nums";
+const Online = () => <Globe className="size-3.5 text-muted-foreground" aria-label={t("Online order")} />;
+
+/** What a guest ordered alone. The kitchen takes it, or says why not. */
+function Incoming({ order, now }: { order: Kitchen["to_answer"][number]; now: number }) {
   const [refusing, setRefusing] = useState(false);
-  const answer = useAct((body: { accept: boolean; reason?: string }) => post(`kitchen/tickets/${order.id}/answer`, body), () => setRefusing(false));
+  const answer = (body: { accept: boolean; reason?: string }) => post(`kitchen/tickets/${order.id}/answer`, body);
+  const accept = useAct(() => answer({ accept: true }));
   return (
-    <li className="flex flex-col gap-3 rounded-lg border border-accent bg-panel p-4">
-      <p className="flex justify-between gap-3">
-        <strong className="text-xl">{said(order.place)}</strong> <span className="text-quiet">{forHowLong(order.opened_at)}</span>
-      </p>
-      <ul>
+    <Card className="w-[22rem] max-w-full shrink-0 gap-3 border-primary ring-2 ring-primary/30">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="flex items-center gap-1.5 text-sm font-semibold">#{order.order} <Online /></p>
+          <p className="text-xs text-muted-foreground">{[said(order.where), order.guest].filter(Boolean).join(" · ")}</p>
+        </div>
+        <span className={`${pill} bg-secondary text-muted-foreground`}><Clock aria-hidden className="size-3" /> {t("{m}m", { m: Math.max(0, Math.floor((now - Date.parse(order.opened_at)) / 60_000)) })}</span>
+      </div>
+      {order.note && <p className={warning}>{order.note}</p>}
+      <ul className="flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
         {order.dishes.map((dish, i) => (
           <li key={i}>
-            <strong className="tabular-nums">{dish.quantity} ×</strong> {dish.name}
-            {dish.options.length > 0 && <span className="text-quiet"> {dish.options.join(", ")}</span>}
-            {dish.note && <span className="block text-base">“{dish.note}”</span>}
+            <span className="font-medium">{dish.quantity}× {dish.name}</span>
+            {dish.options.length > 0 && <span className="block text-xs text-muted-foreground">{dish.options.join(", ")}</span>}
+            {dish.note && <span className="block text-xs text-warning">{dish.note}</span>}
           </li>
         ))}
       </ul>
-      {order.note && <p className="font-medium">“{order.note}”</p>}
-      {!refusing && <Problem error={answer.error} />}
       <div className="mt-auto flex gap-2">
-        <Button kind="main" disabled={answer.isPending} onClick={() => answer.mutate({ accept: true })}>
-          {t("Accept")}
+        <Button kind="main" className="h-12! flex-1 text-base!" disabled={accept.isPending} aria-label={t("Accept order #{number}", { number: order.order })} onClick={() => accept.mutate(undefined, { onError: sayWhy })}>
+          <Check aria-hidden className="size-5" /> {accept.isPending ? t("Accepting…") : t("Accept")}
         </Button>
-        <Button onClick={() => setRefusing(true)}>{t("Decline")}</Button>
+        <Button kind="danger" className="h-12! px-4!" aria-label={t("Decline order #{number}", { number: order.order })} onClick={() => setRefusing(true)}>
+          <X aria-hidden className="size-5" /> {t("Decline")}
+        </Button>
       </div>
       {refusing && (
-        <Dialog title={t("Decline this order?")} onClose={() => setRefusing(false)}>
-          <Form className="grid gap-4" onSubmit={({ reason }) => answer.mutate({ accept: false, reason })}>
-            <Reason forGuests={NOT_THIS_ORDER} error={answer.error} hint={t("It is for the guest. For example: we are out of paneer today.")} />
-            <Problem error={answer.error} />
-            <Actions onClose={() => setRefusing(false)} busy={answer.isPending} label={t("Decline")} kind="danger" />
-          </Form>
-        </Dialog>
+        <ReasonDialog
+          title={t("Decline order #{orderNumber}?", { orderNumber: order.order })}
+          about={t("The guest's order is not made and nothing is charged. It stays in History with your reason and name.")}
+          usual={[t("Closing soon"), t("Out of stock"), t("Too busy")]}
+          label={t("Decline order")}
+          onSend={({ reason }) => answer({ accept: false, reason })}
+          onClose={() => setRefusing(false)}
+        />
       )}
-    </li>
+    </Card>
   );
 }
 
-/** Who the ticket is for, only when somebody asks. */
+/** Who the ticket is for, and how to reach them. */
 function Guest({ ticket, onClose }: { ticket: KitchenTicket; onClose: () => void }) {
   const { data, error } = useLive<{ name: string; guest_phone: string; whatsapp: string }>(`kitchen/tickets/${ticket.id}/guest`);
   return (
-    <Dialog title={t("KOT {number}, {place}", { number: ticket.number, place: said(ticket.place) })} onClose={onClose}>
+    <Dialog title={t("Order #{orderNumber}", { orderNumber: ticket.order })} size="small" onClose={onClose}>
       {!data ? (
         <Loading error={error} />
       ) : (
-        <p className="mb-5 text-xl">
-          {data.name || t("Guest")}
-          <span className="mt-2 block text-accent">
-            <Reach phone={data.guest_phone} whatsapp={data.whatsapp} />
-          </span>
-        </p>
+        <div className="flex flex-col gap-3 text-sm [&_p_svg]:size-4">
+          <p className="flex items-center gap-2 font-medium"><User aria-hidden className="text-muted-foreground" /> {data.name || t("Guest")}</p>
+          <p className="text-muted-foreground">{said(ticket.where)}</p>
+          {data.guest_phone ? (
+            <>
+              <p className="flex items-center gap-2 text-muted-foreground"><Phone aria-hidden /> {data.guest_phone}</p>
+              <div className="mt-1 flex gap-2 *:flex-1">
+                <a href={`tel:${data.guest_phone.replace(/[^+\d]/g, "")}`} className={asButton("main", "small")}><Phone aria-hidden className="mr-1.5 size-4" /> {t("Call")}</a>
+                <a href={data.whatsapp} target="_blank" rel="noreferrer" className={asButton("plain", "small")}><BrandMark of="whatsapp" className="size-4" /> {t("WhatsApp")}</a>
+              </div>
+            </>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t("No phone number on file.")}</p>
+          )}
+        </div>
       )}
-      <div className="grid">
-        <Button onClick={onClose}>{t("Close")}</Button>
-      </div>
     </Dialog>
   );
 }
 
-type Buzzer = Kitchen["buzzers"][number];
-type Move = { what: "tickets" | "lines"; id: number; to: LineStatus };
+const NEXT: Record<Step, [label: string, to: LineStatus]> = {
+  new: [t("Accept"), "accepted"],
+  held: [t("Fire"), "accepted"],
+  accepted: [t("Start preparing"), "cooking"],
+  cooking: [t("Mark ready"), "ready"],
+  ready: [t("Mark served"), "served"],
+};
+let justMoved = 0; // the ticket whose button had the focus: it stands in another column now
 
-function Slip({ ticket, step, buzzer, minutes, late, busy, onMove }: { ticket: KitchenTicket; step: Step; buzzer?: Buzzer; minutes: number; late: boolean; busy: boolean; onMove: (move: Move) => void }) {
-  const lines = active(ticket);
-  const all = (to: LineStatus) => onMove({ what: "tickets", id: ticket.id, to });
-  const mark = useAct((body: { is_priority?: boolean; on_hold?: boolean }) => post(`kitchen/tickets/${ticket.id}/mark`, body));
-  const served = useAct(() => post(`kitchen/tickets/${ticket.id}/served`));
-  const me = useMe();
-  const [doing, setDoing] = useState<"question" | "delay" | "refuse" | "guest" | null>(null);
-  const close = () => setDoing(null);
-  const cooking = lines.some((line) => ["cooking", "ready"].includes(line.status));
-  const manages = me.permissions.includes("manage_orders");
-  const button = "min-h-12 flex-1 rounded-md px-2 whitespace-nowrap font-semibold disabled:opacity-60";
+function Slip({ ticket, step, minutes, limit, fast, buzzer }: { ticket: KitchenTicket; step: Step; minutes: number; limit: number; fast: boolean; buzzer?: Kitchen["buzzers"][number] }) {
+  const manages = useMe().permissions.includes("manage_orders");
+  const [open, setOpen] = useState<"guest" | "refuse" | "">("");
+  const path = `kitchen/tickets/${ticket.id}`;
+  const act = useAct((run: () => Promise<unknown>) => run());
+  const next = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (justMoved !== ticket.id) return;
+    justMoved = 0;
+    next.current?.focus({ preventScroll: true });
+  }, [ticket.id, step]);
+  const go = (run: () => Promise<unknown>, done?: string) => act.mutate(run, { onSuccess: () => done && say(done), onError: (error) => ((justMoved = 0), sayWhy(error)) });
+  const atOnce = fast && (step === "new" || step === "held");
+  const [label, to] = atOnce ? [t("Start cooking"), "cooking" as const] : NEXT[step];
+  const move = () => {
+    justMoved = ticket.id;
+    go(() => post(to === "served" ? `${path}/served` : `${path}/move`, to === "served" ? undefined : { to }));
+  };
+  const print = () => go(() => post(`${path}/print`, { key: newKey() }), ticket.is_printed ? t("Reprint sent to the kitchen printer") : t("Ticket sent to the kitchen printer"));
+  const rings = buzzer?.state === "ringing" && buzzer.ticket_id === ticket.id;
+  const started = step === "cooking";
+  const late = minutes >= limit;
+  const look = step === "new" && minutes < FRESH ? "border-primary ring-2 ring-primary/40 motion-safe:animate-pulse" : late || ticket.is_priority ? "border-warning/50 ring-1 ring-warning/30" : "";
+  const icon = "size-12! [&_svg]:size-5!";
   return (
-    <article aria-label={t("KOT {number}, {place}", { number: ticket.number, place: said(ticket.place) })} className="ticket !px-4 !pt-0">
-      <header className={`-mx-4 mb-2 flex items-center justify-between gap-2 px-4 py-2 ${late ? "bg-late text-white" : ""}`}>
-        <span className="min-w-0">
-          <span className="block truncate text-2xl font-semibold">{said(ticket.place)}</span>
-          <span className="block text-base">
-            {t("KOT {number}{station}", { number: ticket.number, station: ticket.station && `, ${ticket.station}` })}
-            <PrintTicket id={ticket.id} number={ticket.number} />
+    <Card role="article" aria-label={t("Order #{orderNumber}", { orderNumber: ticket.order })} className={`shrink-0 gap-3 ${look}`}>
+      <button type="button" title={t("View customer details")} onClick={() => setOpen("guest")} className="flex items-center justify-between rounded-md text-left transition hover:opacity-80">
+        <span>
+          <span className="flex items-center gap-1.5 text-sm font-semibold">
+            {ticket.is_priority && <Star aria-label={t("Priority")} className="size-3.5 fill-warning text-warning" />} #{ticket.order} {ticket.is_online && <Online />}
           </span>
+          <span className="block text-xs text-muted-foreground">{[said(ticket.where), ticket.station, ticket.course, ticket.guest].filter(Boolean).join(" · ")}</span>
         </span>
-        <span className="text-right">
-          <span className="block text-2xl font-semibold tabular-nums">{minutes < 100 ? t("{minutes} min", { minutes }) : forHowLong(new Date(Date.now() - minutes * 60_000).toISOString())}</span>
-          {late && <span className="block text-base font-semibold">{t("Late")}</span>}
-        </span>
-      </header>
-      {ticket.is_priority && <p className="mb-2 rounded bg-ground px-2 py-1 font-semibold text-ink">{t("Priority")}</p>}
-      {ticket.note && <p className="mb-2 rounded border border-current px-2 py-1 font-semibold">{ticket.note}</p>}
-      {ticket.allergy && <p className={`mb-2 ${ALLERGY}`}>{t("Allergy at this table: {allergy}", { allergy: ticket.allergy })}</p>}
-      <ul className="mb-3 divide-y divide-ground/20">
-        {ticket.lines.map((line) => {
-          const over = ["served", "cancelled"].includes(line.status);
-          const ready = line.status === "ready";
-          return (
-            <li key={line.id}>
-              <button
-                type="button"
-                disabled={over || step === "new" || busy}
-                aria-pressed={ready}
-                onClick={() => onMove({ what: "lines", id: line.id, to: ready ? "cooking" : "ready" })}
-                className="flex w-full items-start gap-2 py-2 text-left text-lg leading-snug"
-              >
-                <span className={`min-w-0 flex-1 ${over ? "line-through opacity-60" : ready ? "opacity-60" : ""}`}>
-                  <span className="font-semibold">
-                    {line.quantity} × {line.name}
-                  </span>
-                  {(line.meal || line.seat) && <span className="block text-base">{[line.meal && t("for {meal}", { meal: line.meal }), line.seat && t("seat {seat}", { seat: line.seat })].filter(Boolean).join(", ")}</span>}
-                  {line.options.length > 0 && <span className="block text-base">{line.options.join(", ")}</span>}
-                  {line.allergy && line.allergy !== ticket.allergy && <span className={`mt-1 block ${ALLERGY}`}>{t("Allergy: {allergy}", { allergy: line.allergy })}</span>}
-                  {line.note && <span className="mt-1 block rounded border border-current px-2 text-base font-semibold">{line.note}</span>}
-                </span>
-                {step !== "new" && !over && <span className="mt-0.5 rounded border border-current px-1.5 text-base font-medium">{ready ? t("Ready") : t("Mark ready")}</span>}
-                {over && <span className="text-base">{line.status === "served" ? t("Served") : t("Cancelled")}</span>}
-                {step === "new" && !over && (
-                  <span className="mt-1">
-                    <FoodMark type={line.food_type} />
-                  </span>
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <div className="flex gap-2">
-        {step === "new" && (
-          <>
-            <button type="button" disabled={busy} onClick={() => all("accepted")} className={`${button} border border-current`}>
-              {t("Accept")}
-            </button>
-            <button type="button" disabled={busy} onClick={() => all("cooking")} className={`${button} bg-ground text-ink`}>
-              {t("Start cooking")}
-            </button>
-          </>
-        )}
-        {(step === "accepted" || step === "cooking") && (
-          <button type="button" disabled={busy} onClick={() => all(step === "accepted" ? "cooking" : "ready")} className={`${button} bg-ground text-ink`}>
-            {step === "accepted" ? t("Start cooking") : t("All ready")}
-          </button>
-        )}
-        {step === "ready" && (
-          <button type="button" disabled={busy} onClick={() => all("cooking")} className={`${button} border border-current`}>
-            {t("Back to cooking")}
-          </button>
-        )}
-        {step === "ready" && (
-          <button type="button" disabled={served.isPending} onClick={() => served.mutate()} className={`${button} ${buzzer ? "border border-current" : "bg-ground text-ink"}`}>
-            {t("Served")}
-          </button>
-        )}
-        {step === "ready" && buzzer && <CallTable ticket={ticket} buzzer={buzzer} look={button} />}
-      </div>
-      {step === "ready" && buzzer?.state === "lost" && <p className="mt-2 text-base font-semibold">{t("The buzzer of this table does not answer. Call the guests yourself.")}</p>}
-      <div className="[&_li]:border-current [&_.text-quiet]:text-inherit">
-        <Talks talks={ticket.talks} mine kitchen />
-      </div>
-      <div className="mt-2 flex flex-wrap gap-x-5 text-base">
-        {step !== "ready" && (
-          <button type="button" className="min-h-11 underline" onClick={() => setDoing("delay")}>
-            {t("Takes longer")}
-          </button>
-        )}
-        <button type="button" className="min-h-11 underline" onClick={() => setDoing("question")}>
-          {t("Ask the waiter")}
-        </button>
-        {(!cooking || manages) && (
-          <button type="button" className="min-h-11 underline" onClick={() => setDoing("refuse")}>
-            {t("Cannot make it")}
-          </button>
-        )}
-        {step !== "ready" && (
-          <>
-            <button type="button" disabled={mark.isPending} className="min-h-11 underline" onClick={() => mark.mutate({ is_priority: !ticket.is_priority })}>
-              {ticket.is_priority ? t("No hurry") : t("Hurry")}
-            </button>
-            <button type="button" disabled={mark.isPending} className="min-h-11 underline" onClick={() => mark.mutate({ on_hold: !ticket.on_hold })}>
-              {ticket.on_hold ? t("Take it up again") : t("Set aside")}
-            </button>
-          </>
-        )}
-        {ticket.has_phone && (
-          <button type="button" className="min-h-11 underline" onClick={() => setDoing("guest")}>
-            {t("Call the guest")}
-          </button>
-        )}
-      </div>
-      <Problem error={mark.error ?? served.error} />
-      {doing === "guest" && <Guest ticket={ticket} onClose={close} />}
-      {doing === "question" && <SayDialog ticketId={ticket.id} kind="question" title={t("KOT {number}, {place}", { number: ticket.number, place: said(ticket.place) })} label={t("Your question")} hint={t("For example: is medium spicy fine?")} onClose={close} />}
-      {doing === "delay" && <SayDialog ticketId={ticket.id} kind="delay" title={t("KOT {number}, {place}", { number: ticket.number, place: said(ticket.place) })} label={t("What should the waiter know?")} hint={t("For example: 10 minutes more, the tandoor is full.")} onClose={close} />}
-      {doing === "refuse" && <Refuse ticket={ticket} cooking={cooking} onClose={close} />}
-    </article>
-  );
-}
-
-/** Rings the buzzer on the table, until it is pressed there or stopped here. */
-function CallTable({ ticket, buzzer, look }: { ticket: KitchenTicket; buzzer: Buzzer; look: string }) {
-  const rings = buzzer.state === "ringing" && buzzer.ticket_id === ticket.id;
-  const change = useAct(() => post(rings ? `buzzers/${buzzer.id}/stop` : `kitchen/tickets/${ticket.id}/call`));
-  if (buzzer.state === "lost") return null;
-  return (
-    <>
-      <button type="button" disabled={change.isPending} onClick={() => change.mutate()} className={`${look} bg-ground text-ink`}>
-        {rings ? t("Ringing. Stop") : t("Call the table")}
+        <span className={`${pill} ${late ? "bg-warning/15 text-warning" : "bg-secondary text-muted-foreground"}`}><Timer aria-hidden className="size-3" /> {t("{m}m", { m: minutes })}</span>
       </button>
-      {change.error && (
-        <Dialog title={said(ticket.place)} onClose={change.reset}>
-          <p className="mb-5">{change.error.message}</p>
-          <div className="grid">
-            <Button onClick={change.reset}>{t("Close")}</Button>
-          </div>
-        </Dialog>
+      {ticket.note && <p className={warning}><Flame aria-hidden className="mt-0.5 size-3 shrink-0" /> {ticket.note}</p>}
+      {ticket.allergy && <Allergy note={ticket.allergy} />}
+      <ul className="flex flex-col gap-2 border-t border-border pt-3 text-sm">
+        {ticket.lines.filter((line) => !isOver(line)).map((line) => (
+          <li key={line.id}>
+            <p className="font-medium">{line.quantity}× {line.name}</p>
+            {line.allergy && line.allergy !== ticket.allergy ? <Allergy seat={line.seat} note={line.allergy} /> : line.seat && <p className="text-xs text-muted-foreground">{t("Seat {number}", { number: line.seat })}</p>}
+            {line.options.length > 0 && <p className="text-xs text-muted-foreground">{line.options.join(", ")}</p>}
+            {line.meal && <p className="text-xs text-muted-foreground">{t("for {meal}", { meal: line.meal })}</p>}
+            {line.note && <p className="flex items-center gap-1 text-xs text-warning"><Flame aria-hidden className="size-3" /> {line.note}</p>}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-col gap-2">
+        {step === "ready" && ticket.table_id && (
+          <Button size="small" disabled={act.isPending} onClick={() => go(() => post(rings ? `buzzers/${buzzer!.id}/stop` : `${path}/call`), rings ? undefined : t("Paging {table}", { table: said(ticket.where) }))}>
+            {rings ? t("Ringing. Stop") : t("Call buzzer")}
+          </Button>
+        )}
+        <button ref={next} type="button" disabled={act.isPending} onClick={move} className={`${asButton("main")} h-12! w-full text-base!`}>
+          {act.isPending ? t("Updating…") : label}
+        </button>
+        {step === "new" && <Button className="h-11! w-full" disabled={act.isPending} onClick={() => go(() => post(`${path}/mark`, { on_hold: true }))}>{t("Hold ticket")}</Button>}
+        <div className="flex items-center gap-2">
+          {step !== "ready" && (!started || manages) && (
+            <Button kind="danger" className="h-12! min-w-0 flex-1 px-4!" aria-label={t("Reject ticket for order {orderNumber}", { orderNumber: ticket.order })} onClick={() => setOpen("refuse")}>
+              <X aria-hidden className="size-5" /> {t("Reject")}
+            </Button>
+          )}
+          <Button className={icon} title={ticket.is_priority ? t("Unmark priority") : t("Mark priority")} aria-label={ticket.is_priority ? t("Unmark priority") : t("Mark priority")} disabled={act.isPending} onClick={() => go(() => post(`${path}/mark`, { is_priority: !ticket.is_priority }))}>
+            <Star aria-hidden className={ticket.is_priority ? "fill-warning text-warning" : ""} />
+          </Button>
+          {!ticket.waits && (
+            <Button className={icon} title={ticket.is_printed ? t("Reprint ticket (marked REPRINT)") : t("Print ticket")} aria-label={ticket.is_printed ? t("Reprint ticket") : t("Print ticket")} disabled={act.isPending} onClick={print}>
+              <Printer aria-hidden />
+            </Button>
+          )}
+        </div>
+      </div>
+      {open === "guest" && <Guest ticket={ticket} onClose={() => setOpen("")} />}
+      {open === "refuse" && (
+        <ReasonDialog
+          title={t("Reject ticket for order #{orderNumber}?", { orderNumber: ticket.order })}
+          about={ticket.table_id ? t("{table} will be told the kitchen cannot make this. The ticket stays on record with your name and reason.", { table: said(ticket.where) }) : t("The guest will be told the kitchen cannot make this. The ticket stays on record with your name and reason.")}
+          warning={started ? t("This ticket is already being prepared. Rejecting it means the food in progress is wasted.") : undefined}
+          usual={[t("Out of stock"), t("Item unavailable"), t("Kitchen too busy"), t("Equipment problem")]}
+          label={t("Reject ticket")}
+          keep={t("Keep ticket")}
+          onSend={({ reason }) => post(`${path}/refuse`, { reason, sure: started })}
+          onClose={() => setOpen("")}
+        />
       )}
-    </>
+    </Card>
   );
 }
 
-const ALLERGY = "rounded bg-late px-2 py-1 font-semibold text-white";
-
-function Refuse({ ticket, cooking, onClose }: { ticket: KitchenTicket; cooking: boolean; onClose: () => void }) {
-  const [sure, setSure] = useState(false);
-  const refuse = useAct(({ reason }: Record<string, string>) => post(`kitchen/tickets/${ticket.id}/refuse`, { reason, sure }), onClose);
-  return (
-    <Dialog title={t("Cannot make KOT {number}?", { number: ticket.number })} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => refuse.mutate(values)}>
-        <p className="text-quiet">{t("All its dishes come off the bill, and the waiter is told.")}</p>
-        <Reason usual={[t("An ingredient has run out"), t("The kitchen is closing"), t("Something is broken")]} error={refuse.error} hint={t("For example: the gas has run out.")} />
-        {cooking && <Check label={t("Cooking has begun. This food is wasted.")} checked={sure} onChange={(event) => setSure(event.target.checked)} />}
-        <Problem error={refuse.error} />
-        <Actions onClose={onClose} busy={refuse.isPending || (cooking && !sure)} label={t("Cannot make it")} kind="danger" />
-      </Form>
-    </Dialog>
-  );
-}
+const Allergy = ({ note, seat }: { note: string; seat?: number | null }) => (
+  <p className="flex items-center gap-1 text-xs font-semibold text-destructive">
+    <CircleAlert aria-hidden className="size-3 shrink-0" />
+    {seat ? t("ALLERGY — Seat {seat}: {note} — please confirm with server", { seat, note }) : t("ALLERGY: {note} — please confirm with server", { note })}
+  </p>
+);
 
 /** Nobody touches this screen for long stretches, but it must not go dark or sign out during service. */
 function useStayAwake() {
@@ -396,134 +304,29 @@ function useStayAwake() {
   }, []);
 }
 
-/** The bell of this screen. */
-function SoundSwitch() {
+/** The bell of this screen. After a reload the browser stays silent until somebody touches the page. */
+function Sound() {
+  const live = use(Connected);
   const [on, setOn] = useState(isSoundOn);
-  return (
-    <button
-      type="button"
-      className="ml-4 text-base text-quiet underline"
-      onClick={() => {
-        localStorage.setItem("sound", on ? "off" : "on");
-        setOn(!on);
-        ring();
-      }}
-    >
-      {on ? t("Sound off") : t("Sound on")}
-    </button>
-  );
-}
-
-/** After a reload the browser stays silent until someone touches the screen. */
-function SoundHint() {
   const [touched, setTouched] = useState(() => navigator.userActivation?.hasBeenActive ?? true);
   useEffect(() => {
     const touch = () => setTouched(true);
     addEventListener("pointerdown", touch, { once: true });
     return () => removeEventListener("pointerdown", touch);
   }, []);
-  if (touched || !isSoundOn()) return null;
+  const flip = () => {
+    switchSound(!on);
+    setOn(!on);
+    ring();
+  };
+  const Icon = on ? Volume2 : VolumeX;
   return (
-    <p className="mb-4">
-      <Mark tone="accent">{t("Touch the screen once to hear new tickets")}</Mark>
-    </p>
+    <div className="flex flex-col gap-2">
+      {!live && <Note kind="warning"><WifiOff aria-hidden className="mr-2 inline size-4" />{t("Live updates are paused - reconnecting. Tickets may be out of date.")}</Note>}
+      <div className="flex flex-wrap items-center gap-2 [&_button]:h-11">
+        {on && !touched && <Button kind="main" onClick={() => ring()}><Volume2 aria-hidden /> {t("Tap to turn on new-ticket sound")}</Button>}
+        <Button title={t("Per-device setting")} onClick={flip}><Icon aria-hidden /> {on ? t("Sound on") : t("Sound off")}</Button>
+      </div>
+    </div>
   );
 }
-
-type Shelf = { categories: { id: number; name: string; dishes: { id: number; name: string; food_type: FoodType; is_available: boolean; returns_at: string | null; paused_by?: string }[] }[] };
-
-/** Sold out until someone changes it, or for a while. Also used in the menu editor. */
-export function SoldOutButton({ dish }: { dish: { id: number; name: string; is_available: boolean; returns_at: string | null } }) {
-  const [asking, setAsking] = useState(false);
-  const close = () => setAsking(false);
-  const set = useAct((body: { is_available: boolean; minutes?: number; until?: string }) => call("PUT", `dishes/${dish.id}/availability`, body), close);
-  return (
-    <>
-      <Button
-        disabled={set.isPending}
-        aria-label={`${dish.name}: ${dish.is_available ? t("mark sold out") : t("available again")}`}
-        className={dish.is_available ? "" : "border-bad text-bad"}
-        onClick={() => (dish.is_available ? setAsking(true) : set.mutate({ is_available: true }))}
-      >
-        {dish.is_available ? t("Mark sold out") : dish.returns_at ? t("Sold out until {returns_at}", { returns_at: clock(dish.returns_at) }) : t("Sold out")}
-      </Button>
-      {asking && (
-        <Dialog title={t("{name} is sold out", { name: dish.name })} onClose={close}>
-          <div className="grid gap-2">
-            <Button kind="main" disabled={set.isPending} onClick={() => set.mutate({ is_available: false })}>
-              {t("Until someone changes it")}
-            </Button>
-            {[30, 60, 120, 240].map((minutes) => (
-              <Button key={minutes} disabled={set.isPending} onClick={() => set.mutate({ is_available: false, minutes })}>
-                {t("For {minutes}", { minutes: minutes < 60 ? t("{minutes} minutes", { minutes }) : minutes === 60 ? t("1 hour") : t("{minutes} hours", { minutes: minutes / 60 }) })}
-              </Button>
-            ))}
-            <Form className="mt-2 flex items-end gap-2" onSubmit={({ until }) => set.mutate({ is_available: false, until })}>
-              <div className="flex-1">
-                <Field label={t("Until a time")} name="until" type="time" step={900} required error={set.error} />
-              </div>
-              <Button type="submit" disabled={set.isPending}>
-                {t("Until then")}
-              </Button>
-            </Form>
-            <Problem error={set.error} />
-            <Button className="mt-3" onClick={close}>
-              {t("Close")}
-            </Button>
-          </div>
-        </Dialog>
-      )}
-    </>
-  );
-}
-
-/** What has run out. Changes reach every waiter's phone and the guests' menu at once. */
-export function SoldOutScreen() {
-  const { data } = useLive<Shelf>("dishes");
-  const out = data?.categories.flatMap((category) => category.dishes).filter((dish) => !dish.is_available).length;
-  return (
-    <>
-      <PageHead title={t("Sold out")}>
-        {data && <p className="text-quiet">{out ? t("{out} {dishes} sold out", { out, dishes: out === 1 ? t("dish is") : t("dishes are") }) : t("Everything is available")}</p>}
-      </PageHead>
-      <SoldOutList />
-    </>
-  );
-}
-
-/** `few` shows only what is off sale until somebody searches. */
-export function SoldOutList({ few = false }: { few?: boolean }) {
-  const { data, error } = useLive<Shelf>("dishes");
-  const [text, setText] = useState("");
-  if (!data) return <Loading error={error} />;
-  const wanted = text.trim().toLowerCase();
-  const shown = (dish: Shelf["categories"][number]["dishes"][number]) => dish.name.toLowerCase().includes(wanted) && (!few || wanted || !dish.is_available);
-  return (
-    <>
-      <input type="search" className="control mb-6" aria-label={t("Search dishes")} placeholder={t("Search dishes")} value={text} onChange={(event) => setText(event.target.value)} />
-      {data.categories.map((category) => {
-        const dishes = category.dishes.filter(shown);
-        return (
-          dishes.length > 0 && (
-            <section key={category.id} aria-label={category.name} className="mb-7">
-              <h2 className="mb-2">{category.name}</h2>
-              <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
-                {dishes.map((dish) => (
-                  <li key={dish.id} className="flex items-center justify-between gap-3 px-4 py-2">
-                    <span className="flex min-w-0 items-center gap-2">
-                      <FoodMark type={dish.food_type} />
-                      <span className={dish.is_available ? "" : "text-quiet line-through"}>{dish.name}</span>
-                      {!dish.is_available && dish.paused_by && <span className="text-base text-quiet">{t("by {paused_by}", { paused_by: dish.paused_by })}</span>}
-                    </span>
-                    <SoldOutButton dish={dish} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )
-        );
-      })}
-    </>
-  );
-}
-

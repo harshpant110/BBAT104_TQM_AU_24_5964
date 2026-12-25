@@ -49,19 +49,34 @@ class PriceTests(ServiceTestCase):
         self.assertEqual(self.prices()["Roti"], 3300)
 
     def test_courses_and_stations(self):
-        rows = [{"name": "Starters"}, {"name": "Mains"}]
-        first, second = self.ok(self.manager, "put", "menu/courses", {"rows": rows})["courses"]
+        self.ok(self.manager, "post", "menu/courses", {"name": "Mains"})
+        first, second = self.ok(self.manager, "post", "menu/courses", {"name": "Starters", "position": 0})["courses"]
+        self.assertEqual((first["name"], second["name"]), ("Starters", "Mains"))
         self.ok(self.manager, "put", f"menu/dishes/{self.dal.id}", {
             "category_id": self.dal.category_id, "name": "Dal", "price": 20000, "food_type": "veg", "course_id": second["id"]})  # fmt: skip
-        turned = [{"id": second["id"], "name": "Starters"}, {"id": first["id"], "name": "Mains"}]  # names swapped in one go
-        after = self.ok(self.manager, "put", "menu/courses", {"rows": turned})["courses"]
-        self.assertEqual([(c["id"], c["name"]) for c in after], [(second["id"], "Starters"), (first["id"], "Mains")])
-        self.no("name_taken", self.manager, "put", "menu/courses", {"rows": [{"name": "A"}, {"name": "a"}]})
-        self.ok(self.manager, "put", "menu/courses", {"rows": []})
+        self.no("name_taken", self.manager, "post", "menu/courses", {"name": "mains"})
+        off = self.ok(self.manager, "post", f"menu/courses/{second['id']}/use", {"is_active": False})
+        self.assertEqual(([c["name"] for c in off["courses"]], [c["is_active"] for c in off["all_courses"]]), (["Starters"], [True, False]))
+        order = self.open()
+        self.assertEqual([t["waits_for"] for t in self.send(order, (self.dal, 1))["tickets"]], [""])  # it holds nothing back now
+        self.ok(self.manager, "post", f"menu/courses/{second['id']}/use", {"is_active": True})
+        self.send(order, (self.dal, 1))
+        self.ok(self.manager, "post", f"menu/courses/{second['id']}/remove")
         self.dal.refresh_from_db()
         self.assertIsNone(self.dal.course_id)
+        self.assertEqual(self.ok(self.waiter, "get", f"orders/{order['id']}")["id"], order["id"])
+        self.no("name_taken", self.manager, "put", "menu/stations", {"rows": [{"name": "A"}, {"name": "a"}]})
         found = self.ok(self.manager, "put", "menu/stations", {"rows": [{"name": "Tandoor", "target_minutes": 8}]})
         self.assertEqual(found["stations"][0]["target_minutes"], 8)
+
+
+    def test_everybody_who_sells_sees_the_menu_but_not_what_it_costs(self):
+        Dish.objects.update(cost_price=9000)
+        for client in (self.waiter, self.cashier, self.owner):
+            found = self.ok(client, "get", "menu/edit")
+            self.assertEqual((found["gst_rate"], "cost_price" in found["categories"][0]["dishes"][0]), ("5.00", False))
+        self.assertEqual(self.ok(self.manager, "get", "menu/edit")["categories"][0]["dishes"][0]["cost_price"], 9000)
+        self.no("not_allowed", self.chef, "get", "menu/edit")
 
 
 class FileTests(ServiceTestCase):
@@ -110,7 +125,10 @@ class FileTests(ServiceTestCase):
         self.assertEqual(self.csv(*lines, save="true").json()["code"], "has_problems")
         self.assertEqual(self.csv(*lines, save="true", skip_problems="true").json()["new"], 1)
         self.assertEqual(Dish.objects.filter(category__name="Starters").count(), 1)
-        self.assertEqual(self.csv("Name,Category,Price", "Soup,Starters,100", food_type="veg").json()["new"], 1)
+        lines = "Name,Category,Price,Food type,Station", "Soup,Starters,100,veg,Bar", "Salad,Starters,130,veg,"
+        found = self.csv(*lines, update="false", save="true").json()
+        self.assertEqual((found["new"], found["skipped"], found["stations"]), (1, 1, ["Bar"]))
+        self.assertEqual((Dish.objects.get(name="Soup").station.name, Dish.objects.get(name="Salad").price), ("Bar", 10000))
 
     def test_excel_and_its_dangers(self):
         found = self.post(self.excel(["Dish", "Category", "Rate", "Type"], ["Kheer", "Sweets", 120.5, "Veg"], ["Halwa", "Sweets", "=9*9", "Veg"]))

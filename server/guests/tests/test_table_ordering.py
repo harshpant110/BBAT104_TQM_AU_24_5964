@@ -16,35 +16,84 @@ from .base import GuestTestCase, key
 
 
 class JoinTests(GuestTestCase):
-    def test_only_staff_open_a_table(self):
-        self.assertEqual(self.ok(self.guest, "get", f"site/tables/{self.t1.code}")["state"], "closed")
-        self.assertEqual(self.join().json()["code"], "table_closed")
-        self.open()
-        self.assertEqual(self.ok(self.guest, "get", f"site/tables/{self.t1.code}")["state"], "open")
-        self.assertEqual(self.join().status_code, 200)
-        self.rules(table_ordering=False)
-        self.assertEqual(self.ok(Client(), "get", f"site/tables/{self.t1.code}")["state"], "off")
-        self.assertEqual(self.join(client=Client()).json()["code"], "no_table_ordering")
+    def visit(self, table=None):
+        return self.ok(self.waiter, "get", f"tables/{(table or self.t1).id}/guests")
 
-    def test_the_first_phone_walks_in_and_the_next_needs_the_code(self):
+    def test_only_staff_open_a_table(self):
+        page = f"site/tables/{self.t1.code}"
+        self.assertEqual(self.ok(self.guest, "get", page)["state"], "closed")
+        self.assertEqual(self.join().json()["code"], "table_closed")
+        self.open()  # an order alone does not open the table for phones
+        self.assertEqual((self.ok(self.guest, "get", page)["state"], self.join().json()["code"]), ("closed", "table_closed"))
+        self.no("table_closed", self.waiter, "get", f"tables/{self.t1.id}/guests")
+        self.no("not_allowed", self.chef, "post", f"tables/{self.t1.id}/guests/open")
+        code = self.let_guests_in()
+        self.assertEqual(self.ok(self.guest, "get", page)["state"], "open")
+        self.assertEqual(self.join(code=code).status_code, 200)
+        self.rules(table_ordering=False)
+        self.assertEqual(self.ok(Client(), "get", page)["state"], "off")
+        self.assertEqual(self.join(client=Client()).json()["code"], "no_table_ordering")
+        self.no("no_table_ordering", self.waiter, "post", f"tables/{self.t1.id}/guests/open")
+
+    def test_an_order_counts_as_online_when_its_first_dishes_come_from_a_phone(self):
+        online = lambda: [(row["is_online"], row["guest_name"]) for row in self.ok(self.manager, "get", "orders?of=online")["orders"]]
         order = self.at_table()
-        friend = Client()
+        self.assertEqual(online(), [])
+        self.assertEqual(self.more(order, (self.dal, 1)).status_code, 200)
+        self.assertEqual(online(), [(True, "Asha")])
+        self.assertEqual(self.ok(self.manager, "get", "orders?of=staff")["orders"], [])
+        typed = self.open(self.manager, self.t2)
+        self.send(typed, (self.dal, 1), client=self.manager)
+        self.assertEqual(len(online()), 1)
+
+    def test_the_first_phone_needs_only_the_printed_code(self):
+        self.open()
+        self.let_guests_in()
+        self.assertFalse(self.ok(self.guest, "get", f"site/tables/{self.t1.code}")["needs_code"])
+        self.assertEqual(self.join().status_code, 200)
+        self.assertEqual(Seat.objects.get().way, "first")
+        self.assertEqual(self.join(client=Client()).json()["code"], "needs_code")
+
+    def test_the_second_phone_needs_the_code(self):
+        order, friend = self.at_table(), Client()
         self.assertTrue(self.ok(friend, "get", f"site/tables/{self.t1.code}")["needs_code"])
         self.assertEqual(self.join(client=friend).json()["code"], "needs_code")
         self.assertEqual(self.join(client=friend, code="AAAAAA").json()["code"], "wrong_code")
-        code = self.ok(self.waiter, "get", f"orders/{order['id']}/phones")["code"]
+        code = self.visit()["code"]
         self.assertEqual(self.join(client=friend, code=f" {code[:3]} {code[3:].lower()} ").status_code, 200)
-        phones = self.ok(self.waiter, "get", f"orders/{order['id']}/phones")["phones"]
-        self.assertEqual([p["way"] for p in phones], ["First at the table", "Typed the code"])
         # Everybody at the table shares one order, and reads the same code to pass on.
         self.assertEqual(self.ok(friend, "get", f"site/orders/{order['id']}")["join_code"], code)
+
+    def test_opening_a_free_table_seats_the_guests(self):
+        self.let_guests_in()
+        table = self.ok(self.waiter, "get", "tables")["tables"][0]
+        self.assertEqual((table["state"], table["guests"]["locked"]), ("busy", False))
+        self.ok(self.waiter, "post", f"tables/{self.t1.id}/guests/close")
+        table = self.ok(self.waiter, "get", "tables")["tables"][0]
+        self.assertEqual((table["state"], table["guests"]), ("free", None))
+        self.no("table_closed", self.waiter, "post", f"tables/{self.t1.id}/guests/close")
+
+    def test_a_closed_table_takes_no_more_from_phones(self):
+        order = self.at_table()
+        self.assertEqual(self.more(order, (self.dal, 1)).status_code, 200)
+        self.ok(self.waiter, "post", f"tables/{self.t1.id}/guests/close")
+        self.assertEqual(self.more(order, (self.dal, 1)).json()["code"], "table_closed")
+        self.assertFalse(self.ok(self.guest, "get", f"site/orders/{order['id']}")["can"]["order"])
+        self.assertEqual(self.ok(self.waiter, "get", "tables")["tables"][0]["state"], "busy")  # the dishes are still to pay
+
+    def test_a_visit_ends_after_four_hours(self):
+        order = self.at_table()
+        TableVisit.objects.update(open_until=timezone.now() - timedelta(minutes=1))
+        self.assertEqual(self.more(order, (self.dal, 1)).json()["code"], "table_closed")
+        self.assertIsNone(self.ok(self.waiter, "get", "tables")["tables"][0]["guests"])
 
     def test_a_staff_screen_lets_phones_in_for_a_moment(self):
         order = Order.objects.get(pk=self.at_table()["id"])
         self.assertEqual(self.join(client=Client(), key=screen_key(order)).status_code, 200)
         self.assertEqual(self.join(client=Client(), key=screen_key(order, 1)).status_code, 200)
         self.assertEqual(self.join(client=Client(), key=screen_key(order, 3)).json()["code"], "needs_code")
-        other = Order.objects.get(pk=self.open(table=self.t3)["id"])
+        self.join(self.t3, code=self.let_guests_in(self.t3))
+        other = Order.objects.get(table=self.t3)
         self.assertEqual(self.join(client=Client(), key=screen_key(other)).json()["code"], "needs_code")
 
     def test_guessing_the_code_ends_soon(self):
@@ -55,12 +104,11 @@ class JoinTests(GuestTestCase):
         self.assertEqual(self.join(client=guesser, code="AAAAAA").status_code, 429)
         # Many phones guessing together lock the code for everybody new. A new code helps.
         TableVisit.objects.update(wrong_tries=60)
-        code = self.ok(self.waiter, "get", f"orders/{order['id']}/phones")["code"]
-        self.assertEqual(self.join(client=Client(), code=code).json()["code"], "code_locked")
-        fresh = self.ok(self.waiter, "post", f"orders/{order['id']}/phones/reset")
-        self.assertEqual((fresh["locked"], fresh["phones"]), (False, []))
+        self.assertTrue(self.ok(self.waiter, "get", "tables")["tables"][0]["guests"]["locked"])
+        self.assertEqual(self.join(client=Client(), code=self.visit()["code"]).json()["code"], "code_locked")
+        fresh = self.let_guests_in()
         self.no("not_found", self.guest, "get", f"site/orders/{order['id']}")  # the first phone is out as well
-        self.assertEqual(self.join(client=Client(), code=fresh["code"]).status_code, 200)
+        self.assertEqual(self.join(client=Client(), code=fresh).status_code, 200)
 
     def test_a_new_printed_code_ends_the_old_one(self):
         old = self.t1.code
@@ -200,12 +248,13 @@ class TableOrderTests(GuestTestCase):
         self.assertFalse(self.ok(self.guest, "get", f"site/orders/{order['id']}")["waiter_called"])
 
     def test_allergens_reach_the_guest_and_only_the_kitchen_declares_them(self):
-        self.ok(self.manager, "put", "allergens/list", {"allergens": ["milk", "nuts"], "source": "Our own list"})
-        milk = {"after": None, "says": {"milk": "contains"}, "source": "check"}
+        self.ok(self.manager, "put", "allergens/list", {"enabled": True, "allergens": [{"code": code, "name": code.title()} for code in ("milk", "nuts")], "source": "Our own list", "version": self.ok(self.manager, "get", "allergens")["settings"]["version"]})
+        said = lambda **says: {"after": None, "scope": "The whole dish", "sources": [{"reference": "Recipe", "evidence_date": "2026-01-01", "says": says}]}  # noqa: E731
+        milk = said(milk="contains")
         self.no("not_allowed", self.waiter, "post", f"allergens/dish/{self.lassi.id}", milk)
-        self.no("list_changed", self.chef, "post", f"allergens/dish/{self.lassi.id}", {**milk, "says": {"kryptonite": "contains"}})
+        self.no("list_changed", self.chef, "post", f"allergens/dish/{self.lassi.id}", said(kryptonite="contains"))
         self.ok(self.chef, "post", f"allergens/dish/{self.lassi.id}", milk)
-        self.ok(self.chef, "post", f"allergens/option/{self.large.id}", {**milk, "says": {"nuts": "contains"}})
+        self.ok(self.chef, "post", f"allergens/option/{self.large.id}", said(nuts="contains"))
         dishes = {d["name"]: d for c in self.ok(self.guest, "get", "site/menu")["categories"] for d in c["dishes"]}
         self.assertEqual((dishes["Lassi"]["allergens"], dishes["Dal"]["allergens"]), (["milk"], []))
         # Changing the price of an option keeps what the kitchen said about it.

@@ -1,8 +1,8 @@
 import { createCipheriv, randomBytes } from "node:crypto";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { ask, go, look, signIn, visit } from "./people";
 
-const dialog = (page: Page): Locator => page.getByRole("dialog").last();
+const dialog = (page: Page) => page.getByRole("dialog").last();
 const day = (back: number) => new Date(Date.now() - back * 86_400_000 - 4 * 3_600_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
 /** One AES block after another, as the tag's chip does it. */
@@ -32,53 +32,62 @@ function touched({ address, keys }: { address: string; keys: string[] }, count: 
 test("office: machines, documents, and what people were told", async ({ browser }) => {
   const manager = await visit(browser);
   const m = manager.page;
+  m.on("dialog", (question) => question.accept());
   await signIn(m, "vikram");
+  await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
 
   await test.step("A machine that is overdue stands out until its service is noted", async () => {
-    await go(m, "Equipment");
-    await m.getByRole("button", { name: "Add a machine" }).click();
-    await dialog(m).getByLabel("Name").fill("Tandoor");
-    await dialog(m).getByLabel("Where it stands (optional)").fill("Back kitchen");
-    await dialog(m).getByLabel("A service every so many days (optional)").fill("90");
-    await dialog(m).getByLabel("Last service, if you know it (optional)").fill(day(120));
-    await dialog(m).getByRole("button", { name: "Add", exact: true }).click();
-    await expect(m.getByText("Service overdue")).toBeVisible();
+    await go(m, "Operations");
+    await m.getByLabel("Equipment name").fill("Tandoor");
+    await m.getByLabel("Location").fill("Back kitchen");
+    await m.getByLabel("Service every (days)").fill("90");
+    await m.getByLabel("Last serviced").fill(day(120));
+    await m.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(m.getByText("Overdue", { exact: true })).toBeVisible();
     await look(m, "equipment");
-    await m.getByRole("button", { name: "Note a service of Tandoor" }).click();
-    await dialog(m).getByLabel("What it cost (optional)").fill("2500");
-    await dialog(m).getByLabel("What was done (optional)").fill("New burner, clay repaired");
-    await dialog(m).getByRole("button", { name: "Save" }).click();
-    await expect(m.getByText("Service overdue")).toHaveCount(0);
-    await m.getByRole("button", { name: "Services of Tandoor" }).click();
-    await expect(dialog(m).getByText("New burner, clay repaired")).toBeVisible();
+    await m.getByRole("button", { name: "Serviced today" }).click();
+    await expect(m.getByText("Service logged")).toBeVisible();
+    await expect(m.getByText("Overdue", { exact: true })).toHaveCount(0);
+    await m.getByRole("button", { name: "Tandoor", exact: true }).click();
+    await dialog(m).getByLabel("Cost (optional)").fill("2500");
+    await dialog(m).getByLabel("Note (optional)").fill("New burner, clay repaired");
+    await dialog(m).getByRole("button", { name: "Log a service" }).click();
+    await expect(dialog(m).getByText(/₹2,500.*New burner, clay repaired/)).toBeVisible();
     await look(m, "equipment-history");
-    await dialog(m).getByRole("button", { name: "Close" }).click();
+    await m.keyboard.press("Escape");
+    await m.getByRole("button", { name: "Retire" }).click();
+    await expect(m.getByText("No equipment tracked yet.")).toBeVisible();
   });
 
   await test.step("A document with a text and files", async () => {
-    await go(m, "Documents");
-    await m.getByRole("link", { name: "Add a document" }).click();
+    await m.getByRole("tab", { name: "Documents" }).click();
+    await m.getByRole("button", { name: "New document" }).click();
     await m.getByLabel("Title").fill("Closing the kitchen");
-    await m.getByLabel("Text (optional)").fill("1. Gas off at the main tap.\n2. Fridge doors shut, temperatures written down.\n3. Lights off, back door locked.");
-    await m.getByRole("button", { name: "Save, then add files" }).click();
-    await m.getByLabel("Add files").setInputFiles([
-      { name: "gas-plan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF") },
-      { name: "phone numbers.txt", mimeType: "text/plain", buffer: Buffer.from("Gas company: 1906") },
-    ]);
+    await m.getByLabel("Text", { exact: true }).fill("1. Gas off at the main tap.\n2. Fridge doors shut, temperatures written down.\n3. Lights off, back door locked.");
+    await m.getByRole("button", { name: "Save", exact: true }).click();
+    await m.getByRole("button", { name: /^Closing the kitchen/ }).click();
+    const files = m.getByLabel("Attach a file");
+    await files.setInputFiles({ name: "gas-plan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF") });
+    await expect(m.getByRole("link", { name: "gas-plan.pdf" })).toBeVisible();
+    await files.setInputFiles({ name: "phone numbers.txt", mimeType: "text/plain", buffer: Buffer.from("Gas company: 1906") });
     await expect(m.getByRole("link", { name: "phone numbers.txt" })).toBeVisible();
-    await m.getByLabel("Add files").setInputFiles({ name: "tool.pdf", mimeType: "application/pdf", buffer: Buffer.from([0x4d, 0x5a, 0, 1, 2]) });
-    await expect(m.getByRole("alert")).toContainText("Choose a PDF");
+    await files.setInputFiles({ name: "tool.pdf", mimeType: "application/pdf", buffer: Buffer.from([0x4d, 0x5a, 0, 1, 2]) });
+    await expect(m.getByText(/Choose a PDF/)).toBeVisible();
+    await expect(m.getByRole("link", { name: "tool.pdf" })).toHaveCount(0);
     await look(m, "document");
-    await m.getByRole("link", { name: "All documents" }).click();
-    await expect(m.getByRole("link", { name: /Closing the kitchen/ })).toContainText("2 files");
-    await look(m, "documents");
+    await m.getByRole("button", { name: "Edit", exact: true }).click();
+    await m.getByLabel("Title").fill("Closing the kitchen at night");
+    await m.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(m.getByRole("heading", { name: "Closing the kitchen at night" })).toBeVisible();
+    await m.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(m.getByText("No documents yet.")).toBeVisible();
   });
 
   const waiter = await visit(browser, "phone");
   const w = waiter.page;
   await test.step("A waiter was told about food that is ready, and reads it later", async () => {
     await signIn(w, "ravi");
-    await expect(w.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+    await expect(w.getByRole("heading", { level: 1, name: "Waiter workspace" })).toBeVisible();
     const menu = await ask<{ categories: { id: number }[] }>(m, "POST", "menu/categories", { name: "Mains" });
     const dish = await ask<{ id: number }>(m, "POST", "menu/dishes", { category_id: menu.categories[0]!.id, name: "Dal makhani", price: 24000, food_type: "veg" });
     const { tables } = await ask<{ tables: { id: number }[] }>(m, "POST", "tables", { name: "7", seats: 4, section: "" });
@@ -86,16 +95,14 @@ test("office: machines, documents, and what people were told", async ({ browser 
     await ask(w, "POST", `orders/${order.id}/send`, { key: crypto.randomUUID(), items: [{ dish_id: dish.id, quantity: 2 }] });
     const c = (await visit(browser)).page;
     await signIn(c, "farah");
-    await expect(c.getByRole("heading", { level: 1, name: "Kitchen" })).toBeVisible();
+    await expect(c.getByRole("heading", { level: 1, name: "Kitchen workspace" })).toBeVisible();
     const { tickets } = await ask<{ tickets: { id: number }[] }>(c, "GET", "kitchen");
     await ask(c, "POST", `kitchen/tickets/${tickets[0]!.id}/move`, { to: "ready" });
-    await expect(w.getByRole("link", { name: /Table 7: 2 × Dal makhani/ })).toBeVisible();
-    await ask(w, "POST", `orders/${order.id}/serve`, {});
-    await w.getByRole("button", { name: "More" }).click();
-    await w.getByRole("link", { name: "Notes 1" }).click();
+    await w.getByRole("button", { name: "Notifications, 1 unread" }).click();
     await expect(w.getByRole("img", { name: "Unread" })).toBeVisible();
+    await expect(w.getByText(/Table 7: 2 × Dal makhani/).last()).toBeVisible();
     await look(w, "notes");
-    await w.getByRole("button", { name: /^Mark as read/ }).click();
+    await w.getByRole("button", { name: "Mark all notifications read" }).click();
     await expect(w.getByRole("img", { name: "Unread" })).toHaveCount(0);
   });
 
@@ -103,8 +110,9 @@ test("office: machines, documents, and what people were told", async ({ browser 
   const o = owner.page;
   await test.step("The Owner keeps the GST certificate", async () => {
     await signIn(o, "asha");
-    await go(o, "Restaurant");
-    await o.getByLabel("Keep a copy here (optional)").setInputFiles({ name: "gst.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
+    await expect(o.getByRole("heading", { level: 1, name: "Owner workspace" })).toBeVisible();
+    await o.goto("/staff/settings/tax");
+    await o.getByLabel("Registration certificate").setInputFiles({ name: "gst.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF") });
     await expect(o.getByRole("link", { name: "gst.pdf" })).toBeVisible();
     await look(o, "gst-certificate");
   });
@@ -113,39 +121,53 @@ test("office: machines, documents, and what people were told", async ({ browser 
     const rules = await ask<object>(o, "GET", "guest-rules");
     await ask(o, "PUT", "guest-rules", { ...rules, table_ordering: true });
     await ask(m, "POST", "tables", { name: "8", seats: 2, section: "" });
-    await go(m, "Table tags");
-    await m.getByLabel("Guests can order after a tap").check();
-    await m.getByLabel("The first order after a tap opens the table").check();
-    await m.getByRole("button", { name: "Save" }).click();
-    await expect(m.getByText("Saved")).toBeVisible();
-    await m.getByRole("button", { name: "Add a tag" }).click();
-    await dialog(m).getByLabel("Table").selectOption({ label: "Table 8" });
-    await dialog(m).getByRole("button", { name: "Add", exact: true }).click();
-    await m.getByRole("button", { name: "What to write on the tag of table 8" }).click();
-    await dialog(m).getByRole("button", { name: "Show the address and the keys" }).click();
-    await expect(dialog(m).getByText("Key 2, for the signature")).toBeVisible();
+    await m.goto("/staff/tables/nfc");
+    await m.getByRole("switch", { name: "Secure NFC tags" }).click();
+    await expect(m.getByRole("switch", { name: "Open and close tables automatically" })).toBeEnabled();
+    await m.getByRole("switch", { name: "Open and close tables automatically" }).click();
+    await expect(m.getByText("Advanced", { exact: true })).toBeVisible();
+    await m.getByRole("combobox", { name: "Table" }).selectOption({ label: "Table 8" });
+    await m.getByLabel("Label (optional)").fill("Window side");
+    await m.getByRole("button", { name: "Add tag" }).click();
+    await expect(m.getByText("Not proven yet")).toBeVisible();
+    await dialog(m).getByRole("button", { name: "Show the link and the keys" }).click();
+    const box = (label: RegExp) => dialog(m).getByRole("textbox", { name: label }).inputValue();
+    const tag = { address: await box(/^Link to write/), keys: [await box(/^Key 0/), await box(/^Key 1/), await box(/^Key 2/)] };
     await look(m, "table-tag-keys");
-    const found = await dialog(m).locator("code").allTextContents();
-    const tag = { address: found[0]!, keys: found.slice(1) };
-    await dialog(m).getByRole("button", { name: "Close" }).click();
+    await dialog(m).getByRole("button", { name: "I have written the keys" }).click();
 
-    const guest = await visit(browser, "phone", touched(tag, 1));
+    await m.getByRole("button", { name: "Test tap" }).click();
+    await dialog(m).getByLabel("Link the tag opened").fill(tag.address);
+    await dialog(m).getByRole("button", { name: "Verify" }).click();
+    await expect(dialog(m).getByRole("alert")).toBeVisible();
+    await dialog(m).getByLabel("Link the tag opened").fill(new URL(touched(tag, 1), tag.address).href);
+    await dialog(m).getByRole("button", { name: "Verify" }).click();
+    await expect(m.getByText("Tag verified")).toBeVisible();
+    await expect(m.getByText("Active", { exact: true })).toBeVisible();
+
+    const guest = await visit(browser, "phone", touched(tag, 2));
     const g = guest.page;
-    await expect(g).toHaveURL(/\/menu$/);
-    await expect(g.getByText("You are at Table 8.")).toBeVisible();
+    await g.getByLabel("What's your name?").fill("Nila");
+    await g.getByRole("button", { name: "Continue to menu" }).click();
+    await expect(g.getByText("Your table is verified. Your first order opens the table.")).toBeVisible();
     await look(g, "tag-menu");
-    await g.getByRole("button", { name: "Add Dal makhani" }).click();
-    await g.getByRole("button", { name: /See your order/ }).click();
-    await dialog(g).getByLabel("Your first name").fill("Nila");
+    await g.getByRole("button", { name: /Dal makhani/ }).first().click();
     await look(g, "tag-order");
-    await dialog(g).getByRole("button", { name: /to the kitchen/ }).click();
-    await expect(g.getByRole("heading", { level: 1 })).toHaveText("The kitchen has your order");
+    await g.getByRole("button", { name: /^Place order/ }).click();
+    await expect(g.getByRole("heading", { name: "Thank you, Nila!" })).toBeVisible();
     await look(g, "tag-sent");
-    const copy = await visit(browser, "phone", touched(tag, 1));
-    await expect(copy.page.getByRole("alert")).toContainText("once more");
+    const copy = await visit(browser, "phone", touched(tag, 2));
+    await expect(copy.page.getByRole("heading", { name: "Tap again" })).toBeVisible();
     await look(copy.page, "tag-copied");
-    await expect(m.getByText("Works", { exact: true })).toBeVisible();
+    await m.getByRole("button", { name: "Tap log" }).click();
+    await expect(dialog(m).getByText("Good", { exact: true }).first()).toBeVisible();
+    await look(m, "table-tag-taps");
+    await m.keyboard.press("Escape");
     await look(m, "table-tags");
+    await m.getByRole("button", { name: "Disable", exact: true }).click();
+    await dialog(m).getByLabel("Why (kept in the record)").fill("Fell into the soup");
+    await dialog(m).getByRole("button", { name: "Disable tag" }).click();
+    await expect(m.getByText("Disabled", { exact: true })).toBeVisible();
     for (const one of [guest, copy]) expect(one.problems).toEqual([]);
   });
 

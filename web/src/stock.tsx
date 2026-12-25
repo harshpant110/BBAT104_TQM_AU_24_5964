@@ -1,10 +1,12 @@
-import { type ReactNode, useId, useState } from "react";
-import { newKey } from "./api";
+import type { ReactNode } from "react";
+import { NavLink, useLocation } from "react-router";
+import { Finder, type Found } from "./Finder";
 import { useLive } from "./live";
-import { Button } from "./ui";
-import { t } from "./words";
+import { useMe } from "./session";
+import { asFile, Card, PageHead } from "./ui";
+import { locale, t } from "./words";
 
-/* What every stock screen shares: amounts, the list of items, and rows of items with an amount. Amounts travel as text, so no digit is lost. */
+/* What every stock screen shares: amounts, items, units, and the head of the page with its parts. Amounts travel as text, so no digit is lost. */
 
 export type Unit = { name: string; factor: string };
 export type StockItem = {
@@ -12,7 +14,6 @@ export type StockItem = {
   name: string;
   code: string;
   unit: string;
-  packs: { name: string; amount: string }[];
   units: Unit[];
   group: string;
   place_id: number | null;
@@ -27,148 +28,121 @@ export type StockItem = {
   is_low: boolean;
   /** When it last moved. */
   last_at: string | null;
+  /** In how many recipes of dishes it is. */
+  recipes: number;
   placed: { place_id: number; amount: string }[];
   cost?: string | null;
   value?: number | null;
 };
 export type Named = { id: number; name: string };
-export type Stock = { items: StockItem[]; places: Named[]; suppliers: Named[]; built_in_units: string[]; today: string; low: number; waste_waits: number; expiring: number; drafts: number };
+/** `costs`: a batch also counts labour and such. `untracked`: dishes nobody has said anything about, so selling them takes nothing out of stock. */
+export type Stock = { items: StockItem[]; places: Named[]; suppliers: Named[]; built_in_units: string[]; today: string; costs: boolean; untracked: string[]; low: number; waste_waits: number; expiring: number; drafts: number };
 
 export const useStock = (query = "") => useLive<Stock>(`stock/items${query}`, { keep: true });
 
+/** How a unit is written on the screen. */
+export const unitName = (unit: string) => ({ l: "L", ml: "mL", piece: t("pcs"), dozen: t("doz."), pack: t("pack"), box: t("box") })[unit] ?? unit;
 /** 1.500 becomes 1.5. Nothing known becomes a dash. */
-export const num = (value: string | number | null | undefined) => (value == null ? "–" : Number(value).toLocaleString("en-IN", { maximumFractionDigits: 3 }));
-export const amount = (value: string | number | null | undefined, unit: string) => (value == null ? "–" : `${num(value)} ${unit}`);
+export const num = (value: string | number | null | undefined) => (value == null ? "–" : Number(value).toLocaleString(locale, { maximumFractionDigits: 3 }));
+export const signed = (value: string | number) => `${Number(value) > 0 ? "+" : ""}${num(value)}`;
+export const amount = (value: string | number | null | undefined, unit: string) => (value == null ? "–" : `${num(value)} ${unitName(unit)}`);
 /** What one unit costs. A gram can cost less than a paisa, so small prices show more digits. */
 export const cost = (paise: string | number | null | undefined) =>
-  paise == null ? t("Not known") : `₹${(Number(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: Number(paise) < 100 ? 4 : 2 })}`;
+  paise == null ? t("Not known") : `₹${(Number(paise) / 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: Number(paise) < 100 ? 4 : 2 })}`;
+/** Costs in tables stand without the sign of the rupee. */
+export const bare = (paise: string | number | null | undefined) => (paise == null ? "–" : (Number(paise) / 100).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+/** PO-0042: how orders, receipts and such are called on paper. */
+export const code = (kind: string, id: number) => `${kind}-${String(id).padStart(4, "0")}`;
 
-export type Line = { key: string; item: StockItem; amount: string; unit: string } & Record<string, unknown>;
-export const newLine = (item: StockItem, more: Record<string, unknown> = {}): Line => ({ key: newKey(), item, amount: "", unit: item.unit, ...more });
+export const WASTE_WHYS = [
+  ["spoiled", t("Spoiled")], ["expired", t("Expired")], ["too_much", t("Over-prepared")], ["damaged", t("Dropped / damaged")], ["sent_back", t("Returned / plate waste")],
+  ["trimmings", t("Preparation trim")], ["temperature", t("Temperature / storage issue")], ["mistake", t("Prep error")], ["other", t("Other")],
+] as const;
+export const whyName = (why: string) => WASTE_WHYS.find(([key]) => key === why)?.[1] ?? why;
+export const SHIFTS = [["Morning", t("Morning")], ["Afternoon", t("Afternoon")], ["Evening", t("Evening")], ["Night", t("Night")]] as const;
+export const GROUPS = ["Vegetables", "Fruits", "Dairy & eggs", "Meat & poultry", "Fish & seafood", "Rice, grains & flour", "Pulses & lentils", "Spices & masala", "Oils & fats", "Sauces & condiments", "Bakery", "Beverages", "Bar & liquor", "Packaging & takeaway", "Cleaning & hygiene", "Gas & fuel"];
+export const AREAS = ["Dry store", "Walk-in fridge", "Freezer", "Kitchen line", "Bar", "Dessert counter", "Dispatch / packing"];
+/** The usual order of a kitchen, then by name. */
+export const byRank = (list: string[]) => (a: string, b: string) => {
+  const place = (name: string) => (list.indexOf(name) + list.length + 1) % (list.length + 1);
+  return place(a) - place(b) || a.localeCompare(b);
+};
 
-/** Finds an item by typing a part of its name or code. Enter takes the first. */
-export function AddItem({ items, label = t("Add an item"), onPick }: { items: StockItem[]; label?: string; onPick: (item: StockItem) => void }) {
-  const [text, setText] = useState("");
-  const id = useId();
-  const wanted = text.trim().toLowerCase();
-  const found = wanted ? items.filter((item) => item.name.toLowerCase().includes(wanted) || item.code.toLowerCase() === wanted) : [];
-  const shown = found.toSorted((a, b) => Number(b.name.toLowerCase().startsWith(wanted)) - Number(a.name.toLowerCase().startsWith(wanted))).slice(0, 8);
-  const pick = (item: StockItem) => {
-    onPick(item);
-    setText("");
-  };
+const PARTS: [string, string, string?][] = [
+  [t("Stock items"), "/inventory"], [t("Areas"), "/inventory/areas"], [t("Stock take"), "/inventory/stock-take"], [t("Shopping list"), "/inventory/shopping-list"],
+  [t("Stock journal"), "/inventory/journal", "see_stock"], [t("Stock report"), "/inventory/stock-report"], [t("Dish recipes"), "/recipes"], [t("Production BOMs"), "/inventory/recipes"],
+  [t("Yield analysis"), "/inventory/yield-analysis"], [t("Suppliers"), "/inventory/suppliers"], [t("Purchase Orders"), "/inventory/purchase-orders"], [t("Procurement"), "/inventory/procurement"],
+  [t("Returns & prices"), "/inventory/purchase-returns"], [t("Transfers"), "/inventory/transfers"], [t("Waste"), "/inventory/waste", "see_stock"],
+];
+
+/** The frame of every page about stock but the first. */
+export function StockPage({ title = t("Inventory"), about = t("Stock, daily production, purchasing, and food waste"), side, oneLine, children }: { title?: string; about?: string; side?: ReactNode; oneLine?: boolean; children: ReactNode }) {
+  const { permissions } = useMe();
+  const { pathname } = useLocation();
+  const parts = [...PARTS.filter(([, , needs = "manage_stock"]) => permissions.includes(needs)), ...(permissions.includes("declare_allergens") ? [[t("Allergen information"), "/allergens"]] : [])];
   return (
-    <div>
-      <label htmlFor={id} className="mb-1 block font-medium">
-        {label}
-      </label>
-      <input
-        id={id}
-        type="search"
-        className="control max-w-md"
-        placeholder={t("Type a part of its name")}
-        autoComplete="off"
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          if (shown[0]) pick(shown[0]);
-        }}
-      />
-      {wanted && (
-        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t("Found items")}>
-          {shown.map((item) => (
-            <Button key={item.id} onClick={() => pick(item)}>
-              {item.name}
-            </Button>
-          ))}
-          {!shown.length && <p className="text-quiet">{t("No item has this in its name.")}</p>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Rows of items, each with an amount in any unit that fits. `more` adds fields to a row, `note` a line below it. */
-export function Lines({
-  lines,
-  items,
-  onChange,
-  label = t("Add an item"),
-  start = {},
-  amountName = t("Amount"),
-  more,
-  note,
-}: {
-  lines: Line[];
-  items: StockItem[];
-  onChange: (lines: Line[]) => void;
-  label?: string;
-  start?: Record<string, unknown> | ((item: StockItem) => Record<string, unknown>);
-  amountName?: string;
-  more?: (line: Line, change: (part: Partial<Line>) => void) => ReactNode;
-  note?: (line: Line) => ReactNode;
-}) {
-  const change = (key: string, part: Partial<Line>) => onChange(lines.map((line) => (line.key === key ? ({ ...line, ...part } as Line) : line)));
-  return (
-    <div className="grid gap-3">
-      {lines.length > 0 && (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
-          {lines.map((line) => (
-            <li key={line.key} aria-label={line.item.name} className="px-4 py-3">
-              <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-                <p className="w-full font-semibold sm:w-auto sm:min-w-40 sm:flex-1 sm:self-center">{line.item.name}</p>
-                <Small label={amountName}>
-                  <input className="control !w-28" inputMode="decimal" autoComplete="off" value={line.amount} onChange={(event) => change(line.key, { amount: event.target.value })} />
-                </Small>
-                <Small label={t("Unit")}>
-                  <select className="control !w-auto min-w-24" value={line.unit} onChange={(event) => change(line.key, { unit: event.target.value })}>
-                    {line.item.units.map((unit) => (
-                      <option key={unit.name}>{unit.name}</option>
-                    ))}
-                  </select>
-                </Small>
-                {more?.(line, (part) => change(line.key, part))}
-                <Button className="!px-3" aria-label={t("Remove {name}", { name: line.item.name })} onClick={() => onChange(lines.filter((one) => one !== line))}>
-                  ×
-                </Button>
-              </div>
-              {note?.(line)}
-            </li>
-          ))}
-        </ul>
-      )}
-      {items.length > 0 && <AddItem items={items} label={label} onPick={(item) => onChange([...lines, newLine(item, typeof start === "function" ? start(item) : start)])} />}
-    </div>
-  );
-}
-
-/** A field with a small name above it, for rows. */
-export function Small({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-0.5 block text-base text-quiet">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-export function PlacePick({ label, places, value, onChange, none = t("No place") }: { label: string; places: Named[]; value: number | null; onChange: (id: number | null) => void; none?: string }) {
-  return (
-    <Small label={label}>
-      <select className="control !w-auto min-w-32" value={value ?? ""} onChange={(event) => onChange(event.target.value ? Number(event.target.value) : null)}>
-        <option value="">{none}</option>
-        {places.map((place) => (
-          <option key={place.id} value={place.id}>
-            {place.name}
-          </option>
+    <div className="flex flex-col gap-6">
+      <div className="-mb-6"><PageHead title={title} about={about} oneLine={oneLine}>{side}</PageHead></div>
+      <nav aria-label={t("Inventory sections")} className="flex gap-1 overflow-x-auto border-b border-border print:hidden">
+        {parts.map(([name, to]) => (
+          <NavLink key={to} to={to!} aria-current={pathname === to ? "page" : undefined} end={to === "/inventory"} className="-mb-px border-b-2 border-transparent px-3 pb-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground">
+            {name}
+          </NavLink>
         ))}
-      </select>
-    </Small>
+      </nav>
+      {children}
+    </div>
   );
 }
 
-/** What a row holds, the way the server wants it. */
-export const sent = (line: Line) => ({ item_id: line.item.id, amount: line.amount.trim() || "0", unit: line.unit });
+/** The card with the questions above a list. */
+export const Asks = ({ className = "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6", children }: { className?: string; children: ReactNode }) => <Card className={`grid! print:hidden ${className}`}>{children}</Card>;
+/** A field with its name above it. The name belongs to whatever stands inside. */
+export const Slot = ({ label, small, className = "", children }: { label: ReactNode; small?: boolean; className?: string; children: ReactNode }) => (
+  <label className={`flex min-w-0 flex-col ${small ? "gap-1" : "gap-1.5"} ${className}`}>
+    <span className={small ? "text-xs font-medium text-muted-foreground" : "text-sm leading-none font-medium"}>{label}</span>
+    {children}
+  </label>
+);
+export const DayAsk = ({ label, value, onChange, small }: { label: string; value: string; onChange: (day: string) => void; small?: boolean }) => <Slot label={label} small={small}><input type="date" className="control" value={value} onChange={(event) => onChange(event.target.value)} /></Slot>;
+export function PickAsk({ label, value, options, all = t("All"), onChange }: { label: string; value: string; options: readonly (readonly [string | number, string])[]; all?: string; onChange: (value: string) => void }) {
+  return (
+    <Slot label={label}>
+      <select className="control" value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">{all}</option>
+        {options.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+      </select>
+    </Slot>
+  );
+}
+export const CsvAsk = ({ path }: { path: string }) => <div className="flex items-end"><a href={`/api/${path}`} download className={asFile}>{t("Export CSV")}</a></div>;
+export const query = (values: Record<string, string | number | boolean | null | undefined>) => new URLSearchParams(Object.entries(values).flatMap(([key, value]) => (value === "" || value == null ? [] : [[key, String(value)]]))).toString();
 
+/** The day so many days before today, as the browser knows it. */
+export function dayBefore(days: number) {
+  const day = new Date(Date.now() - days * 86_400_000);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+}
+
+export const itemsToFind = (items: StockItem[]): Found[] =>
+  [...items].sort((a, b) => Number(a.is_made) - Number(b.is_made) || a.name.localeCompare(b.name)).map((item) => ({
+    value: String(item.id), name: item.name, hint: item.group, aside: amount(item.on_hand, item.unit), warn: Number(item.on_hand) <= 0, group: item.is_made ? t("Finished products") : t("Raw materials"),
+  }));
+export function UnitPick({ item, value, onChange, className = "" }: { item?: StockItem; value: string; onChange: (unit: string) => void; className?: string }) {
+  return (
+    <select aria-label={t("Unit")} className={`control ${className}`} disabled={!item} value={value || item?.unit || ""} onChange={(event) => onChange(event.target.value)}>
+      {!item && <option value="">{t("Unit")}</option>}
+      {item?.units.map((unit) => <option key={unit.name} value={unit.name}>{unitName(unit.name)}</option>)}
+    </select>
+  );
+}
+export const PlaceFind = ({ label, id, places, value, onChange, empty, wrong }: { label?: string; id?: string; places: Named[]; value: number | null; onChange: (id: number | null) => void; empty: string; wrong?: boolean }) => (
+  <Finder label={label} id={id} value={value ? String(value) : ""} wrong={wrong} empty={empty} none={t("No place matches")} options={[{ value: "", name: empty }, ...places.map((place) => ({ value: String(place.id), name: place.name }))]} onChange={(found) => onChange(found ? Number(found) : null)} />
+);
+/** What was typed, in the item's own unit. */
+export const inOwn = (item: StockItem, typed: string, unit: string) => Number(typed) * Number(item.units.find((one) => one.name === (unit || item.unit))?.factor ?? 1);
+
+/** Rows of the few items of an order, an offer or a request: what, how many, and perhaps the price of one. */
+export type Bought = { key: number; item: string; amount: string; price: string };
+let next = 1;
+export const newBought = (): Bought => ({ key: next++, item: "", amount: "", price: "" });

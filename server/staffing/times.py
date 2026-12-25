@@ -39,11 +39,11 @@ def refuse_if_paid(*days):
             raise Problem(409, "wages_done", f"The wages of {day:%d %b %Y} are finished, so this cannot change any more. Correct it in the next wages.")
 
 
-def lock_person(person_id):
-    """The wages first, then the person: finishing wages takes both in this order too."""
+def lock_person(person_id, clocks=True):
+    """The wages first, then the person: finishing wages takes both in this order too. The Owner can be planned, but has no clock and no leave."""
     lock_wages()
-    person = get_object_or_404(Staff.objects.select_for_update().exclude(role=Role.OWNER), pk=person_id)
-    return person
+    people = Staff.objects.select_for_update()
+    return get_object_or_404(people.exclude(role=Role.OWNER) if clocks else people, pk=person_id)
 
 
 def said(moment):
@@ -185,7 +185,7 @@ def on_leave(person, since, until):
 
 @transaction.atomic
 def plan(request, person_id, *, starts_at, ends_at, note, planned_id=None):
-    person = lock_person(person_id)
+    person = lock_person(person_id, clocks=False)
     if not person.is_active:
         raise Problem(409, "switched_off", f"The account of {person} is switched off.")
     if not starts_at < ends_at <= starts_at + LONGEST:
@@ -243,8 +243,6 @@ def decide_leave(request, leave_id, approve, answer):
         raise Problem(403, "own_request", "Someone else must decide about your own leave.")
     if leave.status != "waiting":
         raise Problem(409, "already_decided", "This was decided already.")
-    if not approve and len(answer) < 3:
-        raise Problem(422, "say_why", "Say why.", {"answer": "They can read it."})
     if approve:
         run = PayRun.objects.exclude(status="draft").filter(since__lte=leave.until, until__gte=leave.since).first()
         if run:

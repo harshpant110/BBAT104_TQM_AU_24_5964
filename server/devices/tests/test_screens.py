@@ -2,12 +2,13 @@
 
 import io
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.utils import timezone
 from PIL import Image
 
 from devices.models import Advert, Clip, CustomerScreen
-from guests.tests.base import GuestTestCase
+from guests.tests.base import GuestTestCase, key
 from restaurant.models import Restaurant
 from service.models import Photo
 
@@ -43,9 +44,31 @@ class CustomerScreenTests(ScreenCase):
         self.assertIsNone(self.see()["now"])
         self.show(items=self.items((self.dal, 2)))
         now = self.see()["now"]
-        self.assertEqual((now["kind"], now["lines"], now["due"], now["upi"]), ("order", [{"name": "Dal", "options": [], "quantity": 2, "amount": 40000}], 42000, None))
+        self.assertEqual((now["kind"], now["lines"], now["due"]), ("order", [{"name": "Dal", "options": [], "quantity": 2, "amount": 40000}], 42000))
         self.show(items=self.items((self.dal, 1)), paying=True)
         self.assertIn("am=210.00", self.see()["now"]["upi"]["link"])
+
+    def test_a_second_monitor_opened_from_the_till(self):
+        here = self.ok(self.waiter, "post", "customer-screens/here")
+        self.assertEqual(self.ok(self.waiter, "post", "customer-screens/here"), here)  # the same one again
+        screen = CustomerScreen.objects.get(pk=here["id"])
+        self.assertEqual(here["link"], f"/screen/{screen.code}")
+        self.ok(self.waiter, "put", f"customer-screens/{screen.id}/show", {"items": [{"dish_id": self.dal.id, "quantity": 1}]})
+        self.assertEqual(self.see(screen)["now"]["kind"], "order")
+        self.no("not_allowed", self.waiter, "put", f"customer-screens/{screen.id}/show", {"bill_id": 1})
+
+    def test_an_order_without_a_bill(self):
+        order = self.ok(self.cashier, "post", "quick-orders", {"key": key(), "kind": "takeaway", "items": [{"dish_id": self.dal.id, "quantity": 2}]})["order"]
+        self.show(order_id=order["id"], paying=True)
+        now = self.see()["now"]
+        self.assertEqual((now["kind"], now["due"], now["upi"]["amount"]), ("pay", 42000, 42000))
+        # a booking deposit or a discount at the till leaves less to pay
+        self.show(order_id=order["id"], paying=True, amount=12000)
+        now = self.see()["now"]
+        self.assertEqual((now["due"], now["upi"]["amount"]), (12000, 12000))
+        # paid while the screen still shows the code: it says thank you by itself
+        self.ok(self.cashier, "post", f"orders/{order['id']}/checkout", {"total": 42000, "payments": [{"method": "upi", "amount": 42000, "key": key()}]})
+        self.assertEqual(self.see()["now"], {"kind": "thanks", "paid": 42000})
 
     def test_the_code_stays_three_minutes_and_an_order_without_one_goes_at_once(self):
         self.show(items=self.items((self.dal, 1)))
@@ -63,18 +86,24 @@ class CustomerScreenTests(ScreenCase):
         bill = self.issue(self.draft((self.dal, 1)))
         self.show(bill_id=bill["id"], amount=10500)
         now = self.see()["now"]
-        self.assertEqual((now["kind"], now["due"], now["upi"]["amount"]), ("bill", 21000, 10500))
+        self.assertEqual((now["kind"], now["due"], now["upi"]["amount"]), ("pay", 10500, 10500))
         self.pay(bill, 10500)
         self.assertEqual(self.see()["now"]["due"], 10500)
         self.pay(bill, 10500)
-        self.assertEqual(self.see()["now"], {"kind": "thanks"})
-        self.rules(screen_thanks_seconds=0)
-        self.assertIsNone(self.see()["now"])
+        self.assertEqual(self.see()["now"], {"kind": "thanks", "paid": 21000})
+        with patch("devices.screens.THANKS", timedelta(0)):
+            self.assertIsNone(self.see()["now"])
 
-    def test_a_till_that_was_switched_off_leaves_nothing_behind(self):
-        self.show(items=self.items((self.dal, 1)))
-        self.later(minutes=31)
-        self.assertIsNone(self.see()["now"])
+    def test_an_order_left_alone_makes_room_for_the_adverts(self):
+        bill = self.issue(self.draft((self.dal, 1)))
+        for seconds in (45, 600):  # a payment code stays three minutes at least, or as long as an order
+            self.ok(self.manager, "put", f"customer-screens/{self.screen.id}", {"name": "Counter 1", "idle_seconds": seconds})
+            for what, stays in (({"items": self.items((self.dal, 1))}, seconds), ({"items": self.items((self.dal, 1)), "paying": True}, max(180, seconds)), ({"bill_id": bill["id"]}, max(180, seconds))):
+                self.show(**what)
+                self.later(seconds=stays - 2)
+                self.assertIsNotNone(self.see()["now"])
+                self.later(seconds=3)
+                self.assertIsNone(self.see()["now"])
 
     def test_nothing_about_the_guest_or_the_staff_is_shown(self):
         bill = self.draft((self.dal, 1))
@@ -99,7 +128,7 @@ class CustomerScreenTests(ScreenCase):
         self.assertNotIn("link", row)
         self.assertIn("/screen/", self.ok(self.manager, "get", "customer-screens/setup")["screens"][0]["link"])
         self.no("not_allowed", self.cashier, "get", "customer-screens/setup")
-        self.no("not_allowed", self.waiter, "put", f"customer-screens/{self.screen.id}/show", {})
+        self.no("not_allowed", self.chef, "put", f"customer-screens/{self.screen.id}/show", {})
 
     def test_showing_an_order_wakes_no_other_screen(self):
         before = self.ok(self.cashier, "get", "pulse")["version"]
@@ -114,7 +143,7 @@ class AdvertTests(ScreenCase):
         return self.upload("picture", out.getvalue())["adverts"][-1]
 
     def change(self, advert, code=200, **values):
-        body = {field: advert[field] for field in ("text", "screen_id", "first_day", "last_day", "seconds", "fills", "is_on")} | values
+        body = {field: advert[field] for field in ("text", "screen_id", "first_day", "last_day", "is_on")} | values
         response = self.call(self.manager, "put", f"adverts/{advert['id']}", body)
         self.assertEqual(response.status_code, code, response.content)
 
@@ -135,8 +164,6 @@ class AdvertTests(ScreenCase):
         other = self.ok(self.manager, "post", "customer-screens", {"name": "Counter 2"})["screens"][1]
         self.change(first, screen_id=other["id"])
         self.assertEqual((self.shown(), self.shown(CustomerScreen.objects.get(pk=other["id"]))), ([second["id"]], [second["id"], first["id"]]))
-        self.change(second, fills=True)
-        self.assertEqual([a["fills"] for a in self.see()["adverts"]], [True])
         self.change(second, is_on=False)
         self.assertEqual(self.shown(), [])
         self.ok(self.manager, "delete", f"customer-screens/{other['id']}")
@@ -166,6 +193,15 @@ class AdvertTests(ScreenCase):
     def test_the_screen_was_seen(self):
         self.see()
         self.assertLess(timezone.now() - CustomerScreen.objects.get().seen_at, timedelta(seconds=5))
-        self.no("check_fields", self.manager, "put", "customer-screens/rules", {"screen_idle_seconds": 5, "screen_thanks_seconds": 8})
-        self.ok(self.manager, "put", "customer-screens/rules", {"screen_idle_seconds": 10, "screen_thanks_seconds": 8})
-        self.assertEqual(self.see()["idle_seconds"], 10)
+        path, body = f"customer-screens/{self.screen.id}", {"name": "Counter 1", "advert_seconds": 20, "fills": True}
+        for wrong in ({"idle_seconds": 9}, {"advert_seconds": 2}, {"advert_seconds": 121}):
+            self.no("check_fields", self.manager, "put", path, body | wrong)
+        self.ok(self.manager, "put", path, body)
+        self.assertEqual((self.see()["advert_seconds"], self.see()["fills"]), (20, True))
+
+    def test_a_title_and_one_screen_from_the_start(self):
+        out = io.BytesIO()
+        Image.new("RGB", (40, 30)).save(out, "GIF")
+        [advert] = self.upload(f"picture?text=Thali&screen_id={self.screen.id}", out.getvalue())["adverts"]
+        self.assertEqual((advert["text"], advert["screen_id"]), ("Thali", self.screen.id))
+        self.upload("video?screen_id=999999", MP4, code=404)

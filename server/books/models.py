@@ -46,7 +46,7 @@ class Expense(models.Model):
     paid_from = models.CharField(max_length=4, choices=Source)
     payee = models.CharField(max_length=120, blank=True)
     receipt = models.CharField(max_length=60, blank=True)  # the number on it
-    note = models.CharField(max_length=300)
+    note = models.CharField(max_length=300, blank=True)
     status = models.CharField(max_length=10, choices=Status, default=Status.WAITING)
     approval = models.OneToOneField(Approval, null=True, on_delete=models.PROTECT, related_name="expense")
     cash_move = models.OneToOneField(CashMove, null=True, on_delete=models.PROTECT, related_name="expense")
@@ -62,7 +62,7 @@ class Expense(models.Model):
         constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name="expense_costs_something")]
 
     def __str__(self):
-        return f"{self.category}, {self.note}"
+        return f"{self.category}: {self.note}" if self.note else str(self.category)
 
 
 class BoxEntry(models.Model):

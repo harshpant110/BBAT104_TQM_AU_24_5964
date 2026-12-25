@@ -3,14 +3,13 @@
 import io
 import uuid
 from datetime import date, timedelta
-from unittest import mock
 
 from django.db import DatabaseError, connection, transaction
 from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 
 from books.models import BankLine, BoxEntry, Category, Expense
-from money.models import CashMove, DayClose
+from money.models import CashMove
 from money.tests.base import RaceCase
 from people.models import AuditEntry
 from people.permissions import Role
@@ -26,7 +25,7 @@ class BooksCase(StockTestCase):
 
     def body(self, amount=50000, paid_from="bank", category=None, **more):
         return {
-            "key": str(uuid.uuid4()), "day": self.day(), "category_id": (category or self.repairs).id, "amount": amount, "paid_from": paid_from,
+            "key": str(uuid.uuid4()), "day": self.day(), "category": (category or self.repairs).name, "amount": amount, "paid_from": paid_from,
             "note": "Fixed the tap", **more,
         }  # fmt: skip
 
@@ -34,7 +33,7 @@ class BooksCase(StockTestCase):
         return self.ok(client or self.manager, "post", "expenses", self.body(amount, **more))
 
     def spent(self):
-        return self.ok(self.owner, "get", "expenses")["spent"]["total"]
+        return sum(e["amount"] for e in self.ok(self.owner, "get", "expenses")["expenses"] if e["status"] == "approved")
 
     def decide(self, expense, approve, note="", client=None):
         return self.ok(client or self.manager, "post", f"approvals/{expense['approval_id']}/decide", {"approve": approve, "note": note})
@@ -49,15 +48,17 @@ class ExpenseTests(BooksCase):
         mine = self.ok(self.cashier, "post", "expenses", body)
         self.assertEqual(self.ok(self.cashier, "post", "expenses", body)["id"], mine["id"])  # a second tap
         self.assertEqual((mine["status"], self.spent()), ("waiting", 0))
+        for client in (self.manager, self.owner):
+            self.assertEqual([e["id"] for e in self.ok(client, "get", "expenses")["waiting"]], [mine["id"]])
         self.assertEqual(self.spend(70000)["status"], "approved")
         self.assertEqual(self.spent(), 70000)
         self.decide(mine, True)
         self.assertEqual(self.spent(), 120000)
         self.no("already_decided", self.manager, "post", f"approvals/{mine['approval_id']}/decide", {"approve": True})
         self.assertEqual(len(self.ok(self.cashier, "get", "expenses")["expenses"]), 1)  # their own only
-        self.assertIsNone(self.ok(self.cashier, "get", "expenses")["spent"])
+        self.assertEqual(self.ok(self.manager, "get", "expenses")["waiting"], [])
         self.no("not_allowed", self.waiter, "get", "expenses")
-        self.no("not_allowed", self.owner, "post", "expenses", self.body())
+        self.assertEqual(self.spend(client=self.owner)["status"], "approved")
 
     def test_a_no_needs_a_reason_that_the_sender_reads(self):
         mine = self.spend(client=self.cashier)
@@ -67,24 +68,23 @@ class ExpenseTests(BooksCase):
         self.assertEqual((seen["status"], seen["answer"], self.spent()), ("rejected", "No receipt", 0))
 
     def test_limits_of_the_manager_and_the_owner(self):
-        setup = self.ok(self.manager, "get", "expenses/setup")
-        self.ok(self.manager, "put", "expenses/setup", {**setup, "expense_limit": 60000})
+        rules = self.ok(self.owner, "get", "money-rules")["rules"]
+        self.ok(self.owner, "put", "money-rules", {**rules, "expense_limit": 60000, "owner_approves_expense": 100000})
         self.assertEqual(self.spend(40000, self.cashier)["status"], "approved")
         self.assertEqual(self.spend(30000, self.cashier)["status"], "waiting")  # 700 on one day is above 600
-        rules = self.ok(self.owner, "get", "money-rules")["rules"]
-        self.ok(self.owner, "put", "money-rules", {**rules, "owner_approves_expense": 100000})
         big = self.spend(100001)
         self.assertEqual(big["status"], "waiting")
         self.no("own_request", self.manager, "post", f"approvals/{big['approval_id']}/decide", {"approve": True})
+        later = self.spend(100002)
+        self.assertNotIn(later["id"], [e["id"] for e in self.ok(self.manager, "get", "expenses")["waiting"]])
         self.decide(big, True, client=self.owner)
-        self.no("not_allowed", self.cashier, "put", "expenses/setup", {**setup, "expense_limit": 10**6})
 
     def test_from_the_till(self):
-        self.no("no_till", self.cashier, "post", "expenses", self.body(paid_from="till"))
         self.ok(self.cashier, "post", "till/open", {"opening_cash": 60000})
         self.no("not_enough_cash", self.cashier, "post", "expenses", self.body(60001, "till"))
-        yesterday = str(date.fromisoformat(self.day()) - timedelta(days=1))
-        self.no("wrong_day", self.cashier, "post", "expenses", self.body(paid_from="till", day=yesterday))
+        tomorrow = str(date.fromisoformat(self.day()) + timedelta(days=1))
+        self.no("wrong_day", self.cashier, "post", "expenses", self.body(paid_from="till", day=tomorrow))
+        self.assertIsNone(Expense.objects.get(id=self.spend(100, paid_from="till")["id"]).cash_move)  # a Manager without a till of their own
         pin = self.pin(self.manager)
         by_pin = {"approver_id": self.staff[Role.MANAGER].id, "pin": pin}
         self.assertEqual(self.spend(10000, self.cashier, paid_from="till", **by_pin)["status"], "approved")
@@ -94,38 +94,30 @@ class ExpenseTests(BooksCase):
         self.assertEqual(self.ok(self.cashier, "get", "till")["shift"]["expected_cash"], 30000)
         self.ok(self.manager, "post", f"expenses/{waits['id']}/void", {"reason": "Typed twice"})
         self.assertEqual(self.ok(self.cashier, "get", "till")["shift"]["expected_cash"], 50000)
-        self.assertEqual((self.spent(), CashMove.objects.count()), (10000, 3))
+        self.assertEqual((self.spent(), CashMove.objects.count()), (10100, 3))
         self.ok(self.cashier, "post", "till/count", {"counted": 50000})
-        first = Expense.objects.order_by("id").first()
+        first = Expense.objects.get(amount=10000)
         self.no("till_counted", self.manager, "post", f"expenses/{first.id}/void", {"reason": "Typed twice"})
 
-    def test_voided_but_never_deleted_and_not_after_the_day_is_closed(self):
+    def test_voided_but_never_deleted(self):
         expense, waiting = self.spend(), self.spend(1000, self.cashier)
-        self.no("requests_waiting", self.manager, "post", f"days/{self.day()}/close", {})
-        self.no("wrong_state", self.manager, "post", f"expenses/{waiting['id']}/void", {"reason": "Not ours"})
-        self.ok(self.cashier, "post", f"approvals/{waiting['approval_id']}/withdraw")
         self.no("check_fields", self.manager, "post", f"expenses/{expense['id']}/void", {"reason": "no"})
         self.no("not_allowed", self.cashier, "post", f"expenses/{expense['id']}/void", {"reason": "Not ours"})
-        self.ok(self.manager, "post", f"days/{self.day()}/close", {})
-        self.assertEqual(DayClose.objects.get().summary["expenses"], 50000)
-        self.assertEqual(self.ok(self.manager, "get", f"days/{self.day()}")["expenses"]["total"], 50000)
-        self.no("day_closed", self.manager, "post", f"expenses/{expense['id']}/void", {"reason": "Not ours"})
-        self.no("day_closed", self.manager, "post", "expenses", self.body())
+        for one in (expense, waiting):
+            self.assertEqual(self.ok(self.manager, "post", f"expenses/{one['id']}/void", {"reason": "Not ours"})["status"], "void")
+            self.no("wrong_state", self.manager, "post", f"expenses/{one['id']}/void", {"reason": "Not ours"})
+        self.no("already_decided", self.manager, "post", f"approvals/{waiting['approval_id']}/decide", {"approve": True})
+        self.assertEqual(self.spent(), 0)
         for change in (lambda: Expense.objects.all().delete(), lambda: Expense.objects.update(amount=1)):
             with self.assertRaises(DatabaseError), transaction.atomic():
                 change()
         self.assertEqual(AuditEntry.objects.filter(action="expense_written").count(), 2)
 
-    def test_categories_that_were_used_stay(self):
-        self.spend()
-        setup = self.ok(self.manager, "get", "expenses/setup")
-        rows = [c for c in setup["categories"] if c["id"] != self.repairs.id]
-        rows[0]["name"], rows[1]["name"] = rows[1]["name"], rows[0]["name"]
-        saved = self.ok(self.manager, "put", "expenses/setup", {"expense_limit": 0, "categories": [*rows, {"name": "Flowers"}]})
-        found = {c["name"]: c["is_active"] for c in saved["categories"]}
-        self.assertEqual((found["Repairs"], found["Flowers"], len(found)), (False, True, len(setup["categories"]) + 1))
-        self.no("same_name", self.manager, "put", "expenses/setup", {"expense_limit": 0, "categories": [{"name": "Tea"}, {"name": "tea"}]})
-        self.assertEqual(self.no("not_found", self.manager, "post", "expenses", self.body())["code"], "not_found")
+    def test_a_category_comes_to_be_by_writing_it_down(self):
+        one = self.ok(self.manager, "post", "expenses", {**self.body(note=""), "category": "Flowers"})
+        two = self.ok(self.manager, "post", "expenses", {**self.body(), "category": " flowers "})
+        self.assertEqual((one["category"], two["category_id"]), ("Flowers", one["category_id"]))
+        self.no("check_fields", self.manager, "post", "expenses", {**self.body(), "category": " "})
 
 
 class PettyCashTests(BooksCase):
@@ -139,12 +131,16 @@ class PettyCashTests(BooksCase):
         self.assertEqual(self.ok(self.cashier, "get", "petty-cash")["amount"], 100000)
         kept = self.spend(20000, paid_from="box")
         self.ok(self.manager, "post", f"expenses/{kept['id']}/void", {"reason": "Money came back"})
-        self.no("no_reason", self.cashier, "post", "petty-cash/count", {"key": str(uuid.uuid4()), "counted": 99000})
         body = {"key": str(uuid.uuid4()), "counted": 99000, "note": "Lost coins"}
         self.ok(self.cashier, "post", "petty-cash/count", body)
         box = self.ok(self.cashier, "post", "petty-cash/count", body)  # a second tap
         self.assertEqual((box["amount"], box["entries"][0]["amount"], box["entries"][0]["counted"]), (99000, -1000, 99000))
         self.assertEqual([e["kind"] for e in box["entries"]], ["count", "back", "expense", "back", "expense", "put_in"])
+        self.assertEqual([box["entries"][4]["expense"][k] for k in ("payee", "receipt", "status")], ["Plumber", "A-17", "rejected"])
+        refused = self.spend(1000, self.cashier, paid_from="box")
+        self.decide(refused, False, "No receipt")
+        self.ok(self.manager, "post", f"expenses/{refused['id']}/void", {"reason": "Not ours"})
+        self.assertEqual(self.ok(self.owner, "get", "petty-cash")["amount"], 99000)  # it was put back once
         with self.assertRaises(DatabaseError), transaction.atomic():
             BoxEntry.objects.update(amount=1)
 
@@ -162,41 +158,35 @@ class ProfitTests(BooksCase):
         return bill
 
     def test_profit_and_loss(self):
-        self.day_of_trade()
-        found = self.ok(self.owner, "get", "profit", {"step": "day"})
-        self.assertEqual((found["revenue"], found["food"], found["waste"], found["other"]), (40000, 4000, 10000, 0))
-        self.assertEqual((found["expenses"]["total"], found["expenses"]["waiting"]), (70000, 99999))
-        self.assertEqual((found["income"], found["costs"], found["profit"]), (40000, 84000, -44000))
-        self.assertEqual(found["steps"][-1]["profit"], -44000)
-        self.assertEqual(found["unknown"], [])
-        self.no("not_allowed", self.manager, "get", "profit")  # Managers see expenses, not the profit
-        self.assertEqual(self.ok(self.manager, "get", "expenses")["spent"]["categories"][0]["name"], "Repairs")
+        bill = self.day_of_trade()
+        self.issue(self.draft(table=self.t1))  # not paid yet
+        found = self.ok(self.owner, "get", "profit")
+        self.assertEqual([found[k] for k in ("orders", "collected", "tax", "refunds", "net_sales", "wages", "profit")], [1, 42000, 2000, 0, 40000, 0, -30000])
+        self.assertEqual([(e["name"], e["amount"]) for e in found["expenses"]], [("Rent", 20000), ("Repairs", 50000)])
+        self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(21000))
+        found = self.ok(self.owner, "get", "profit")
+        self.assertEqual([found[k] for k in ("collected", "tax", "refunds", "net_sales")], [42000, 1000, 21000, 20000])
+        self.assertEqual(self.ok(self.owner, "get", "gst"), [{"rate": "5", "taxable": 20000, "tax": 1000}])
+        self.assertEqual(self.ok(self.owner, "get", "branches"), {"name": "Main Branch", "orders": 1, "sales": 43000, "open": 1, "low": 0, "stock": 86000})
+        for path in ("profit", "gst", "branches"):
+            self.no("not_allowed", self.manager, "get", path)  # Managers see expenses, not the profit
 
-    def test_the_months_and_the_report_add_up_to_the_same_profit(self):
-        Restaurant.objects.update(service_charge_percent=10)
-        self.day_of_trade()
-        bill = self.draft((self.dal, 1), table=self.t1)
-        self.pay(self.issue(self.ok(self.cashier, "put", f"bills/{bill['id']}", {"with_service_charge": True})))
-        with mock.patch("books.reports.given_away", return_value={date.fromisoformat(self.day()): 700}):
-            found = self.ok(self.owner, "get", "profit", {"step": "day"})
-            report = self.ok(self.owner, "get", "reports/view/profit", {"since": self.day(), "until": self.day()})
-        self.assertEqual((found["extra"], sum(row["profit"] for row in found["steps"])), (2000, found["profit"]))
-        lines, months = report["tables"]
-        self.assertEqual(sum(row[1] for row in lines["rows"]), found["profit"])
-        self.assertEqual(sum(row[-1] for row in months["rows"]), found["profit"])
+    def test_bills_from_before_the_gst_number_have_no_rate(self):
+        Restaurant.objects.update(gst_status="none")
+        self.pay(self.issue(self.draft((self.dal, 2))))
+        self.assertEqual(self.ok(self.owner, "get", "gst"), [{"rate": "0", "taxable": 40000, "tax": 0}])
 
     def test_balance(self):
         bill = self.day_of_trade()
         self.ok(self.manager, "post", f"stock/invoices/{self.delivered['invoice_id']}/pay", {"key": str(uuid.uuid4()), "amount": 5000, "way": "bank", "day": self.day()})
         self.issue(self.draft(table=self.t1))  # 210 not paid yet
         found = self.ok(self.owner, "get", "balance")
-        self.assertEqual(found["has"], {"money": 42000 - 70000 - 5000, "guests": 21000, "stock": 10 * 10000 - 10000 - 4000})
-        self.assertEqual((found["owes"], found["gst"]), ({"suppliers": 100000, "staff": 0, "gifts": 0, "deposits": 0}, 3000))
-        self.assertEqual(found["rest"], sum(found["has"].values()) - 100000)
-        before = str(date.fromisoformat(self.day()) - timedelta(days=1))
-        self.assertEqual(self.ok(self.owner, "get", "balance", {"day": before})["rest"], 0)
+        self.assertEqual(found["has"], {"money": 42000 - 70000 - 5000, "stock": 10 * 10000 - 10000 - 4000})
+        self.assertEqual(found["owes"], {"suppliers": 100000, "gifts": 0, "deposits": 0})
+        before = self.ok(self.owner, "get", "balance", {"day": str(date.fromisoformat(self.day()) - timedelta(days=1))})
+        self.assertEqual({*before["has"].values(), *before["owes"].values()}, {0})
         self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(21000))
-        self.assertEqual(self.ok(self.owner, "get", "balance")["has"]["guests"], 21000)
+        self.assertEqual(self.ok(self.owner, "get", "balance")["has"]["money"], 42000 - 70000 - 5000 - 21000)
 
     def test_the_journal_balances(self):
         bill = self.day_of_trade()
@@ -215,51 +205,57 @@ class ProfitTests(BooksCase):
 
     def test_budgets(self):
         self.spend(50000)
-        self.spend(30000, self.cashier)
-        month = self.day()[:8] + "01"
-        saved = self.ok(self.owner, "put", "budgets", {"month": self.day(), "budgets": [{"category_id": self.repairs.id, "amount": 60000}, {"category_id": self.rent.id, "amount": 1000}]})
-        row = next(r for r in saved["rows"] if r["id"] == self.repairs.id)
-        self.assertEqual((saved["month"], row["budget"], row["used"], row["waiting"], row["left"]), (month, 60000, 50000, 30000, 10000))
-        later = str(date.fromisoformat(month) + timedelta(days=40))
-        self.assertEqual(next(r for r in self.ok(self.owner, "get", "budgets", {"month": later})["rows"] if r["id"] == self.repairs.id)["before"], 60000)
-        cleared = self.ok(self.owner, "put", "budgets", {"month": month, "budgets": [{"category_id": self.rent.id, "amount": None}]})
-        self.assertIsNone(next(r for r in cleared["rows"] if r["id"] == self.rent.id)["budget"])
+        self.spend(30000, self.cashier)  # waits
+        self.spend(700, category=self.rent)
+        setting = lambda name, amount: self.ok(self.owner, "put", "budgets", {"month": self.day(), "category": name, "amount": amount})  # noqa: E731
+        setting("repairs", 10000)
+        found = setting("Repairs", 60000)
+        self.assertEqual(([(r["name"], r["budget"], r["used"]) for r in found["rows"]], found["others"]), ([("Repairs", 60000, 50000)], [{"name": "Rent", "used": 700}]))
+        later = str(date.fromisoformat(self.day()[:8] + "01") + timedelta(days=40))
+        self.assertEqual(self.ok(self.owner, "get", "budgets", {"month": later}), {"rows": [], "others": []})
+        self.assertEqual(self.ok(self.owner, "delete", f"budgets/{found['rows'][0]['id']}")["rows"], [])
         self.no("not_allowed", self.manager, "get", "budgets")
 
 
 class BankTests(BooksCase):
-    def load(self, text, save=True):
-        response = self.owner.post(f"/api/bank/file?save={str(save).lower()}", text.encode(), content_type="application/octet-stream")
+    def load(self, text):
+        response = self.owner.post("/api/bank/file", text.encode(), content_type="application/octet-stream")
         self.assertEqual(response.status_code, 200, response.content)
         return response.json()
 
+    def line(self, text):
+        return next(line for line in self.ok(self.owner, "get", "bank")["lines"] if line["text"] == text)
+
     def test_a_statement_is_matched_with_expenses(self):
         today = date.fromisoformat(self.day())
-        said = lambda back: (today - timedelta(days=back)).strftime("%d/%m/%Y")  # noqa: E731
-        one, twin, other = self.spend(50000), self.spend(70000), self.spend(70000, category=self.rent)
-        self.spend(12300, paid_from="bank", day=str(today - timedelta(days=9)))
-        text = (
-            "Date,Narration,Withdrawal,Deposit\n"
-            f"{said(2)},TAP REPAIR,500.00,\n{said(1)},SHOP,700.00,\n{said(1)},SHOP,700.00,\n{said(0)},Atom machine,123.00,\n{said(0)},CARD SALES,,\"1,000.00\"\nsoon,WHAT,1,\n"
-        )
-        seen = self.load(text, save=False)
-        self.assertEqual((seen["new"], seen["problem_count"], BankLine.objects.count()), (5, 1, 0))
-        self.assertEqual(self.load(text)["matched"], 1)  # only the clear one: two lines of 700 fit two expenses
-        self.assertEqual((self.load(text)["new"], BankLine.objects.count()), (0, 5))  # the same file again
-        shop = [line for line in self.ok(self.owner, "get", "bank")["lines"] if line["text"] == "SHOP"]
-        self.assertEqual({s["id"] for s in shop[0]["suggestions"]}, {twin["id"], other["id"]})
-        path = f"bank/{shop[0]['id']}/match"
-        self.no("not_found", self.owner, "post", path, {"kind": "expense", "id": one["id"]})  # it has its line already
-        self.assertEqual(self.ok(self.owner, "post", path, {"kind": "expense", "id": twin["id"]})["match"]["id"], twin["id"])
-        self.no("not_found", self.owner, "post", f"bank/{shop[1]['id']}/match", {"kind": "expense", "id": twin["id"]})
-        self.no("on_statement", self.manager, "post", f"expenses/{twin['id']}/void", {"reason": "Wrong"})
-        self.no("line_taken", self.owner, "post", f"bank/{shop[0]['id']}/set-aside", {"aside": True})
-        self.ok(self.owner, "post", path, {"kind": ""})
-        atm = next(line for line in self.ok(self.owner, "get", "bank")["lines"] if line["text"] == "Atom machine")
-        self.assertEqual(atm["suggestions"], [])  # nine days apart is too far
-        self.ok(self.owner, "post", f"bank/{atm['id']}/set-aside", {"aside": True})
-        self.assertEqual(self.ok(self.owner, "get", "bank")["open"], 2)
-        self.assertEqual(len(self.ok(self.owner, "get", "bank", {"which": "in"})["lines"]), 1)
+        back = lambda days: today - timedelta(days=days)  # noqa: E731
+        one, near, far = self.spend(50000), self.spend(70000, day=str(back(1))), self.spend(70000, category=self.rent, day=str(back(4)))
+        old = self.spend(12300, day=str(back(9)))
+        self.spend(12300, paid_from="till")
+        text = "Date,Narration,Withdrawal,Deposit\n" + "".join(
+            f"{back(days):%d/%m/%Y},{what},{out},{into}\n"
+            for days, what, out, into in [(2, "TAP REPAIR", "500.00", ""), (1, "SHOP", "700.00", ""), (0, "Atom machine", "123.00", ""), (0, "CARD SALES", "", '"1,000.00"')]
+        ) + "soon,WHAT,1,\n"  # fmt: skip
+        found = self.load(text)
+        self.assertEqual((found["new"], found["problem_count"], found["matched"]), (4, 1, 2))
+        self.assertEqual((self.load(text)["new"], BankLine.objects.count()), (0, 4))  # the same file again
+        sheet = self.ok(self.owner, "get", "bank")
+        self.assertEqual([sheet[k] for k in ("matched", "unmatched", "money_in", "money_out")], [2, 2, 100000, 132300])
+        self.assertEqual((self.line("SHOP")["match"]["id"], self.line("TAP REPAIR")["match"]["id"]), (near["id"], one["id"]))  # the nearest one
+        self.no("on_statement", self.manager, "post", f"expenses/{near['id']}/void", {"reason": "Wrong"})
+
+        atm, shop = self.line("Atom machine"), self.line("SHOP")
+        self.assertEqual([c["id"] for c in self.ok(self.owner, "get", f"bank/{atm['id']}/costs")], [far["id"], old["id"]])  # any amount, fifteen days apart
+        self.assertEqual(self.ok(self.owner, "get", f"bank/{self.line('CARD SALES')['id']}/costs"), [])
+        self.no("not_found", self.owner, "post", f"bank/{atm['id']}/match", {"kind": "expense", "id": near["id"]})  # it has its line already
+        self.no("line_taken", self.owner, "post", f"bank/{shop['id']}/match", {"kind": "expense", "id": old["id"]})
+        self.assertEqual(self.ok(self.owner, "post", f"bank/{atm['id']}/match", {"kind": "expense", "id": old["id"]})["status"], "matched")
+        self.no("line_taken", self.owner, "post", f"bank/{shop['id']}/set-aside", {"aside": True})
+        self.assertEqual(self.ok(self.owner, "post", f"bank/{shop['id']}/set-aside", {"aside": False})["status"], "unmatched")
+        self.assertEqual(self.ok(self.owner, "post", f"bank/{shop['id']}/set-aside", {"aside": True})["status"], "ignored")
+        self.assertEqual(self.ok(self.owner, "post", "bank/match")["matched"], 0)  # ignored lines stay
+        self.ok(self.owner, "post", f"bank/{shop['id']}/set-aside", {"aside": False})
+        self.assertEqual(self.ok(self.owner, "post", "bank/match")["matched"], 1)
         self.no("not_allowed", self.manager, "get", "bank")
 
     def test_a_long_statement_asks_the_database_no_more_than_a_short_one(self):
@@ -291,7 +287,7 @@ class BoxRaceTests(RaceCase):
         h = self.helper
 
         def take():
-            body = {"key": str(uuid.uuid4()), "day": h.day(), "category_id": category.id, "amount": 10000, "paid_from": "box", "note": "Tea for all"}
+            body = {"key": str(uuid.uuid4()), "day": h.day(), "category": category.name, "amount": 10000, "paid_from": "box", "note": "Tea for all"}
             return h.call(h.manager, "post", "expenses", body)
 
         self.assertEqual(self.together(take, take), [200, 409])

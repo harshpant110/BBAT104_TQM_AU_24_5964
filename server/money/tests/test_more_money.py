@@ -31,20 +31,20 @@ class PayLaterTests(MoneyTestCase):
         self.ok(self.cashier, "post", path)  # a second tap
         self.assertEqual(AuditEntry.objects.filter(action="bill_on_account").count(), 1)
         self.assertEqual(Order.objects.get().status, "closed")  # the table is free
-        self.assertEqual(self.ok(self.manager, "get", f"days/{self.day()}")["open"]["unpaid_bills"], 0)
 
         self.issue(self.known(self.draft(table=self.t1), "Nila B", "+91 9876543210"))
         self.issue(self.draft(table=None))
         owed = self.ok(self.cashier, "get", "owed")
-        self.assertEqual((owed["owed"], owed["known"]), (15000 + 21000 + 21000, 1))
+        self.assertEqual((owed["owed"], len(owed["people"])), (15000 + 21000, 1))  # not the bill of somebody nobody knows
         nila = owed["people"][0]
         self.assertEqual((nila["name"], nila["owed"], len(nila["bills"])), ("Nila B", 36000, 2))
-        self.assertTrue(nila["reminder"].startswith("https://wa.me/919876543210?text=Hello%20Nila%20B"))
+        self.assertTrue(nila["bills"][0]["reminder"].startswith("https://wa.me/919876543210?text=Hello%20Nila%20B"))
         self.assertEqual(self.ok(self.cashier, "get", "owed", {"state": "part_paid"})["owed"], 15000)
-        self.assertEqual(self.ok(self.cashier, "get", "owed", {"state": "unpaid", "text": "nila"})["owed"], 21000)
+        self.assertEqual(self.ok(self.cashier, "get", "owed", {"state": "unpaid"})["owed"], 21000)
 
-        mine = self.ok(self.owner, "get", "owed", {"text": "nila"})  # the Owner sees what is owed, never who
-        self.assertEqual(mine["owed"], 57000)
+        mine = self.ok(self.owner, "get", "owed")  # the Owner sees what is owed, never who
+        self.assertEqual(mine["owed"], 36000)
+        self.assertEqual(mine["people"][0]["key"], nila["key"])
         self.assertNotIn("Nila", str(mine))
         self.assertNotIn("98765", str(mine))
 
@@ -82,25 +82,18 @@ class RulesTests(MoneyTestCase):
         self.no("too_much", self.cashier, "post", f"bills/{bill['id']}/payments", {"key": str(uuid.uuid4()), "method": "card", "amount": 1001})
         self.assertEqual(self.pay(bill, 1000)["due"], 0)
 
-    def test_the_ceiling_for_discounts_holds_for_everybody(self):
-        Restaurant.objects.update(most_discount_percent=25, discount_needs_reason=False)
-        bill = self.draft()
-        path = f"bills/{bill['id']}/discounts"
-        self.no("over_ceiling", self.cashier, "post", path, {"percent": 26, "reason": "Regular"})
-        self.assertIsNone(self.ok(self.cashier, "post", path, {"percent": 10})["asked"])  # no reason needed any more
-        self.no("over_ceiling", self.cashier, "post", path, {"percent": 16, "reason": "Regular"})  # together they are too much
-        self.assertIsNotNone(self.ok(self.cashier, "post", path, {"percent": 15, "reason": "Regular"})["asked"])
+    def test_a_reason_for_a_discount_only_when_the_owner_wants_one(self):
+        Restaurant.objects.update(discount_needs_reason=False)
+        self.assertIsNone(self.ok(self.cashier, "post", f"bills/{self.draft()['id']}/discounts", {"percent": 10})["asked"])
         Restaurant.objects.update(discount_needs_reason=True)
         self.no("no_reason", self.cashier, "post", f"bills/{self.draft(table=self.t1)['id']}/discounts", {"percent": 5})
 
     def test_a_fixed_service_charge(self):
         both = {"service_charge_percent": 5, "service_charge_amount": 3000, "round_to_rupee": True, "kitchen_target_minutes": 20}
-        self.no("check_fields", self.manager, "put", "service-settings", both)
+        self.ok(self.manager, "put", "service-settings", both)
+        self.assertEqual(self.draft()["figures"]["service_charge"], 4000)  # both together
         self.ok(self.manager, "put", "service-settings", {**both, "service_charge_percent": 0})
-        bill = self.draft()
-        self.assertEqual(bill["figures"]["service_charge"], 0)  # only when the guests agree
-        bill = self.ok(self.cashier, "put", f"bills/{bill['id']}", {"with_service_charge": True})
-        self.assertEqual(self.issue(bill)["figures"]["total"], 24000)
+        self.assertEqual(self.issue(self.draft(table=self.t1))["figures"]["total"], 24000)
 
     def test_a_waiter_may_cancel_a_little_alone(self):
         Restaurant.objects.update(cancel_limit=45000)

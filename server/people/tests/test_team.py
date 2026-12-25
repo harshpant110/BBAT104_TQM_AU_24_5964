@@ -23,7 +23,7 @@ class TeamTests(ApiTestCase):
         return {"full_name": "New Person", "username": "new.person", "role": "waiter"} | changes
 
     def test_who_can_create_whom(self):
-        for creator, allowed in [(Role.OWNER, [Role.MANAGER]), (Role.MANAGER, OTHERS)]:
+        for creator, allowed in [(Role.OWNER, [Role.MANAGER, *OTHERS]), (Role.MANAGER, OTHERS)]:
             client = self.client_for(creator)
             for role in Role:
                 with self.subTest(creator=creator, role=role):
@@ -35,6 +35,28 @@ class TeamTests(ApiTestCase):
         response = self.call(Client(), "post", "sign-in", {"username": "new.person", "password": made["temporary_password"]})
         self.assertTrue(response.json()["me"]["must_change_password"])
         self.assertNotIn(made["temporary_password"], str(list(AuditEntry.objects.values())))
+
+    def test_the_owner_types_a_password_and_no_username(self):
+        owner, new = self.client_for(Role.OWNER), {"full_name": "Asha Rao", "email": "asha@example.com", "password": "Copper-lantern-77", "role": "cashier"}
+        made = self.call(owner, "post", "team", new).json()
+        self.assertEqual((made["member"]["username"], made["temporary_password"]), ("asha", ""))
+        self.assertFalse(self.call(Client(), "post", "sign-in", {"username": "asha@example.com", "password": new["password"]}).json()["me"]["must_change_password"])
+        self.assertNotIn(new["password"], str(list(AuditEntry.objects.values())))
+        self.assertEqual(self.call(owner, "post", "team", {**new, "full_name": "Other"}).json()["code"], "email_taken")
+        self.assertEqual(self.call(owner, "post", "team", {**new, "email": "asha@example.org"}).json()["member"]["username"], "asha-2")
+        self.assertEqual(self.call(owner, "post", "team", {**new, "email": ""}).json()["code"], "no_name")
+        self.assertEqual(self.call(owner, "post", "team", {**new, "email": "", "phone": "98100 00001", "password": "12345678"}).status_code, 422)
+
+    def test_only_an_unused_account_is_deleted(self):
+        owner = self.client_for(Role.OWNER)
+        made = self.call(owner, "post", "team", self.new_member()).json()["member"]
+        self.assertEqual(self.call(owner, "delete", f"team/{made['id']}").status_code, 200)
+        self.assertFalse(Staff.objects.filter(pk=made["id"]).exists())
+        self.client_for(Role.WAITER)
+        self.call(self.client_for(Role.WAITER), "post", "clock/in")
+        self.assertEqual(self.call(owner, "delete", f"team/{self.staff[Role.WAITER].id}").json()["code"], "has_history")
+        self.assertEqual(self.call(self.client_for(Role.MANAGER), "delete", f"team/{self.staff[Role.MANAGER].id}").status_code, 403)
+        self.assertEqual(self.call(owner, "delete", f"team/{self.staff[Role.OWNER].id}").status_code, 403)
 
     def test_usernames_are_unique_whatever_the_case(self):
         response = self.call(self.client_for(Role.MANAGER), "post", "team", self.new_member(username="WAITER"))
@@ -58,10 +80,9 @@ class TeamTests(ApiTestCase):
         response = self.call(self.client_for(Role.MANAGER), "put", f"team/{self.staff[Role.WAITER].id}", body)
         self.assertEqual(response.status_code, 403)
 
-    def test_switching_off_ends_their_session_and_needs_a_reason(self):
+    def test_switching_off_ends_their_session(self):
         waiter, manager = self.client_for(Role.WAITER), self.client_for(Role.MANAGER)
         path = f"team/{self.staff[Role.WAITER].id}"
-        self.assertEqual(self.call(manager, "post", f"{path}/switch-off").status_code, 422)
         self.assertEqual(self.call(manager, "post", f"{path}/switch-off", {"reason": "Left the job"}).status_code, 200)
         self.assertIsNone(waiter.get("/api/session").json()["me"])
         sign_in = {"username": "waiter", "password": PASSWORD}
@@ -136,8 +157,9 @@ class AuditTests(ApiTestCase):
             return [e["action"] for e in self.call(owner, "get", "audit", query).json()["entries"]]
 
         self.assertEqual(len(found()), 2)
-        self.assertEqual(found(action="staff_added"), [ACTIONS["staff_added"]])
-        self.assertEqual(found(person=self.staff[Role.OWNER].id), [ACTIONS["role_changed"]])
+        self.assertEqual(found(entity="Staff"), [ACTIONS["role_changed"], ACTIONS["staff_added"]])
+        self.assertEqual((found(entity="Order"), found(page=2)), ([], []))
+        self.assertEqual(self.call(owner, "get", "audit").json()["entities"], ["Staff"])
         self.assertEqual(len(found(since=today, until=today)), 2)
         self.assertEqual(found(until=today - timedelta(days=1)), [])
         self.assertEqual(self.call(owner, "get", "audit", {"until": "9999-12-31"}).status_code, 422)

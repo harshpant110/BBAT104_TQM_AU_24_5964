@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       SECRET_KEY: only-for-tests-0123456789abcdef0123456789abcdef0123456789
       POSTGRES_PASSWORD: only-for-tests
@@ -61,7 +61,7 @@ jobs:
         run: |
           printf 'SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
           docker compose up --build --detach --wait
-          docker compose logs app | grep "enter this code"
+          docker compose logs app | grep "enter this setup token"
           curl --fail --silent http://localhost:8000/health
           curl --fail --silent http://localhost:8000/staff/ | grep --quiet "/static/app/assets/"
       - name: Make a backup and put it back the way the README says

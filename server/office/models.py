@@ -40,7 +40,7 @@ class Paper(models.Model):
     """An instruction, a contract, a recipe or a purchase paper: a text, files, or both."""
 
     class Kind(models.TextChoices):
-        INSTRUCTIONS = "instructions", "Instructions"
+        INSTRUCTIONS = "instructions", "SOP"
         CONTRACT = "contract", "Contract"
         RECIPE = "recipe", "Recipe"
         PURCHASE = "purchase", "Purchase"
@@ -53,7 +53,7 @@ class Paper(models.Model):
     changed_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["title", "id"]
+        ordering = ["-changed_at", "-id"]
 
     def __str__(self):
         return self.title

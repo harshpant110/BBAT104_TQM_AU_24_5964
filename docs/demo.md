@@ -6,7 +6,7 @@
 docker compose exec app python manage.py fill_demo
 ```
 
-It asks for a password, and everybody in the example gets it: `owner`, and the usernames under **Staff, Team**. They choose their own at the first sign-in. An Owner who was set up before stays as they are. It refuses when there is a menu, a table, an order or a stock item already, and it cannot be taken out again: start real work with a new database.
+It asks for a password, and everybody in the example gets it: `owner`, and the usernames under **Settings, Staff**. They choose their own at the first sign-in. An Owner who was set up before stays as they are. It refuses when there is a menu, a table, an order or a stock item already, and it cannot be taken out again: start real work with a new database.
 
 ## Where it comes from
 

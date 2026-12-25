@@ -173,10 +173,10 @@ class StationTests(BuzzerCase):
 
 class SetupTests(BuzzerCase):
     def body(self, **more):
-        return {"table_id": self.t1.id, "way": "asks", **more}
+        return {"table_id": self.t1.id, "name": "One", "way": "asks", **more}
 
     def test_a_manager_sets_them_up(self):
-        for nobody in (self.cashier, self.waiter, self.chef, self.owner):
+        for nobody in (self.cashier, self.waiter, self.chef):
             self.no("not_allowed", nobody, "post", "buzzers", self.body())
         found = self.ok(self.manager, "post", "buzzers", self.body(name="Window", number="17"))["buzzers"][0]
         self.assertIn(f"/buzzer/{found['code']}", found["link"])
@@ -193,10 +193,26 @@ class SetupTests(BuzzerCase):
         self.assertEqual(AuditEntry.objects.filter(action="buzzers_changed").count(), 3)
 
     def test_only_base_stations_inside_the_building(self):
-        for wrong in ("", "example.com", "8.8.8.8", "127.0.0.1", "169.254.169.254", "192.168.1.60:5432", "192.168.1.60:²", "192.168.1.60/x", "192.168.1.60:80/x"):
+        for wrong in ("", "example.com", "8.8.8.8", "127.0.0.1", "169.254.169.254", "192.168.1.60:5432", "192.168.1.60:²", "http://a@192.168.1.60/x", "http://192.168.1.60/x y", "https://192.168.1.60"):
             self.no("check_fields", self.manager, "post", "buzzers", self.body(way="station", address=wrong))
-        found = self.ok(self.manager, "post", "buzzers", self.body(way="station", address="192.168.1.60"))
-        self.assertEqual(found["buzzers"][0]["address"], "192.168.1.60:80")
+        for table, typed, kept in ((self.t1, "192.168.1.60", "192.168.1.60:80/ring"), (self.t2, "http://192.168.1.50:8080/page", "192.168.1.50:8080/page")):
+            self.ok(self.manager, "post", "buzzers", self.body(table_id=table.id, way="station", address=typed))
+            self.assertEqual(Buzzer.objects.get(table=table).address, kept)
+
+    def test_a_table_can_come_later_and_a_station_has_its_own_secret(self):
+        self.no("check_fields", self.manager, "post", "buzzers", self.body(name=""))
+        found = self.ok(self.manager, "post", "buzzers", self.body(table_id=None))["buzzers"][0]
+        self.assertEqual((found["table_id"], found["table"], self.states()), (None, "", {}))
+        self.ok(self.manager, "post", "buzzers", self.body(table_id=None, name="Two"))
+        self.no("buzzer_lost", self.manager, "post", f"buzzers/{found['id']}/test")
+        self.asks(Buzzer.objects.get(pk=found["id"]))
+        self.ok(self.manager, "post", f"buzzers/{found['id']}/test")
+        self.assertEqual(self.asks(Buzzer.objects.get(pk=found["id"]))["table"], "")
+        station = self.body(way="station", address="192.168.1.60", secret="open sesame")
+        self.no("check_fields", self.manager, "post", "buzzers", station | {"secret": "short"})
+        self.ok(self.manager, "post", "buzzers", station)
+        self.assertEqual(Buzzer.objects.get(table=self.t1).code, "open sesame")
+        self.assertEqual(set(self.no("check_fields", self.manager, "post", "buzzers", station | {"table_id": self.t2.id})["fields"]), {"secret"})
 
 
 class KitchenHomeTests(MoneyTestCase):

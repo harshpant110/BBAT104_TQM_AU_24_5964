@@ -89,8 +89,6 @@ def answer(request, wanted_id, say_yes, note):
     wanted = get_object_or_404(Wanted.objects.select_for_update(of=("self",)), pk=wanted_id)
     if wanted.status != Wanted.Status.WAITING:
         raise Problem(409, "already_decided", f"This request was already {wanted.get_status_display().lower()}.")
-    if not say_yes and len(note) < 3:
-        raise bad("note", "Say why you refuse this.")
     wanted.status = Wanted.Status.APPROVED if say_yes else Wanted.Status.REFUSED
     wanted.decided_by, wanted.decided_at, wanted.answer = request.user, timezone.now(), note
     wanted.save()
@@ -161,7 +159,7 @@ def move_purchase(request, purchase_id, to, reason):
         return purchase
     if to not in STEPS.get(purchase.status, ()):
         raise Problem(409, "wrong_state", f"This order is {purchase.get_status_display().lower()}. Look at it again.")
-    if to != Step.SENT and purchase.status != Step.DRAFT and len(reason) < 3:
+    if to == Step.RECEIVED and len(reason) < 3:
         raise bad("reason", "Say why.")
     purchase.status = to
     if to == Step.SENT:
@@ -413,6 +411,18 @@ def send_back(request, delivery_id, key, lines, reason):
     return gone
 
 
+def returns():
+    """Goods that went back, newest first, each with the credit that is still open. The oldest credit is used first."""
+    used = dict(InvoicePayment.objects.filter(way=PayWay.CREDIT).values_list("invoice__supplier").order_by().annotate(Sum("amount")))
+    rows = []
+    for gone in GoneBack.objects.select_related("delivery__supplier").prefetch_related("lines__line__item").order_by("id"):
+        credit, supplier_id = gone.value - gone.off_invoice, gone.delivery.supplier_id
+        spent = min(credit, used.get(supplier_id, 0))
+        used[supplier_id] = used.get(supplier_id, 0) - spent
+        rows.append((gone, credit - spent))
+    return rows[::-1]
+
+
 # ---------------------------------------------------------------- figures
 
 
@@ -476,7 +486,7 @@ def price_check(since, until, percent):
     papers = []
     for invoice in Invoice.objects.filter(is_cancelled=False, day__range=(since, until), deliveries__isnull=False).distinct().select_related("supplier").prefetch_related("deliveries__lines"):
         goods = sum(line.value or 0 for delivery in invoice.deliveries.all() for line in delivery.lines.all())
-        papers.append({"id": invoice.id, "number": invoice.number, "supplier": invoice.supplier.name, "day": invoice.day, "goods": goods, "total": invoice.total, "difference": invoice.total - goods})
+        papers.append({"id": invoice.id, "number": invoice.number, "supplier": invoice.supplier.name, "day": invoice.day, "goods": goods, "deliveries": [d.id for d in invoice.deliveries.all()], "total": invoice.total, "difference": invoice.total - goods})
     return {"rows": rows[::-1], "invoices": papers}
 
 
@@ -492,7 +502,7 @@ def shopping_list():
     for line in PurchaseLine.objects.filter(purchase__status__in=OPEN):
         coming[line.item_id] += max(line.amount - line.received, Decimal(0))
     last, rows = last_prices(), []
-    for item in Item.objects.filter(is_active=True, is_made=False).select_related("supplier"):
+    for item in Item.objects.filter(is_active=True, is_made=False).select_related("supplier", "place"):
         pace = max(used.get(item.id, Decimal(0)), Decimal(0)) / PACE_DAYS
         there = item.on_hand + coming[item.id]
         is_low = item.lowest is not None and there <= item.lowest
@@ -503,7 +513,7 @@ def shopping_list():
         line = last.get(item.id)
         rows.append(
             {
-                "item_id": item.id, "item": item.name, "unit": item.unit, "on_hand": item.on_hand, "on_order": coming[item.id], "lowest": item.lowest,
+                "item_id": item.id, "item": item.name, "group": item.group, "place": str(item.place or ""), "goal": goal, "unit": item.unit, "on_hand": item.on_hand, "on_order": coming[item.id], "lowest": item.lowest,
                 "days_left": round(max(item.on_hand, Decimal(0)) / pace, 1) if pace else None, "buy": max(goal - there, Decimal(0)).quantize(Decimal("0.001")),
                 "supplier_id": item.supplier_id, "supplier": str(item.supplier or ""), "why": "low" if is_low else "runs_out",
                 "last_price": line and line.price, "last_unit": line and line.typed_unit, "cost": item.cost,

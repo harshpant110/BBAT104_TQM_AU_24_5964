@@ -13,23 +13,23 @@ from people.audit import record
 from restaurant.models import Restaurant
 from restaurant.sheets import download
 
-from . import watch  # noqa: F401  adds its report
 from .catalog import REPORTS, may_see
 from .models import ReportMail
-from .tables import as_pdf, sheets
+from .tables import as_pdf, sheet
 
 log = logging.getLogger(__name__)
+EARLIEST = 6  # o'clock: the evening before is counted and closed by then
 AGAIN = timedelta(minutes=15)  # when the mail server refused
 
 
 def file_of(found, since, until, kind):
     """(name, content, type) of the report as a file."""
-    made, name = found.make(since, until), f"{found.name.lower().replace(' ', '-')}-{since}" + (f"-to-{until}" if until != since else "")
+    made, name = found.make(since, until), f"{found.code}-{since}" + (f"-to-{until}" if until != since else "")
     if kind == "pdf":
         restaurant = Restaurant.current()
         under = f"{restaurant.name}, {since:%d %b %Y}" + (f" to {until:%d %b %Y}" if until != since else "")
         return f"{name}.pdf", as_pdf(found.name, under, restaurant, made), "application/pdf"
-    response = download(name, sheets(made), kind)
+    response = download(name, {found.name.replace("/", " "): sheet(made)}, kind)
     return f"{name}.{kind}", response.content, response["Content-Type"].split(";")[0]
 
 
@@ -57,7 +57,7 @@ def allowed(mail):
 
 
 def send_due_reports():
-    if not settings.EMAIL_HOST:
+    if not settings.EMAIL_HOST or timezone.localtime().hour < EARLIEST:
         return 0
     today, now, sent = Restaurant.current().day_of(), timezone.now(), 0
     for mail in ReportMail.objects.filter(is_on=True).filter(Q(tried_at=None) | Q(tried_at__lt=now - AGAIN)).select_related("by"):

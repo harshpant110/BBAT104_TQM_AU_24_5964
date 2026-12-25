@@ -1,304 +1,225 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router";
-import type { LineStatus } from "../api";
-import { Button, clock, Dialog, Field, FoodMark, Form, Loading, Mark, PdfLink, Problem, rupees, type Tone, when } from "../ui";
+import { useMutation } from "@tanstack/react-query";
+import { ChefHat, CircleCheck, CircleX, Clock, CreditCard, FileText, type LucideIcon, Phone, Printer, QrCode, ShoppingBag } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { Link, Navigate, useParams, useSearchParams } from "react-router";
+import { ApiError } from "../api";
+import { Button, METHODS, Problem, rupees, when } from "../ui";
 import { many, said, t } from "../words";
-import { type GuestLine, type GuestOrder, OVER, post, type ShortOrder, type Site, type Stage, useAct, useGet } from "./data";
-import { Page } from "./SiteApp";
-import { SumsTable } from "./Sums";
+import { type GuestOrder, OVER, post, type Site, type Stage, useAct, useGet } from "./data";
+import { Grey, mainLink, More, phoneLink, plainLink, WIDE } from "./parts";
+import { Bill, listed } from "./Sums";
 
-/** Where an order is, in words for the person who waits for it. */
-export function stageText(stage: Stage, kind: GuestOrder["kind"]) {
-  const table = kind === "dine_in";
-  return t(
-    {
-      nothing: "Nothing ordered yet",
-      waiting: table ? "Your waiter checks your order first" : "Waiting for the restaurant to accept",
-      to_pay: "Pay now, then the kitchen starts",
-      received: "The kitchen has your order",
-      accepted: "The kitchen has accepted it",
-      cooking: "Your food is being cooked",
-      ready: table ? "Ready, on its way to you" : "Ready. Come and collect it",
-      served: "Everything is served",
-      finished: "Paid. Thank you for your visit",
-      collected: "Collected. Enjoy your meal",
-      declined: "Sorry, we cannot make this order",
-      unpaid: "Cancelled, because it was not paid in time",
-      cancelled: "This order is cancelled",
-    }[stage],
-  );
-}
-const LINE: Record<LineStatus, [text: string, tone: Tone]> = {
-  waiting: ["Waiting", "quiet"],
-  new: ["Sent", "quiet"],
-  accepted: ["Accepted", "quiet"],
-  cooking: ["Cooking", "accent"],
-  ready: ["Ready", "good"],
-  served: ["Served", "good"],
-  cancelled: ["Cancelled", "bad"],
+const STAGES: Record<Stage, [icon: LucideIcon, takeaway: string, table?: string]> = {
+  nothing: [Clock, "Nothing ordered yet"],
+  waiting: [Clock, "Waiting for the restaurant to confirm"],
+  to_pay: [CreditCard, "Waiting for your payment"],
+  received: [Clock, "Confirmed and waiting for the kitchen"],
+  accepted: [Clock, "Confirmed and waiting for the kitchen"],
+  cooking: [ChefHat, "Being prepared"],
+  ready: [ShoppingBag, "Ready for pickup", "Ready, coming to your table"],
+  served: [CircleCheck, "Served. Enjoy your meal!"],
+  finished: [CircleCheck, "Served. Enjoy your meal!"],
+  collected: [CircleCheck, "Collected. Enjoy your meal!"],
+  declined: [CircleX, "The restaurant could not accept this order. Please call us."],
+  unpaid: [CircleX, "Cancelled, because it was not paid in time"],
+  cancelled: [CircleX, "Cancelled"],
 };
-const stateOf = (line: GuestLine): [text: string, tone: Tone] => (["course", "hold", "time"].includes(line.waits_for) ? ["Comes later", "quiet"] : LINE[line.status]);
-
-export function OrderPage({ site }: { site: Site }) {
-  const { id } = useParams();
-  const path = `/orders/${id}`;
-  const { data: order, error } = useGet<GuestOrder>(path, 4);
-  const act = useAct((what: string) => post(`${path}/${what}`, {}));
-  if (!order) {
-    return (
-      <Page title={t("Your order")}>
-        <Loading error={error} />
-      </Page>
-    );
-  }
-  const live = order.lines.filter((line) => line.status !== "cancelled" || OVER.includes(order.stage));
-  const table = order.kind === "dine_in";
-  const payFirst = !table || order.bill_asked || Boolean(order.bill);
-  return (
-    <Page title={stageText(order.stage, order.kind)}>
-      <p className="-mt-4 mb-6 text-quiet">{table ? said(order.place) : t("Takeaway, order {id}", { id: order.id })}</p>
-      <Steps order={order} />
-      {order.reason && <p className="mb-6">{t("They wrote: {text}", { text: said(order.reason) })}</p>}
-      {order.payment_problem && (
-        <p role="alert" className="mb-6 rounded-md border border-bad p-4">
-          {t("We received a payment that does not fit this order. Please do not pay again.")} {site.phone && t("Please call us: {phone}.", { phone: site.phone })}
-        </p>
-      )}
-      {/* At a table the payment moves up once the guests want the bill. */}
-      {order.can.pay && payFirst && <Pay order={order} />}
-
-      <div className="my-6 flex flex-wrap gap-2 empty:hidden">
-        {order.can.order && (
-          <Link to="/menu" className="inline-flex min-h-12 items-center rounded-md bg-accent px-5 text-lg font-medium text-on-accent hover:brightness-110">
-            {live.length ? t("Order more") : t("Choose from the menu")}
-          </Link>
-        )}
-        {order.can.call && (
-          <Button className="min-h-12" disabled={order.waiter_called || act.isPending} onClick={() => act.mutate("call")}>
-            {order.waiter_called ? t("Your waiter is coming") : t("Call the waiter")}
-          </Button>
-        )}
-        {(order.can.ask_bill || (order.bill_asked && !order.bill && !OVER.includes(order.stage))) && (
-          <Button className="min-h-12" disabled={order.bill_asked || act.isPending} onClick={() => act.mutate("ask-bill")}>
-            {order.bill_asked ? t("The bill is coming") : t("Ask for the bill")}
-          </Button>
-        )}
-      </div>
-      <Problem error={act.error} />
-
-      {live.length > 0 && (
-        <section aria-label={t("What you ordered")} className="mb-6 rounded-lg border border-line bg-panel px-4 pb-4">
-          <ul className="divide-y divide-line">
-            {live.map((line) => (
-              <li key={line.id} className="flex items-start justify-between gap-4 py-3">
-                <span className="min-w-0">
-                  <span className="flex items-center gap-2 font-medium">
-                    <FoodMark type={line.food_type} /> {line.quantity} × {line.name}
-                  </span>
-                  {line.options.length > 0 && <span className="block text-quiet">{line.options.map((option) => option.name).join(", ")}</span>}
-                  {line.note && <span className="block">“{line.note}”</span>}
-                </span>
-                <span className="grid shrink-0 justify-items-end gap-1">
-                  <span className="tabular-nums">{rupees(line.amount)}</span>
-                  <Mark tone={stateOf(line)[1]}>{t(stateOf(line)[0])}</Mark>
-                </span>
-              </li>
-            ))}
-          </ul>
-          {order.sums && !["cancelled", "declined", "unpaid"].includes(order.stage) && (
-            <div className="border-t border-line pt-3">
-              <SumsTable sums={order.sums} paid={order.paid} due={order.due} />
-            </div>
-          )}
-        </section>
-      )}
-      {order.can.pay && !payFirst && (
-        <div className="mb-6">
-          <Pay order={order} />
-        </div>
-      )}
-      {order.note && <p className="mb-6 text-quiet">{t("Your note: {text}", { text: order.note })}</p>}
-      {order.refunds.map((refund) => (
-        <p key={refund.id} className="mb-2">
-          {refund.status === "failed"
-            ? t("We could not send {amount} back the way it came. Please call us.", { amount: rupees(refund.amount) })
-            : refund.status === "done"
-              ? t("{amount} was given back to you.", { amount: rupees(refund.amount) })
-              : t("{amount} is on its way back to you. Banks take a few days.", { amount: rupees(refund.amount) })}
-        </p>
-      ))}
-
-      {table && !OVER.includes(order.stage) && <Friends order={order} />}
-      {order.can.rate && <Rate path={path} />}
-      {order.rating && <p className="mb-6">{t("You gave {stars} of 5. Thank you.", { stars: order.rating.stars })}</p>}
-      <div className="flex flex-wrap items-center gap-3">
-        {order.can.receipt && <PdfLink path={`site${path}/invoice.pdf`}>{t("Bill as a PDF")}</PdfLink>}
-        {order.can.cancel && <Cancel path={path} />}
-        {site.phone && (
-          <a href={`tel:${site.phone.replace(/[^+\d]/g, "")}`} className="inline-flex min-h-11 items-center rounded-md border border-line px-4 font-medium hover:bg-raised">
-            {t("Call {phone}", { phone: site.phone })}
-          </a>
-        )}
-        <Link to={`/issue?order=${order.id}`} className="text-quiet underline">
-          {t("Something went wrong?")}
-        </Link>
-      </div>
-    </Page>
-  );
+export const LOST: Stage[] = ["declined", "unpaid", "cancelled"];
+/** Where an order is, in words for the person who waits for it. */
+export function stageText({ stage, kind }: Pick<GuestOrder, "stage" | "kind">) {
+  const [, text, atTable = text] = STAGES[stage];
+  const words = kind === "dine_in" ? atTable : text;
+  return t(words);
 }
+export const StageSign = ({ stage, className }: { stage: Stage; className: string }) => {
+  const Icon = STAGES[stage][0];
+  return <Icon className={`shrink-0 ${className}`} strokeWidth={1.75} aria-hidden />;
+};
+/** 0 before the kitchen has it, 4 once it is with the guest. */
+export const stepOf = (stage: Stage) => ({ received: 1, accepted: 1, cooking: 2, ready: 3, served: 4, finished: 4, collected: 4 })[stage as string] ?? 0;
 
-/** How far it is, as a row of steps. */
-function Steps({ order }: { order: GuestOrder }) {
-  const table = order.kind === "dine_in";
-  const steps = [t("Sent"), t("Accepted"), t("Cooking"), t("Ready"), table ? t("Served") : t("Collected")];
-  const at = { waiting: 0, to_pay: 0, received: 0, accepted: 1, cooking: 2, ready: 3, served: 4, collected: 4 }[order.stage as string];
-  if (at === undefined) return null;
-  return (
-    <ol aria-label={t("Steps")} className="mb-6 grid max-w-xl grid-cols-5 gap-1.5 text-center text-base">
-      {steps.map((step, i) => (
-        <li key={step} aria-current={i === at ? "step" : undefined} className={i <= at ? "" : "text-quiet"}>
-          <span className={`mb-1.5 block h-2 rounded-full ${i <= at ? "bg-accent" : "bg-raised"} ${i === at ? "motion-safe:animate-pulse" : ""}`} />
-          <span className={i === at ? "font-semibold" : ""}>{step}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** The guest chooses UPI or card, and pays on the provider's own page. */
-export function PayButtons({ path }: { path: string }) {
-  const pay = useAct(
-    (method: "upi" | "card") => post<{ url: string }>(`${path}/pay`, { method }),
+export type Method = "upi" | "card";
+/** Opens the page of the payment provider. What it reports back is what counts, not that somebody returns from there. */
+export const usePay = (path: string) =>
+  useAct(
+    (method: Method) => post<{ url: string }>(`${path}/pay`, { method }),
     ({ url }) => location.assign(url),
   );
+export const payText = (method: Method) => (method === "upi" ? t("Pay by UPI") : t("Pay by card"));
+export const PaySign = ({ method }: { method: Method }) => (method === "upi" ? <QrCode className="size-5" aria-hidden /> : <CreditCard className="size-5" aria-hidden />);
+
+export function PayButtons({ path, look = mainLink }: { path: string; look?: string }) {
+  const pay = usePay(path);
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        <Button kind="main" className="min-h-12 px-6 text-lg" disabled={pay.isPending} onClick={() => pay.mutate("upi")}>
-          {t("Pay by UPI")}
-        </Button>
-        <Button className="min-h-12 px-6 text-lg" disabled={pay.isPending} onClick={() => pay.mutate("card")}>
-          {t("Pay by card")}
-        </Button>
+      <div className="mt-4 flex flex-wrap gap-3">
+        {(["upi", "card"] as const).map((method) => (
+          <button key={method} type="button" className={look} disabled={pay.isPending} onClick={() => pay.mutate(method)}><PaySign method={method} /> {payText(method)}</button>
+        ))}
       </div>
-      <Problem error={pay.error} />
+      <div className="mt-3 empty:hidden"><Problem error={pay.error} /></div>
     </>
   );
 }
 
-function Pay({ order }: { order: GuestOrder }) {
+/** One order in full: for its customer, or on the phone it was made with. */
+export function AccountOrderPage({ site }: { site: Site }) {
+  const { id } = useParams();
+  const path = `/orders/${id}`;
+  const { data: order, error, refetch } = useGet<GuestOrder>(path, 5);
+  document.title = t("Your order");
+  if (!order) {
+    if (error?.code === "not_found" && !site.signed_in) return <Navigate to={`/account/login?next=${encodeURIComponent(location.pathname)}`} replace />;
+    const isLost = error instanceof ApiError && !["offline", "server"].includes(error.code);
+    return (
+      <div className={`${WIDE} py-12 sm:py-16`}>
+        {!error ? <Grey className="h-72" /> : (
+          <div className="flex flex-col items-start gap-4 py-10">
+            <p role="alert" className="text-lg">{isLost ? t("We could not find this order in your account.") : t("We could not reach the restaurant. Check your connection and try again.")}</p>
+            {isLost ? <More to="/account">{t("Your orders")}</More> : <button type="button" className={mainLink} onClick={() => void refetch()}>{t("Try again")}</button>}
+          </div>
+        )}
+      </div>
+    );
+  }
+  const lost = LOST.includes(order.stage), table = order.kind === "dine_in", at = stepOf(order.stage);
+  const steps = [t("Payment"), t("Received"), t("In the kitchen"), t("Ready"), table ? t("Served") : t("Collected")];
   return (
-    <section aria-label={t("Payment")} className="grid gap-3 rounded-lg border border-accent bg-panel p-4">
-      <p className="text-lg">
-        <span className="font-semibold tabular-nums">{t("{amount} to pay", { amount: rupees(order.due) })}</span>
-        {order.pay_until && <span className="text-quiet"> {t("until {time}, then the order is cancelled", { time: clock(order.pay_until) })}</span>}
-      </p>
-      {order.last_payment === "open" && <p role="status">{t("Did you just pay? This page changes as soon as the payment is confirmed.")}</p>}
-      {order.last_payment === "closed" && <p>{order.kind === "dine_in" ? t("The last payment did not go through. Try again, or pay at the counter.") : t("The last payment did not go through. Please try again.")}</p>}
-      <PayButtons path={`/orders/${order.id}`} />
-      {order.kind === "dine_in" && !order.bill && <p className="text-quiet">{t("Paying closes the bill. After that you can order more only with your waiter.")}</p>}
-    </section>
-  );
-}
-
-function Friends({ order }: { order: GuestOrder }) {
-  return (
-    <section aria-label={t("Others at your table")} className="mb-6 rounded-lg border border-line p-4">
-      <p>
-        {t("Others at your table scan the same code and type")} <strong className="ms-1 text-2xl tracking-[0.2em]">{order.join_code}</strong>
-      </p>
-      {order.phones.length > 1 && <p className="mt-1 text-quiet">{t("Joined: {names}", { names: order.phones.join(", ") })}</p>}
-    </section>
-  );
-}
-
-function Rate({ path }: { path: string }) {
-  const [stars, setStars] = useState(0);
-  const rate = useAct((values: Record<string, string>) => post(`${path}/rate`, { stars, text: values.text }));
-  return (
-    <Form className="mb-8 grid gap-4 rounded-lg border border-line p-4" onSubmit={(values) => rate.mutate(values)}>
-      <fieldset>
-        <legend className="mb-2 text-lg font-semibold">{t("How was it?")}</legend>
-        <div className="flex gap-1">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <label key={n} className="cursor-pointer rounded-md p-1 has-focus-visible:outline-2 has-focus-visible:outline-accent">
-              <input type="radio" name="stars" className="sr-only" checked={stars === n} onChange={() => setStars(n)} />
-              <span className="sr-only">{many(n, "{n} star", "{n} stars")}</span>
-              <svg viewBox="0 0 24 24" aria-hidden="true" className={`size-9 ${n <= stars ? "fill-accent text-accent" : "fill-none text-quiet"}`} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-                <path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.7l-5.5 3 1.2-6.1-4.5-4.2 6.1-.8z" />
-              </svg>
-            </label>
-          ))}
+    <div className={`${WIDE} grid items-start gap-10 py-12 sm:py-16 lg:grid-cols-[1fr_22rem]`}>
+      <div className="flex min-w-0 flex-col gap-8">
+        <header>
+          <p className="text-muted-foreground">{[t("Order {number}", { number: order.number }), table ? said(order.place) : t("Takeaway"), when(order.opened_at)].join(" · ")}</p>
+          <h1 role="status" className={`mt-2 flex items-center gap-3 font-display text-3xl leading-tight font-normal sm:text-4xl ${lost ? "text-destructive" : "text-primary"}`}>
+            <StageSign stage={order.stage} className="size-8" /> {stageText(order)}
+          </h1>
+          {order.reason && <p className="mt-2">{t("They wrote: {text}", { text: said(order.reason) })}</p>}
+          {!lost && (
+            <ol aria-label={t("Progress of your order")} className="mt-6 grid grid-cols-5 gap-1.5 text-xs sm:text-sm">
+              {steps.map((step, n) => (
+                <li key={step} aria-current={n === at ? "step" : undefined} className={`min-w-0 leading-tight ${n === at ? "font-semibold" : "text-muted-foreground"}`}>
+                  <span className={`mb-1.5 block h-1.5 rounded-full ${n > at ? "bg-muted" : "bg-saffron"}`} />
+                  {step}
+                </li>
+              ))}
+            </ol>
+          )}
+        </header>
+        <Payment site={site} order={order} />
+        {order.can.rate && <Rate path={path} />}
+        {order.rating && <Rated />}
+        <div className="flex flex-wrap gap-3 empty:hidden print:hidden">
+          {order.is_paid && <button type="button" className={plainLink} onClick={() => print()}><Printer className="size-4" aria-hidden /> {t("Print receipt")}</button>}
+          {order.can.receipt && <a href={`/api/site${path}/invoice.pdf`} className={plainLink}><FileText className="size-4" aria-hidden /> {t("Bill as a PDF")}</a>}
+          {site.phone && <a href={phoneLink(site.phone)} className={plainLink}><Phone className="size-4" aria-hidden /> {t("Call the restaurant")}</a>}
+          {order.can.cancel && <Cancel path={path} look={`${plainLink} text-destructive`} plain={plainLink} />}
         </div>
-      </fieldset>
-      {stars > 0 && (
-        <>
-          <Field label={t("Tell us more (optional)")} name="text" maxLength={500} />
-          <Problem error={rate.error} />
-          <Button type="submit" kind="main" className="justify-self-start" disabled={rate.isPending}>
-            {t("Send")}
-          </Button>
-        </>
-      )}
-    </Form>
+      </div>
+      <section aria-labelledby="its-dishes" className="rounded-md border border-border bg-card p-5">
+        <h2 id="its-dishes" className="font-display text-2xl font-normal text-primary">{t("Your order")}</h2>
+        {order.sums && <Bill sums={order.sums} lines={listed(order.lines)} className="mt-3" />}
+        {(order.name || order.phone || order.note) && (
+          <div className="mt-4 border-t border-border pt-3 text-muted-foreground">
+            {[order.name, order.phone, order.note].filter(Boolean).map((one) => <p key={one} className="wrap-anywhere"><bdi>{one}</bdi></p>)}
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 
-function Cancel({ path }: { path: string }) {
-  const [open, setOpen] = useState(false);
-  const cancel = useAct((values: Record<string, string>) => post(`${path}/cancel`, values), () => setOpen(false));
-  return (
+/** What the server knows about the money. Coming back from the payment page proves nothing by itself. */
+function Payment({ site, order }: { site: Site; order: GuestOrder }) {
+  const [search] = useSearchParams();
+  const box = (look: string, children: ReactNode) => <section aria-label={t("Payment")} className={`rounded-md border p-5 ${look}`}>{children}</section>;
+  const loud = "text-lg font-semibold";
+  const given = order.refunds.filter((one) => one.status !== "failed").reduce((sum, one) => sum + one.amount, 0);
+  const back = given > 0 && t("Refunded: {amount}", { amount: rupees(given) });
+  if (order.payment_problem) {
+    return box("border-warning/50 bg-warning/5", (
+      <div role="alert">
+        <p className={loud}>{t("Your payment needs a quick check")}</p>
+        <p className="mt-1">{t("Money may have reached us, but it does not match this order. Please call the restaurant and do not pay again.")}</p>
+      </div>
+    ));
+  }
+  if (order.is_paid) {
+    return box("border-success/40 bg-success/5", (
+      <>
+        <p className={`flex items-center gap-2 ${loud}`}><CircleCheck className="size-6 text-success" aria-hidden /> {t("Payment received: {amount}", { amount: rupees(order.paid) })}</p>
+        <p className="mt-1 text-muted-foreground">{order.paid_by.map((method) => t(METHODS[method])).join(", ")}</p>
+        {back && <p className="mt-1">{back}</p>}
+      </>
+    ));
+  }
+  if (OVER.includes(order.stage)) return <p className="text-muted-foreground">{back || (order.paid_by.length ? t("Please call the restaurant about your payment.") : t("Nothing was charged for this order."))}</p>;
+  if (order.stage === "waiting") return <p className="text-lg">{t("The restaurant is checking your order. You can pay as soon as it is confirmed; this page updates by itself.")}</p>;
+  if (!order.can.pay) return order.kind === "dine_in" ? <p className="text-lg">{t("Not paid yet. Scan the QR code on your table to pay, or ask our staff.")}</p> : <p className="text-lg">{t("You pay when you collect your order.")}</p>;
+  const checking = order.last_payment === "open" && search.has("back");
+  const failed = order.last_payment === "closed";
+  return box("border-border bg-card", (
     <>
-      <Button onClick={() => setOpen(true)}>{t("Cancel the order")}</Button>
-      {open && (
-        <Dialog title={t("Cancel the order?")} onClose={() => setOpen(false)}>
-          <Form className="grid gap-4" onSubmit={(values) => cancel.mutate(values)}>
-            <Field label={t("Why? (optional)")} name="reason" maxLength={200} />
-            <Problem error={cancel.error} />
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button onClick={() => setOpen(false)}>{t("Keep it")}</Button>
-              <Button type="submit" kind="danger" disabled={cancel.isPending}>
-                {t("Yes, cancel it")}
-              </Button>
-            </div>
-          </Form>
-        </Dialog>
-      )}
-    </>
-  );
-}
-
-export function OrderList({ orders }: { orders: ShortOrder[] }) {
-  return (
-    <ul className="divide-y divide-line rounded-lg border border-line bg-panel">
-      {orders.map((order) => (
-        <li key={order.id}>
-          <Link to={`/orders/${order.id}`} className="flex flex-wrap items-baseline justify-between gap-x-4 px-4 py-3 hover:bg-raised">
-            <span className="min-w-0">
-              <span className="block font-medium">{stageText(order.stage, order.kind)}</span>
-              <span className="block text-quiet">
-                {order.kind === "dine_in" ? said(order.place) : t("Takeaway")}, {when(order.opened_at)}
-              </span>
-              <span className="line-clamp-1 text-quiet">{order.dishes}</span>
-            </span>
-            <span className="tabular-nums">{rupees(order.total)}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-export function OrdersPage() {
-  const { data, error } = useGet<{ orders: ShortOrder[] }>("/orders", 15);
-  return (
-    <Page title={t("My orders")}>
-      {!data ? <Loading error={error} /> : data.orders.length ? <OrderList orders={data.orders} /> : <p>{t("This phone has no orders from the last hours. Older orders are in your account.")}</p>}
-      <p className="mt-5">
-        <Link to="/account" className="text-accent underline">
-          {t("My account")}
-        </Link>
+      <p role={failed || search.has("retry") ? "alert" : undefined} className={`${loud} ${!checking && failed ? "text-destructive" : ""}`}>
+        {checking ? t("We are waiting for the payment provider to confirm your payment.")
+          : failed ? t("The payment did not go through. You have not been charged.")
+          : search.has("retry") ? t("Your order is saved, but the payment page did not open. Please try again.")
+          : order.stage === "to_pay" ? t("Pay {amount} to send your order to the kitchen", { amount: rupees(order.due) })
+          : t("{amount} to pay", { amount: rupees(order.due) })}
       </p>
-    </Page>
+      {checking && <p className="mt-1 text-muted-foreground">{t("This page updates by itself. If you closed the payment page without paying, you can start again below.")}</p>}
+      <PayButtons path={`/orders/${order.id}`} look={checking ? plainLink : mainLink} />
+      {site.test_payments && <p role="note" className="mt-3 text-sm text-muted-foreground">{t("Test mode: no real money moves.")}</p>}
+      {order.pay_until && <p className="mt-3 text-sm text-muted-foreground">{t("Unpaid orders are cancelled automatically after {n} minutes.", { n: 30 })}</p>}
+    </>
+  ));
+}
+
+const Rated = () => <p className="rounded-2xl border border-border p-4 text-sm">{t("Thank you for your feedback.")}</p>;
+/** Only on the phone that ordered, once it is paid. */
+export function Rate({ path }: { path: string }) {
+  const [stars, setStars] = useState(0);
+  const [text, setText] = useState("");
+  const rate = useAct(() => post(`${path}/rate`, { stars, text }));
+  if (rate.isSuccess) return <Rated />;
+  return (
+    <section aria-label={t("Rate your visit")} className="rounded-2xl border border-border p-4">
+      <h3 className="text-sm font-semibold">{t("How was your visit?")}</h3>
+      <div role="radiogroup" aria-label={t("Stars")} className="mt-2 flex gap-1">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <button key={n} type="button" role="radio" aria-checked={n === stars} aria-label={many(n, "{n} star", "{n} stars")} onClick={() => setStars(n)}
+            className={`size-12 rounded-xl border text-2xl ${n > stars ? "border-border text-muted-foreground" : "border-primary bg-primary/10 text-primary"}`}>★</button>
+        ))}
+      </div>
+      <label className="mt-3 block text-xs text-muted-foreground">
+        {t("Comment (optional)")}
+        <textarea rows={3} maxLength={500} value={text} onChange={(event) => setText(event.target.value)} className="mt-1 w-full rounded-xl border border-input bg-background p-2 text-base text-foreground" />
+      </label>
+      <Problem error={rate.error} />
+      <Button kind="main" className="mt-3 h-12! w-full" disabled={!stars || rate.isPending} onClick={() => rate.mutate()}>{rate.isPending ? t("Sending…") : t("Send rating")}</Button>
+    </section>
   );
 }
+
+/** Asks once more. `plain` is the look of the button that keeps the order. */
+export function Cancel({ path, look, plain }: { path: string; look: string; plain: string }) {
+  const [asking, setAsking] = useState(false);
+  const cancel = useAct(() => post(`${path}/cancel`, {}), () => setAsking(false));
+  if (!asking) return <button type="button" className={look} onClick={() => (cancel.reset(), setAsking(true))}>{t("Cancel my order")}</button>;
+  return (
+    <div role="group" aria-label={t("Cancel my order")} className="flex w-full flex-col gap-3 rounded-md border border-border bg-card p-4 print:hidden">
+      <p>{t("Cancel this order? The kitchen has not started it yet.")}</p>
+      <Problem error={cancel.error} />
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className={look} disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? t("Cancelling…") : t("Yes, cancel")}</button>
+        <button type="button" className={plain} disabled={cancel.isPending} onClick={() => setAsking(false)}>{t("Keep my order")}</button>
+      </div>
+    </div>
+  );
+}
+
+/** A link that copies itself, on pages that are the only way back to something. */
+export function CopyLink({ className }: { className: string }) {
+  const copy = useMutation<void, Error>({ mutationFn: () => navigator.clipboard.writeText(location.href) });
+  if (!navigator.clipboard) return null; // only pages with https may use it
+  return <button type="button" className={className} onClick={() => copy.mutate()}>{copy.isSuccess ? t("Copied") : t("Copy the link")}</button>;
+}
+export const Trouble = ({ order }: { order: number }) => <Link to={`/issue?order=${order}`} className="text-sm text-muted-foreground underline">{t("Something went wrong?")}</Link>;

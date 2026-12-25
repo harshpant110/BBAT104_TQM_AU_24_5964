@@ -1,211 +1,191 @@
-import { useMutation } from "@tanstack/react-query";
+import { ArrowLeft, CalendarCheck, CalendarDays, Users } from "lucide-react";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
-import { type ApiError, newKey } from "../api";
-import { Button, clock, dayName, Field, Form, Loading, Problem, rupees, Stepper, UpiCode } from "../ui";
-import { dateOf, many, said, t } from "../words";
+import { Link, useParams } from "react-router";
+import { newKey } from "../api";
+import { Button, clock, Field, Problem, rupees, Skeleton, UpiCode } from "../ui";
+import { many, locale, said, t, zone } from "../words";
 import { type Account, type GuestBooking, post, type Site, useAct, useGet } from "./data";
-import { Page } from "./SiteApp";
+import { CopyLink } from "./Order";
+import { ColourButton, LanguageChoice } from "./parts";
+import { Nothing } from "./Shop";
+import { Bar } from "./SiteApp";
 
-const plus = (day: string, days: number) => {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
+const later = (day: string, days: number) => new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+const fully = (at: string) => new Date(at).toLocaleString(locale, { dateStyle: "full", timeStyle: "short", timeZone: zone });
+const summary = (at: string, guests: number) => t("{when}, {guests}", { when: fully(at), guests: many(guests, "{n} guest", "{n} guests") });
+const CARD = "rounded-2xl border border-border bg-card p-4";
 
-function whyNone(reason: string, site: Site) {
-  const call = site.phone ? " " + t("Please call us: {phone}.", { phone: site.phone }) : "";
-  return (
-    {
-      no_hours: t("We do not take bookings online yet.") + call,
-      out_of_range: t("You can book up to {n} days ahead.", { n: site.days_ahead }),
-      too_many: t("Online we can seat up to {n} at one table.", { n: site.largest_party }) + call,
-      closed: t("We are closed on this day."),
-      too_late: t("It is too late to book online for this day.") + call,
-      full: t("Every table is taken on this day. Try another day or fewer guests."),
-      off: t("We do not take bookings online at the moment.") + call,
-    }[reason] ?? ""
-  );
-}
+/** Why a day has nothing to offer, in words the guest can act on. */
+const whyNone = (reason: string, site: Site) =>
+  ({
+    no_hours: t("Online booking times are not set up yet. Please call us to book."),
+    closed: t("We are closed on this day. Please pick another date."),
+    full: t("Every table is booked on this day. Please pick another date."),
+    too_late: t("It is too late to book online for this day. Please pick another date or call us."),
+    out_of_range: t("You can book up to {n} days ahead.", { n: site.days_ahead }),
+  })[reason] ?? t("No times are available on this day. Please pick another date.");
 
+type Times = { times: string[]; taken: string[]; reason: string };
 export function BookPage({ site }: { site: Site }) {
+  document.title = t("Book a table");
   const today = site.today.day;
-  const [guests, setGuests] = useState(2);
   const [day, setDay] = useState(today);
-  const [time, setTime] = useState("");
-  const [key] = useState(newKey);
-  const go = useNavigate();
-  const times = useGet<{ times: string[]; reason: string }>(site.bookings && day ? `/booking-times?day=${day}&guests=${guests}` : null, 30);
-  const account = useGet<Account>(site.signed_in ? "/account" : null);
-  const book = useAct<Record<string, string>, GuestBooking>(
-    (values) => post("/bookings", { key, starts_at: time, guests, ...values }),
-    (made) => go(`/booking/${made.code}`),
-  );
-  if (!site.bookings) {
+  const [guests, setGuests] = useState(2);
+  const [picked, setPicked] = useState("");
+  const [key, setKey] = useState(newKey);
+  const [typed, setTyped] = useState({ email: "", note: "" } as { name?: string; phone?: string; email: string; note: string });
+  const { data, error } = useGet<Times>(site.bookings && day ? `/booking-times?day=${day}&guests=${guests}` : null, 30);
+  const account = useGet<Account>(site.signed_in ? "/account" : null).data;
+  const values = { ...typed, name: (typed.name ?? account?.name ?? "").trim(), phone: (typed.phone ?? account?.phone ?? "").trim() };
+  const book = useAct(() => post<GuestBooking>("/bookings", { key, starts_at: picked, guests, ...values }));
+  const place = () =>
+    book.mutate(undefined, {
+      onError: ({ code, fields }) => {
+        if (["offline", "server"].includes(code)) return; // it may have arrived, so the same booking is sent again
+        setKey(newKey());
+        if (!Object.keys(fields).length) setPicked(""); // somebody else was faster
+      },
+    });
+  const free = data?.times ?? [];
+  const slots = [...free, ...(data?.taken ?? [])].sort((a, b) => Date.parse(a) - Date.parse(b));
+  const chosen = free.includes(picked) ? picked : "";
+  const phoneOk = /^\+?\d[\d -]{5,19}$/.test(values.phone);
+  const bar = <Bar icon={<ArrowLeft className="size-4" aria-hidden />} />;
+
+  if (book.data) {
+    const isFixed = book.data.status === "confirmed";
     return (
-      <Page title={t("Book a table")}>
-        <p>{whyNone("off", site)}</p>
-      </Page>
+      <>
+        {bar}
+        <main className="mx-auto max-w-lg p-4 md:p-6">
+          <section role="status" className="rounded-2xl border border-border bg-card p-5">
+            <CalendarCheck className="size-8 text-success" aria-hidden />
+            <h1 className="mt-2 text-2xl font-semibold">{isFixed ? t("Your table is booked") : t("Booking request received")}</h1>
+            <p className="mt-2 text-muted-foreground">{summary(book.data.starts_at, book.data.guests)}</p>
+            {!isFixed && <p className="mt-2 text-sm">{t("The restaurant will confirm it shortly.")}</p>}
+            {book.data.deposit && book.data.deposit.due > 0 && <p className="mt-2 text-sm">{t("We ask for a deposit of {amount}. It comes off your bill.", { amount: rupees(book.data.deposit.due) })}</p>}
+            <p className="mt-3 text-sm text-muted-foreground">{t("Save the link below: it is the only way to view or cancel this booking online.")}</p>
+            <Link to={`/booking/${book.data.code}`} className="mt-4 inline-flex rounded-full border border-border px-4 py-2 text-sm font-medium hover:bg-muted">{t("View or cancel this booking")}</Link>
+          </section>
+        </main>
+      </>
     );
   }
-  const found = times.data?.times ?? [];
-  const chosen = found.includes(time) ? time : "";
-
+  const input = (name: keyof typeof typed) => ({ name, value: typed[name] ?? values[name], error: book.error, onChange: (event: { target: { value: string } }) => setTyped({ ...typed, [name]: event.target.value }) });
   return (
-    <Page title={t("Book a table")}>
-      {site.booking_note && <p className="mb-6 text-quiet"><bdi>{site.booking_note}</bdi></p>}
-      <div className="grid gap-7">
-        <div className="flex flex-wrap items-end gap-x-8 gap-y-5">
-          <div>
-            <p className="mb-1 font-medium">{t("Guests")}</p>
-            <Stepper label={t("Guests")} value={guests} max={Math.max(site.largest_party + 1, 2)} onChange={setGuests} />
-          </div>
-          <Field label={t("Day")} name="day" type="date" min={today} max={plus(today, site.days_ahead)} value={day} onChange={(event) => setDay(event.target.value)} />
-        </div>
-        <div role="group" aria-label={t("The next days")} className="-mt-3 flex gap-1.5 overflow-x-auto pb-1">
-          {Array.from({ length: 7 }, (_, n) => plus(today, n)).map((next, n) => (
-            <button
-              key={next}
-              type="button"
-              aria-pressed={next === day}
-              onClick={() => setDay(next)}
-              className="min-h-11 shrink-0 rounded-md border border-line px-3 font-medium hover:bg-raised aria-pressed:border-accent aria-pressed:text-accent"
-            >
-              {n === 0 ? t("Today") : dayName(next, { weekday: "short", day: "numeric" })}
-            </button>
-          ))}
-        </div>
-
-        <fieldset>
-          <legend className="mb-2 font-medium">{t("Time")}</legend>
-          {times.isPending && day ? (
-            <Loading />
-          ) : times.error ? (
-            <Problem error={times.error} />
-          ) : found.length ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
-              {found.map((start) => (
-                <label
-                  key={start}
-                  className="grid min-h-11 cursor-pointer place-items-center rounded-md border border-line font-medium tabular-nums hover:bg-raised has-checked:border-accent has-checked:bg-accent has-checked:text-on-accent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
-                >
-                  <input type="radio" name="time" className="sr-only" checked={start === chosen} onChange={() => setTime(start)} />
-                  {clock(start)}
-                </label>
-              ))}
-            </div>
-          ) : (
-            <p role="status">{day ? whyNone(times.data?.reason ?? "", site) : t("Choose a day.")}</p>
-          )}
-        </fieldset>
-
-        {found.length > 0 && (
-          <Form key={account.data?.phone} className="grid gap-4 border-t border-line pt-6" onSubmit={(values) => book.mutate(values)}>
-            <Field label={t("Your name")} name="name" autoComplete="name" defaultValue={account.data?.name} error={book.error} />
-            <Field label={t("Phone number")} name="phone" type="tel" autoComplete="tel" defaultValue={account.data?.phone} error={book.error} hint={t("Only in case we need to reach you about this booking.")} />
-            <Field label={t("Email (optional)")} name="email" type="email" autoComplete="email" defaultValue={account.data?.email} error={book.error} hint={site.email_works ? t("For the confirmation and a reminder.") : undefined} />
-            <Field label={t("Anything we should know? (optional)")} name="note" maxLength={300} error={book.error} />
-            <Problem error={book.error} />
-            <Button type="submit" kind="main" className="justify-self-start text-lg" disabled={!chosen || book.isPending}>
-              {book.isPending
-                ? t("Booking…")
-                : chosen
-                  ? t("Book for {guests}, {day} at {time}", { guests: many(guests, "{n} guest", "{n} guests"), day: dayName(dateOf(chosen), { weekday: "short", day: "numeric", month: "short" }), time: clock(chosen) })
-                  : t("Choose a time first")}
-            </Button>
-          </Form>
+    <>
+      {bar}
+      <main className="mx-auto flex max-w-2xl flex-col gap-5 p-4 md:p-6">
+        <h1 className="flex items-center gap-2 text-2xl font-semibold"><CalendarDays className="size-6 text-primary" aria-hidden /> {t("Book a table")}</h1>
+        {!site.bookings ? <p role="status" className={`p-5! text-muted-foreground ${CARD}`}>{t("Online booking is not available. Please call us to book.")}</p> : (
+          <>
+            <section aria-label={t("Date and party")} className={`grid gap-4 sm:grid-cols-2 ${CARD}`}>
+              <Field label={t("Date")} name="day" type="date" min={today} max={later(today, site.days_ahead)} value={day} onChange={(event) => setDay(event.target.value)} />
+              <label className="flex flex-col gap-2 text-sm leading-none font-medium">
+                {t("Guests")}
+                <select className="control h-9!" value={guests} onChange={(event) => setGuests(Number(event.target.value))}>
+                  {Array.from({ length: Math.max(site.largest_party, 1) }, (_, n) => <option key={n}>{n + 1}</option>)}
+                </select>
+                <span className="flex items-center gap-1 text-xs leading-normal font-normal text-muted-foreground"><Users className="size-3.5" aria-hidden /> {t("For more than {count} guests, please call us.", { count: site.largest_party })}</span>
+              </label>
+            </section>
+            <fieldset className={CARD}>
+              <legend className="sr-only">{t("Time")}</legend>
+              <h2 aria-hidden className="font-semibold">{t("Time")}</h2>
+              {error ? <div className="mt-3"><Problem error={error} /></div> : !day ? <p className="mt-2 text-sm">{t("Choose a day.")}</p> : !data ? <Skeleton className="mt-3 h-10 w-full" /> : !free.length ? (
+                <p role="status" className="mt-2 text-sm text-muted-foreground">{whyNone(data.reason, site)}</p>
+              ) : (
+                <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  {slots.map((at) => (
+                    <label key={at} className="cursor-pointer rounded-lg border border-border px-2 py-2 text-center text-sm font-medium tabular-nums hover:bg-muted has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 has-disabled:pointer-events-none has-disabled:opacity-40">
+                      <input type="radio" name="time" className="sr-only" disabled={!free.includes(at)} checked={at === chosen} onChange={() => setPicked(at)} />
+                      {clock(at)}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>
+            <form noValidate aria-labelledby="who-books" className={`flex flex-col gap-4 ${CARD}`} onSubmit={(event) => (event.preventDefault(), place())}>
+              <h2 id="who-books" className="font-semibold">{t("Your details")}</h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={t("Name")} autoComplete="name" maxLength={80} {...input("name")} />
+                <Field label={t("Phone number")} type="tel" autoComplete="tel" maxLength={20} {...input("phone")} hint={values.phone && !phoneOk && <span className="text-destructive">{t("Please enter a valid phone number.")}</span>} />
+                <Field label={t("Email (optional, for your confirmation)")} type="email" autoComplete="email" maxLength={200} {...input("email")} />
+                <Field label={t("Special requests (optional)")} maxLength={300} {...input("note")} />
+              </div>
+              {chosen && <p className="text-sm font-medium">{summary(chosen, guests)}</p>}
+              {book.error && !Object.keys(book.error.fields).length && <p role="alert" className="text-sm text-destructive">{book.error.message}</p>}
+              <Button type="submit" kind="main" className="h-9!" disabled={!chosen || !values.name || !phoneOk || book.isPending}>{book.isPending ? t("Booking…") : t("Book this table")}</Button>
+              <p className="text-xs text-muted-foreground">{t("No account needed.")}</p>
+            </form>
+          </>
         )}
-      </div>
-    </Page>
+      </main>
+    </>
   );
 }
 
-const STATES: Record<GuestBooking["status"], string> = {
-  asked: "We received your request and will answer soon",
-  confirmed: "Your table is booked",
-  seated: "Enjoy your meal",
-  completed: "Thank you for your visit",
-  no_show: "This booking is over",
-  cancelled: "This booking is cancelled",
-  declined: "Sorry, we cannot take this booking",
-};
+export const BOOKING_STATES: Record<GuestBooking["status"], string> = { asked: "Waiting for confirmation", confirmed: "Confirmed", seated: "Arrived", completed: "Completed", no_show: "Missed", cancelled: "Cancelled", declined: "Declined" };
 
+/** Whoever has the link sees this one booking and can cancel it. Opening the link alone never does. */
 export function BookingPage({ site }: { site: Site }) {
+  document.title = t("Your reservation");
   const { code } = useParams();
   const { data: booking, error } = useGet<GuestBooking>(`/bookings/${code}`, 30);
-  const [sure, setSure] = useState(false);
-  const cancel = useAct(() => post(`/bookings/${code}/cancel`), () => setSure(false));
-  if (!booking) return <Page title={t("Your booking")}><Loading error={error} /></Page>;
+  const [asking, setAsking] = useState(false);
+  const cancel = useAct(() => post(`/bookings/${code}/cancel`), () => setAsking(false));
+  if (!booking) {
+    if (!error) return <main className="mx-auto max-w-md p-6"><Skeleton className="h-64 rounded-2xl!" /></main>;
+    const isLost = !["offline", "server"].includes(error.code);
+    return (
+      <Nothing icon={CalendarDays} title={isLost ? t("Reservation not found") : undefined}>
+        <p className="text-sm text-muted-foreground">{isLost ? t("We could not find this reservation. Please check the link, or contact the restaurant.") : error.message}</p>
+      </Nothing>
+    );
+  }
+  const card = "flex flex-col gap-2 rounded-2xl bg-card p-4 text-sm ring-1 ring-foreground/10";
+  const facts: [string, string][] = [
+    [t("Name"), booking.name],
+    [t("Party"), many(booking.guests, "{n} guest", "{n} guests")],
+    [t("When"), new Date(booking.starts_at).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short", timeZone: zone })],
+    [t("Status"), t(BOOKING_STATES[booking.status])],
+    ...(booking.note ? [[t("Special requests"), booking.note] as [string, string]] : []),
+  ];
+  const { deposit } = booking;
   return (
-    <Page title={t(STATES[booking.status])}>
-      <BookingSlip booking={booking} name={site.name!} address={site.address} />
-      {booking.reason && <p className="mt-5">{t("They wrote: {text}", { text: said(booking.reason) })}</p>}
-      {booking.deposit && (
-        <div className="mt-6 grid max-w-md gap-3 rounded-lg border border-line p-4">
-          <p>
-            {booking.deposit.due > 0 && <>{t("We ask for a deposit of {amount}. It comes off your bill.", { amount: rupees(booking.deposit.due) })} </>}
-            {booking.deposit.held > 0 && t("We received {amount}. Thank you.", { amount: rupees(booking.deposit.held) })}
-          </p>
-          {booking.deposit.upi ? (
-            <>
-              <UpiCode upi={booking.deposit.upi} onPhone />
-              <p className="text-center text-quiet">{t("We look at our bank account and then confirm it here.")}</p>
-            </>
-          ) : (
-            booking.deposit.due > 0 && site.phone && <p className="text-quiet">{t("Call us to pay it: {phone}.", { phone: site.phone })}</p>
-          )}
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-5 p-5">
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted-foreground">{site.name}</p>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("Your reservation")}</h1>
         </div>
+        <div className="flex items-center gap-1"><ColourButton /><LanguageChoice /></div>
+      </header>
+      <dl className={card}>
+        {facts.map(([name, value]) => <div key={name}><dt className="inline text-muted-foreground">{name}: </dt><dd className="inline"><bdi>{value}</bdi></dd></div>)}
+      </dl>
+      {booking.reason && <p className="text-sm">{t("They wrote: {text}", { text: said(booking.reason) })}</p>}
+      {deposit && (deposit.due > 0 || deposit.held > 0) && (
+        <section aria-label={t("Deposit")} className={card}>
+          {deposit.held > 0 && <p>{t("We received {amount}. Thank you.", { amount: rupees(deposit.held) })}</p>}
+          {deposit.due > 0 && <p>{t("We ask for a deposit of {amount}. It comes off your bill.", { amount: rupees(deposit.due) })}</p>}
+          {deposit.upi && <UpiCode upi={deposit.upi} onPhone />}
+          {deposit.due > 0 && <p className="text-muted-foreground">{deposit.upi ? t("We look at our bank account and then confirm it here.") : site.phone && t("Call us to pay it: {phone}.", { phone: site.phone })}</p>}
+        </section>
       )}
-      {booking.can_cancel && (
-        <div className="mt-6 grid max-w-md gap-4">
-          <p className="text-quiet">{t("Keep this page, for example as a bookmark: it is the way to see or cancel your booking.")}</p>
-          <CopyLink />
-          {sure ? (
-            <div className="grid gap-3 rounded-md border border-bad p-4">
-              <p className="font-medium">{t("Cancel this booking? Someone else can then have the table.")}</p>
-              <Problem error={cancel.error} />
-              <div className="flex flex-wrap gap-2">
-                <Button kind="danger" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
-                  {t("Yes, cancel it")}
-                </Button>
-                <Button onClick={() => setSure(false)}>{t("Keep it")}</Button>
-              </div>
+      {booking.status === "cancelled" ? <p role="status" className="rounded-2xl bg-secondary/50 p-4 text-sm font-medium">{t("This reservation has been cancelled.")}</p>
+        : !booking.can_cancel ? <p role="status" className="text-sm text-muted-foreground">{t("This reservation can no longer be changed online. Please contact the restaurant.")}</p>
+        : asking ? (
+          <section aria-label={t("Cancel this reservation")} className={`gap-3! ${card}`}>
+            <p>{t("Cancel this reservation? This cannot be undone online.")}</p>
+            <Problem error={cancel.error} />
+            <div className="flex gap-2">
+              <Button kind="danger" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{cancel.isPending ? t("Cancelling…") : t("Yes, cancel")}</Button>
+              <Button disabled={cancel.isPending} onClick={() => setAsking(false)}>{t("Keep my reservation")}</Button>
             </div>
-          ) : (
-            <Button className="justify-self-start" onClick={() => setSure(true)}>
-              {t("Cancel the booking")}
-            </Button>
-          )}
-        </div>
-      )}
-    </Page>
-  );
-}
-
-function BookingSlip({ booking, name, address }: { booking: GuestBooking; name: string; address: string }) {
-  const over = ["cancelled", "declined", "no_show"].includes(booking.status);
-  return (
-    <div className={`ticket max-w-md ${over ? "opacity-60" : ""}`}>
-      <p className="font-semibold">{name}</p>
-      <p className="mt-3 text-4xl leading-tight font-bold tracking-tight">
-        {clock(booking.starts_at)}
-        <span className="block text-2xl font-semibold">{dayName(dateOf(booking.starts_at), { weekday: "long", day: "numeric", month: "long" })}</span>
-      </p>
-      <p className="mt-3 text-lg">
-        {many(booking.guests, "{n} guest", "{n} guests")}, {booking.name}
-      </p>
-      {booking.note && <p className="mt-1">“<bdi>{booking.note}</bdi>”</p>}
-      {address && <p className="mt-3 opacity-75">{address}</p>}
-    </div>
-  );
-}
-
-export function CopyLink() {
-  const copy = useMutation<void, ApiError>({ mutationFn: () => navigator.clipboard.writeText(location.href) });
-  if (!navigator.clipboard) return null; // only pages with https may use it
-  return (
-    <Button className="justify-self-start" onClick={() => copy.mutate()}>
-      {copy.isSuccess ? t("Copied") : t("Copy the link")}
-    </Button>
+          </section>
+        ) : <Button onClick={() => setAsking(true)}>{t("Cancel this reservation")}</Button>}
+      <CopyLink className="text-sm text-muted-foreground underline" />
+    </main>
   );
 }

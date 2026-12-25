@@ -90,32 +90,29 @@ class TwoStepTests(DoorCase):
 
     def test_switching_it_off_needs_a_code(self):
         self.switch_on()
-        self.no("wrong_code", self.client, "post", "me/two-step/off", {"code": "000000"})
+        self.no("wrong_code", self.client, "post", "me/two-step/off", {"password": PASSWORD, "code": "000000"})
         with self.later(60):
-            self.assertFalse(self.ok(self.client, "post", "me/two-step/off", {"code": self.code()})["me"]["two_step"])
+            self.no("wrong_password", self.client, "post", "me/two-step/off", {"password": "not mine", "code": self.code()})
+            self.assertFalse(self.ok(self.client, "post", "me/two-step/off", {"password": PASSWORD, "code": self.code()})["me"]["two_step"])
         self.ok(*self.sign_in())
 
     def test_recovery_codes_work_once_each(self):
         self.switch_on()
-        first, second, third, *_ = self.codes
+        first, second, *_ = self.codes
         self.assertEqual(len(set(self.codes)), 10)
         self.assertNotIn(first.replace("-", ""), str(Staff.objects.get(username="cashier").recovery))
         self.assertEqual(self.ok(*self.sign_in(first.upper()))["me"]["recovery_left"], 9)
         self.no("wrong_code", *self.sign_in(first))
         self.assertTrue(AuditEntry.objects.filter(action="recovery_code_used", details__left=9).exists())
-        # New codes end the old ones, and one of them also takes the lost app away.
-        new = self.ok(self.client, "post", "me/two-step/codes", {"code": second})["recovery_codes"]
-        self.no("wrong_code", *self.sign_in(third))
-        self.no("wrong_code", self.client, "post", "me/two-step/codes", {"code": "000000"})
-        me = self.ok(self.client, "post", "me/two-step/off", {"code": new[0]})["me"]
+        # One of them also takes the lost app away.
+        me = self.ok(self.client, "post", "me/two-step/off", {"password": PASSWORD, "code": second})["me"]
         self.assertEqual((me["two_step"], me["recovery_left"]), (False, 0))
-        self.no("start_again", self.client, "post", "me/two-step/codes", {"code": new[1]})
         self.ok(*self.sign_in())
 
     def test_someone_who_looks_after_them_can_reset_it(self):
         self.switch_on()
         cashier = Staff.objects.get(username="cashier")
-        self.no("not_your_team", self.client_for(Role.OWNER), "post", f"team/{cashier.id}/two-step/reset")
+        self.no("not_allowed", self.client_for(Role.WAITER), "post", f"team/{cashier.id}/two-step/reset")
         self.assertFalse(self.ok(self.client_for(Role.MANAGER), "post", f"team/{cashier.id}/two-step/reset")["two_step"])
         self.ok(*self.sign_in())
         self.assertTrue(AuditEntry.objects.filter(action="two_step_reset", subject=str(cashier)).exists())
@@ -182,9 +179,10 @@ class AuditFileTests(DoorCase):
     def test_the_owner_takes_the_log_with_the_filters_in_use(self):
         AuditEntry.objects.create(action="dish_added", subject="=cmd()", actor_name="Vikram", actor_role="manager", details={"price": 100})
         owner = self.client_for(Role.OWNER)
-        text = self.call(owner, "get", "audit/file.csv", {"action": "dish_added"}).content.decode()
+        text = self.call(owner, "get", "audit/file.csv", {"entity": "Menu"}).content.decode()
         self.assertIn("Added a dish,'=cmd()", text)
         self.assertEqual(text.count("\r\n"), 2)
         self.assertEqual(self.call(owner, "get", "audit/file.xlsx").status_code, 200)
-        self.assertEqual(AuditEntry.objects.filter(action="audit_taken").count(), 2)
+        self.assertTrue(self.call(owner, "get", "audit/file.pdf").content.startswith(b"%PDF"))
+        self.assertEqual(AuditEntry.objects.filter(action="audit_taken").count(), 3)
         self.assertEqual(self.call(self.client_for(Role.MANAGER), "get", "audit/file.csv").status_code, 403)

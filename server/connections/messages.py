@@ -17,11 +17,11 @@ import time
 from datetime import timedelta
 from urllib.parse import urlsplit
 
-from django.db.models import Count, Q
+from django.db.models import Q
 from django.utils import timezone
 
 from guests.api import with_lines
-from regulars.models import Letter
+from regulars.models import Letter, Recipient
 from restroflow.clock import each
 from restroflow.secret import opened
 from service.models import Booking, Order
@@ -29,7 +29,10 @@ from service.models import Booking, Order
 from .keys import order_dict
 from .models import Address, Message
 
-EVENTS = {"order_made": "An order is made", "order_paid": "An order is paid", "order_cancelled": "An order is cancelled", "booking_made": "A booking is made", "letter_made": "A list of customers to message is made"}
+EVENTS = {
+    "order.created": "An order is made", "order.paid": "An order is paid", "order.cancelled": "An order is cancelled", "reservation.created": "A booking is made",
+    "campaign.message": "An SMS or WhatsApp of a campaign has to be sent",
+}  # fmt: skip
 WAITS = [1, 5, 30, 120, 720]  # minutes after each try that failed
 KEPT, STILL_NEW = timedelta(days=30), timedelta(days=25)
 
@@ -134,23 +137,24 @@ def news():
     """(event, rows) of what may have to be told. A second bill for a table is not a new order, and joining two is no cancelling."""
     now = timezone.now()
     recent = Order.objects.filter(Q(status="open") | Q(closed_at__gt=now - timedelta(days=2)), opened_at__gt=now - STILL_NEW).order_by("id")
-    yield "order_made", recent.filter(split_from=None)
-    yield "order_paid", recent.filter(is_paid=True)
-    yield "order_cancelled", recent.filter(status="cancelled").exclude(ended="joined")
-    yield "booking_made", Booking.objects.filter(made_at__gt=now - timedelta(days=2)).order_by("id")
-    yield "letter_made", Letter.objects.filter(way=Letter.Way.PHONE, at__gt=now - timedelta(days=2)).annotate(people=Count("recipients")).order_by("id")
+    yield "order.created", recent.filter(split_from=None)
+    yield "order.paid", recent.filter(is_paid=True)
+    yield "order.cancelled", recent.filter(status="cancelled").exclude(ended="joined")
+    yield "reservation.created", Booking.objects.filter(made_at__gt=now - timedelta(days=2)).order_by("id")
+    to_send = Recipient.objects.filter(letter__at__gt=now - timedelta(days=2), customer__no_adverts=False, customer__is_active=True).exclude(letter__way=Letter.Way.EMAIL).exclude(customer__phone="")
+    yield "campaign.message", to_send.select_related("letter", "customer").order_by("id")
 
 
 def about(thing):
     if isinstance(thing, Booking):
         return {"booking": {"id": thing.id, "status": thing.status, "starts_at": thing.starts_at, "guests": thing.guests}}
-    if isinstance(thing, Letter):  # who gets it is read with a key that may, see keys.py
-        return {"letter": {"id": thing.id, "text": thing.text, "people": thing.people}}
+    if isinstance(thing, Recipient):
+        return {"campaign": {"id": thing.letter.campaign_id, "channel": thing.letter.way, "to": thing.customer.phone, "name": thing.customer.name, "message": thing.letter.text}}
     return {"order": order_dict(thing)}
 
 
 def written(uid, event, thing=None):
-    """Never with names or phone numbers. Whoever needs them asks with a key that may see them."""
+    """Never with names or phone numbers, except for a program that sends SMS or WhatsApp for us. Whoever else needs them asks with a key that may see them."""
     from ninja.responses import NinjaJSONEncoder
 
     return json.dumps({"id": str(uid), "event": event, "at": timezone.now(), **(about(thing) if thing else {})}, cls=NinjaJSONEncoder)

@@ -365,6 +365,13 @@ class SetUpTests(PrintCase):
             self.no("check_fields", self.manager, "post", "printers", self.body(name="Other", way="usb", address=address))
         self.assertIn("name", self.no("check_fields", self.manager, "post", "printers", self.body())["fields"])
 
+    def test_whether_a_printer_is_there(self):
+        printer = self.printer()
+        self.assertTrue(self.ok(self.manager, "get", f"printers/{printer.id}/check")["is_there"])
+        printer.fake.close()
+        self.assertFalse(self.ok(self.manager, "get", f"printers/{printer.id}/check")["is_there"])
+        self.no("not_allowed", self.waiter, "get", f"printers/{printer.id}/check")
+
     def test_change_test_and_remove(self):
         printer = self.printer()
         found = self.ok(self.manager, "put", f"printers/{printer.id}", self.body(name="Pass", paper=58, address="10.0.0.9:9101"))["printers"][0]

@@ -1,14 +1,16 @@
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { BookOpen, ChevronRight, CircleCheck, Clock, Pencil, Plus, Search, Trash2, TriangleAlert } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { useSearchParams } from "react-router";
 import { call } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
-import { amount, cost, type Line, Lines, newLine, sent, type Stock, useStock } from "../stock";
-import { Button, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, rupees, Section, Segments, when } from "../ui";
+import { num, type StockItem, useStock } from "../stock";
+import { say } from "../toast";
+import { Actions, Body, Button, Card, Dialog, Form, Loading, Mark, PageHead, Problem, rupees, Skeleton, TextArea } from "../ui";
 import { t } from "../words";
 
 type Way = "" | "none" | "recipe" | "item";
-type Row = { kind: "dish" | "option" | "item"; id: number; name: string; category: string; way: Way; is_meal?: boolean; per_kilo?: boolean; unit?: string; price?: number; cost?: string | number | null; share?: string | null; margin?: number | null; minutes?: number | null; uses: string[]; stock: "" | "low" | "short" };
+type Row = { kind: "dish" | "option" | "item"; id: number; name: string; category: string; way: Way; is_meal?: boolean; per_kilo?: boolean; unit?: string; price?: number; cost?: string | number | null; share?: string | null; margin?: number | null; minutes?: number | null; dish_ids?: number[]; uses: string[]; stock: "" | "low" | "short" };
 type Recipes = { dishes: Row[]; options: Row[]; made: Row[] };
 type Recipe = {
   kind: Row["kind"];
@@ -19,266 +21,253 @@ type Recipe = {
   makes: string;
   unit: string;
   price: number | null;
+  about: string;
   cost: string | null;
   lines: { item_id: number; item: string; amount: string; unit: string; in_stock_unit: string; stock_unit: string; on_hand: string; stock: Row["stock"]; cost?: number | null }[];
   kept: Kept[];
 };
 type Kept = { id: number; name: string; version: number; makes: string; note: string; lines: { item_id: number; amount: string; unit: string }[]; is_retired: boolean; is_used: boolean; by: string; at: string };
-const STOCK = { "": [t("In stock"), "good"], low: [t("Low"), "accent"], short: [t("Not enough"), "bad"] } as const;
-const WAYS: Record<Way, string> = { "": t("Nothing chosen yet"), none: t("Not tracked"), recipe: t("Recipe"), item: t("One stock item") };
 
+type Filter = "all" | "configured" | "missing" | "warnings";
+const FILTERS: { value: Filter; name: string }[] = [
+  { value: "all", name: t("All") },
+  { value: "configured", name: t("Configured") },
+  { value: "missing", name: t("Missing") },
+  { value: "warnings", name: t("Stock warnings") },
+];
+const has = (row: Row) => row.uses.length > 0;
+
+/** What every dish takes. A dish opens in a window, for those who run the stock with a way to change it. */
 export function RecipesScreen() {
-  const manages = useMe().permissions.includes("manage_stock");
+  const [params] = useSearchParams();
   const { data, error } = useLive<Recipes>("stock/recipes");
-  const [show, setShow] = useState<"dishes" | "options" | "made">("dishes");
-  const [which, setWhich] = useState<"" | "with" | "missing" | "short">("");
-  const [text, setText] = useState("");
-  const leave = useAct((rows: Row[]) => post("stock/recipes/not-tracked", { [show === "dishes" ? "dish_ids" : "option_ids"]: rows.map((row) => row.id) }));
-  if (!data) return <Loading error={error} />;
-  const missing = data[show].filter((row) => !row.way && !row.is_meal);
-  const tests = { "": () => true, with: (row: Row) => Boolean(row.way) && row.way !== "none", missing: (row: Row) => !row.way && !row.is_meal, short: (row: Row) => row.stock !== "" };
+  const [text, setText] = useState(params.get("ingredient") ?? "");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [edit, setEdit] = useState<Row | null>(null);
+  const all = data?.dishes ?? [];
+  const open = all.find((row) => row.id === openId);
+  const fits = { all: () => true, configured: has, missing: (row: Row) => !has(row), warnings: (row: Row) => row.stock !== "" };
   const wanted = text.trim().toLowerCase();
-  const rows = data[show].filter((row) => tests[which](row) && (!wanted || [row.name, ...row.uses].some((name) => name.toLowerCase().includes(wanted))));
-  const withCosts = data.dishes.some((row) => "cost" in row);
-  const groups = [...new Set(rows.map((row) => row.category))];
+  const shown = all.filter((row) => fits[filter](row) && [row.name, row.category, ...row.uses].some((word) => word.toLowerCase().includes(wanted)));
+  const figures = [
+    [t("Configured recipes"), all.filter(has).length, ""],
+    [t("Missing recipes"), all.filter(fits.missing).length, "text-warning"],
+    [t("Stock warnings"), all.filter(fits.warnings).length, "text-destructive"],
+  ] as const;
   return (
-    <>
-      <PageHead title={t("Recipes")}>
-        <Segments
-          label={t("Recipes of")}
-          value={show}
-          onChange={setShow}
-          options={[
-            { value: "dishes", name: t("Dishes") },
-            { value: "options", name: t("Options") },
-            { value: "made", name: t("Made here") },
-          ]}
-        />
-      </PageHead>
-      <p className="mb-4 max-w-3xl text-quiet">
-        {show === "made" ? t("What the kitchen makes and keeps, such as gravy. Mark an item as made here under Stock.") : t("What one whole portion takes. It leaves the stock when the bill is paid.")}
-      </p>
-      {missing.length > 0 && show !== "made" && (
-        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-accent bg-panel px-4 py-3">
-          <p className="flex-1">
-            {t("{missing} {dishes} nothing chosen yet, so {they} not touch the stock.", { missing: missing.length, dishes: show === "dishes" ? (missing.length === 1 ? t("dish has") : t("dishes have")) : missing.length === 1 ? t("option has") : t("options have"), they: missing.length === 1 ? t("it does") : t("they do") })}
-          </p>
-          <Button aria-pressed={which === "missing"} onClick={() => setWhich(which === "missing" ? "" : "missing")}>
-            {which === "missing" ? t("Show all") : t("Show them")}
-          </Button>
-          {manages && (
-            <Button disabled={leave.isPending} onClick={() => leave.mutate(missing)}>
-              {t("Leave all of these out")}
-            </Button>
-          )}
-        </div>
-      )}
-      <Problem error={leave.error} />
-      <div className="mb-5 flex flex-wrap items-end gap-3">
-        <Segments
-          label={t("Which recipes")}
-          value={which}
-          onChange={setWhich}
-          options={([["", t("All")], ["with", t("With a recipe")], ["missing", t("Nothing chosen")], ["short", t("Stock runs short")]] as const).map(([value, name]) => ({ value, name, count: value ? data[show].filter(tests[value]).length : undefined }))}
-        />
-        <input type="search" aria-label={t("Dish or ingredient")} placeholder={t("Dish or ingredient")} className="control max-w-60" value={text} onChange={(event) => setText(event.target.value)} />
+    <div className="flex flex-col gap-6">
+      <PageHead title={t("Dish recipes")} about={t("Select any dish to view its ingredients, stock status and preparation notes.")} />
+      <div className="-mt-6 grid grid-cols-3 gap-3">
+        {figures.map(([label, count, ink]) => (
+          <Card key={label}>
+            <span className="text-xs text-muted-foreground">{label}</span>
+            <span className={`text-2xl font-semibold tabular-nums ${count ? ink : ""}`}>{count}</span>
+          </Card>
+        ))}
       </div>
-      {!rows.length && <p className="text-quiet">{data[show].length ? t("No recipe fits.") : t("Nothing here yet.")}</p>}
-      {groups.map((group) => (
-        <Section key={group} title={group}>
-          <Rows
-            head={[t("Name"), t("How"), ...(withCosts ? (show === "dishes" ? [t("Price before GST"), t("Ingredients"), t("Share"), t("Left over")] : [show === "made" ? t("Cost of one") : t("Ingredients")]) : [])]}
-            right={[2, 3, 4, 5]}
-            rows={rows
-              .filter((row) => row.category === group)
-              .map((row) => [
-                <Link key="name" to={`/recipes/${row.kind}/${row.id}`} className="font-medium underline decoration-line underline-offset-4">
-                  {row.name}
-                  {row.minutes ? <span className="ml-2 inline-block text-base text-quiet">{t("{minutes} min", { minutes: row.minutes })}</span> : null}
-                </Link>,
-                row.is_meal && !row.way ? t("What its dishes take") : row.way ? <span key="way">{WAYS[row.way]} {row.stock && <Mark tone={STOCK[row.stock][1]}>{STOCK[row.stock][0]}</Mark>}</span> : <Mark key="way" tone="accent">{t("Nothing chosen")}</Mark>,
-                ...(!withCosts
-                  ? []
-                  : show === "dishes"
-                    ? [rupees(row.price!) + (row.per_kilo ? t(" a kg") : ""), row.cost == null ? "" : rupees(Number(row.cost)), row.share == null ? "" : `${Number(row.share)}%`, row.margin == null ? "" : rupees(row.margin)]
-                    : show === "made"
-                      ? [row.cost == null ? t("Not known") : t("{cost} a {unit}", { cost: cost(row.cost), unit: row.unit })]
-                      : [row.cost == null ? "" : rupees(Number(row.cost))]),
-              ])}
-          />
-        </Section>
-      ))}
-    </>
-  );
-}
-
-export function RecipeScreen() {
-  const { kind, id } = useParams();
-  const manages = useMe().permissions.includes("manage_stock");
-  const { data: recipe, error } = useLive<Recipe>(`stock/recipes/${kind}/${id}`);
-  const stock = useStock();
-  const [editing, setEditing] = useState(false);
-  if (!recipe || !stock.data) return <Loading error={error ?? stock.error} />;
-  if (editing || (manages && !recipe.way)) return <RecipeForm recipe={recipe} stock={stock.data} onDone={() => setEditing(false)} />;
-  const withCosts = recipe.lines.some((line) => "cost" in line);
-  return (
-    <>
-      <PageHead title={recipe.name}>{manages && <Button onClick={() => setEditing(true)}>{t("Change")}</Button>}</PageHead>
-      <p className="mb-5 text-quiet">
-        {recipe.way === "none"
-          ? t("It does not touch the stock.")
-          : recipe.kind === "item"
-            ? t("This makes {makes}.", { makes: amount(recipe.makes, recipe.unit) })
-            : recipe.kind === "option"
-              ? t("What it takes each time a guest chooses it.")
-              : t("What one whole portion takes.")}
-      </p>
-      {recipe.lines.length > 0 && (
-        <div className="max-w-3xl">
-          <Rows
-            head={[t("Item"), t("Amount"), t("In stock"), "", ...(withCosts ? [t("Cost")] : [])]}
-            right={[1, 2, 4]}
-            rows={recipe.lines.map((line) => [
-              <Link key="item" to={`/stock/${line.item_id}`} className="underline decoration-line underline-offset-4">
-                {line.item}
-              </Link>,
-              amount(line.amount, line.unit),
-              amount(line.on_hand, line.stock_unit),
-              <Mark key="stock" tone={STOCK[line.stock][1]}>{STOCK[line.stock][0]}</Mark>,
-              ...(withCosts ? [line.cost == null ? t("Not known") : rupees(line.cost)] : []),
-            ])}
-          />
-          {recipe.cost !== null && (
-            <p className="mt-3 text-lg">
-              {recipe.kind === "item" ? t("One {unit} costs ", { unit: recipe.unit }) : t("It costs ")}
-              <strong>{cost(recipe.cost)}</strong>
-              {recipe.kind === "dish" && Boolean(recipe.price) && t(", {cost}% of its price of {price}", { cost: ((100 * Number(recipe.cost)) / recipe.price!).toFixed(1), price: rupees(recipe.price!) })}.
-            </p>
-          )}
-        </div>
-      )}
-      {recipe.note && <p className="mt-6 max-w-2xl whitespace-pre-line">{recipe.note}</p>}
-      {recipe.kept.length > 0 && <KeptRecipes recipe={recipe} stock={stock.data} manages={manages} />}
-    </>
-  );
-}
-
-/** The ways this can be made, each with its versions. */
-function KeptRecipes({ recipe, stock, manages }: { recipe: Recipe; stock: Stock; manages: boolean }) {
-  const use = useAct((id: number) => post(`stock/recipes/kept/${id}/use`));
-  const retire = useAct(({ id, retired }: { id: number; retired: boolean }) => post(`stock/recipes/kept/${id}/retire`, { retired }));
-  const names = [...new Set(recipe.kept.map((one) => one.name))];
-  const item = (id: number) => stock.items.find((one) => one.id === id)?.name ?? t("Switched off");
-  return (
-    <div className="mt-10 max-w-3xl">
-      <Section title={t("Recipes for {name}", { name: recipe.name })}>
-        <Problem error={use.error ?? retire.error} />
-        <ul className="grid gap-3">
-          {names.map((name) => {
-            const versions = recipe.kept.filter((one) => one.name === name);
-            const used = versions.some((one) => one.is_used);
-            const retired = versions[0]!.is_retired;
-            return (
-              <li key={name} className={`rounded-lg border border-line bg-panel p-4 ${retired ? "text-quiet" : ""}`}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="mr-auto font-semibold">
-                    {name === "Usual" ? t("Usual") : name} {used && <Mark tone="good">{t("In use")}</Mark>} {retired && <Mark tone="quiet">{t("Retired")}</Mark>}
-                  </h3>
-                  {manages && !used && (
-                    <Button disabled={retire.isPending} onClick={() => retire.mutate({ id: versions[0]!.id, retired: !retired })}>
-                      {retired ? t("Bring it back") : t("Retire it")}
-                    </Button>
-                  )}
-                </div>
-                <ul className="mt-2 divide-y divide-line">
-                  {versions.map((one) => (
-                    <li key={one.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                      <span className="min-w-0 flex-1">
-                        <span className="font-medium">{t("Version {version}", { version: one.version })}</span>
-                        <span className="text-quiet">
-                          {" "}
-                          {when(one.at)}
-                          {one.by && `, ${one.by}`}
-                        </span>
-                        <span className="block">{t("{makes} from {lines}", { makes: amount(one.makes, recipe.unit), lines: one.lines.map((line) => `${amount(line.amount, line.unit)} ${item(line.item_id)}`).join(", ") })}</span>
-                      </span>
-                      {manages && !one.is_used && (
-                        <Button disabled={use.isPending} onClick={() => use.mutate(one.id)}>
-                          {t("Use this one")}
-                        </Button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            );
-          })}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="relative w-full max-w-xs">
+          <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" aria-hidden />
+          <input type="search" aria-label={t("Search recipes")} placeholder={t("Search dish or ingredient…")} className="control pl-9" value={text} onChange={(event) => setText(event.target.value)} />
+        </span>
+        {FILTERS.map(({ value, name }) => (
+          <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className="rounded-full border border-border px-3.5 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-secondary aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+            {name}
+          </button>
+        ))}
+      </div>
+      {!data && error ? (
+        <Loading error={error} />
+      ) : !data ? (
+        <div className={GRID}>{Array.from({ length: 12 }, (_, i) => <Skeleton key={i} className="h-18 rounded-xl!" />)}</div>
+      ) : !shown.length ? (
+        <Card className="items-center gap-2! py-14 text-center">
+          <BookOpen className="size-8 text-muted-foreground" aria-hidden />
+          <p className="font-medium">{t("No matching recipes")}</p>
+          <p className="text-xs text-muted-foreground">{t("Try clearing your search or filter.")}</p>
+        </Card>
+      ) : (
+        <ul className={GRID} aria-label={t("Recipe directory")}>
+          {shown.map((row) => <li key={row.id}><RecipeCard row={row} onOpen={() => setOpenId(row.id)} /></li>)}
         </ul>
-      </Section>
+      )}
+      {open && <RecipeWindow row={open} onEdit={() => setEdit(open)} onClose={() => setOpenId(null)} />}
+      {edit && <RecipeEdit key={`${edit.kind}${edit.id}`} row={edit} options={data?.options.filter((one) => one.dish_ids!.includes(edit.id) && edit.kind === "dish") ?? []} onOther={setEdit} onClose={() => setEdit(null)} />}
     </div>
   );
 }
+const GRID = "grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
 
-function RecipeForm({ recipe, stock, onDone }: { recipe: Recipe; stock: Stock; onDone: () => void }) {
-  const go = useNavigate();
-  const [way, setWay] = useState<Exclude<Way, "">>(recipe.way || "recipe");
-  const [lines, setLines] = useState<Line[]>(() =>
-    recipe.lines.flatMap((line) => {
-      const item = stock.items.find((one) => one.id === line.item_id);
-      return item ? [{ ...newLine(item), amount: String(Number(line.amount)), unit: line.unit }] : [];
-    }),
-  );
-  const save = useAct(
-    ({ makes, note, name }: Record<string, string>) => call("PUT", `stock/recipes/${recipe.kind}/${recipe.id}`, { way, lines: way === "none" ? [] : lines.map(sent), makes: makes || "1", note: note ?? "", name: name ?? "" }),
-    onDone,
-  );
-  const items = stock.items.filter((item) => !lines.some((line) => line.item.id === item.id) && !(recipe.kind === "item" && item.id === recipe.id));
+function RecipeCard({ row, onOpen }: { row: Row; onOpen: () => void }) {
+  const [word, dot, ink] = !has(row)
+    ? [t("Recipe needed"), "bg-warning", "font-medium text-warning"]
+    : row.stock === "short"
+      ? [t("Insufficient stock"), "bg-destructive", "font-medium text-destructive"]
+      : row.stock === "low"
+        ? [t("Low stock"), "bg-warning", "font-medium text-warning"]
+        : [t("Configured"), "bg-success", "text-muted-foreground"];
   return (
-    <>
-      <PageHead title={recipe.name} />
-      <Form className="grid max-w-3xl gap-5" onSubmit={(values) => save.mutate(values)}>
-        {recipe.kind !== "item" && (
-          <Segments
-            label={t("How the stock goes down")}
-            value={way}
-            onChange={setWay}
-            options={[
-              { value: "recipe", name: t("By recipe") },
-              { value: "item", name: t("One stock item") },
-              { value: "none", name: t("Not tracked") },
-            ]}
-          />
-        )}
-        {recipe.kind === "item" && (
-          <Field label={t("Name of this recipe")} name="name" maxLength={60} autoComplete="off" defaultValue={recipe.kept.find((one) => one.is_used)?.name ?? "Usual"} error={save.error} hint={t("The same name makes a new version of it. Another name, such as “Big pot”, makes one more recipe beside it.")} />
-        )}
-        {recipe.kind === "item" && <Field label={t("How much this makes, {unit}", { unit: recipe.unit })} name="makes" inputMode="decimal" defaultValue={String(Number(recipe.makes))} error={save.error} />}
-        {way === "none" ? (
-          <p className="text-quiet">{t("Nothing leaves the stock when this is sold.")}</p>
-        ) : (
-          <>
-            {way === "item" && <p className="text-quiet">{t("Such as a bottle that is sold as it is. Choose the item, and how much of it is sold at once.")}</p>}
-            <Lines lines={lines} items={way === "recipe" || !lines.length ? items : []} onChange={setLines} label={way === "item" ? t("Which item") : t("Add an ingredient")} />
-            {!stock.items.length && <p className="text-quiet">{t("Nothing is in stock yet. Add the items under Stock first.")}</p>}
-            {save.error?.fields.lines && <p className="text-bad">{save.error.fields.lines}</p>}
-          </>
-        )}
-        <div>
-          <label htmlFor="recipe-note" className="mb-1 block font-medium">
-            {t("How it is made (optional)")}
-          </label>
-          <textarea id="recipe-note" name="note" rows={5} maxLength={4000} defaultValue={recipe.note} className="control" />
-        </div>
-        <Problem error={save.error} />
-        <div className="flex gap-2">
-          <Button type="submit" kind="main" disabled={save.isPending}>
-            {t("Save")}
-          </Button>
-          <Button onClick={() => (recipe.way ? onDone() : go(-1))}>{t("Back")}</Button>
-        </div>
-        <p className="text-quiet">{t("A change counts from now on. What was sold before stays as it was.")}</p>
-      </Form>
-    </>
+    <button type="button" onClick={onOpen} className="group flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left shadow-xs transition-all hover:border-primary/60 hover:bg-accent/40">
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex items-center gap-2">
+          <span className={`size-2 shrink-0 rounded-full ${dot}`} aria-hidden />
+          <span className="truncate text-sm font-medium">{row.name}</span>
+        </span>
+        <span className="flex flex-wrap gap-1.5 pl-4 text-xs text-muted-foreground">
+          <span className={ink}>{word}</span> <span aria-hidden>·</span> <span className="truncate">{row.category}</span>
+        </span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden />
+    </button>
   );
 }
 
+const PartName = ({ children }: { children: ReactNode }) => <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{children}</h3>;
+
+function RecipeWindow({ row, onEdit, onClose }: { row: Row; onEdit: () => void; onClose: () => void }) {
+  const manages = useMe().permissions.includes("manage_stock");
+  const { data: recipe, error } = useLive<Recipe>(`stock/recipes/${row.kind}/${row.id}`);
+  const lines = recipe?.lines ?? [];
+  const costs = lines.some((line) => line.cost != null);
+  const total = costs && recipe?.cost != null ? rupees(Math.round(Number(recipe.cost))) : null;
+  const marks = (
+    <>
+      {has(row) ? <Mark><CircleCheck aria-hidden />{t("Configured")}</Mark> : <Mark tone="edge"><TriangleAlert aria-hidden />{t("Recipe needed")}</Mark>}
+      {row.stock === "short" && <Mark tone="bad"><TriangleAlert aria-hidden />{t("Insufficient stock")}</Mark>}
+      {row.stock === "low" && <Mark tone="edge"><TriangleAlert aria-hidden />{t("Low stock")}</Mark>}
+    </>
+  );
+  return (
+    <Dialog
+      framed
+      size="sheet"
+      title={<span className="flex flex-wrap items-center gap-2 text-lg leading-snug font-semibold">{row.name} {marks}</span>}
+      about={
+        <span className="flex flex-wrap items-center gap-3 text-xs">
+          {row.category}
+          {row.minutes != null && <span className="inline-flex items-center gap-1"><Clock className="size-3.5" aria-hidden />{t("{minutes} min", { minutes: row.minutes })}</span>}
+          {total && <span className="font-medium text-foreground">{t("Cost: {cost}", { cost: total })}</span>}
+        </span>
+      }
+      onClose={onClose}
+    >
+      <Body>
+        {!recipe ? (
+          <Loading error={error} />
+        ) : (
+          <>
+            <section className="flex flex-col gap-2">
+              <PartName>{t("Ingredients")}</PartName>
+              {lines.length ? (
+                <div className="overflow-x-auto rounded-lg border border-border">
+                  <table className="w-full min-w-[26rem] text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th]:font-medium">
+                    <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                      <tr>
+                        <th>{t("Ingredient")}</th>
+                        <th className="text-right">{t("Quantity")}</th>
+                        <th>{t("Unit")}</th>
+                        <th className="text-right">{t("Available")}</th>
+                        <th>{t("Status")}</th>
+                        {costs && <th className="text-right">{t("Cost")}</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {lines.map((line) => (
+                        <tr key={line.item_id}>
+                          <td className="font-medium">{line.item}</td>
+                          <td className="text-right tabular-nums">{num(line.amount)}</td>
+                          <td className="text-muted-foreground">{line.unit}</td>
+                          <td className={`text-right tabular-nums ${{ short: "font-medium text-destructive", low: "font-medium text-warning", "": "" }[line.stock]}`}>
+                            {num(line.on_hand)}{line.unit !== line.stock_unit && ` ${line.stock_unit}`}
+                          </td>
+                          <td>{line.stock === "short" ? <Mark tone="bad">{t("Insufficient stock")}</Mark> : line.stock === "low" ? <Mark tone="edge">{t("Low stock")}</Mark> : <span className="text-xs text-muted-foreground">{t("In stock")}</span>}</td>
+                          {costs && <td className="text-right tabular-nums">{line.cost != null ? rupees(line.cost) : "—"}</td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-border px-4 py-5 text-muted-foreground">{t("No ingredients linked yet. Add recipe lines so stock is deducted automatically when served.")}</p>
+              )}
+            </section>
+            <section className="flex flex-col gap-1.5">
+              <PartName>{t("Preparation notes")}</PartName>
+              <p className="rounded-lg border border-border bg-muted/30 px-4 py-3 whitespace-pre-line">{recipe.note || recipe.about || t("No preparation notes recorded for this dish yet.")}</p>
+            </section>
+            {total && (
+              <p className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-4 py-3 text-muted-foreground">
+                {t("Estimated recipe cost")} <span className="text-base font-semibold text-foreground tabular-nums">{total}</span>
+              </p>
+            )}
+          </>
+        )}
+      </Body>
+      <div className="flex flex-col-reverse gap-2 border-t border-border bg-muted/50 px-5 py-3 sm:flex-row sm:justify-end">
+        <Button onClick={onClose}>{t("Close")}</Button>
+        {manages && <Button kind="main" onClick={onEdit}><Pencil className="size-3.5" aria-hidden />{t("Edit recipe")}</Button>}
+      </div>
+    </Dialog>
+  );
+}
+
+type Typed = { item: string; amount: string; unit: string };
+function RecipeEdit({ row, options, onOther, onClose }: { row: Row; options: Row[]; onOther: (row: Row) => void; onClose: () => void }) {
+  const { data: recipe, error } = useLive<Recipe>(`stock/recipes/${row.kind}/${row.id}`);
+  const stock = useStock();
+  return (
+    <Dialog title={t("Edit recipe: {name}", { name: row.name })} about={t("Quantities are per single portion and are deducted from stock once when the order is served.")} size="large" onClose={onClose}>
+      {recipe && stock.data ? <RecipeRows recipe={recipe} items={stock.data.items} options={options} onOther={onOther} onClose={onClose} /> : <Loading error={error ?? stock.error} />}
+    </Dialog>
+  );
+}
+
+function RecipeRows({ recipe, items, options, onOther, onClose }: { recipe: Recipe; items: StockItem[]; options: Row[]; onOther: (row: Row) => void; onClose: () => void }) {
+  const [rows, setRows] = useState<Typed[]>(recipe.lines.length ? recipe.lines.map((line) => ({ item: String(line.item_id), amount: String(Number(line.amount)), unit: line.unit })) : [{ item: "", amount: "", unit: "" }]);
+  const [wrong, setWrong] = useState("");
+  const save = useAct((note: string) => {
+    const lines = rows.filter((row) => row.item && row.amount.trim()).map((row) => ({ item_id: Number(row.item), amount: row.amount.trim(), unit: row.unit }));
+    const way = !lines.length ? "none" : recipe.way === "item" && lines.length === 1 ? "item" : "recipe";
+    return call("PUT", `stock/recipes/${recipe.kind}/${recipe.id}`, { way, lines, note });
+  });
+  const change = (i: number, part: Partial<Typed>) => setRows(rows.map((row, j) => (j === i ? { ...row, ...part } : row)));
+  const unitOf = (id: string) => items.find((item) => String(item.id) === id)?.unit ?? "";
+  const submit = ({ note }: Record<string, string>) => {
+    const bad = rows.some((row) => row.item && row.amount.trim() && !(Number(row.amount) > 0));
+    setWrong(bad ? t("Every ingredient must have a quantity greater than 0.") : "");
+    if (!bad) save.mutate(note ?? "", { onSuccess: () => (say(t("Recipe updated")), onClose()) });
+  };
+  return (
+    <Form className="grid gap-4" onSubmit={submit}>
+      <div className="flex flex-col gap-3">
+        {rows.map((row, i) => (
+          <div key={i} className="grid grid-cols-[1fr_6rem_auto] items-center gap-2">
+            <select aria-label={t("Ingredient")} className="control h-9" value={row.item} onChange={(event) => change(i, { item: event.target.value, unit: unitOf(event.target.value) })}>
+              <option value="">{t("Choose ingredient…")}</option>
+              {items.map((item) => <option key={item.id} value={item.id}>{item.name} ({String(item.id) === row.item ? row.unit : item.unit})</option>)}
+            </select>
+            <input aria-label={t("Quantity")} inputMode="decimal" autoComplete="off" className="control" placeholder={row.unit || t("Qty")} value={row.amount} onChange={(event) => change(i, { amount: event.target.value })} />
+            <Button kind="ghost" size="icon" aria-label={t("Remove ingredient")} onClick={() => setRows(rows.filter((_, j) => j !== i))}><Trash2 aria-hidden /></Button>
+          </div>
+        ))}
+        <Button size="small" className="self-start" onClick={() => setRows([...rows, { item: "", amount: "", unit: "" }])}><Plus className="size-3.5" aria-hidden />{t("Add ingredient")}</Button>
+        <details>
+          <summary className="text-xs font-medium text-muted-foreground">{t("More details")}</summary>
+          <div className="grid gap-3 pt-3">
+            <TextArea label={t("Preparation notes")} name="note" rows={4} maxLength={4000} defaultValue={recipe.note} placeholder={recipe.about} />
+            {options.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <span className="font-medium">{t("What its options take on top")}</span>
+                <span className="flex flex-wrap gap-2">{options.map((one) => <Button key={one.id} size="small" onClick={() => onOther(one)}>{one.name}</Button>)}</span>
+              </div>
+            )}
+          </div>
+        </details>
+        {wrong && <p role="alert" className="text-xs text-destructive">{wrong}</p>}
+        <Problem error={save.error} />
+      </div>
+      <Actions onClose={onClose} busy={save.isPending} label={save.isPending ? t("Saving…") : t("Save recipe")} />
+    </Form>
+  );
+}

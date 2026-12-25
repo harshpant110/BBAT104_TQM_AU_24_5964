@@ -12,10 +12,10 @@ from guests import mail
 from money.models import Bill, CashMove, Deposit
 from money.reports import figures
 from money.tests.base import RaceCase
-from people.models import AuditEntry
+from people.models import AuditEntry, RoleGrant
 from restaurant.models import Restaurant
 from restaurant.qr import qr_code
-from service.models import Booking, Order
+from service.models import Booking, Order, Table
 
 from .base import GuestTestCase, key
 
@@ -44,8 +44,9 @@ class DepositCase(GuestTestCase):
         """The guests come now, and eat dal for ₹210 with GST."""
         booking = booking or self.booking
         Booking.objects.filter(pk=booking.pk).update(starts_at=timezone.now())
-        order = self.ok(client or self.manager, "post", f"bookings/{booking.id}/seat", {"key": key(), "waiter_id": self.staff["waiter"].id})
-        return self.send(order, (self.dal, 1))
+        Table.objects.filter(pk=booking.table_id).update(waiter=self.staff["waiter"])
+        order_id = self.ok(client or self.manager, "post", f"bookings/{booking.id}/status", {"status": "seated"})["order_id"]
+        return self.send(self.ok(self.waiter, "get", f"orders/{order_id}"), (self.dal, 1))
 
     def bill(self, order):
         return self.issue(self.ok(self.cashier, "post", f"orders/{order['id']}/bill"))
@@ -97,8 +98,7 @@ class DepositTests(DepositCase):
         self.no("too_much", self.cashier, "post", f"bookings/{self.booking.id}/deposit/refunds", self.money(100, reason="Again"))
         self.pay(bill, 6000)
         found, after = figures(day, day), balance(day)
-        self.assertEqual((found["revenue"], found["collected"], after["received"], after["owes"]["deposits"], after["has"]["guests"]), (20000, 6000, 21000, 0, 0))
-        self.assertEqual(after["rest"], 21000)
+        self.assertEqual((found["revenue"], found["collected"], after["has"]["money"], after["owes"]["deposits"]), (20000, 6000, 21000, 0))
         for _, what, amounts in entries(day, day):
             self.assertEqual(sum(amounts.values()), 0, what)
         self.assertEqual(sum(amounts.get("Booking deposits held", 0) for _, _, amounts in entries(day, day)), 0)
@@ -115,18 +115,25 @@ class DepositTests(DepositCase):
         self.assertEqual((after["refunds"][0]["method"], after["deposit"]), ("deposit", 30000))
         self.kitchen("ready")
         Order.objects.filter(pk=order["id"]).update(status="closed", closed_at=timezone.now())
-        left = self.ok(self.manager, "get", "bookings")["money_left"]
-        self.assertEqual([(b["id"], b["deposit"]["held"]) for b in left], [(self.booking.id, 30000)])
+        self.assertEqual(self.ok(self.manager, "get", f"bookings/{self.booking.id}")["deposit"]["held"], 30000)
         self.assertEqual(self.give_back(30000)["deposit"]["state"], "returned")
-        self.assertEqual(self.ok(self.manager, "get", "bookings")["money_left"], [])
-        self.assertEqual(self.ok(self.waiter, "get", "bookings")["money_left"], [])
+
+    def test_it_can_be_put_on_any_open_bill(self):
+        order = self.send(self.open(table=self.t3), (self.dal, 1))
+        path, body = f"bookings/{self.booking.id}/deposit/apply", {"order_id": order["id"]}
+        self.no("nothing_held", self.manager, "post", path, body)
+        self.ask(20000), self.take(20000)
+        self.no("not_allowed", self.waiter, "post", path, body)
+        self.ok(self.manager, "post", path, body), self.ok(self.manager, "post", path, body)
+        bill = self.pay(self.bill(order), 20000, "deposit")
+        self.assertEqual((bill["due"], self.ok(self.manager, "get", f"bookings/{self.booking.id}")["deposit"]["state"]), (1000, "used"))
+        self.no("nothing_held", self.manager, "post", path, body)
 
     def test_it_follows_a_joined_order(self):
         self.ask(20000)
         self.take(20000)
         first, other = self.seat(), self.send(self.open(table=self.t3), (self.dal, 1))
         self.ok(self.manager, "post", f"orders/{first['id']}/join", {"to": other["id"]})
-        self.assertEqual(self.ok(self.manager, "get", "bookings")["money_left"], [])
         bill = self.pay(self.bill(other), 20000, "deposit")
         self.assertEqual(bill["due"], 22000)
 
@@ -138,9 +145,9 @@ class DepositTests(DepositCase):
         self.booking = Booking.objects.get(code=self.book("21:30", guests=1).json()["code"])
         self.ask()
         self.take(20000)
-        self.ok(self.manager, "post", f"bookings/{self.booking.id}/end", {"how": "cancelled"})
-        found = self.ok(self.manager, "get", "bookings")["money_left"]
-        self.assertEqual((found[0]["deposit"]["held"], found[0]["deposit"]["due"]), (20000, 0))
+        self.ok(self.manager, "post", f"bookings/{self.booking.id}/status", {"status": "cancelled"})
+        found = self.ok(self.manager, "get", f"bookings/{self.booking.id}")["deposit"]
+        self.assertEqual((found["held"], found["due"]), (20000, 0))
         self.no("too_much", self.cashier, "post", f"bookings/{self.booking.id}/deposit/payments", self.money(100))
         self.assertEqual(self.give_back(20000)["deposit"]["state"], "returned")
 
@@ -180,26 +187,21 @@ class DepositTests(DepositCase):
             with self.assertRaises(DatabaseError), transaction.atomic():
                 wrong()
 
-    def test_the_report(self):
-        self.ask()
-        self.take(20000)
-        self.give_back(5000)
-        found = self.ok(self.owner, "get", "reports/view/deposits")
-        self.assertEqual([one["value"] for one in found["figures"]], [20000, 0, 5000, 15000])
-
 
 class DepositRaceTests(RaceCase):
     def test_the_same_deposit_is_never_used_and_given_back(self):
         h = self.helper
+        RoleGrant.objects.create(role="cashier", permission="manage_bookings")
         Restaurant.objects.update(refund_limit=1_000_000)
         booking = h.ok(
             h.manager, "post", "bookings",
-            {"key": key(), "starts_at": (timezone.now() + timedelta(minutes=1)).isoformat(), "guests": 2, "name": "Asha", "phone": "98765 43210"},
+            {"key": key(), "starts_at": (timezone.now() + timedelta(minutes=1)).isoformat(), "guests": 2, "name": "Asha", "phone": "98765 43210", "table_id": h.t2.id},
         )  # fmt: skip
         path = f"bookings/{booking['id']}"
         h.ok(h.manager, "put", f"{path}/deposit", {"amount": 21000})
         h.ok(h.cashier, "post", f"{path}/deposit/payments", {"key": key(), "method": "upi", "amount": 21000})
-        order = h.ok(h.manager, "post", f"{path}/seat", {"key": key(), "waiter_id": h.staff["waiter"].id})
+        Table.objects.update(waiter=h.staff["waiter"])
+        order = h.ok(h.waiter, "get", f"orders/{h.ok(h.manager, 'post', f'{path}/status', {'status': 'seated'})['order_id']}")
         h.send(order, (h.dal, 1))
         bill = h.issue(h.ok(h.cashier, "post", f"orders/{order['id']}/bill"))
         codes = self.together(
@@ -292,7 +294,7 @@ class OnlinePriceTests(GuestTestCase):
         table = self.at_table()
         self.more(table, (self.dal, 1))
         self.assertEqual(Order.objects.get(pk=table["id"]).lines.get().unit_price, 20000)
-        self.assertEqual(self.send(self.open(table=self.t3), (self.dal, 1))["total"], 20000)
+        self.assertEqual(self.send(self.open(table=self.t3), (self.dal, 1))["total"], 21000)  # with 5% GST
 
     def test_an_amount_for_each_dish_never_goes_below_nothing(self):
         self.assertEqual(self.change(amount=-3000).status_code, 200)

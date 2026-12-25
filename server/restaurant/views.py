@@ -35,8 +35,8 @@ def staff_app(request, path=None):
 
 # ---------------------------------------------------------------- the website: one page as well, with its first words filled in for search engines
 
-OPEN_PAGES = {"": "", "menu": "Menu", "book": "Book a table", "about": "About us", "contact": "Contact and opening hours"}
-OTHER_PAGES = re.compile(r"^(takeaway|table|privacy|terms|issue|orders(/\d+)?|account(/.*)?|(booking|t|bill|pay|screen|kiosk|buzzer|tag|no-more)/[^/]+)$")
+OPEN_PAGES = {"": "", "our-menu": "Menu", "order-online": "Order online", "book": "Book a table", "about": "About us", "contact": "Contact and opening hours"}
+OTHER_PAGES = re.compile(r"^(menu|takeaway|table|privacy|terms|issue|orders(/\d+)?|account(/.*)?|(booking|takeaway/status|order|t|bill|pay|screen|kiosk|buzzer|tag|no-more)/[^/]+)$")
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
@@ -70,7 +70,7 @@ def facts(restaurant):
     """What search engines show next to the result. Only what the restaurant filled in."""
     found = {
         "@context": "https://schema.org", "@type": "Restaurant", "name": restaurant.name, "url": settings.PUBLIC_URL,
-        "address": restaurant.address, "telephone": restaurant.phone, "email": restaurant.email, "hasMenu": f"{settings.PUBLIC_URL}/menu",
+        "address": restaurant.address_for_guests, "telephone": restaurant.phone, "email": restaurant.email, "hasMenu": f"{settings.PUBLIC_URL}/our-menu",
         "sameAs": [link["url"] for link in restaurant.links],
         "openingHoursSpecification": [
             {"@type": "OpeningHoursSpecification", "dayOfWeek": day, "opens": opens, "closes": closes}

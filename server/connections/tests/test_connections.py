@@ -19,11 +19,11 @@ from connections.messages import NotFound, NotThere, collect, deliver, number_of
 from connections.models import Address, Key, Message, NotTaken, Platform
 from guests.tests.base import GuestTestCase, at, key
 from money.models import Bill
-from people.models import AuditEntry, Role, RoleGrant
+from people.models import AuditEntry
 from service.models import Booking, Dish, Order
 
 REAL = ssl.create_default_context
-EVERY = ["order_made", "order_paid", "order_cancelled", "booking_made", "letter_made"]
+EVERY = ["order.created", "order.paid", "order.cancelled", "reservation.created", "campaign.message"]
 
 
 class Software(GuestTestCase):
@@ -42,7 +42,6 @@ class KeyTests(Software):
     def test_a_key_opens_only_what_it_was_made_for(self):
         calls = {
             "menu": ("get", "menu"), "read_orders": ("get", "orders"), "make_orders": ("post", "orders"), "book": ("get", "booking-times"),
-            "letters": ("get", "letters/1"),
         }  # fmt: skip
         for right in calls:
             secret = self.key(right)
@@ -90,7 +89,7 @@ class KeyTests(Software):
         secret = self.key("make_orders", "read_orders")
         body = self.wanted(total=1, items=[{"dish_id": self.dal.id, "quantity": 2, "price": 1}])
         made = self.ask(secret, "post", "orders", body).json()
-        self.assertEqual((made["total"], made["came_from"], made["their_number"], made["stage"]), (40000, "Phone robot", "A-1", "received"))
+        self.assertEqual((made["total"], made["came_from"], made["their_number"], made["stage"]), (42000, "Phone robot", "A-1", "received"))
         self.assertEqual(self.ask(secret, "post", "orders", body).json()["id"], made["id"])
         self.assertNotEqual(self.ask(self.key("make_orders"), "post", "orders", body).json()["id"], made["id"])  # another key has its own numbers
         self.assertEqual(Order.objects.count(), 2)
@@ -218,10 +217,10 @@ class ToldTests(Software):
         send_messages()
         send_messages()
         told = self.there.bodies()
-        self.assertEqual(sorted(one["event"] for one in told), ["booking_made", "order_made", "order_paid"])
+        self.assertEqual(sorted(one["event"] for one in told), ["order.created", "order.paid", "reservation.created"])
         self.assertNotIn("Asha", str(told))
         self.assertNotIn("98765", str(told))
-        paid = next(one for one in told if one["event"] == "order_paid")
+        paid = next(one for one in told if one["event"] == "order.paid")
         self.assertEqual(paid["order"]["total"], Bill.objects.get().total)
         headers, body = self.there.got[0]
         headers = {name.lower(): value for name, value in headers.items()}
@@ -229,14 +228,14 @@ class ToldTests(Software):
         self.assertEqual(json.loads(body)["id"], headers["webhook-id"])
 
     def test_only_what_was_chosen_and_nothing_while_it_is_off(self):
-        address = self.add("order_cancelled")
+        address = self.add("order.cancelled")
         order = self.open()
         self.send(order, (self.dal, 1))
         send_messages()
         self.assertEqual(self.there.got, [])
         self.ok(self.manager, "post", f"orders/{order['id']}/cancel", {"reason": "They left"})
         send_messages()
-        self.assertEqual([one["event"] for one in self.there.bodies()], ["order_cancelled"])
+        self.assertEqual([one["event"] for one in self.there.bodies()], ["order.cancelled"])
         body = {"name": "Accounts", "url": address.url, "events": EVERY}
         self.ok(self.owner, "put", f"connections/addresses/{address.id}", {**body, "is_on": False})
         self.open()
@@ -245,21 +244,21 @@ class ToldTests(Software):
         send_messages()
         self.assertEqual(len(self.there.got), 1)  # what happened while it was off stays untold
 
-    def test_a_list_of_customers_for_another_program(self):
-        self.add("letter_made")
-        RoleGrant.objects.create(role=Role.MANAGER, permission="export_reports")
+    def test_a_campaign_is_handed_to_another_program(self):
         self.ok(self.manager, "post", "customers", {"name": "Nila Bose", "phone": "98765 43210"})
         self.ok(self.manager, "post", "customers", {"name": "Said no", "phone": "90000 00002", "no_adverts": True})
-        self.ok(self.manager, "post", "letters", {"group": "all", "way": "phone", "subject": "", "text": "Come and try our new menu."})
+        campaign = self.ok(self.manager, "post", "campaigns", {"name": "Diwali", "way": "whatsapp", "text": "Come and try our new menu."})["campaigns"][0]
+        self.no("no_sender", self.manager, "post", f"campaigns/{campaign['id']}/send")
+        self.add("campaign.message")
+        self.assertEqual(self.ok(self.manager, "post", f"campaigns/{campaign['id']}/send"), {"people": 1})
         send_messages()
-        letter = self.there.bodies()[0]["letter"]
-        self.assertEqual((letter["people"], letter["text"]), (1, "Come and try our new menu."))
-        self.assertNotIn("Nila", str(self.there.bodies()))  # who they are only comes for a key with the right to it
-        found = self.ask(self.key("letters"), "get", f"letters/{letter['id']}").json()
-        self.assertEqual(found["people"], [{"name": "Nila Bose", "phone": "+919876543210"}])
+        send_messages()
+        wanted = {"id": campaign["id"], "channel": "whatsapp", "to": "+919876543210", "name": "Nila Bose", "message": "Come and try our new menu."}
+        self.assertEqual([one["campaign"] for one in self.there.bodies()], [wanted])
+        self.assertEqual(self.ok(self.manager, "get", "campaigns")["campaigns"][0]["last"]["sent"], 1)
 
     def test_it_is_tried_again_and_then_given_up(self):
-        self.add("order_made")
+        self.add("order.created")
         self.there.answer = 500
         self.open()
         send_messages()
@@ -282,14 +281,14 @@ class ToldTests(Software):
         self.assertNotIn("Accounts", str(self.ok(self.owner, "get", "alerts")))
 
     def test_one_message_that_cannot_be_sent_does_not_hold_up_the_others(self):
-        broken, fine = self.add("order_made"), self.add("booking_made")
+        broken, fine = self.add("order.created"), self.add("reservation.created")
         self.open()
         self.book()
         real = deliver
         with mock.patch("connections.messages.deliver", side_effect=lambda message: 1 / 0 if message.address_id == broken.id else real(message)):
             with self.assertLogs("restroflow.clock", "ERROR"):
                 send_messages()
-        self.assertEqual([one["event"] for one in self.there.bodies()], ["booking_made"])
+        self.assertEqual([one["event"] for one in self.there.bodies()], ["reservation.created"])
         real = collect
         self.book()
         with mock.patch("connections.messages.collect", side_effect=lambda address: 1 / 0 if address == broken else real(address)):
@@ -298,11 +297,11 @@ class ToldTests(Software):
         self.assertEqual(Message.objects.filter(address=fine, arrived_at__isnull=False).count(), 2)
 
     def test_it_does_not_follow_and_checks_the_certificate(self):
-        address = self.add("order_made")
+        address = self.add("order.created")
         self.there.answer = 302
         found = self.ok(self.owner, "post", f"connections/addresses/{address.id}/test")["addresses"][0]["messages"][0]
         self.assertEqual((found["answer"], found["arrived_at"], len(self.there.got)), ("Answered with 302", None, 1))
-        other = self.add("order_made", host="other.example")
+        other = self.add("order.created", host="other.example")
         found = self.ok(self.owner, "post", f"connections/addresses/{other.id}/test")["addresses"][1]["messages"][0]
         self.assertEqual(found["answer"], "Its certificate is not valid.")
         self.assertEqual(len(self.there.got), 1)
@@ -315,15 +314,15 @@ class ToldTests(Software):
         second = self.ok(self.manager, "post", f"orders/{order['id']}/split", {"key": key(), "items": [{"line_id": lines[0].id, "quantity": 1}]})
         self.ok(self.manager, "post", f"orders/{second['id']}/join", {"to": order["id"]})
         send_messages()
-        self.assertEqual([one["event"] for one in self.there.bodies()], ["order_made"])
+        self.assertEqual([one["event"] for one in self.there.bodies()], ["order.created"])
 
 
 class InsideTests(Software):
     def test_an_address_in_our_own_network_is_refused(self):
         for url in ("https://127.0.0.1/x", "https://192.168.1.5/x", "https://169.254.169.254/latest", "http://example.com"):
-            self.no("check_fields", self.owner, "post", "connections/addresses", {"name": "Inside", "url": url, "events": ["order_made"]})
+            self.no("check_fields", self.owner, "post", "connections/addresses", {"name": "Inside", "url": url, "events": ["order.created"]})
         with mock.patch("socket.getaddrinfo", side_effect=OSError):
-            self.ok(self.owner, "post", "connections/addresses", {"name": "Later", "url": "https://later.example/x", "events": ["order_made"]})
+            self.ok(self.owner, "post", "connections/addresses", {"name": "Later", "url": "https://later.example/x", "events": ["order.created"]})
         # A name that pointed to the internet when it was saved, and points inside now
         address = Address.objects.get()
         collect(address)
@@ -411,7 +410,7 @@ class AppTests(Software):
         self.assertEqual({line.name: line.supply for line in kept.lines.all()}, {"Dal": "app", "Roti": "taxable"})
         self.pay(bill, method="other")
         report = self.ok(self.owner, "get", "reports/view/gst")
-        self.assertIn("through a delivery app, which pays the GST", str(report))
+        self.assertEqual({row[0]: row[3] for row in report["rows"]}, {"GST 18%": 3000, "GST paid by the delivery app": 40000})
 
     def test_when_the_restaurant_pays_the_gst_itself(self):
         self.ok(self.owner, "put", f"connections/platforms/{self.platform.id}", {"name": "Zomato", "pays_gst": False})

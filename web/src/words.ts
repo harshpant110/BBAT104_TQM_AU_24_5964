@@ -6,7 +6,7 @@ let heard = new Map<string, string>();
 /** Sentences with something in them, such as an amount, to find them again in what the server says. */
 let patterns: { key: string; names: string[]; fits: RegExp; short: boolean }[] = [];
 export let language = "en";
-export let locale = "en-IN";
+export let locale = "en-GB";
 const rightToLeft = ["ar", "ur"];
 export let zone: string | undefined;
 
@@ -52,7 +52,7 @@ export function speak(next: string, nextWords: Record<string, string>, fromServe
     .sort((a, b) => b.fixed.length - a.fixed.length)
     .map(({ key, fixed }) => ({ key, short: /^[a-z ]{1,4}$/.test(fixed), names: [...key.matchAll(/\{(\w+)\}/g)].map((found) => found[1]!), fits: new RegExp(`^${key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\w+\}/g, "(.*?)")}$`) }));
   // Prices, dates and times always use ordinary digits.
-  locale = next === "en" ? "en-IN" : `${next}-u-nu-latn`;
+  locale = next === "en" ? "en-GB" : `${next}-u-nu-latn`;
   if (typeof document === "undefined") return; // behind the pages, see worker.ts
   document.documentElement.lang = next === "en" ? "en-IN" : next;
   document.documentElement.dir = rightToLeft.includes(next) ? "rtl" : "ltr";

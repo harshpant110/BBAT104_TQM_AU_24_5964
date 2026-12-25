@@ -1,53 +1,9 @@
 /* What the waiter's screen and the guests' menu share: categories to jump to, and a dish with its choices. */
-import { useEffect, useRef, useState } from "react";
-import { type Dish, type Menu, type Named, newKey } from "./api";
-import { Button, Check, Choice, Dialog, Field, FoodMark, MoneyField, paise, rupees, Segments, Stepper } from "./ui";
+import { FileText, Minus, Plus } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { type Dish, newKey } from "./api";
+import { Button, Dialog, Foot, paise, rupees } from "./ui";
 import { ours, t } from "./words";
-
-export function CategoryBar({ categories }: { categories: Menu["categories"] }) {
-  const [current, setCurrent] = useState(categories[0]?.id);
-  const bar = useRef<HTMLDivElement>(null);
-  const tapped = useRef(0);
-  useEffect(() => {
-    // The category whose heading was the last to pass under the bar.
-    const look = () => {
-      // A category near the end cannot scroll all the way up. After a tap, the tapped one stays marked.
-      if (Date.now() - tapped.current < 1000) return;
-      const passed = categories.filter((category) => (document.getElementById(`category-${category.id}`)?.getBoundingClientRect().top ?? 1e9) < 160);
-      setCurrent((passed.at(-1) ?? categories[0])?.id);
-    };
-    addEventListener("scroll", look, { passive: true });
-    return () => removeEventListener("scroll", look);
-  }, [categories]);
-  useEffect(() => {
-    const chip = bar.current?.querySelector<HTMLElement>("[aria-current]");
-    if (chip && bar.current) bar.current.scrollTo({ left: document.dir === "rtl" ? chip.offsetLeft + chip.offsetWidth + 60 - bar.current.clientWidth : chip.offsetLeft - 60, behavior: "smooth" });
-  }, [current]);
-  return (
-    <div ref={bar} role="navigation" aria-label={t("Categories")} className="relative mt-2 flex gap-1 overflow-x-auto">
-      {categories.map((category) => (
-        <button
-          key={category.id}
-          type="button"
-          aria-current={category.id === current || undefined}
-          onClick={() => {
-            tapped.current = Date.now();
-            setCurrent(category.id);
-            document.getElementById(`category-${category.id}`)?.scrollIntoView({ behavior: "smooth" });
-          }}
-          className="min-h-10 rounded-md px-3 font-medium whitespace-nowrap text-quiet hover:bg-raised aria-[current]:bg-raised aria-[current]:text-accent"
-        >
-          {category.name}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-export function DishPhoto({ dish, className = "size-16" }: { dish: { photo: string | null; name: string }; className?: string }) {
-  if (!dish.photo) return null;
-  return <img src={dish.photo} alt="" loading="lazy" className={`${className} aspect-square shrink-0 rounded-md object-cover`} />;
-}
 
 /** What the kitchen declares, and who has to mind it. */
 export const ALLERGENS: Record<string, [name: string, who: string]> = {
@@ -67,35 +23,10 @@ export const ALLERGENS: Record<string, [name: string, who: string]> = {
   sulphites: ["Sulphites", "for people with asthma or a sulphite intolerance"],
 };
 
-/** One the restaurant added itself has its name as the code. */
-export const allergenName = (code: string) => t(ALLERGENS[code]?.[0] ?? code);
+let own: Record<string, string> = {}; // what the restaurant calls something else than we do, or added itself
+export const ownAllergens = (names: Record<string, string>) => void (own = names);
+export const allergenName = (code: string) => own[code] ?? t(ALLERGENS[code]?.[0] ?? code);
 type Said = { allergens: string[]; may_contain: string[] };
-
-/** The allergens of a dish together with those of the chosen options. Nothing declared shows nothing. */
-function Contains({ from }: { from: Said[] }) {
-  const contains = [...new Set(from.flatMap((one) => one.allergens))];
-  const may = [...new Set(from.flatMap((one) => one.may_contain))].filter((code) => !contains.includes(code));
-  const list = (title: string, codes: string[]) =>
-    codes.length > 0 && (
-      <section aria-label={title}>
-        <h3 className="mb-1 font-semibold">{title}</h3>
-        <ul className="grid gap-1">
-          {codes.map((code) => (
-            <li key={code}>
-              {allergenName(code)} {ALLERGENS[code] && <span className="text-quiet">{t(ALLERGENS[code][1])}</span>}
-            </li>
-          ))}
-        </ul>
-      </section>
-    );
-  if (!contains.length && !may.length) return null;
-  return (
-    <div className="grid gap-3 rounded-md border border-line p-3">
-      {list(t("Contains"), contains)}
-      {list(t("May contain"), may)}
-    </div>
-  );
-}
 
 export const SPICE = ["", "Mild", "Medium hot", "Very hot"];
 export const DishFacts = ({ dish }: { dish: Dish }) => {
@@ -106,7 +37,7 @@ export const DishFacts = ({ dish }: { dish: Dish }) => {
     dish.spice > 0 && t(SPICE[dish.spice]!),
     dish.calories !== null && t("{n} kcal", { n: dish.calories }),
   ].filter(Boolean);
-  return facts.length > 0 && <span className="text-quiet">{facts.join(", ")}</span>;
+  return facts.length > 0 && <span className="text-muted-foreground">{facts.join(", ")}</span>;
 };
 
 /** A dish the way someone chose it. */
@@ -124,6 +55,7 @@ export type Chosen = {
   tare_grams?: number;
   course_id?: number;
   seat?: number;
+  allergy?: string;
 };
 
 const kilos = (grams: number) => `${(grams / 1000).toFixed(3)} kg`;
@@ -175,207 +107,153 @@ export function put<T extends Chosen & { id: string; dish_id: number }>(items: T
   return [...items, { id: newKey(), dish_id: dish.id, ...chosen }];
 }
 
-type DishDialogProps = {
-  dish: Dish;
-  note?: string;
-  most?: number;
-  /** What only staff can choose: another portion, the course, the seat. */
-  staff?: { courses: Named[]; seats: boolean };
-  onClose: () => void;
-  onAdd?: (chosen: Chosen) => void;
-};
-/** A dish with everything about it. Without `onAdd` it can only be read. */
-export function DishDialog({ dish, note: noteLabel = t("Note for the kitchen (optional)"), most = 99, staff, onClose, onAdd }: DishDialogProps) {
-  const [quantity, setQuantity] = useState(1);
-  const [picked, setPicked] = useState<number[]>(() => dish.option_groups.flatMap((one) => one.options.filter((option) => option.is_usual).map((option) => option.id)));
-  const [note, setNote] = useState("");
+/** What has been chosen for a dish so far, and what is still missing. */
+export function usePicks(dish: Dish) {
   const [portion, setPortion] = useState<"" | "half" | "own">("");
-  const [portionName, setPortionName] = useState("");
-  const [portionPrice, setPortionPrice] = useState("");
-  const [gross, setGross] = useState("");
-  const [tare, setTare] = useState("");
   const [picks, setPicks] = useState<number[]>([]);
-  const [course, setCourse] = useState("");
-  const [seat, setSeat] = useState("");
-  const byWeight = dish.per_kilo && Boolean(staff);
-  const chosen: Chosen = {
-    quantity: byWeight ? 1 : quantity,
-    options: picked.toSorted((a, b) => a - b),
-    note: note.trim(),
-    ...(portion && { portion }),
-    ...(portion === "own" && { portion_name: portionName.trim(), portion_price: paise(portionPrice) ?? 0 }),
-    ...(byWeight && { gross_grams: Number(gross) || 0, tare_grams: Number(tare) || 0 }),
-    ...(dish.picks_max !== null && { picks: picks.toSorted((a, b) => a - b) }),
-    ...(course && { course_id: Number(course) }),
-    ...(seat && { seat: Number(seat) }),
+  const [options, setOptions] = useState(() => dish.option_groups.flatMap((group) => group.options.filter((option) => option.is_usual).map((option) => option.id)));
+  const taken = (group: Dish["option_groups"][number]) => group.options.filter((option) => options.includes(option.id)).length;
+  const flip = (group: Dish["option_groups"][number], id: number) => {
+    const others = options.filter((one) => group.pick_max > 1 || !group.options.some((option) => option.id === one));
+    setOptions(options.includes(id) ? options.filter((one) => one !== id) : group.pick_max > 1 && taken(group) >= group.pick_max ? options : [...others, id]);
   };
-  const group = dish.option_groups.find((one) => one.options.filter((option) => picked.includes(option.id)).length < one.pick_min);
-  const missing =
-    byWeight && netGrams(chosen) <= 0
-      ? t("Enter the weight")
-      : portion === "own" && (!chosen.portion_name || !chosen.portion_price)
-        ? ours("Name the portion and its price")
-        : group
-          ? t("Choose {what}", { what: group.name })
-          : picks.length < (dish.picks_min ?? 0)
-            ? t("Choose {n} more", { n: dish.picks_min! - picks.length })
-            : "";
-  const said: Said[] = [
-    dish,
-    ...(onAdd ? optionsOf(dish, chosen) : dish.option_groups.flatMap((one) => one.options)),
-    ...dish.parts.filter((part) => dish.picks_max === null || !onAdd || picks.includes(part.dish_id)),
-  ];
+  const open = dish.option_groups.find((one) => taken(one) < one.pick_min);
+  const chosen: Chosen = { quantity: 1, note: "", options: options.toSorted((a, b) => a - b), ...(portion && { portion }), ...(dish.picks_max !== null && { picks: picks.toSorted((a, b) => a - b) }) };
+  return {
+    portion, setPortion, picks, setPicks, options, flip, chosen,
+    missing: picks.length < (dish.picks_min ?? 0) ? { min: dish.picks_min!, name: dish.name } : open && { min: open.pick_min, name: open.name },
+    /** Everything that has its own allergens: the dish and what was chosen for it. */
+    said: [dish, ...optionsOf(dish, chosen), ...dish.parts.filter((part) => dish.picks_max === null || picks.includes(part.dish_id))] as Said[],
+  };
+}
+
+/** What is still to be chosen for a dish: portion, weight, the parts of a meal, options, and at the till who it is for. */
+/** `Contents` shows what is in the dish: the site has its own wording for guests. */
+export function PickDish({ dish, staff, Contents = Declared, onClose, onAdd }: { dish: Dish; staff?: { seats: boolean }; Contents?: (props: { of: Said[] }) => ReactNode; onClose: () => void; onAdd: (chosen: Chosen) => void }) {
+  const { portion, setPortion, picks, setPicks, options, flip, missing, said, ...rest } = usePicks(dish);
+  const [own, setOwn] = useState({ name: "", price: "" });
+  const [weight, setWeight] = useState({ gross: "", tare: "" });
+  const [guest, setGuest] = useState({ seat: "", allergy: "" });
+  const [problem, setProblem] = useState("");
+  const net = (Number(weight.gross) || 0) - (Number(weight.tare) || 0);
+  const chosen: Chosen = {
+    ...rest.chosen,
+    ...(portion === "own" && { portion_name: own.name.trim() || ours("Custom"), portion_price: paise(own.price) ?? 0 }),
+    ...(dish.per_kilo && { gross_grams: Number(weight.gross) || 0, tare_grams: Number(weight.tare) || 0 }),
+    ...(Number(guest.seat) > 0 && { seat: Number(guest.seat) }),
+    ...(guest.allergy.trim() && { allergy: guest.allergy.trim() }),
+  };
+  const add = () => {
+    if (dish.per_kilo && net <= 0) return setProblem(t("Enter a weight in grams"));
+    if (portion === "own" && !paise(own.price)) return setProblem(ours("Enter a price for the custom portion"));
+    if (missing) return setProblem(ours("Choose at least {min} option(s) for {name}", missing));
+    onAdd(chosen);
+  };
+  const tile = (on: boolean) => `rounded-lg border px-3 py-2 text-sm transition-colors ${on ? "border-primary bg-accent text-accent-foreground" : "border-border hover:bg-secondary"}`;
+  const portions = [["half", t("Half"), dish.half_price], ["", t("Full"), dish.price], ...(staff ? [["own", ours("Custom"), null] as const] : [])] as const;
   return (
     <Dialog title={dish.name} onClose={onClose}>
-      <div className="grid gap-5">
-        {dish.photo && !onAdd && <img src={dish.photo} alt="" className="aspect-[4/3] w-full rounded-md object-cover" />}
-        <p className="flex flex-wrap items-center gap-2">
-          <FoodMark type={dish.food_type} />
-          <span className="tabular-nums">{priceTag(dish)}</span>
-          <DishFacts dish={dish} />
-        </p>
-        {dish.description && <p className="text-quiet"><bdi>{dish.description}</bdi></p>}
-        {dish.per_kilo && !staff && <p>{t("Sold by weight. Please order it with our staff.")}</p>}
-        {onAdd && !dish.per_kilo && (dish.half_price !== null || staff) && (
-          <Portions dish={dish} own={Boolean(staff)} value={portion} onChange={setPortion} />
-        )}
-        {portion === "own" && (
-          <div className="grid grid-cols-2 gap-4">
-            <Field label={ours("Name of the portion")} name="portion_name" value={portionName} maxLength={40} autoComplete="off" onChange={(event) => setPortionName(event.target.value)} />
-            <MoneyField label={ours("Its price")} name="portion_price" value={portionPrice} onChange={(event) => setPortionPrice(event.target.value)} />
-          </div>
-        )}
-        {byWeight && (
-          <div className="grid grid-cols-2 gap-4">
-            <Field label={ours("Weight in grams")} name="gross_grams" inputMode="numeric" value={gross} autoComplete="off" onChange={(event) => setGross(event.target.value.replace(/\D/g, ""))} />
-            <Field label={ours("Container in grams")} name="tare_grams" inputMode="numeric" value={tare} autoComplete="off" placeholder="0" onChange={(event) => setTare(event.target.value.replace(/\D/g, ""))} />
-          </div>
-        )}
-        {dish.is_meal && <MealParts dish={dish} picks={picks} onChange={onAdd && dish.picks_max !== null ? setPicks : undefined} />}
-        {dish.option_groups.map((one) => {
-          const mine = one.options.map((option) => option.id);
-          const taken = picked.filter((id) => mine.includes(id));
-          const single = one.pick_max === 1 && one.pick_min === 1;
-          return (
-            <fieldset key={one.id}>
-              <legend className="mb-1 font-semibold">
-                {one.name} <span className="font-normal text-quiet">{howMany(one.pick_min, one.pick_max)}</span>
-              </legend>
-              {one.options.map((option) => {
-                const label = (
-                  <>
-                    {option.name}
-                    {option.price > 0 && <span className="text-quiet"> +{rupees(option.price)}</span>}
-                  </>
-                );
-                return onAdd ? (
-                  <Check
-                    key={option.id}
-                    type={single ? "radio" : "checkbox"}
-                    name={single ? `group-${one.id}` : undefined}
-                    label={label}
-                    checked={picked.includes(option.id)}
-                    disabled={!single && !picked.includes(option.id) && taken.length >= one.pick_max}
-                    onChange={() =>
-                      setPicked(single ? [...picked.filter((id) => !mine.includes(id)), option.id] : picked.includes(option.id) ? picked.filter((id) => id !== option.id) : [...picked, option.id])
-                    }
-                  />
-                ) : (
-                  <p key={option.id} className="py-1">
-                    {label}
-                  </p>
-                );
-              })}
-            </fieldset>
-          );
-        })}
-        <Contains from={said} />
-        {onAdd ? (
-          <>
-            <Field label={noteLabel} name="note" value={note} maxLength={200} autoComplete="off" onChange={(event) => setNote(event.target.value)} />
-            {staff && (staff.courses.length > 0 || staff.seats) && (
-              <div className="grid grid-cols-2 gap-4">
-                {staff.courses.length > 0 && !dish.is_meal && (
-                  <Choice label={ours("Course")} name="course_id" value={course} onChange={(event) => setCourse(event.target.value)}>
-                    <option value="">{ours("{course} (usual)", { course: staff.courses.find((one) => one.id === dish.course_id)?.name ?? ours("At once") })}</option>
-                    {dish.course_id != null && <option value="0">{ours("At once")}</option>}
-                    {staff.courses
-                      .filter((one) => one.id !== dish.course_id)
-                      .map((one) => (
-                        <option key={one.id} value={one.id}>
-                          {one.name}
-                        </option>
-                      ))}
-                  </Choice>
-                )}
-                {staff.seats && <Field label={ours("Seat (optional)")} name="seat" type="number" min={1} max={99} inputMode="numeric" value={seat} onChange={(event) => setSeat(event.target.value)} />}
+      <div className="flex flex-col gap-5 py-2">
+        <Contents of={said} />
+        {dish.half_price !== null && !dish.per_kilo && (
+          <Part title={t("Portion")}>
+            <div role="group" aria-label={t("Portion")} className={`grid gap-2 ${staff ? "grid-cols-3" : "grid-cols-2"}`}>
+              {portions.map(([value, name, price]) => (
+                <button key={value} type="button" aria-pressed={portion === value} onClick={() => setPortion(value)} className={`flex flex-col items-center ${tile(portion === value)}`}>
+                  {name}
+                  {price !== null && <span className="text-xs text-muted-foreground tabular-nums">{rupees(price)}</span>}
+                </button>
+              ))}
+            </div>
+            {portion === "own" && (
+              <div className="grid grid-cols-[1fr_7rem] gap-2">
+                <input className="control" aria-label={ours("Custom portion label")} placeholder={ours("Label, e.g. Quarter")} maxLength={40} value={own.name} onChange={(event) => setOwn({ ...own, name: event.target.value })} />
+                <input className="control" aria-label={t("Price")} placeholder={t("Price")} inputMode="decimal" value={own.price} onChange={(event) => setOwn({ ...own, price: event.target.value })} />
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              {byWeight ? <span className="text-quiet tabular-nums">{kilos(Math.max(0, netGrams(chosen)))}</span> : <Stepper label={dish.name} max={most} value={quantity} onChange={setQuantity} />}
-              <div className="flex gap-2">
-                <Button onClick={onClose}>{t("Close")}</Button>
-                <Button kind="main" disabled={Boolean(missing)} onClick={() => onAdd(chosen)}>
-                  {missing || t("Add, {price}", { price: rupees(priceOf(dish, chosen)) })}
-                </Button>
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="grid">
-            <Button onClick={onClose}>{t("Close")}</Button>
-          </div>
+          </Part>
         )}
+        {dish.per_kilo && (
+          <Part title={t("Weight (grams)")}>
+            <div className="grid grid-cols-2 gap-2">
+              {([["gross", t("Gross (grams)")], ["tare", t("Tare (grams)")]] as const).map(([field, name]) => (
+                <input key={field} className="control" aria-label={name} placeholder={name} inputMode="numeric" value={weight[field]} onChange={(event) => setWeight({ ...weight, [field]: event.target.value.replace(/\D/g, "") })} />
+              ))}
+            </div>
+            {net > 0 && <p className="text-xs text-muted-foreground tabular-nums">{t("{weight} × {price}/kg = {amount}", { weight: kilos(net), price: rupees(dish.price), amount: rupees(priceOf(dish, chosen)) })}</p>}
+          </Part>
+        )}
+        {dish.picks_max !== null && (
+          <Part title={dish.name} side={<span aria-live="polite">{t("{count} of {max} selected", { count: picks.length, max: dish.picks_max })}</span>}>
+            {dish.parts.map((part) => {
+              const n = picks.filter((id) => id === part.dish_id).length;
+              return (
+                <div key={part.dish_id} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{part.name}</span>
+                    {!part.is_available && <span className="block text-xs font-medium text-destructive">{t("Not available")}</span>}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <Button className="size-11! px-0!" aria-label={t("Remove one {name}", { name: part.name })} disabled={!n} onClick={() => setPicks(picks.toSpliced(picks.indexOf(part.dish_id), 1))}><Minus /></Button>
+                    <span className="w-8 text-center text-sm tabular-nums" aria-label={t("Quantity")}>{n}</span>
+                    <Button className="size-11! px-0!" aria-label={t("Add one {name}", { name: part.name })} disabled={!part.is_available || picks.length >= dish.picks_max!} onClick={() => setPicks([...picks, part.dish_id])}><Plus /></Button>
+                  </span>
+                </div>
+              );
+            })}
+          </Part>
+        )}
+        {staff && (
+          <Part title={ours("Diner")}>
+            <div className={staff.seats ? "grid grid-cols-[7rem_1fr] gap-2" : "grid"}>
+              {staff.seats && <input className="control" aria-label={ours("Seat (optional)")} placeholder={ours("Seat (optional)")} inputMode="numeric" maxLength={2} value={guest.seat} onChange={(event) => setGuest({ ...guest, seat: event.target.value.replace(/\D/g, "") })} />}
+              <input className="control" aria-label={ours("Allergy note (optional)")} placeholder={ours("Allergy note (optional)")} maxLength={200} value={guest.allergy} onChange={(event) => setGuest({ ...guest, allergy: event.target.value })} />
+            </div>
+          </Part>
+        )}
+        {dish.option_groups.map((group) => (
+          <Part key={group.id} title={group.name} side={group.pick_max === 1 ? t("Choose 1") : t("Choose up to {max}", { max: group.pick_max })}>
+            {group.options.map((option) => (
+              <button key={option.id} type="button" aria-pressed={options.includes(option.id)} onClick={() => flip(group, option.id)} className={`flex items-center justify-between ${tile(options.includes(option.id))}`}>
+                {option.name}
+                {option.price > 0 && <span className="text-xs text-muted-foreground">+{rupees(option.price)}</span>}
+              </button>
+            ))}
+          </Part>
+        ))}
+        {problem && <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{problem}</p>}
       </div>
+      <Foot>
+        <Button kind="main" onClick={add}>{t("Add to cart")}</Button>
+      </Foot>
     </Dialog>
   );
 }
 
-function Portions({ dish, own, value, onChange }: { dish: Dish; own: boolean; value: "" | "half" | "own"; onChange: (value: "" | "half" | "own") => void }) {
-  const choices = [
-    { value: "" as const, name: `${t("Whole")}, ${rupees(dish.price)}` },
-    ...(dish.half_price !== null ? [{ value: "half" as const, name: `${t("Half")}, ${rupees(dish.half_price)}` }] : []),
-    ...(own ? [{ value: "own" as const, name: ours("Other size") }] : []),
-  ];
-  return <Segments label={t("Portion")} value={value} onChange={onChange} options={choices} />;
-}
+const Part = ({ title, side, children }: { title: string; side?: ReactNode; children: ReactNode }) => (
+  <section aria-label={title} className="flex flex-col gap-2">
+    <div className="flex items-center justify-between">
+      <h3 className="text-sm font-medium">{title}</h3>
+      {side && <span className="text-xs text-muted-foreground">{side}</span>}
+    </div>
+    <div className="flex flex-col gap-1.5">{children}</div>
+  </section>
+);
 
-/** What is in a set meal. With `onChange` the guest picks from it. */
-function MealParts({ dish, picks, onChange }: { dish: Dish; picks: number[]; onChange?: (picks: number[]) => void }) {
+/** Only what the kitchen declared, in one box. */
+function Declared({ of: from }: { of: Said[] }) {
+  const contains = [...new Set(from.flatMap((one) => one.allergens))];
+  const may = [...new Set(from.flatMap((one) => one.may_contain))].filter((code) => !contains.includes(code));
+  if (!contains.length && !may.length) return null;
   return (
-    <section aria-label={t("In this meal")}>
-      <h3 className="mb-1 font-semibold">
-        {t("In this meal")} {dish.picks_max !== null && <span className="font-normal text-quiet">{howMany(dish.picks_min!, dish.picks_max)}</span>}
-      </h3>
-      <ul className="divide-y divide-line">
-        {dish.parts.map((part) => {
-          const n = picks.filter((id) => id === part.dish_id).length;
-          return (
-            <li key={part.dish_id} className="flex min-h-11 items-center justify-between gap-3 py-1">
-              <span className="flex items-center gap-2">
-                <FoodMark type={part.food_type} />
-                {dish.picks_max === null && part.quantity > 1 && `${part.quantity} × `}
-                {part.name}
-                {!part.is_available && <span className="text-quiet">{t("Sold out")}</span>}
-              </span>
-              {onChange && part.is_available && (
-                <Stepper
-                  label={part.name}
-                  min={0}
-                  max={n + dish.picks_max! - picks.length}
-                  value={n}
-                  onChange={(next) => onChange([...picks.filter((id) => id !== part.dish_id), ...Array<number>(next).fill(part.dish_id)])}
-                />
-              )}
-            </li>
-          );
-        })}
+    <div className="flex items-start gap-2 rounded-xl border border-border bg-secondary/40 p-3 text-xs">
+      <FileText className="size-4 shrink-0" aria-hidden />
+      <ul className="flex flex-wrap gap-x-4 gap-y-1">
+        {[...contains.map((code) => [code, t("Contains")] as const), ...may.map((code) => [code, t("May contain")] as const)].map(([code, how]) => (
+          <li key={code}><span className="font-medium">{allergenName(code)}</span>: {how}</li>
+        ))}
       </ul>
-    </section>
+    </div>
   );
 }
 
-export function howMany(min: number, max: number) {
-  if (min === max) return t("choose {n}", { n: min });
-  return min ? t("choose {min} to {max}", { min, max }) : max === 1 ? t("optional") : t("up to {n}", { n: max });
-}

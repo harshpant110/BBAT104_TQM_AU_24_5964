@@ -16,10 +16,10 @@ async function withMessages(context: BrowserContext, page: Page) {
 }
 
 test("phones: the app, messages while it is closed, and a lost phone", async ({ browser }) => {
-  test.setTimeout(120_000);
   const office = await visit(browser);
-  const m = office.page;
-  await signIn(m, "vikram");
+  const o = office.page;
+  await signIn(o, "asha");
+  await expect(o.getByRole("heading", { level: 1, name: "Owner workspace" })).toBeVisible();
   const waiter = await visit(browser, "phone");
   const w = waiter.page;
 
@@ -27,23 +27,23 @@ test("phones: the app, messages while it is closed, and a lost phone", async ({ 
     const app = await w.evaluate(async () => (await fetch(document.querySelector<HTMLLinkElement>("link[rel=manifest]")!.href)).json());
     expect(app).toMatchObject({ name: "Neem & Clay", start_url: "/staff/", scope: "/staff/", display: "standalone" });
     for (const icon of app.icons) expect((await w.request.get(icon.src)).headers()["content-type"]).toBe("image/png");
-    await go(m, "Phones");
-    await expect(m.getByRole("img", { name: "Code with the address of the staff screens" })).toBeVisible();
-    await look(m, "phones");
+    await go(o, "Settings");
+    await o.getByRole("link", { name: "Operations", exact: true }).click();
+    await o.getByRole("link", { name: "Phones and devices" }).click();
+    await expect(o.getByText("Active", { exact: true }).first()).toBeVisible();
+    await look(o, "phones");
   });
 
   await test.step("A waiter switches on messages, and one arrives while the app is closed", async () => {
     await withMessages(w.context(), w);
     await signIn(w, "ravi");
-    await w.getByRole("button", { name: "More" }).click();
-    await w.getByRole("link", { name: /Ravi/ }).click();
+    await expect(w.getByRole("heading", { level: 1, name: "Waiter workspace" })).toBeVisible();
+    await w.goto("/staff/me");
     await w.getByRole("button", { name: "Switch messages on" }).click();
     await expect(w.getByRole("button", { name: "Switch messages off" })).toBeVisible();
     await look(w, "phones-account");
     await w.getByRole("button", { name: "Send a test" }).click();
     await expect(w.getByText("The message did not get out.")).toBeVisible(); // there is no push.example.com
-    await m.reload();
-    await expect(m.getByText("Gets messages")).toBeVisible();
   });
 
   const told = async (body: string, to: string) => {
@@ -60,47 +60,38 @@ test("phones: the app, messages while it is closed, and a lost phone", async ({ 
 
   await test.step("The message is in the language of the screens", async () => {
     expect(await told("Table 4 asks for you", "/orders")).toEqual({ title: "Neem & Clay", body: "Table 4 asks for you", data: "/orders" });
-    await w.getByLabel("Language").selectOption("hi");
+    await w.getByLabel("Language", { exact: true }).selectOption("hi");
     await w.getByRole("button", { name: "Save details" }).click();
     await expect(w.getByRole("button", { name: "मैसेज बंद करें" })).toBeVisible();
     const { body } = await told("Table 4 asks for a waiter", "/tables");
     expect(body).toMatch(/[\u0900-\u097f]/);
     expect(body).toContain("4");
     await look(w, "phones-account-hindi");
-    await w.getByLabel(/Language/).selectOption("en");
+    await w.locator("select[name=language]").selectOption("en");
     await w.getByRole("button", { name: "जानकारी सेव करें" }).click();
     await expect(w.getByRole("button", { name: "Switch messages off" })).toBeVisible();
   });
 
   await test.step("Tapping a message opens its screen in the app that is open", async () => {
     await w.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { open: "/orders" } })));
-    await expect(w.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible();
+    await expect(w.getByRole("heading", { level: 1, name: "Billing" })).toBeVisible();
   });
 
-  await test.step("The phone is lost: the Manager blocks it, and nobody gets in on it", async () => {
-    await m.getByRole("button", { name: /^Block .* of Ravi Kumar$/ }).click();
-    await m.getByRole("dialog").getByRole("button", { name: "Block it" }).click();
-    await expect(m.getByText("Blocked", { exact: true })).toBeVisible();
+  await test.step("The phone is lost: the Owner blocks it, and nobody gets in on it", async () => {
+    const phone = o.getByRole("main"); // the Owner's own device has no such button
+    await phone.getByRole("button", { name: "Remove this phone" }).click();
+    await phone.getByRole("button", { name: "Yes, remove" }).click();
+    await expect(phone.getByText("Removed", { exact: true })).toBeVisible();
     await expect(w.getByRole("heading", { name: "This device is blocked" })).toBeVisible();
     await look(w, "phones-blocked");
-    await look(m, "phones-list");
-    await m.getByRole("button", { name: /^Allow .* of Ravi Kumar$/ }).click();
-    await expect(m.getByText("Blocked", { exact: true })).toHaveCount(0);
+    await look(o, "phones-list");
+    await phone.getByRole("button", { name: "Allow again" }).click();
+    await expect(phone.getByText("Active", { exact: true })).toHaveCount(2);
     await w.reload();
     await signIn(w, "ravi");
-    await expect(w.getByRole("heading", { level: 1, name: "Orders" })).toBeVisible();
-  });
-
-  await test.step("The Owner sees the screen on a phone, and what happened in the audit log", async () => {
-    const owner = await visit(browser, "phone");
-    await signIn(owner.page, "asha");
-    await expect(owner.page.getByRole("button", { name: "More" })).toBeVisible();
-    await owner.page.goto("/staff/phones");
-    await expect(owner.page.getByRole("button", { name: /^Block .* of Ravi Kumar$/ })).toBeVisible();
-    await look(owner.page, "phones-owner");
-    const { entries } = await ask<{ entries: { action: string }[] }>(owner.page, "GET", "audit");
+    await expect(w.getByRole("heading", { level: 1, name: "Billing" })).toBeVisible();
+    const { entries } = await ask<{ entries: { action: string }[] }>(o, "GET", "audit");
     expect(entries.map(({ action }) => action)).toEqual(expect.arrayContaining(["Blocked a phone", "Allowed a phone again"]));
-    expect(owner.problems).toEqual([]);
   });
   expect([...office.problems, ...waiter.problems]).toEqual([]);
 });

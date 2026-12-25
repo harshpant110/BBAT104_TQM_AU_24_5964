@@ -1,14 +1,16 @@
 import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, call, type Category, type Dish, type FoodType, type LineStatus, newKey, type Upi } from "../api";
+import { ApiError, call, type Category, type Dish, type FoodType, type LineStatus, type Method, newKey, type Upi } from "../api";
 import { type Chosen, put } from "../dishes";
 
 export type Hours = [opens: string, closes: string][];
 export type Site = {
+  allergen_names: Record<string, string>;
   name: string | null;
   tagline: string;
   story: string;
   address: string;
+  address_lines: string[];
   directions: string;
   map_link: string;
   phone: string;
@@ -30,10 +32,12 @@ export type Site = {
   table_ordering: boolean;
   largest_party: number;
   days_ahead: number;
-  takeaway: "off" | "paused" | "closed" | "open";
+  takeaway: "off" | "paused" | "open";
   smallest_takeaway: number;
   other_prices: boolean;
   pay_online: boolean;
+  /** Pages of the payment provider take no real money yet. */
+  test_payments: boolean;
   tax: { gst: boolean; inside: boolean; rate: string; composition: boolean; service_charge: string; service_amount: number };
   zone: string;
   email_works: boolean;
@@ -56,7 +60,9 @@ export type Stage =
 export type GuestLine = { id: number; dish_id: number | null; name: string; food_type: FoodType; options: { name: string }[]; quantity: number; amount: number; note: string; status: LineStatus; waits_for: string };
 export type GuestOrder = {
   id: number;
+  number: string;
   kind: "dine_in" | "takeaway";
+  in_account: boolean;
   place: string;
   table_code: string | null;
   stage: Stage;
@@ -69,6 +75,10 @@ export type GuestOrder = {
   due: number;
   is_paid: boolean;
   bill: string;
+  paid_by: Method[];
+  paid_at: string | null;
+  name: string;
+  phone: string;
   bill_asked: boolean;
   waiter_called: boolean;
   payment_problem: boolean;
@@ -80,7 +90,7 @@ export type GuestOrder = {
   phones: string[];
   join_code: string;
 };
-export type ShortOrder = { id: number; kind: GuestOrder["kind"]; place: string; stage: Stage; opened_at: string; dishes: string; total: number; is_paid: boolean; bill: string };
+export type ShortOrder = { id: number; number: string; kind: GuestOrder["kind"]; place: string; stage: Stage; opened_at: string; dishes: string; total: number; is_paid: boolean; bill: string; count: number; table_code: string | null };
 export type GuestBooking = {
   code: string;
   status: "asked" | "confirmed" | "seated" | "completed" | "no_show" | "cancelled" | "declined";
@@ -141,18 +151,10 @@ export function useAct<V = void, T = unknown>(run: (values: V) => Promise<T>, do
 }
 export const post = <T,>(path: string, body?: unknown) => call<T>("POST", `site${path}`, body);
 
-type Mine = { orders: ShortOrder[]; tapped: { code: string; place: string } | null };
-/** The table this phone has joined, if it is still open: null when there is none, undefined until we know. */
+/** The table this phone has joined, while it is open. */
 export function useTableOrder() {
-  const { data } = useGet<Mine>("/orders", 30);
-  return data && (data.orders.find((order) => order.kind === "dine_in" && !OVER.includes(order.stage)) ?? null);
-}
-/** The same, or the table whose tag this phone was held to: `tap` is its code, and the first order opens it. */
-export function useMyTable(): { id: string; place: string; tap?: string } | null | undefined {
-  const order = useTableOrder();
-  const tapped = useGet<Mine>("/orders", 30).data?.tapped;
-  if (order) return { id: String(order.id), place: order.place };
-  return tapped ? { id: `tap-${tapped.code}`, place: tapped.place, tap: tapped.code } : order;
+  const { data } = useGet<{ orders: ShortOrder[] }>("/orders", 30);
+  return data?.orders.find((order) => order.table_code && !OVER.includes(order.stage));
 }
 
 // ---------------------------------------------------------------- the basket
@@ -163,18 +165,18 @@ export type Basket = { key: string; items: Item[]; unsure: boolean };
 const empty = (): Basket => ({ key: newKey(), items: [], unsure: false });
 
 /** What a guest picks stays on this phone until it is sent, also when the page reloads. Every table and the takeaway have their own. */
-export function useBasket(name: string) {
+export function useBasket(name: string, store: Storage = localStorage) {
   const [, redraw] = useState(0);
   const place = `basket:${name}`;
   let basket = empty();
   try {
-    basket = { ...basket, ...JSON.parse(localStorage.getItem(place) ?? "{}") };
+    basket = { ...basket, ...JSON.parse(store.getItem(place) ?? "{}") };
   } catch {
     // Something else wrote here. Start again.
   }
   const save = (next: Basket) => {
-    if (next.items.length) localStorage.setItem(place, JSON.stringify(next));
-    else localStorage.removeItem(place);
+    if (next.items.length) store.setItem(place, JSON.stringify(next));
+    else store.removeItem(place);
     redraw((n) => n + 1);
   };
   return {
@@ -188,3 +190,9 @@ export function useBasket(name: string) {
   };
 }
 export const asSent = (items: Item[]) => items.map(({ id: _, ...item }) => item);
+
+/** What the server says a basket comes to, with GST. `here`: for whoever orders in the restaurant, by the prices of the menu less a happy hour. */
+export function useQuote({ items }: Basket, here = false) {
+  const sent = asSent(items);
+  return useQuery<Sums, ApiError>({ queryKey: ["get", "quote", here, sent], enabled: sent.length > 0, queryFn: () => post<Sums>("/quote", { items: sent, here }), retry: false });
+}

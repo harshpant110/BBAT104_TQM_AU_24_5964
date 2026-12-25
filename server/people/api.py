@@ -10,11 +10,14 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
+from django.db.models import Count, ProtectedError, Q
+from django.http import HttpResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.utils.encoding import force_bytes
+from django.utils.text import slugify
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from ninja import Router, Schema
 from pydantic import Field
@@ -27,8 +30,8 @@ from .access import Problem, SignedIn, needs
 from .audit import record
 from .fields import Day, Email, Limited, Name, Password, Phone, Reason, Text, TypedUsername, Username
 from .middleware import start_session_clock
-from .models import AuditEntry, Department, EmergencyAccess, Language, PersonGrant, RoleGrant, Staff
-from .permissions import LENDABLE, PERMISSIONS, ROLE_SUMMARY, Role
+from .models import AuditEntry, Department, EmergencyAccess, Language, PersonGrant, RoleGrant, Staff, Theme, ThemeMode
+from .permissions import GROUP_OF, LENDABLE, PERMISSIONS, ROLE_SUMMARY, Role
 from .setup import is_set_up, setup_code
 from .shared import door
 
@@ -39,14 +42,20 @@ router = Router()
 
 def session_state(request):
     user = request.user
+    from guests.api import photo_url
+    from guests.models import SitePhoto
+
     restaurant = Restaurant.current()
+    logo = SitePhoto.objects.filter(place="logo", is_shown=True).first()
     state = {
         "csrf": get_token(request),
         "set_up": is_set_up(),
         "restaurant": restaurant.name if restaurant else None,
+        "logo": photo_url(logo) if logo else None,
         "email_reset": bool(settings.EMAIL_HOST),
         "idle_seconds": settings.SESSION_IDLE_SECONDS,
         "zone": settings.TIME_ZONE,
+        "allergen_names": restaurant.allergen_names if restaurant else {},
         "day_starts_at": restaurant.day_starts_at if restaurant else 0,
         "me": None,
         "shared_device": None,
@@ -62,6 +71,9 @@ def session_state(request):
             "phone": user.phone,
             "email": user.email,
             "language": user.language,
+            "theme": user.theme,
+            "theme_mode": user.theme_mode,
+            "emergency": user.role == Role.OWNER and EmergencyAccess.active().filter(owner=user).values_list("ends_at", flat=True).first() or None,
             "role": user.role,
             "role_name": user.get_role_display(),
             "must_change_password": user.must_change_password,
@@ -82,7 +94,8 @@ class SetupIn(Schema):
     code: Text
     restaurant_name: Name
     full_name: Name
-    username: Username
+    username: Username | None = None
+    email: Email = ""
     password: Password
 
 
@@ -95,8 +108,10 @@ def set_up(request, data: SetupIn):
         raise Problem(409, "already_set_up", "This restaurant is already set up. Sign in instead.")
     if not constant_time_compare(data.code.lower(), setup_code()):
         limits.count(key)
-        raise Problem(400, "wrong_code", "That setup code is not right.", {"code": "Check the code on the server."})
-    owner = Staff(username=data.username, full_name=data.full_name, role=Role.OWNER)
+        raise Problem(400, "wrong_code", "That setup token is not right.", {"code": "Check the token on the server."})
+    if not data.username and not data.email:
+        raise Problem(422, "no_name", "Enter your email address. You sign in with it.", {"email": "Enter an email address."})
+    owner = Staff(username=data.username or free_username(data), full_name=data.full_name, email=data.email, role=Role.OWNER)
     check_password_strength(data.password, owner, field="password")
     owner.set_password(data.password)
     try:
@@ -210,6 +225,17 @@ def change_my_profile(request, data: MyProfileIn):
     return session_state(request)
 
 
+class ThemeIn(Schema):
+    theme: Theme
+    theme_mode: ThemeMode | Literal[""] = ""
+
+
+@router.put("/me/theme", auth=SignedIn())
+def change_my_theme(request, data: ThemeIn):
+    Staff.objects.filter(pk=request.user.pk).update(**data.dict())
+    return data
+
+
 def save_with_audit(request, person, new, action):
     before = {field: getattr(person, field) for field in new}
     changed = audit.changes(before, new)
@@ -294,11 +320,12 @@ class MemberIn(ProfileIn):
 
 
 class NewMemberIn(MemberIn):
-    username: Username
+    username: Username | None = None  # empty: made from the email address or the name
+    password: Password | None = None  # empty: a temporary one is made and shown once
 
 
-class ReasonIn(Schema):
-    reason: Reason
+class WhyIn(Schema):
+    reason: Limited(300) = ""
 
 
 def temporary_password():
@@ -322,6 +349,9 @@ def describe(person, viewer):
         "phone": person.phone if mine else None,
         "email": person.email if mine else None,
         "can_edit": mine,
+        "discount_percent_limit": person.discount_percent_limit if mine else None,
+        "discount_amount_limit": person.discount_amount_limit if mine else None,
+        "exceptions": getattr(person, "exceptions", 0) if mine else 0,
     }
 
 
@@ -344,20 +374,36 @@ def department_of(data):
 
 @router.get("/team", auth=needs("manage_team"))
 def list_team(request):
+    now = timezone.now()
+    own = Count("own_rights", filter=Q(own_rights__until=None) | Q(own_rights__until__gt=now))
     return {
-        "members": [describe(person, request.user) for person in Staff.objects.all()],
+        "members": [describe(person, request.user) for person in Staff.objects.annotate(exceptions=own).order_by("created_at", "id")],
         "roles": [{"code": r.value, "name": r.label} for r in Role if request.user.looks_after(r)],
         "departments": list(Department.objects.values("id", "name")),
     }
 
 
+def free_username(data):
+    """Nobody has to think one up: people sign in with their email address or phone number too."""
+    stem = (slugify(data.email.partition("@")[0]) or slugify(data.full_name) or "staff")[:34]
+    stem = stem if len(stem) > 2 else f"{stem}-staff"
+    taken = set(Staff.objects.filter(username__startswith=stem).values_list("username", flat=True))
+    return next(name for name in (stem, *(f"{stem}-{n}" for n in range(2, 10_000))) if name not in taken)
+
+
 @router.post("/team", auth=needs("manage_team"))
 def add_member(request, data: NewMemberIn):
     check_role(request, data.role)
-    password = temporary_password()
+    if data.email and Staff.objects.filter(email__iexact=data.email).exists():
+        raise Problem(409, "email_taken", "A staff account with this email already exists", {"email": "Already taken."})
+    if data.password and not (data.username or data.email or data.phone):
+        raise Problem(422, "no_name", "Enter an email address or a phone number. They sign in with it.", {"email": "Or a phone number."})
+    password = temporary_password() if data.password is None else ""
     department = department_of(data)
-    person = Staff(**data.dict(exclude={"department"}), department=department, must_change_password=True)
-    person.set_password(password)
+    person = Staff(**data.dict(exclude={"department", "username", "password"}), username=data.username or free_username(data), department=department, must_change_password=bool(password))
+    if data.password is not None:
+        check_password_strength(data.password, person, "password")
+    person.set_password(password or data.password)
     try:
         with transaction.atomic():
             person.save()
@@ -365,6 +411,20 @@ def add_member(request, data: NewMemberIn):
     except IntegrityError:
         raise Problem(409, "username_taken", "That username is taken.", {"username": "Already taken."}) from None
     return {"member": describe(person, request.user), "temporary_password": password}
+
+
+@router.delete("/team/{int:member_id}", auth=needs("manage_team"))
+@transaction.atomic
+def delete_member(request, member_id: int):
+    """Only an account nothing was ever done with. Any other is switched off, so history keeps its names."""
+    person = member_to_change(request, member_id)
+    record(request, "staff_deleted", subject=person, role=person.role, username=person.username)
+    try:
+        with transaction.atomic():
+            person.delete()
+    except ProtectedError:
+        raise Problem(409, "has_history", "This staff account has order, purchase, or inventory history and cannot be deleted. Disable it instead.") from None
+    return {"removed": True}
 
 
 @router.put("/team/{int:member_id}", auth=needs("manage_team"))
@@ -396,13 +456,13 @@ def give_new_password(request, member_id: int):
 
 @router.post("/team/{int:member_id}/switch-off", auth=needs("manage_team"))
 @transaction.atomic
-def switch_off(request, member_id: int, data: ReasonIn):
+def switch_off(request, member_id: int, data: WhyIn):
     return set_active(request, member_id, False, data.reason)
 
 
 @router.post("/team/{int:member_id}/switch-on", auth=needs("manage_team"))
 @transaction.atomic
-def switch_on(request, member_id: int, data: ReasonIn):
+def switch_on(request, member_id: int, data: WhyIn):
     return set_active(request, member_id, True, data.reason)
 
 
@@ -452,12 +512,13 @@ def rights_state(person):
         "person": {"id": person.id, "name": person.full_name, "role_name": person.get_role_display()},
         "rights": [
             {
-                "code": code, "label": p.label, "help": p.help, "by_role": code in by_role,
+                "code": code, "group": group, "label": p.label, "help": p.help, "by_role": code in by_role and person.role in p.allowed, "may_have": person.role in p.allowed,
                 "own": own[code].gives if code in own else None, "until": last_day(own[code].until) if code in own and own[code].until else None,
             }
-            for code, p in PERMISSIONS.items()
-            if person.role in p.allowed
+            for code, group in GROUP_OF.items()
+            for p in [PERMISSIONS[code]]
         ],
+        "reason": next((one.reason for one in own.values() if one.reason), ""),
     }  # fmt: skip
 
 
@@ -486,6 +547,7 @@ class RightIn(Schema):
 
 class RightsIn(Schema):
     rights: Annotated[list[RightIn], Field(max_length=100)]
+    reason: Limited(200) = ""
 
 
 @router.put("/team/{int:member_id}/rights", auth=needs("edit_roles"))
@@ -508,14 +570,14 @@ def change_rights(request, member_id: int, data: RightsIn):
     person.own_rights.all().delete()
     PersonGrant.objects.bulk_create(
         PersonGrant(
-            person=person, permission=one.code, gives=one.gives,
+            person=person, permission=one.code, gives=one.gives, reason=data.reason,
             until=timezone.make_aware(datetime.combine(one.until + timedelta(days=1), time())) if one.until else None,
         )
         for one in data.rights
     )  # fmt: skip
     after = said(person.own_rights.values_list("permission", "gives", "until"))
     if before != after:
-        record(request, "rights_changed", subject=person, rights=[before, after])
+        record(request, "rights_changed", subject=person, rights=[before, after], reason=data.reason)
     return rights_state(person)
 
 
@@ -528,8 +590,8 @@ def roles_state():
         held[grant.role].add(grant.permission)
     return {
         "permissions": [
-            {"code": code, "label": p.label, "help": p.help, "allowed": sorted(p.allowed), "locked": sorted(p.locked)}
-            for code, p in PERMISSIONS.items()
+            {"code": code, "group": group, "label": PERMISSIONS[code].label, "help": PERMISSIONS[code].help, "allowed": sorted(PERMISSIONS[code].allowed), "locked": sorted(PERMISSIONS[code].locked)}
+            for code, group in GROUP_OF.items()
         ],
         "roles": [
             {
@@ -621,67 +683,63 @@ def end_emergency(request):
 
 # ---------------------------------------------------------------- audit log
 
-PAGE = 50
+PAGE = 20
 
 
-def audit_entries(request, action, person, since, until):
-    entries = AuditEntry.objects.exclude(action__in=hidden_from(request.user))
-    if action:
-        entries = entries.filter(action=action)
-    if person:
-        entries = entries.filter(actor_id=person)
+def audit_entries(request, entity, since, until):
+    entries = AuditEntry.objects.all() if request.user.can("pay_wages") else AuditEntry.objects.exclude(action__in=audit.ABOUT_PAY)
     if since:
         entries = entries.filter(at__gte=start_of(since))
     if until:
         entries = entries.filter(at__lt=start_of(until + timedelta(days=1)))
+    if entity:
+        entries = entries.filter(action__in=[action for action in audit.ACTIONS if audit.about(action) == entity])
     return entries
 
 
-def hidden_from(user):
-    return () if user.can("pay_wages") else audit.ABOUT_PAY
-
-
 @router.get("/audit", auth=needs("view_audit_log"))
-def read_audit(
-    request, action: str = "", person: int | None = None, since: Day | None = None, until: Day | None = None, page: int = 1
-):
-    entries = audit_entries(request, action, person, since, until)
-    start = (max(1, min(page, 10_000)) - 1) * PAGE
-    rows = list(entries[start : start + PAGE + 1])
+def read_audit(request, entity: str = "", since: Day | None = None, until: Day | None = None, page: Annotated[int, Field(ge=1, le=100_000)] = 1):
+    entries = audit_entries(request, entity, since, until)
+    used = {audit.about(action) for action in audit_entries(request, "", None, None).order_by().values_list("action", flat=True).distinct()}
     return {
+        "total": entries.count(),
+        "page_size": PAGE,
+        "entities": sorted(used),
         "entries": [
             {
-                "id": e.id,
-                "at": e.at,
-                "who": e.actor_name,
-                "role": Role(e.actor_role).label if e.actor_role else "",
-                "action": audit.ACTIONS.get(e.action, e.action),
-                "subject": e.subject,
-                "reason": e.reason,
-                "details": e.details,
-                "address": e.address,
+                "id": e.id, "at": e.at, "who": e.actor_name, "role": Role(e.actor_role).label if e.actor_role else "",
+                "action": audit.ACTIONS.get(e.action, e.action), "entity": audit.about(e.action), "subject": e.subject,
+                "reason": e.reason, "details": e.details, "address": e.address,
             }
-            for e in rows[:PAGE]
+            for e in entries[(page - 1) * PAGE : page * PAGE]
         ],
-        "more": len(rows) > PAGE,
-        "actions": [{"code": code, "name": name} for code, name in audit.ACTIONS.items() if code not in hidden_from(request.user)],
-        "people": [{"id": s.id, "name": s.full_name} for s in Staff.objects.all()],
-    }
+    }  # fmt: skip
 
 
 @router.get("/audit/file.{kind}", auth=needs("export_reports"))
-def take_audit(request, kind: Literal["csv", "xlsx"], action: str = "", person: int | None = None, since: Day | None = None, until: Day | None = None):
+def take_audit(request, kind: Literal["csv", "xlsx", "pdf"], entity: str = "", since: Day | None = None, until: Day | None = None):
     """Every line that matches the filters, the newest first."""
+    from reports.tables import Table, as_pdf
+
     if not request.user.can("view_audit_log"):
         raise Problem(403, "not_allowed", "Your role does not allow this.")
-    rows = [["When", "Who", "Role", "What", "About", "Reason", "Details", "Address"]]
-    for e in every_row(audit_entries(request, action, person, since, until)).iterator():
-        rows.append([
+    head = ["When", "Who", "Role", "What", "About", "Reason", "Details", "Address"]
+    rows = [
+        [
             e.at, e.actor_name, Role(e.actor_role).label if e.actor_role else "", audit.ACTIONS.get(e.action, e.action), e.subject, e.reason,
             json.dumps(e.details, ensure_ascii=False) if e.details else "", e.address or "",
-        ])  # fmt: skip
-    record(request, "audit_taken", lines=len(rows) - 1, file=kind)
-    return download(f"audit-log-{timezone.localdate()}", {"Audit log": rows}, kind)
+        ]
+        for e in every_row(audit_entries(request, entity, since, until)).iterator()
+    ]  # fmt: skip
+    name = f"audit-log-{timezone.localdate()}"
+    if kind == "pdf":
+        lines = [[f"{timezone.localtime(at):%d %b %Y %H:%M}", *rest] for at, *rest in rows]
+        file = HttpResponse(as_pdf("Audit log", f"{since or 'From the start'} to {until or 'today'}", Restaurant.current(), Table([(one, "text") for one in head], lines)), content_type="application/pdf")
+        file["Content-Disposition"], file["Cache-Control"] = f'attachment; filename="{name}.pdf"', "private, no-store"
+    else:
+        file = download(name, {"Audit log": [head, *rows]}, kind)
+    record(request, "audit_taken", lines=len(rows), file=kind)
+    return file
 
 
 def start_of(day):

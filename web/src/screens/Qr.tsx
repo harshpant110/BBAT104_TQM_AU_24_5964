@@ -1,75 +1,65 @@
 import { useState } from "react";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
-import { Actions, Button, Dialog, Form, Loading, PageHead, post, Problem, Segments } from "../ui";
+import { say } from "../toast";
+import { Actions, Button, Card, Dialog, Form, Loading, post, Problem } from "../ui";
 import { t } from "../words";
 
-type Card = { id: number; name: string; section: string; link: string; qr: string };
-type Cards = { restaurant: string; table_ordering: boolean; menu: { link: string; qr: string }; tables: Card[] };
+type Code = { link: string; qr: string };
+type Cards = { menu: Code; tables: (Code & { id: number; name: string; section: string })[] };
 
-/** To print and put on the tables. */
+/** One card for every table, to print. The same link goes on a simple NFC card. */
 export function QrScreen() {
-  const me = useMe();
+  const mayRenew = useMe().permissions.includes("manage_tables");
   const { data, error } = useLive<Cards>("table-cards");
-  const [which, setWhich] = useState<"tables" | "menu">("tables");
-  const [renewing, setRenewing] = useState<Card | null>(null);
+  const [renewing, setRenewing] = useState<Cards["tables"][number] | null>(null);
   const close = () => setRenewing(null);
   const renew = useAct(() => post(`tables/${renewing!.id}/new-code`), close);
   if (!data) return <Loading error={error} />;
-  const paper = "break-inside-avoid rounded-lg bg-white p-5 text-center text-black print:border print:border-dashed print:border-neutral-400";
-  return (
-    <>
-      <div className="print:hidden">
-        <PageHead title={t("QR codes")}>
-          <Button kind="main" onClick={() => print()}>
-            {t("Print")}
-          </Button>
-        </PageHead>
-        <div className="mb-4 max-w-md">
-          <Segments
-            label={t("Which codes")}
-            value={which}
-            onChange={setWhich}
-            options={[
-              { value: "tables", name: t("For each table"), count: data.tables.length },
-              { value: "menu", name: t("Only the menu") },
-            ]}
-          />
-        </div>
-        <p className="mb-6 max-w-2xl text-quiet">
-          {which === "menu"
-            ? t("Opens the menu. It is the same everywhere, for example for a window or a flyer.")
-            : data.table_ordering
-              ? t("Every table has its own code. After your waiter opens the table, guests scan it to order and pay on their phone.")
-              : t("Every table has its own code. Guests read the menu with it. {the}", { the: me.permissions.includes("edit_restaurant") ? t("Switch on ordering at the table under Online ordering.") : t("The Owner can switch on ordering at the table.") })}
-        </p>
+  const copy = (link: string) => void navigator.clipboard?.writeText(link).then(() => say(t("Link copied")));
+  const card = ({ link, qr }: Code, name: string, place: string, below: string) => (
+    <Card className="items-center text-center">
+      <p className="text-xl font-semibold">{name}</p>
+      <p className="text-xs text-muted-foreground">{place}</p>
+      <img src={qr} alt={t("Code for {link}", { link })} className="size-41 rounded-xl bg-white" />
+      <p>{below}</p>
+      <div className="flex w-full items-center gap-1 print:hidden">
+        <input readOnly value={link} aria-label={t("Link for {name}", { name })} onFocus={(event) => event.currentTarget.select()} className="min-h-0! min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2 py-1 text-xs" />
+        <Button size="small" className="h-6! rounded-md! px-2! text-xs!" onClick={() => copy(link)}>{t("Copy")}</Button>
       </div>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-4 print:grid-cols-3">
-        {which === "menu" ? (
-          <li className={paper}>
-            <p className="text-lg font-semibold">{data.restaurant}</p>
-            <img src={data.menu.qr} alt={t("Code for {link}", { link: data.menu.link })} className="my-3 w-full" />
-            <p className="font-medium">{t("Scan to see our menu")}</p>
+    </Card>
+  );
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div>
+          <h1 className="text-[32px] leading-normal">{t("Table cards")}</h1>
+          <p className="text-sm text-muted-foreground">{t("QR code and NFC link for each table")}</p>
+        </div>
+        <Button kind="main" onClick={() => print()}>{t("Print")}</Button>
+      </div>
+      <Card className="block text-muted-foreground print:hidden">
+        <p className="font-medium text-foreground">{t("Writing the NFC cards")}</p>
+        <ol className="mt-1 list-decimal space-y-1 pl-5">
+          <li>{t("On an Android phone with NFC, open an NFC tag app (for example “NFC Tools”) and choose")} <b>{t("Write → Add a record → URL / URI")}</b>.</li>
+          <li>{t("Paste the table’s link from below, then hold the card to the phone. One link per card.")}</li>
+          <li>{t("Test it: tap the card with another phone. It should open this table’s menu.")}</li>
+        </ol>
+        <p className="mt-2">{t("The link contains a private token for the table, not the table number. If a card is lost or copied, make a new code for the table and rewrite that card. Card types, chips and any read-range or phone-compatibility claims have not been checked on your actual cards.")}</p>
+      </Card>
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3">
+        {data.tables.map((table) => (
+          <li key={table.id} className="flex break-inside-avoid flex-col gap-1">
+            {card(table, t("Table {name}", { name: table.name }), table.section, t("Scan or tap to order"))}
+            {mayRenew && (
+              <button type="button" onClick={() => setRenewing(table)} className="text-xs text-muted-foreground underline print:hidden">
+                {t("New code for table {name}", { name: table.name })}
+              </button>
+            )}
           </li>
-        ) : (
-          data.tables.map((table) => (
-            <li key={table.id} className="grid content-start gap-2">
-              <div className={paper}>
-                <p className="font-semibold">{data.restaurant}</p>
-                <img src={table.qr} alt={t("Code for table {name}", { name: table.name })} className="my-3 w-full" />
-                <p className="text-2xl font-bold">{t("Table {name}", { name: table.name })}</p>
-                <p>{data.table_ordering ? t("Scan to order and pay") : t("Scan to see our menu")}</p>
-              </div>
-              {me.permissions.includes("manage_tables") && (
-                <button type="button" onClick={() => setRenewing(table)} className="min-h-11 text-quiet underline print:hidden">
-                  {t("New code for table {name}", { name: table.name })}
-                </button>
-              )}
-            </li>
-          ))
-        )}
+        ))}
+        <li className="break-inside-avoid">{card(data.menu, t("Menu"), t("For a window or a flyer"), t("Scan to see our menu"))}</li>
       </ul>
-      {data.tables.length === 0 && which === "tables" && <p className="text-quiet print:hidden">{t("Add tables first, under Tables.")}</p>}
       {renewing && (
         <Dialog title={t("New code for table {name}?", { name: renewing.name })} onClose={close}>
           <Form className="grid gap-4" onSubmit={() => renew.mutate()}>
@@ -79,7 +69,6 @@ export function QrScreen() {
           </Form>
         </Dialog>
       )}
-    </>
+    </div>
   );
 }
-

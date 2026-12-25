@@ -1,7 +1,9 @@
 from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Annotated, Literal
 
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from ninja import Router, Schema
@@ -12,9 +14,8 @@ from people.access import needs
 from people.audit import record
 from people.fields import Day, Limited, Moment, Reason, SomePaise, Text
 from people.models import Staff
-from people.permissions import Role
-from reports.catalog import waiter_figures
-from reports.tables import Made, Table, as_pdf, sheets
+from reports.desk import waiter_figures
+from reports.tables import Table, as_pdf, sheet
 from restaurant.models import Restaurant
 from restaurant.sheets import download
 from restaurant.words import rupees
@@ -46,7 +47,7 @@ def leave_dict(leave):
 
 
 def people_to_plan():
-    people = Staff.objects.filter(is_active=True).exclude(role=Role.OWNER).select_related("department")
+    people = Staff.objects.filter(is_active=True).select_related("department").order_by("created_at", "id")
     return [{"id": p.id, "name": p.full_name, "role_name": p.get_role_display(), "department": p.department.name if p.department else ""} for p in people]
 
 
@@ -116,7 +117,7 @@ class LeaveIn(Schema):
     kind: Literal["yearly", "sick", "unpaid", "other"]
     since: Day
     until: Day
-    reason: Reason
+    reason: Limited(300) = ""
 
 
 @router.post("/my-leave", auth=KEEPS)
@@ -155,6 +156,19 @@ def read_times(request, since: Day | None = None, until: Day | None = None, pers
     }  # fmt: skip
 
 
+@router.get("/staff-performance", auth=PLANS)
+def read_performance(request, since: Day | None = None, until: Day | None = None):
+    """What each person sold and how long they worked for it. Also those who sold nothing."""
+    since, until = period(since, until)
+    sold, worked = {row["id"]: row for row in waiter_figures(since, until)}, times.facts(since, until)
+    rows = []
+    for person in Staff.objects.filter(Q(is_active=True) | Q(pk__in=sold)).order_by("created_at", "id"):
+        row, hours = sold.get(person.id, {}), worked[person.id].seconds / 3600
+        sales = row.get("sales", 0)
+        rows.append({"id": person.id, "name": person.full_name, "orders": row.get("orders", 0), "sales": sales, "tips": row.get("tips", 0), "hours": round(hours, 2), "per_hour": round(sales / hours) if hours else None})
+    return sorted(rows, key=lambda row: -row["sales"])
+
+
 class SomeonesTimeIn(TimeIn):
     person: int
 
@@ -181,6 +195,12 @@ class ReasonIn(Schema):
 def remove_time(request, stint_id: int, data: ReasonIn):
     times.remove_time(request, stint_id, data.reason)
     return {"removed": True}
+
+
+@router.get("/leave", auth=PLANS)
+def read_leave(request):
+    """Every request, the newest first."""
+    return [leave_dict(one) for one in Leave.objects.exclude(status="withdrawn").select_related("person").order_by("-id")[:300]]
 
 
 class AnswerIn(Schema):
@@ -262,9 +282,13 @@ def run_state(run):
 
 @router.get("/wages", auth=PAYS)
 def read_wages(request):
-    people = Staff.objects.exclude(role=Role.OWNER).select_related("pay")
+    people = Staff.objects.select_related("pay").order_by("created_at", "id")
     runs = PayRun.objects.all()[:200]
     sums = wages.by_run([run.id for run in runs])
+    for run in runs:
+        if run.status == "draft":  # what it comes to right now
+            lines = wages.lines_of(run)
+            sums[run.id] = len(lines), sum(line["total"] for line in lines)
     return {
         "people": [
             {"id": p.id, "name": p.full_name, "role_name": p.get_role_display(), "is_active": p.is_active, "pay": pay_dict(p.pay) if hasattr(p, "pay") else None}
@@ -290,7 +314,7 @@ class PayIn(Schema):
 @router.put("/wages/people/{int:person_id}", auth=PAYS)
 def set_pay(request, person_id: int, data: PayIn):
     """What was agreed. It counts for wages that are not finished yet."""
-    person = get_object_or_404(Staff.objects.exclude(role=Role.OWNER), pk=person_id)
+    person = get_object_or_404(Staff, pk=person_id)
     if data.since and data.until and data.since > data.until:
         raise times.Problem(422, "wrong_day", "Check the marked fields.", {"until": "Before the first day."})
     old = Pay.objects.filter(person=person).first()
@@ -382,14 +406,15 @@ def download_run(request, run_id: int, kind: Literal["csv", "xlsx"]):
             *((name, "money") for name, _ in wages.EXTRAS.values()), ("To pay", "money"), ("Note", "text")]  # fmt: skip
     record(request, "report_taken", subject=run, file=kind)
     name = f"wages-{run.since}-to-{run.until}" + ("-draft" if run.status == "draft" else "")
-    return download(name, sheets(Made([], [Table("Wages", head, rows)])), kind)
+    return download(name, {"Wages": sheet(Table(head, rows))}, kind)
 
 
 @router.get("/wages/runs/{int:run_id}/payslips/{int:person_id}.pdf", auth=PAYS)
 def download_payslip(request, run_id: int, person_id: int):
-    run = get_object_or_404(PayRun.objects.exclude(status="draft"), pk=run_id)
-    line = get_object_or_404(run.lines.select_related("person"), person=person_id)
-    extras = next(one["facts"]["extras"] for one in wages.lines_of(run) if one["person"].id == person_id)
+    run = get_object_or_404(PayRun, pk=run_id)
+    line = next((SimpleNamespace(**one) for one in wages.lines_of(run) if one["person"].id == person_id), None)
+    if not line:
+        raise times.Problem(404, "not_found", "That was not found.")
     facts, restaurant = line.facts, Restaurant.current()
     agreed = f"{rupees(facts['amount'])} for {'a month' if facts['kind'] == 'month' else 'an hour'}"
     worked = [
@@ -398,11 +423,12 @@ def download_payslip(request, run_id: int, person_id: int):
         ("Days without pay", str(facts["unpaid_days"])), ("Missed shifts", str(facts["missed_days"])), ("Late", f"{facts['late']} times, {facts['late_minutes']} minutes"),
     ]  # fmt: skip
     money = [[name, getattr(line, part) * sign] for part, name, sign in PARTS if getattr(line, part)]
-    money += [[wages.EXTRAS[one["kind"]][0] + (f": {one['note']}" if one["note"] else ""), one["amount"] * wages.EXTRAS[one["kind"]][1]] for one in extras]
+    money += [[wages.EXTRAS[one["kind"]][0] + (f": {one['note']}" if one["note"] else ""), one["amount"] * wages.EXTRAS[one["kind"]][1]] for one in facts["extras"]]
     paid = f"Paid on {run.paid_on:%d %b %Y}, {run.get_way_display()}{f', {run.reference}' if run.reference else ''}." if run.status == "paid" else "Not paid yet."
-    made = Made([], [Table("Pay", [("What", "text"), ("Amount", "money")], money, ["To pay", line.total]), Table("Worked", [("What", "text"), ("", "text")], [list(row) for row in worked if not row[1].startswith("0")])], paid)
+    pay = Table([("Pay", "text"), ("Amount", "money")], money, ["To pay", line.total])
+    hours = Table([("Worked", "text"), ("", "text")], [list(row) for row in worked if not row[1].startswith("0")])
     under = f"{restaurant.name}, {line.person.get_role_display()}, {run.since:%d %b %Y} to {run.until:%d %b %Y}"
-    response = HttpResponse(as_pdf(f"Payslip of {line.person}", under, restaurant, made), content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="payslip-{run.until}-{line.person_id}.pdf"'
+    response = HttpResponse(as_pdf(f"Payslip of {line.person}", under, restaurant, pay, hours, note=paid), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="payslip-{run.until}-{person_id}.pdf"'
     response["Cache-Control"] = "private, no-store"
     return response

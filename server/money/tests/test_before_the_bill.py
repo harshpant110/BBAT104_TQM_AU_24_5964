@@ -91,7 +91,7 @@ class OneMoreRound(MoneyTestCase):
         self.assertEqual((bill["figures"]["total"], bill["number"] != first["number"]), (6300, True))
         self.assertEqual(Bill.objects.get(pk=first["id"]).total, first["figures"]["total"])  # the first bill stays as it was
         table = next(t for t in self.ok(self.manager, "get", "tables")["tables"] if t["id"] == self.t1.id)
-        self.assertEqual([(o["id"], o["total"]) for o in (table["order"], *table["more_orders"])], [(order["id"], 20000), (second["id"], 6000)])
+        self.assertEqual([(o["id"], o["total"]) for o in (table["order"], *table["more_orders"])], [(order["id"], 21000), (second["id"], 6300)])
 
     def test_two_orders_at_a_table_without_a_bill_and_whose_table_it_is(self):
         order = self.send(self.open(), (self.dal, 1))
@@ -132,14 +132,16 @@ class ListsAndApprovals(MoneyTestCase):
         self.assertNotIn(manager.id, [a["id"] for a in self.ok(self.cashier, "get", "approvers")["approvers"]])
 
     def test_money_owed_shows_what_was_paid_already(self):
-        bill = self.issue(self.draft((self.dal, 1)))
+        bill = self.draft((self.dal, 1))
+        self.ok(self.cashier, "put", f"bills/{bill['id']}", {"customer_name": "Nila", "customer_phone": ""})
+        bill = self.issue(bill)
         self.pay(bill, amount=5000)
         payment, one = Payment.objects.get(), self.ok(self.cashier, "get", "owed?state=part_paid")["people"][0]["bills"][0]
-        self.assertEqual([(p["id"], p["method"], p["amount"], p["by"]) for p in one["payments"]], [(payment.id, "upi", 5000, payment.by.full_name)])
+        self.assertEqual([(p["id"], p["method"], p["amount"]) for p in one["payments"]], [(payment.id, "upi", 5000)])
 
     def test_the_kitchen_in_numbers_for_who_takes_orders(self):
         self.send(self.open(), (self.dal, 2))
-        self.assertEqual(self.ok(self.waiter, "get", "kitchen/now"), {"new": 1, "cooking": 0, "ready": 0, "late": 0, "plates": 2})
+        self.assertEqual(self.ok(self.waiter, "get", "kitchen/now"), {"new": 1, "accepted": 0, "cooking": 0, "ready": 0, "late": 0, "plates": 2})
 
     def test_late_tickets_stand_on_the_kitchens_page(self):
         order = self.send(self.open(), (self.dal, 2))

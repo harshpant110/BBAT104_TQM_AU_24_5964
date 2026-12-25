@@ -15,7 +15,7 @@ export type Pack = {
   upi?: Upi | null;
   sell?: { menu: Menu; prices: string; rates: Record<string, string>; is_igst: boolean; with_gst?: boolean; round_to_rupee: boolean };
   refund?: { limit: number | null; bills: { bill_id: number; bill: string; place: string; refunded: number; left: Partial<Record<Method, number>> }[] };
-  expense?: { categories: { id: number; name: string }[] };
+  expense?: { categories: string[] };
   kitchen?: KitchenTicket[];
   /** How far the clock of the server is ahead of the one of this device. */
   ahead: number;

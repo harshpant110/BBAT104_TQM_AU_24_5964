@@ -17,9 +17,9 @@ export function PracticePage() {
       <p className="mb-6 max-w-md">
         This demo server has no real payment provider. Choose what the bank should answer. No money moves.
       </p>
-      <div className="max-w-md rounded-lg border border-dashed border-accent p-5">
+      <div className="max-w-md rounded-lg border border-dashed border-primary p-5">
         <p className="mb-4 text-3xl font-semibold tabular-nums">{rupees(data.amount)}</p>
-        <p className="mb-5 text-quiet">By {METHODS[data.method]}</p>
+        <p className="mb-5 text-muted-foreground">By {METHODS[data.method]}</p>
         {data.status === "open" ? (
           <div className="flex flex-wrap gap-2">
             <Button kind="main" disabled={answer.isPending} onClick={() => answer.mutate(true)}>

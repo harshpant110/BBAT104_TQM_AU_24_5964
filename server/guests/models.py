@@ -26,7 +26,9 @@ class Customer(models.Model):
     anniversary = models.DateField(null=True)
     allergies = models.CharField(max_length=300, blank=True)  # private: only on the customer's own page, never on a ticket
     note = models.CharField(max_length=500, blank=True)
-    addresses = models.JSONField(default=list)  # [{"name": "Home", "text": "12 Lake Road"}]
+    address = models.CharField(max_length=300, blank=True)
+    pincode = models.CharField(max_length=10, blank=True)
+    addresses = models.JSONField(default=list)  # where things are brought to, see regulars.api.AddressIn; the first one is used unless another is chosen
     is_active = models.BooleanField(default=True)
     no_adverts = models.BooleanField(default=False)
     joined_into = models.ForeignKey("self", null=True, on_delete=models.PROTECT, related_name="+")  # the same person, written down twice
@@ -68,11 +70,12 @@ class Device(models.Model):
 
 
 class TableVisit(models.Model):
-    """What guests need to join the order of their table: the first phone gets in by itself, the next need this code."""
+    """A table that staff opened for its guests: with this code, or the picture on a staff screen, their phones get in."""
 
     order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="visit", primary_key=True)
     code = models.CharField(max_length=6)
     wrong_tries = models.PositiveSmallIntegerField(default=0)
+    open_until = models.DateTimeField()  # nobody orders at the table after this, until staff open it again
 
 
 class Seat(models.Model):
@@ -100,7 +103,9 @@ class Tag(models.Model):
 
     table = models.ForeignKey(Table, on_delete=models.CASCADE, related_name="tags")
     code = models.CharField(max_length=20, unique=True, default=new_table_code)  # in its address
-    keys = models.TextField()  # locked: three keys of the tag
+    keys = models.TextField()  # locked: three keys of the tag. Empty: an ordinary card with nothing but the printed link of the table.
+    key_version = models.PositiveSmallIntegerField(default=1)
+    replaces = models.ForeignKey("self", null=True, on_delete=models.SET_NULL, related_name="+")
     number = models.CharField(max_length=14, blank=True)  # its own number, known from the first tap
     count = models.PositiveIntegerField(default=0)  # how often it was read. A tap with this count or a smaller one was used already.
     tapped_at = models.DateTimeField(null=True)

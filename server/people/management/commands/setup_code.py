@@ -11,4 +11,4 @@ class Command(BaseCommand):
         if is_set_up():
             self.stdout.write("RestroFlow is already set up.")
         else:
-            self.stdout.write(f"First-time setup: open {settings.PUBLIC_URL}/staff/ and enter this code: {setup_code()}")
+            self.stdout.write(f"First-time setup: open {settings.PUBLIC_URL}/staff/ and enter this setup token: {setup_code()}")

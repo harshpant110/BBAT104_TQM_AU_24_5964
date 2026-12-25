@@ -1,6 +1,6 @@
 import secrets
 
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.functions import Lower
 
@@ -209,7 +209,28 @@ def new_table_code():
     return secrets.token_urlsafe(9)
 
 
+class Floor(models.Model):
+    """A room or an outside area. Tables and floor plans name theirs in `section`."""
+
+    name = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(Lower("name"), name="floor_name_once")]
+
+    def __str__(self):
+        return self.name
+
+
 class Table(models.Model):
+    class Shape(models.TextChoices):
+        SQUARE = "square", "Square"
+        ROUND = "round", "Round"
+        LONG = "long", "Rectangle"
+        BOOTH = "booth", "Booth"
+        COUNTER = "counter", "Counter / bar seat"
+        OTHER = "other", "Other"
+
     class Hold(models.TextChoices):
         """A state set by hand. Nothing but a person ends it."""
 
@@ -219,8 +240,15 @@ class Table(models.Model):
         RESERVED = "reserved", "Kept"
 
     name = models.CharField(max_length=20)
+    label = models.CharField(max_length=40, blank=True)  # shown on the floor plan instead of the number
     section = models.CharField(max_length=40, blank=True)
     seats = models.PositiveSmallIntegerField()
+    shape = models.CharField(max_length=10, choices=Shape, default=Shape.SQUARE)
+    x = models.PositiveIntegerField(default=20)  # on the floor plan, in pixels
+    y = models.PositiveIntegerField(default=20)
+    width = models.PositiveSmallIntegerField(default=80)
+    height = models.PositiveSmallIntegerField(default=80)
+    is_hidden = models.BooleanField(default=False)  # the floor plan in use leaves it out
     waiter = models.ForeignKey(Staff, null=True, on_delete=models.PROTECT, related_name="tables")
     hold = models.CharField(max_length=10, choices=Hold, blank=True)
     hold_note = models.CharField(max_length=300, blank=True)
@@ -238,12 +266,12 @@ class Table(models.Model):
 
 
 class Layout(models.Model):
-    """Where the tables of one section stand on its plan. A section can have several, one of them in use."""
+    """How the tables of one floor stood when somebody saved it under a name. One of them is in use."""
 
     section = models.CharField(max_length=40, blank=True)
     name = models.CharField(max_length=60)
     is_current = models.BooleanField(default=False)
-    places = models.JSONField(default=dict)  # {table id: {"x", "y", "width", "height", "turn", "shape", "colour"}}
+    places = models.JSONField(default=dict)  # {table id: {"x", "y", "width", "height"}}
 
     class Meta:
         ordering = ["section", "id"]
@@ -295,6 +323,7 @@ class Order(models.Model):
     kind = models.CharField(max_length=10, choices=Kind)
     source = models.CharField(max_length=10, choices=Source, default=Source.STAFF)
     way = models.CharField(max_length=10, choices=Way, blank=True)
+    by_guest = models.BooleanField(default=False)  # staff opened the table, and the first dishes came from a guest's phone
     status = models.CharField(max_length=10, choices=Status, default=Status.OPEN)
     table = models.ForeignKey(Table, null=True, on_delete=models.PROTECT, related_name="orders")
     # Who answers for it. A guest's order from the website or the kiosk belongs to nobody: everyone who handles those may work on it.
@@ -303,6 +332,7 @@ class Order(models.Model):
     customer = models.ForeignKey("guests.Customer", null=True, on_delete=models.SET_NULL, related_name="orders")
     opened_at = models.DateTimeField(auto_now_add=True)
     day = models.DateField()
+    number = models.CharField(max_length=20, unique=True)  # what people say and read: the day and a count, 20261224-0003
     guests = models.PositiveSmallIntegerField(null=True)
     guest_name = models.CharField(max_length=120, blank=True)
     guest_phone = models.CharField(max_length=20, blank=True)
@@ -334,8 +364,23 @@ class Order(models.Model):
             models.CheckConstraint(condition=~Q(source="staff") | Q(waiter__isnull=False), name="staff_order_has_waiter"),
         ]
 
+    ONLINE = ~Q(source="staff") | Q(by_guest=True)
+
+    @property
+    def is_online(self):
+        """A guest ordered it. The others were typed by staff."""
+        return self.source != self.Source.STAFF or self.by_guest
+
+    def save(self, *args, **kwargs):
+        from restaurant.models import next_number
+
+        with transaction.atomic():
+            if not self.number:
+                self.number = f"{str(self.day).replace('-', '')}-{next_number(f'order {self.day}'):04d}"
+            super().save(*args, **kwargs)
+
     def __str__(self):
-        return f"Order {self.id}, {self.place}"
+        return f"Order {self.number}, {self.place}"
 
     @property
     def answerer(self):
@@ -364,9 +409,10 @@ class Ticket(models.Model):
     day = models.DateField()
     number = models.PositiveIntegerField(null=True)  # starts at 1 each day
     waits_for = models.CharField(max_length=10, choices=Wait, blank=True)
+    pays_first = models.BooleanField(default=False)  # the guest wants to pay on the phone, but staff look at the order before that
     due_at = models.DateTimeField(null=True)  # a planned ticket goes to the kitchen by itself then
     station = models.ForeignKey(Station, null=True, on_delete=models.PROTECT, related_name="tickets")
-    course = models.ForeignKey(Course, null=True, on_delete=models.PROTECT, related_name="+")
+    course = models.ForeignKey(Course, null=True, on_delete=models.SET_NULL, related_name="+")
     is_priority = models.BooleanField(default=False)
     on_hold = models.BooleanField(default=False)  # the kitchen has set it aside for now
     sent_at = models.DateTimeField(auto_now_add=True)  # moves to now when a waiting ticket is let through
@@ -427,7 +473,7 @@ class OrderLine(models.Model):
     grams = models.PositiveIntegerField(null=True)  # what a weighed dish weighs without its container
     seat = models.PositiveSmallIntegerField(null=True)
     allergy = models.CharField(max_length=500, blank=True)  # copied to the line, so it stays with it wherever the dish goes
-    course = models.ForeignKey(Course, null=True, on_delete=models.PROTECT, related_name="+")
+    course = models.ForeignKey(Course, null=True, on_delete=models.SET_NULL, related_name="+")
     # A set meal is one line with its price. The dishes in it are lines of their own, without a price, that belong to it.
     is_meal = models.BooleanField(default=False)
     part_of = models.ForeignKey("self", null=True, on_delete=models.CASCADE, related_name="parts")
@@ -482,17 +528,18 @@ class Booking(models.Model):
     """A table kept for guests at a time. Whoever has its code can see and cancel it: that is the link guests get."""
 
     class Status(models.TextChoices):
-        ASKED = "asked", "Waiting for an answer"
+        ASKED = "asked", "Reserved"  # nobody of the staff said yes or no yet
         CONFIRMED = "confirmed", "Confirmed"
         SEATED = "seated", "Arrived"
-        NO_SHOW = "no_show", "Did not come"
+        COMPLETED = "completed", "Completed"
+        NO_SHOW = "no_show", "No show"
         CANCELLED = "cancelled", "Cancelled"
-        DECLINED = "declined", "Declined"
+        DECLINED = "declined", "Cancelled"  # the guest reads that we said no
 
     key = models.UUIDField(unique=True)
     code = models.CharField(max_length=32, unique=True, default=new_code)
     status = models.CharField(max_length=10, choices=Status)
-    table = models.ForeignKey(Table, on_delete=models.PROTECT, related_name="bookings")
+    table = models.ForeignKey(Table, null=True, on_delete=models.PROTECT, related_name="bookings")  # empty: staff choose one later
     starts_at = models.DateTimeField()
     guests = models.PositiveSmallIntegerField()
     name = models.CharField(max_length=120)
@@ -518,4 +565,9 @@ class Booking(models.Model):
         constraints = [models.CheckConstraint(condition=Q(guests__gt=0), name="booking_has_guests")]
 
     def __str__(self):
-        return f"Booking {self.id}, {self.table}"
+        return f"Booking {self.id}, {self.table or 'no table yet'}"
+
+    @property
+    def for_the_guest(self):
+        """What the guest reads. A table that staff wrote down for them is theirs; only a request on the website waits for an answer."""
+        return self.Status.CONFIRMED if self.status == self.Status.ASKED and self.made_by_id else self.status

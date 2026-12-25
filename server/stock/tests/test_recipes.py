@@ -109,7 +109,7 @@ class RecipeTests(StockTestCase):
         self.assertEqual([d["way"] for d in found["dishes"]], ["recipe", "", ""])
         self.ok(self.manager, "post", "stock/recipes/not-tracked", {"dish_ids": [self.dal.id, self.roti.id], "option_ids": [self.small.id]})
         found = self.ok(self.manager, "get", "stock/recipes")
-        self.assertEqual([d["way"] for d in found["dishes"]], ["recipe", "none", ""])
+        self.assertEqual([d["way"] for d in found["dishes"]], ["recipe", "", "none"])
         self.assertEqual({o["name"]: o["way"] for o in found["options"]}, {"Small": "none", "Large": ""})
 
     def test_a_recipe_needs_known_items_and_sound_amounts(self):

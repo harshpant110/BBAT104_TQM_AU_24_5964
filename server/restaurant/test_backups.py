@@ -153,6 +153,17 @@ class ScreenTests(BackupCase):
         ):  # fmt: skip
             self.assertEqual(is_due(good, **rule), answer, (good, rule))
 
+    def test_the_next_copy(self):
+        self.made(days_ago=0)
+        for rule, now, wanted in (
+            ({}, (2026, 1, 30, 2), (2026, 1, 30)), ({}, (2026, 1, 30, 4), (2026, 1, 31)), ({"backup_weekday": 1}, (2026, 1, 30, 4), (2026, 2, 2)),
+            ({"backup_monthday": 31}, (2026, 2, 1, 0), (2026, 2, 28)), ({"backup_every": 5}, (2026, 1, 30, 4), (2026, 2, 3)),
+        ):  # fmt: skip
+            Restaurant.objects.update(**{"backup_every": 1, "backup_weekday": None, "backup_monthday": None, "backup_hour": 3, **rule})
+            Backup.objects.update(at=timezone.make_aware(datetime(2026, 1, 29, 3)))
+            with patch("django.utils.timezone.now", return_value=timezone.make_aware(datetime(*now))):
+                self.assertEqual(backups.next_run(), timezone.make_aware(datetime(*wanted, 3)))
+
     def test_asking_twice_makes_one_copy(self):
         self.ok("post", "backups/now")
         self.assertEqual(self.ok("post", "backups/now")["job"], {"what": "make", "file": "", "is_running": False, "is_stuck": False})
@@ -229,6 +240,11 @@ class OutsideTests(BackupCase):
         # Later changes work without typing the key again, but it never goes to another address.
         self.ok("put", "backups/outside", self.place | {"secret_key": "", "folder": ""})
         self.no("no_key", "put", "backups/outside", self.place | {"secret_key": "", "address": "https://storage.example"})
+
+    def test_it_can_be_forgotten(self):
+        self.ok("put", "backups/outside", self.place)
+        self.assertIsNone(self.ok("delete", "backups/outside")["outside"])
+        self.assertEqual(backups.send_outside(), 0)
 
     def test_the_newest_copy_goes_out_once_and_old_ones_go(self):
         self.ok("put", "backups/outside", self.place)

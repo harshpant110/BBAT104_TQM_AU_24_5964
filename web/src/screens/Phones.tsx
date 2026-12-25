@@ -1,74 +1,74 @@
 import { useEffect, useState } from "react";
 import { useAct, useLive } from "../live";
 import { canGetMessages, isApp, isApple, type Messages, offer, startMessages, stopMessages } from "../phone";
-import { Button, Dialog, Loading, Mark, PageHead, post, Problem, when } from "../ui";
+import { say, sayWhy } from "../toast";
+import { Button, Card, Mark, post, Problem, shortAgo, Skeleton } from "../ui";
 import { said, t } from "../words";
+import { SharedDevices } from "./SharedDevices";
 
-type Phone = { id: number; name: string; person: string; role_name: string; seen_at: string; gets_messages: boolean; waits: number; trouble: string; told_at: string | null; is_this: boolean; can_change: boolean; blocked_at: string | null; blocked_by: string | null };
-const nameOf = (phone: Phone) => phone.name.split(", ").map(said).join(", ");
-type Phones = { link: string; qr: string; is_secure: boolean; phones: Phone[] };
+type Phone = { id: number; name: string; person: string; seen_at: string; waits: number; trouble: string; told_at: string | null; is_this: boolean; can_change: boolean; blocked_at: string | null };
 
-/** The app for phones, and every device on which somebody of the staff signed in. */
+/** Every device on which somebody of the staff signed in. */
 export function PhonesScreen() {
-  const { data, error } = useLive<Phones>("phones", { every: 60 });
-  const [blocking, setBlocking] = useState<Phone | null>(null);
-  const change = useAct(({ id, what }: { id: number; what: "block" | "allow" }) => post(`phones/${id}/${what}`), () => setBlocking(null));
-  if (!data) return <Loading error={error} />;
+  const { data, error } = useLive<{ phones: Phone[] }>("phones", { every: 60 });
+  const [asks, setAsks] = useState<number | null>(null);
+  const change = useAct(({ id, what }: { id: number; what: "block" | "allow" }) => post(`phones/${id}/${what}`), () => setAsks(null));
+  const turn = (id: number, what: "block" | "allow") => change.mutate({ id, what }, { onSuccess: () => say(what === "block" ? t("Phone removed") : t("Phone allowed again")), onError: sayWhy });
   return (
     <>
-      <PageHead title={t("Phones")} />
-      <section aria-labelledby="install" className="mb-8 flex max-w-3xl flex-wrap items-start gap-5 rounded-lg border border-line bg-panel p-4">
-        <img src={data.qr} alt={t("Code with the address of the staff screens")} className="w-44 rounded-lg bg-white p-2" />
-        <div className="grid min-w-64 flex-1 gap-2">
-          <h2 id="install">{t("The app on a phone")}</h2>
-          <p>
-            {t("Scan the code with the camera of the phone, or open this address:")} <span className="break-all">{data.link}</span>
-          </p>
-          <ul className="list-disc ps-5 text-quiet">
-            <li>{t("Android: open the menu of Chrome and choose “Install app”.")}</li>
-            <li>{t("iPhone: in Safari tap Share, then “Add to Home Screen”.")}</li>
-            <li>{t("Sign in there, and switch on messages in My account.")}</li>
-          </ul>
-          {!data.is_secure && <p className="text-bad">{t("Phones install the app and show messages only when your address starts with https. The README says how to get that.")}</p>}
+      <p className="text-sm text-muted-foreground">{t("A phone appears here the first time somebody signs in on it. Removing a phone stops it at once, even if the person is still signed in; the same person can keep working on another phone or the web.")}</p>
+      {error ? (
+        <Card className="px-6! text-destructive">{t("Could not load the phones.")}</Card>
+      ) : !data ? (
+        <Skeleton className="h-32" />
+      ) : data.phones.length === 0 ? (
+        <Card className="py-14 text-center text-muted-foreground">{t("No phones yet. They appear after somebody signs in on one.")}</Card>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {data.phones.map((phone) => (
+            <Card key={phone.id} className="gap-2!">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{phone.name.split(", ").map(said).join(", ")}</span>
+                {phone.blocked_at ? <Mark tone="quiet">{t("Removed")}</Mark> : <Mark tone="accent">{t("Active")}</Mark>}
+                <span className="text-muted-foreground">
+                  {phone.person}
+                  {phone.is_this && ` · ${t("This device")}`}
+                </span>
+              </div>
+              <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-4">
+                {[
+                  [t("Last seen"), shortAgo(phone.seen_at)],
+                  [t("Last synced"), phone.told_at ? shortAgo(phone.told_at) : t("never")],
+                  [t("Waiting to send"), phone.waits],
+                  [t("Needs attention"), phone.trouble ? 1 : 0],
+                ].map(([name, value], i) => (
+                  <div key={name}>
+                    <dt className="text-xs text-muted-foreground">{name}</dt>
+                    <dd className={`tabular-nums ${i === 3 && phone.trouble ? "font-semibold text-destructive" : ""}`}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {phone.trouble && <p className="text-destructive">{t("Last problem: {trouble}", { trouble: phone.trouble })}</p>}
+              {phone.can_change && (
+                <div className="flex gap-2">
+                  {phone.blocked_at ? (
+                    <Button size="small" disabled={change.isPending} onClick={() => turn(phone.id, "allow")}>{t("Allow again")}</Button>
+                  ) : asks === phone.id ? (
+                    <>
+                      <span className="self-center">{t("Stop this phone now?")}</span>
+                      <Button kind="danger" size="small" disabled={change.isPending} onClick={() => turn(phone.id, "block")}>{t("Yes, remove")}</Button>
+                      <Button size="small" onClick={() => setAsks(null)}>{t("No")}</Button>
+                    </>
+                  ) : (
+                    <Button kind="danger" size="small" onClick={() => setAsks(phone.id)}>{t("Remove this phone")}</Button>
+                  )}
+                </div>
+              )}
+            </Card>
+          ))}
         </div>
-      </section>
-      <h2 className="mb-1">{t("Where people signed in")}</h2>
-      <p className="mb-4 max-w-2xl text-quiet">{t("Block a phone that is lost: whoever has it is signed out at once and cannot sign in on it again. If they may know the password too, give the person a new one under Team.")}</p>
-      <ul className="max-w-3xl divide-y divide-line rounded-lg border border-line bg-panel">
-        {data.phones.map((phone) => (
-          <li key={phone.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <span>
-              <span className="font-semibold">{phone.person}</span> {phone.is_this && <Mark tone="accent">{t("This device")}</Mark>} {phone.blocked_at && <Mark tone="bad">{t("Blocked")}</Mark>} {phone.gets_messages && <Mark tone="good">{t("Gets messages")}</Mark>}
-              <span className="block text-base text-quiet">
-                {nameOf(phone)}
-                {phone.blocked_at ? t(", blocked by {name}, {when}", { name: phone.blocked_by, when: when(phone.blocked_at) }) : t(", last used {when}", { when: when(phone.seen_at) })}
-              </span>
-              {phone.waits > 0 && <span className="block text-base text-accent">{t("{n} things without a connection still wait on it, as of {when}.", { n: phone.waits, when: when(phone.told_at!) })}</span>}
-              {phone.trouble && <span className="block text-base text-bad">{t("Last problem: {trouble}", { trouble: phone.trouble })}</span>}
-            </span>
-            {phone.can_change &&
-              (phone.blocked_at ? (
-                <Button aria-label={t("Allow {device} of {person}", { device: nameOf(phone), person: phone.person })} disabled={change.isPending} onClick={() => change.mutate({ id: phone.id, what: "allow" })}>
-                  {t("Allow again")}
-                </Button>
-              ) : (
-                <Button aria-label={t("Block {device} of {person}", { device: nameOf(phone), person: phone.person })} onClick={() => setBlocking(phone)}>
-                  {t("Block")}
-                </Button>
-              ))}
-          </li>
-        ))}
-      </ul>
-      {!blocking && <Problem error={change.error} />}
-      {blocking && (
-        <Dialog title={t("Block this phone?")} onClose={() => setBlocking(null)}>
-          <p className="mb-4">{t("{device} of {person} is signed out at once, and nobody can sign in on it until it is allowed again.", { device: nameOf(blocking), person: blocking.person })}</p>
-          <Problem error={change.error} />
-          <Button kind="danger" disabled={change.isPending} onClick={() => change.mutate({ id: blocking.id, what: "block" })}>
-            {t("Block it")}
-          </Button>
-        </Dialog>
       )}
+      <SharedDevices />
     </>
   );
 }
@@ -97,7 +97,7 @@ export function ThisPhone() {
         <h2 id="this-phone" className="mb-1">
           {t("Messages on this phone")}
         </h2>
-        <p className="text-quiet">
+        <p className="text-muted-foreground">
           {!canGetMessages
             ? isApple && !isApp
               ? t("On an iPhone, first put the app on the home screen: tap Share in Safari, then “Add to Home Screen”. Open it from there and come back here.")

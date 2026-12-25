@@ -4,6 +4,8 @@ Locking order, everywhere: order, bill, approval request, booking, till, custome
 so a bill and its payment are saved together or not at all.
 """
 
+from collections import defaultdict
+from copy import copy
 from decimal import Decimal
 
 from django.db import transaction
@@ -21,7 +23,7 @@ from restaurant.models import GstStatus, Restaurant, next_number
 from restaurant.words import percent as percent_text
 from restaurant.words import rupees
 from service.models import Order, OrderLine, Supply
-from service.orders import cancel_lines, close_if_finished
+from service.orders import cancel_lines, close_if_finished, end_if_empty
 from stock.recipes import sell
 
 from . import deposits, online
@@ -56,9 +58,12 @@ def money_on(bill):
     return with_due(Bill.objects.filter(pk=bill.pk)).get()
 
 
+GONE = Q(status=OrderLine.Status.CANCELLED) & ~Q(order__status="cancelled")
+
+
 def order_lines(order):
-    # The dishes inside a set meal have no price of their own.
-    return list(order.lines.filter(part_of=None).exclude(status=OrderLine.Status.CANCELLED).select_related("dish__category"))
+    # The dishes inside a set meal have no price of their own. An order that was cancelled as a whole still shows what it was.
+    return list(order.lines.filter(part_of=None).exclude(GONE).select_related("dish__category"))
 
 
 def supply_of(line, restaurant):
@@ -83,8 +88,8 @@ def before_gst(price, dish, restaurant):
     return rounded(Decimal(price) * 100 / (100 + rate_of(OrderLine(dish=dish), restaurant)))
 
 
-def work_out_lines(lines, discounts=(), with_service_charge=False):
-    restaurant = Restaurant.current()
+def work_out_lines(lines, discounts=(), with_service_charge=True, restaurant=None):
+    restaurant = restaurant or Restaurant.current()
     return work_out(
         [Item(line.amount, rate_of(line, restaurant), [(d.percent, d.amount) for d in discounts if d.line_id and d.line_id == line.id]) for line in lines],
         [(d.percent, d.amount, d.most) for d in discounts if d.line_id is None],
@@ -105,17 +110,15 @@ def work_out_draft(bill, extra=None):
     return work_out_with(order_lines(bill.order), discounts, bill.with_service_charge)
 
 
-def work_out_with(lines, discounts, with_service_charge=False):
+def work_out_with(lines, discounts, with_service_charge=True, restaurant=None):
     """Of the vouchers and happy hours only the one that takes the most off counts, on top of what people gave."""
     offers, discounts = [d for d in discounts if d.offer], [d for d in discounts if not d.offer]
-    best, result, most = None, work_out_lines(lines, discounts, with_service_charge), Restaurant.current().most_discount_percent
-    room = None if most is None else max(0, int(result.items_total * most / 100) - result.discount)
+    best, result = None, work_out_lines(lines, discounts, with_service_charge, restaurant)
     for offer in offers:
-        limits = [room, offer.voucher and offer.voucher.most_off]
-        offer.most = min((limit for limit in limits if limit is not None), default=None)
+        offer.most = offer.voucher and offer.voucher.most_off
         if offer.voucher and result.items_total < offer.voucher.smallest_bill:
             continue
-        tried = work_out_lines(lines, [*discounts, offer], with_service_charge)
+        tried = work_out_lines(lines, [*discounts, offer], with_service_charge, restaurant)
         if tried.discount > result.discount and (not best or tried.discount > best[1].discount):
             best = offer, tried
     if best:
@@ -126,6 +129,27 @@ def work_out_with(lines, discounts, with_service_charge=False):
         came_to += zip([d for d in discounts if d.line_id and d.line_id == line.id], taken, strict=True)
     came_to += zip([d for d in discounts if d.line_id is None], result.bill_discounts, strict=True)
     return lines, result, came_to
+
+
+def comes_to(orders):
+    """What each order costs its guests, by its id: as its bill says, or would say now."""
+    orders = list(orders)
+    bills = {bill.order_id: bill for bill in Bill.objects.filter(order__in=orders).exclude(status=Status.CANCELLED).select_related("order")}
+    lines = defaultdict(list)
+    for line in OrderLine.objects.filter(order__in=orders, part_of=None).exclude(GONE).select_related("dish__category"):
+        lines[line.order_id].append(line)
+    restaurant, happy = Restaurant.current(), None
+    found = {}
+    for order in orders:
+        if bill := bills.get(order.id):
+            found[order.id] = bill.total if bill.status == Status.ISSUED else work_out_draft(bill)[1].total
+        elif not lines[order.id]:
+            found[order.id] = 0
+        else:
+            happy = happy_now() if happy is None else happy
+            offers = [] if order.source in FIXED_PRICE else [copy(offer) for offer in happy]
+            found[order.id] = work_out_with(lines[order.id], offers, restaurant=restaurant)[1].total
+    return found
 
 
 # ---------------------------------------------------------------- vouchers and happy hours
@@ -139,27 +163,31 @@ def runs(hour, moment):
     return (today in hour.days and at >= hour.starts) or ((today - 1) % 7 in hour.days and at < hour.ends)
 
 
+# Takeaway from outside keeps the price the guest agreed to.
+FIXED_PRICE = (Order.Source.WEBSITE, Order.Source.SOFTWARE, Order.Source.PLATFORM)
+
+
 def happy_now(order=None, at=None):
-    """The happy hours that are on, as discounts that are not saved. Takeaway from outside keeps the price the guest agreed to."""
-    if order and order.source in (Order.Source.WEBSITE, Order.Source.SOFTWARE, Order.Source.PLATFORM):
+    """The happy hours that are on, as discounts that are not saved."""
+    if order and order.source in FIXED_PRICE:
         return []
     now = timezone.localtime(at)
-    return [Discount(happy_hour=h, percent=h.percent, amount=h.amount, reason=h.name) for h in HappyHour.objects.filter(is_on=True) if runs(h, now)]
+    return [Discount(happy_hour=h, percent=h.percent, amount=h.amount, reason=h.name) for h in HappyHour.objects.filter(is_on=True, removed_at=None) if runs(h, now)]
 
 
 def why_not(voucher, items_total):
     """Why a voucher does not count on a bill of this size, or nothing."""
     today = Restaurant.current().day_of()
-    if not voucher.is_on:
-        return "This voucher was switched off."
+    if not voucher.is_on or voucher.removed_at:
+        return "This coupon was switched off."
     if voucher.first_day and today < voucher.first_day:
-        return f"This voucher starts on {voucher.first_day:%d %b %Y}."
+        return f"This coupon starts on {voucher.first_day:%d %b %Y}."
     if voucher.last_day and today > voucher.last_day:
-        return f"This voucher ended on {voucher.last_day:%d %b %Y}."
+        return f"This coupon ended on {voucher.last_day:%d %b %Y}."
     if voucher.most_uses is not None and uses(voucher).count() >= voucher.most_uses:
-        return "This voucher is used up."
+        return "This coupon is used up."
     if items_total < voucher.smallest_bill:
-        return f"This voucher needs dishes for {rupees(voucher.smallest_bill)} or more."
+        return f"This coupon needs dishes for {rupees(voucher.smallest_bill)} or more."
     return ""
 
 
@@ -171,14 +199,14 @@ def uses(voucher):
 @transaction.atomic
 def enter_voucher(request, bill_id, code):
     bill = bill_to_change(request.user, bill_id, Status.DRAFT)
-    voucher = Voucher.objects.filter(code=code).first()
+    voucher = Voucher.objects.filter(code=code, removed_at=None).first()
     if not voucher:
-        raise Problem(404, "wrong_code", "There is no voucher with this code.", {"code": "There is no voucher with this code."})
+        raise Problem(404, "wrong_code", "There is no coupon with this code.", {"code": "There is no coupon with this code."})
     there = bill.discounts.filter(removed_at=None, voucher__isnull=False).first()
     if there and there.voucher_id == voucher.id:
         return bill  # a second tap
     if there:
-        raise Problem(409, "one_voucher", "One voucher for each bill. Take the other one off first.")
+        raise Problem(409, "one_voucher", "One coupon for each bill. Take the other one off first.")
     refused = why_not(voucher, work_out_draft(bill)[1].items_total)
     if refused:
         raise Problem(409, "voucher_refused", refused, {"code": refused})
@@ -242,8 +270,6 @@ def change_draft(request, bill_id, fields):
     bill = bill_to_change(request.user, bill_id, Status.DRAFT)
     for field, value in fields.items():
         setattr(bill, field, value)
-    if bill.with_service_charge and not Restaurant.current().has_service_charge:
-        raise Problem(409, "no_service_charge", "This restaurant has no service charge.")
     bill.save(update_fields=list(fields))
     return bill
 
@@ -251,16 +277,18 @@ def change_draft(request, bill_id, fields):
 # ---------------------------------------------------------------- discounts
 
 
+def own_percent(person):
+    """What somebody may take off alone: the limit of the restaurant, or their own when that is lower."""
+    most, own = Restaurant.current().most_discount_percent, person.discount_percent_limit
+    return most if own is None else min(most, own)
+
+
 def over_limit(person, items_total, unapproved):
+    if person.can("approve_requests"):  # they could say yes to anybody else
+        return False
     if person.discount_amount_limit is not None and unapproved > person.discount_amount_limit:
         return True
-    return unapproved * 100 > items_total * person.discount_percent_limit
-
-
-def refuse_over_ceiling(items_total, by_hand):
-    most = Restaurant.current().most_discount_percent
-    if most is not None and by_hand * 100 > items_total * most:
-        raise Problem(409, "over_ceiling", f"The Owner allows at most {percent_text(most)} off a bill, for everybody.")
+    return unapproved * 100 > items_total * own_percent(person)
 
 
 def for_the_owner(items_total, by_hand):
@@ -282,7 +310,6 @@ def give_discount(request, bill_id, *, line_id, percent, amount, reason, approve
     if not off:
         raise Problem(422, "no_discount", "This takes nothing off the bill.")
     by_hand = sum(value for d, value in came_to if not d.offer)
-    refuse_over_ceiling(result.items_total, by_hand)
     if len(reason) < 3 and Restaurant.current().discount_needs_reason:
         raise Problem(422, "no_reason", "Say why you are giving this discount.", {"reason": "At least 3 letters."})
     unapproved = sum(value for d, value in came_to if d.approval_id is None and not d.offer)
@@ -313,7 +340,6 @@ def apply_discount(request, approval):
     # What was asked for alone may be too much together with what came on the bill since.
     _, result, came_to = work_out_draft(bill)
     by_hand = sum(value for d, value in came_to if not d.offer)
-    refuse_over_ceiling(result.items_total, by_hand)
     if for_the_owner(result.items_total, by_hand) and approval.decided_by.role != Role.OWNER:
         raise Problem(403, "needs_owner", "Together with the other discounts this is above the limit for Managers. The Owner must decide.")
 
@@ -346,7 +372,7 @@ def seller(restaurant):
     """The restaurant as it was when the bill was issued."""
     status = restaurant.gst_status_now
     return {
-        "name": restaurant.name, "legal_name": restaurant.legal_name, "address": restaurant.address, "phone": restaurant.phone,
+        "name": restaurant.trade_name or restaurant.name, "legal_name": restaurant.legal_name, "address": restaurant.address, "phone": restaurant.phone,
         "gstin": restaurant.gstin if status != GstStatus.NONE else "", "gst_status": status, "footer": restaurant.invoice_footer,
         "hsn": restaurant.hsn, "state": f"{STATES[restaurant.state]} ({restaurant.state})" if restaurant.charges_gst and restaurant.state in STATES else "",
     }  # fmt: skip
@@ -377,7 +403,6 @@ def make_issued(request, bill, expected_total, person):
             if refused:
                 raise Problem(409, "voucher_refused", f"{refused} Take it off the bill.")
     by_hand = sum(value for d, value in came_to if not d.offer)
-    refuse_over_ceiling(result.items_total, by_hand)  # dishes may have been cancelled since
     for giver in {d.given_by for d, _ in came_to if not d.offer}:
         unapproved = sum(value for d, value in came_to if d.given_by == giver and d.approval_id is None and not d.offer)
         if over_limit(giver, result.items_total, unapproved):
@@ -591,7 +616,7 @@ def write_refund(request, bill, person, key, method, amount, lowers_bill, reason
 
 @transaction.atomic
 def cancel_bill(request, bill_id, reason, approver=None):
-    """Cancels an unpaid bill. Its number stays used, and the order can be changed and billed again."""
+    """Cancels an unpaid bill: its number stays used, and the order can be changed and billed again. A paid one is only marked, once all its money went back."""
     bill = bill_to_change(request.user, bill_id, Status.ISSUED, anyone=True)
     check_nothing_received(bill)
     if request.user.can("cancel_bills"):
@@ -609,10 +634,13 @@ def check_nothing_received(bill):
         online.close_page(page)
     if bill.order.online_payments.filter(status="odd").exists():
         raise Problem(409, "odd_payment", "An online payment for this order needs a look first. See Online payments.")
-    if money_on(bill).received:
+    if bill.cancelled_at:
+        raise Problem(409, "wrong_state", "This bill is already voided.")
+    money = money_on(bill)
+    if money.received:
         raise Problem(409, "has_payments", "Money was received on this bill. Give it back first.")
-    if bill.refunds.filter(lowers_bill=True).exists():
-        raise Problem(409, "has_credit_note", "This bill has a credit note, so it cannot be cancelled.")
+    if money.credited and money.due:
+        raise Problem(409, "has_credit_note", "Only a part of this bill was given back. It can be voided once all of it was.")
 
 
 @when_approved(Kind.CANCEL_BILL)
@@ -623,15 +651,19 @@ def cancel_approved(request, approval):
 
 
 def make_cancelled(request, bill, person, reason):
-    open_day(bill.day)  # a closed day keeps its figures
-    bill.status, bill.cancelled_at, bill.cancelled_by, bill.cancel_reason = Status.CANCELLED, timezone.now(), person, reason
+    bill.cancelled_at, bill.cancelled_by, bill.cancel_reason = timezone.now(), person, reason
+    credited = bill.refunds.filter(lowers_bill=True).exists()  # its invoice and credit note stay valid, so it stays issued
+    bill.status = bill.status if credited else Status.CANCELLED
     bill.save(update_fields=["status", "cancelled_at", "cancelled_by", "cancel_reason"])
+    if credited:
+        record(request, "bill_cancelled", actor=person, subject=bill, reason=reason, total=rupees(bill.total))
+        return
     order = bill.order
     order.is_billed = order.is_paid = False
     if order.status == Order.Status.CLOSED:  # the guests have left: there is nothing to bill again
         order.status, order.cancel_reason = Order.Status.CANCELLED, reason
     order.save(update_fields=["is_billed", "is_paid", "status", "cancel_reason"])
-    record(request, "bill_cancelled", actor=person, subject=bill, reason=reason, total=rupees(bill.total))
+    record(request, "bill_cancelled", actor=person, who="" if person else "Guest", subject=bill, reason=reason, total=rupees(bill.total))
 
 
 # ---------------------------------------------------------------- cancelling dishes with approval
@@ -644,3 +676,5 @@ def cancel_dishes(request, approval):
         raise Problem(409, "order_finished", "This order is already finished. Reject this request.")
     wanted = {int(line): quantity for line, quantity in approval.details["dishes"].items()}
     cancel_lines(request, order, wanted, approval.reason, actor=approval.decided_by)
+    if approval.details.get("whole"):
+        end_if_empty(request, order, approval.reason)

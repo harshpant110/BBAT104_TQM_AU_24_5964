@@ -33,7 +33,7 @@ export function IssuePage() {
               {t("What happened?")}
             </label>
             <textarea id="text" name="text" rows={5} maxLength={1000} className="control py-2" aria-invalid={send.error?.fields.text ? true : undefined} />
-            {send.error?.fields.text && <p className="mt-1 text-bad">{send.error.fields.text}</p>}
+            {send.error?.fields.text && <p className="mt-1 text-destructive">{send.error.fields.text}</p>}
           </div>
           <Field label={t("Your name (optional)")} name="name" autoComplete="name" error={send.error} />
           <Field label={t("Phone or email (optional)")} name="contact" error={send.error} hint={t("If you want us to get back to you.")} />
@@ -48,8 +48,8 @@ export function IssuePage() {
           <h2 className="mb-3">{t("What you told us")}</h2>
           <ul className="grid gap-4">
             {mine.data.issues.map((issue) => (
-              <li key={issue.id} className="rounded-lg border border-line p-4">
-                <p className="text-quiet">
+              <li key={issue.id} className="rounded-lg border border-border p-4">
+                <p className="text-muted-foreground">
                   {t(issue.kind_name)}, {dayName(dateOf(issue.at))}
                 </p>
                 <p className="whitespace-pre-line">{issue.text}</p>

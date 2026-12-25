@@ -11,14 +11,14 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
-from money.bills import happy_now, work_out_lines, work_out_with
+from money.bills import happy_now, make_cancelled, work_out_lines, work_out_with
 from money.online import close_page, is_ready
 from people import limits
 from people.access import Problem
 from people.audit import record
-from restaurant import hours
 from restaurant.models import Restaurant
 from restaurant.words import rupees
+from service.floor import MOST_TRIES
 from service.kitchen import S, Wait, let_through, new_ticket
 from service.models import Order, Table, Ticket
 from service.orders import end_order, may_change, priced_lines
@@ -26,14 +26,23 @@ from service.orders import end_order, may_change, priced_lines
 from .models import Seat, TableVisit
 
 LETTERS = "ACDEFHJKMNPQRTUVWXY34679"  # none that look like another one
-MOST_PHONES, MOST_TRIES = 60, 60
+MOST_PHONES = 60
+OPEN_FOR = timedelta(hours=4)
 FOLLOW = timedelta(days=14)  # how long a finished order stays on the guest's own screen, and can be rated
 
 # ---------------------------------------------------------------- joining a table
 
 
 def visit_of(order):
-    return TableVisit.objects.get_or_create(order=order, defaults={"code": new_code()})[0]
+    """The visit of a table whose guests may order from their phones now."""
+    return TableVisit.objects.filter(order=order, open_until__gt=timezone.now()).first()
+
+
+def open_visit(order):
+    """A new code, and every phone that joined with an earlier one has to join again."""
+    order.seats.exclude(way=Seat.Way.ORDERED).delete()
+    until = timezone.now() + OPEN_FOR
+    return TableVisit.objects.update_or_create(order=order, defaults={"code": new_code(), "wrong_tries": 0, "open_until": until})[0]
 
 
 def new_code():
@@ -58,8 +67,13 @@ def seat_at(order, device):
     return device and Seat.objects.filter(order=order, device=device).first()
 
 
+def first_seat(order):
+    """The phone that is in already. The first one needs only the printed code, every other one the code of the table."""
+    return order.seats.exclude(way=Seat.Way.ORDERED).first()
+
+
 def join(table, device, name, *, code="", key=""):
-    """Lets a phone into the order of its table. Staff open the table first; the first phone needs no code."""
+    """Lets a phone into the order of its table, once staff have opened the table for its guests."""
     try:
         return let_in(table, device, name, code, key)
     except Problem as problem:
@@ -76,14 +90,14 @@ def let_in(table, device, name, code, key):
     if not Restaurant.current().table_ordering:
         raise Problem(409, "no_table_ordering", "Please order with your waiter.")
     order = open_order(table)
-    if not order:
+    if not order or not visit_of(order):
         raise Problem(409, "table_closed", "This table is not open yet. Please ask your waiter to open it.")
     order = Order.objects.select_for_update(of=("self",)).get(pk=order.pk)
     seat = seat_at(order, device)
     if seat:
         return seat
-    visit, seats = visit_of(order), order.seats.count()
-    if seats >= MOST_PHONES:
+    visit = visit_of(order)
+    if order.seats.count() >= MOST_PHONES:
         raise Problem(409, "table_full", "Too many phones have joined this table. Please ask your waiter.")
     tap = tags.tap_of(device, table)
     if key and any(constant_time_compare(key, screen_key(order, ago)) for ago in (0, 1)):
@@ -91,10 +105,10 @@ def let_in(table, device, name, code, key):
     elif tap:
         way = Seat.Way.TAG
         tap.delete()
-    elif not seats and not code:
+    elif not code and not first_seat(order):
         way = Seat.Way.FIRST
     elif not code:
-        raise Problem(409, "needs_code", "Someone at your table has already joined. Ask your waiter for the table’s code.")
+        raise Problem(409, "needs_code", "Another guest is already ordering for this table. Please ask our staff for the table code.")
     else:
         way = Seat.Way.CODE
         if limits.too_many(f"tablecode:{device.id}", 8, timedelta(minutes=10)):
@@ -132,23 +146,55 @@ def refuse_if_paused(restaurant):
 
 
 @transaction.atomic
-def order_at_table(request, order_id, *, key, items):
+def order_at_table(request, order_id, *, key, items, pay_now=False):
+    """With `pay_now` the kitchen waits for the payment."""
     order = order_for(request, order_id, lock=True)
     already = Ticket.objects.filter(key=key, order=order).first()
     if already:
         return already
     restaurant = Restaurant.current()
-    if order.status != Order.Status.OPEN or not restaurant.table_ordering:
+    if order.status != Order.Status.OPEN or not restaurant.table_ordering or not visit_of(order):
         raise Problem(409, "table_closed", "This table is closed. Please ask your waiter.")
     refuse_if_paused(restaurant)
     if order.is_billed:
         raise Problem(409, "already_billed", "Your bill is ready. To order more, please ask your waiter.")
-    if request.customer and not order.customer_id:
-        order.customer = request.customer
-        order.save(update_fields=["customer"])
+    if not order.tickets.exists():
+        seat = seat_at(order, request.device)
+        order.by_guest, order.guest_name = True, order.guest_name or (seat.name if seat else request.customer.name)
+    order.customer = order.customer or request.customer or None
+    order.save(update_fields=["by_guest", "guest_name", "customer"])
     unseen = not order.tickets.filter(sent_by=None, waits_for="").exists()
     waits = restaurant.first_table_order_waits and unseen
-    return new_ticket(order, priced_lines(items, by_guest=True), key=key, waits_for=Wait.STAFF if waits else "")
+    ticket = new_ticket(order, priced_lines(items, by_guest=True), key=key, waits_for=waiting_for(waits, pay_now))
+    if waits and pay_now and is_ready():
+        ticket.pays_first = True
+        ticket.save(update_fields=["pays_first"])
+    return ticket
+
+
+def waiting_for(staff, pay_now):
+    return Wait.STAFF if staff else Wait.PAYMENT if pay_now and is_ready() else ""
+
+
+@transaction.atomic
+def pay_at_register(request, order_id):
+    """The guests changed their mind about paying on the phone: the kitchen starts, and staff take the money."""
+    order = order_for(request, order_id, lock=True)
+    held = Ticket.objects.select_for_update().filter(order=order, waits_for=Wait.PAYMENT) if order.table_id else []
+    if order.status != Order.Status.OPEN or not held:
+        raise Problem(409, "nothing_held", "This order is already with the kitchen.")
+    page = order.online_payments.filter(status="open").first()
+    if page:
+        close_page(page)  # if the payment was faster, it counts and has let the order through
+        order.refresh_from_db(fields=["is_paid"])
+    for ticket in Ticket.objects.filter(order=order, waits_for=Wait.PAYMENT):
+        let_through(ticket)
+    # Only their payment page made the bill. Without it they can go on ordering, and staff make the bill at the end.
+    bill = order.bills.select_for_update(of=("self",)).filter(status="issued", issued_by=None, payments=None).first()
+    if bill and not order.is_paid:
+        bill.order = order
+        make_cancelled(request, bill, None, "The guest pays at the register instead")
+    return order
 
 
 def takeaway_state(restaurant):
@@ -157,7 +203,7 @@ def takeaway_state(restaurant):
         return "off"
     if restaurant.is_paused:
         return "paused"
-    return "open" if hours.now_open() else "closed"
+    return "open"
 
 
 @transaction.atomic
@@ -184,8 +230,8 @@ def order_takeaway(request, device, *, key, items, total, name, phone, note):
             raise Problem(409, "no_takeaway", "We do not take orders online at the moment. Please call us.")
         case "paused":
             refuse_if_paused(restaurant)
-        case "closed":
-            raise Problem(409, "closed_now", "We are closed now. Please order during our opening hours.")
+    if is_ready() and not request.customer:
+        raise Problem(409, "sign_in_first", "Please sign in first. Then you can pay online and follow your order.")
     lines, sums = quote(items)
     if sums.items_total < restaurant.smallest_takeaway:
         raise Problem(409, "too_small", f"Takeaway starts at {rupees(restaurant.smallest_takeaway)} before GST.")
@@ -302,6 +348,8 @@ def answer_ticket(request, ticket_id, say_yes, reason, skip_payment=False, kitch
             close_page(page)
         if order.is_paid or order.online_payments.filter(status__in=["paid", "odd"]).exists():
             raise Problem(409, "already_paid", "This order is paid. Give the money back first.")
+        if order.is_billed:
+            raise Problem(409, "already_billed", "The bill for these dishes is issued. Void it first.")
         if order.source != Order.Source.STAFF:
             end_order(order, Order.Ended.DECLINED, reason, actor=request.user)
         else:
@@ -310,25 +358,19 @@ def answer_ticket(request, ticket_id, say_yes, reason, skip_payment=False, kitch
             ticket.save(update_fields=["waits_for"])
         record(request, "guest_order_declined", subject=order, reason=reason)
         return order
-    if order.source == Order.Source.WEBSITE and ticket.waits_for == Wait.STAFF and is_ready() and not skip_payment:
+    from_site = order.source == Order.Source.WEBSITE
+    if (from_site or ticket.pays_first) and ticket.waits_for == Wait.STAFF and is_ready() and not skip_payment:
         ticket.waits_for = Wait.PAYMENT
         ticket.save(update_fields=["waits_for"])
-        order.payable_since = timezone.now()
-        order.save(update_fields=["payable_since"])
+        if from_site:  # the clock ends these when nobody pays; people at a table are still there to ask
+            order.payable_since = timezone.now()
+            order.save(update_fields=["payable_since"])
     else:
         # Staff may also send an order to the kitchen before it is paid. That is written down.
         skip_payment = skip_payment or ticket.waits_for == Wait.PAYMENT
         let_through(ticket)
     record(request, "guest_order_accepted", subject=order, **({"without_payment": True} if skip_payment else {}))
     return order
-
-
-@transaction.atomic
-def reset_visit(request, order):
-    """New code, and every phone has to join again. For a table that was opened by mistake or whose code got around."""
-    order.seats.exclude(way=Seat.Way.ORDERED).delete()
-    TableVisit.objects.update_or_create(order=order, defaults={"code": new_code(), "wrong_tries": 0})
-    record(request, "table_visit_reset", subject=order)
 
 
 # ---------------------------------------------------------------- the bill on a guest's phone

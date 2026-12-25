@@ -9,7 +9,7 @@ from django.utils.crypto import salted_hmac
 
 from guests.models import Customer
 from guests.visitors import hashed
-from money.models import CashMove, Method, Payment, Refund
+from money.models import CashMove, Method
 from money.till import open_day, shift_for, total
 from people.access import Problem
 from people.audit import record
@@ -208,15 +208,3 @@ def owed_to_guests(day):
 
 def sold_cards(**days):
     return GiftCard.objects.filter(~Q(paid_by=""), **days)
-
-
-def given_away(since, until):
-    """{day: paise}. What points paid for, and gift cards that nobody paid for: a cost of the restaurant."""
-    days, by_day = {"day__range": (since, until)}, {}
-    for rows, field, sign in (
-        (Payment.objects.filter(method=Method.POINTS, **days), "amount", 1), (Refund.objects.filter(method=Method.POINTS, **days), "amount", -1),
-        (GiftCard.objects.filter(paid_by="", **days), "value", 1),
-    ):  # fmt: skip
-        for row in rows.values("day").order_by("day").annotate(sum=Sum(field)):
-            by_day[row["day"]] = by_day.get(row["day"], 0) + sign * row["sum"]
-    return by_day

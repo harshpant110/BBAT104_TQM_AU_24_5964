@@ -108,6 +108,7 @@ def menu_state(full=False):
             if full or c.id in by_category
         ],
         "courses": [{"id": c.id, "name": c.name} for c in Course.objects.filter(is_active=True)],
+        "no_kitchen": Restaurant.current().no_kitchen,
     }
     if full:
         state["stations"] = [{"id": s.id, "name": s.name, "target_minutes": s.target_minutes} for s in Station.objects.filter(is_active=True)]
@@ -116,17 +117,27 @@ def menu_state(full=False):
         state["prices_need_owner"] = Restaurant.current().owner_approves_prices
         state["prices_with_gst"] = Restaurant.current().prices_with_gst
         state["prices_waiting"] = prices_waiting()
+        state["gst_rate"], state["hsn"] = rate(Restaurant.current().gst_rate), Restaurant.current().hsn
+        state["all_courses"] = [{"id": c.id, "name": c.name, "position": c.position, "is_active": c.is_active} for c in Course.objects.all()]
     return state
 
 
-@router.get("/menu", auth=needs("take_orders", "take_payments", "manage_menu"))
+SEES_MENU = needs("take_orders", "take_payments", "manage_menu", "see_sales")
+
+
+@router.get("/menu", auth=SEES_MENU)
 def read_menu(request):
     return menu_state()
 
 
-@router.get("/menu/edit", auth=needs("manage_menu"))
+@router.get("/menu/edit", auth=SEES_MENU)
 def read_menu_to_edit(request):
-    return menu_state(full=True)
+    """The whole menu with its tax and stations. What a dish costs is only for those who set the prices."""
+    state = menu_state(full=True)
+    if not request.user.can("manage_menu"):
+        for dish in (dish for category in state["categories"] for dish in category["dishes"]):
+            del dish["cost_price"]
+    return state
 
 
 class CategoryIn(Schema):
@@ -204,30 +215,20 @@ def remove_category(request, category_id: int):
 
 class SortIn(Schema):
     ids: list[int] = Field(max_length=500)
+    seen: list[int] | None = Field(default=None, max_length=500)  # the order the person started from
 
 
 @router.put("/menu/order", auth=needs("manage_menu"))
 @transaction.atomic
 def sort_categories(request, data: SortIn):
-    return sort(request, Category.objects.filter(is_active=True), data.ids, "categories")
-
-
-@router.put("/menu/categories/{int:category_id}/order", auth=needs("manage_menu"))
-@transaction.atomic
-def sort_dishes(request, category_id: int, data: SortIn):
-    category = get_object_or_404(Category, pk=category_id, is_active=True)
-    return sort(request, category.dishes.filter(is_active=True), data.ids, str(category))
-
-
-def sort(request, rows, ids, what):
-    found = {row.id: row for row in rows.select_for_update()}
-    if set(found) != set(ids) or len(ids) != len(found):
-        raise Problem(409, "menu_changed", "Someone else changed the menu. Look again and retry.")
-    for position, row_id in enumerate(ids, start=1):
-        if found[row_id].position != position:
-            found[row_id].position = position
-            found[row_id].save(update_fields=["position"])
-    record(request, "menu_sorted", subject=what)
+    found = {row.id: row for row in Category.objects.filter(is_active=True).select_for_update()}
+    if sorted(found) != sorted(data.ids) or data.seen not in (None, list(found)):
+        raise Problem(409, "menu_changed", "Someone else changed the categories. Your order was not saved.")
+    for position, category_id in enumerate(data.ids, start=1):
+        if found[category_id].position != position:
+            found[category_id].position = position
+            found[category_id].save(update_fields=["position"])
+    record(request, "menu_sorted", subject="categories")
     return menu_state(full=True)
 
 
@@ -338,7 +339,7 @@ def save_dish(request, dish, data, action):
     asked = later_prices(request, dish, data) if before else None
     check_groups(data.option_groups)
     dish.category = get_object_or_404(Category, pk=data.category_id, is_active=True)
-    dish.course = get_object_or_404(Course, pk=data.course_id, is_active=True) if data.course_id else None
+    dish.course = get_object_or_404(Course, pk=data.course_id) if data.course_id else None
     dish.station = get_object_or_404(Station, pk=data.station_id, is_active=True) if data.station_id else None
     for field in PLAIN_FIELDS:
         setattr(dish, field, getattr(data, field))
@@ -349,9 +350,9 @@ def save_dish(request, dish, data, action):
             dish.save()
     except IntegrityError:
         raise Problem(409, "code_taken", "Another dish has this code or barcode.", {"code": "Check it.", "barcode": "Check it."}) from None
-    save_groups(dish, data.option_groups)
     if data.shared_group_ids is not None:
-        dish.shared_groups.set(OptionGroup.objects.filter(id__in=data.shared_group_ids, dish=None, is_active=True))
+        share_groups(dish, data.shared_group_ids)
+    save_groups(dish, data.option_groups)
     save_parts(dish, data.parts if data.is_meal else [])
     dish = Dish.objects.prefetch_related(*PARTS).get(pk=dish.pk)
     after = dish_state(dish)
@@ -369,8 +370,24 @@ def check_groups(groups):
             raise Problem(422, "bad_options", f"More answers of “{group.name}” are chosen beforehand than a guest may choose.", {"option_groups": group.name})
 
 
+def share_groups(dish, ids):
+    """The questions this dish has in common with others. One that belonged to a single dish until now is shared from here on."""
+    for group in OptionGroup.objects.select_for_update(of=("self",)).filter(id__in=ids, is_active=True, dish__isnull=False).exclude(dish=dish):
+        group.dishes.add(group.dish)
+        group.dish = None
+        group.save(update_fields=["dish"])
+    dish.shared_groups.set(OptionGroup.objects.filter(id__in=ids, dish=None, is_active=True))
+
+
 def save_groups(dish, groups):
-    """The dish's own questions. What is still there keeps its id, so declared allergens and recipes stay with it."""
+    """What is still there keeps its id, so declared allergens and recipes stay with it. A shared question changes for every dish that has it."""
+    shared = {group.id: group for group in dish.shared_groups.select_for_update(of=("self",))}
+    for group in groups:
+        if group.id in shared:
+            if group.pick_min and MealPart.objects.filter(dish__shared_groups=group.id, meal__is_active=True).exists():
+                raise Problem(409, "in_a_meal", "One of its dishes is part of a set meal, so this question cannot be required.")
+            save_group(shared[group.id], group)
+    groups = [group for group in groups if group.id not in shared]
     old = {group.id: group for group in dish.option_groups.prefetch_related("options")}
     by_name = {group.name: group for group in old.values()}
     kept = []
@@ -565,98 +582,88 @@ def remove_dish(request, dish_id: int):
 
 
 class CourseIn(Schema):
+    name: Limited(40, 1)
+    position: Annotated[int, Field(ge=0, le=10_000)] | None = None  # empty: after all others
+
+
+def course_taken():
+    return Problem(409, "name_taken", "There is already a course with this name.", {"name": "Already used."})
+
+
+@router.post("/menu/courses", auth=needs("manage_menu"))
+@transaction.atomic
+def add_course(request, data: CourseIn):
+    last = Course.objects.aggregate(last=Max("position"))["last"] or 0
+    try:
+        with transaction.atomic():
+            course = Course.objects.create(name=data.name, position=last + 1 if data.position is None else data.position)
+    except IntegrityError:
+        raise course_taken() from None
+    record(request, "courses_changed", subject=course, names=["", course.name])
+    return menu_state(full=True)
+
+
+class CourseUseIn(Schema):
+    is_active: bool
+
+
+@router.post("/menu/courses/{int:course_id}/use", auth=needs("manage_menu"))
+@transaction.atomic
+def use_course(request, course_id: int, data: CourseUseIn):
+    """A course that is not in use now holds nothing back. Its dishes keep it for later."""
+    course = get_object_or_404(Course.objects.select_for_update(), pk=course_id)
+    course.is_active = data.is_active
+    try:
+        with transaction.atomic():
+            course.save(update_fields=["is_active"])
+    except IntegrityError:
+        raise course_taken() from None
+    record(request, "courses_changed", subject=course, in_use=[not data.is_active, data.is_active])
+    return menu_state(full=True)
+
+
+@router.post("/menu/courses/{int:course_id}/remove", auth=needs("manage_menu"))
+@transaction.atomic
+def remove_course(request, course_id: int):
+    course = get_object_or_404(Course.objects.select_for_update(), pk=course_id)
+    record(request, "courses_changed", subject=course, names=[course.name, ""])
+    course.delete()
+    return menu_state(full=True)
+
+
+class StationIn(Schema):
     id: int | None = None
     name: Limited(40, 1)
-
-
-class StationIn(CourseIn):
     target_minutes: Annotated[int, Field(ge=1, le=240)] | None = None
-
-
-class CoursesIn(Schema):
-    rows: list[CourseIn] = Field(max_length=20)
 
 
 class StationsIn(Schema):
     rows: list[StationIn] = Field(max_length=20)
 
 
-def save_list(request, model, rows, action):
+@router.put("/menu/stations", auth=needs("manage_menu"))
+@transaction.atomic
+def change_stations(request, data: StationsIn):
     """The whole list at once: names, their order, and what is gone."""
+    rows = data.rows
     if len({row.name.lower() for row in rows}) != len(rows):
         raise Problem(422, "name_taken", "Two of them have the same name.")
-    old = {one.id: one for one in model.objects.select_for_update().filter(is_active=True)}
+    old = {one.id: one for one in Station.objects.select_for_update().filter(is_active=True)}
     before = [str(one) for one in old.values()]
     gone = [one for one in old.values() if one.id not in {row.id for row in rows}]
     for one in gone:
         one.is_active = False
         one.save(update_fields=["is_active"])
     # Names move around in one go, so each gets a spare one first.
-    model.objects.filter(id__in=[row.id for row in rows if row.id in old]).update(name=Concat(Value("~"), Cast("id", CharField())))
+    Station.objects.filter(id__in=[row.id for row in rows if row.id in old]).update(name=Concat(Value("~"), Cast("id", CharField())))
     for position, row in enumerate(rows, start=1):
-        one = old.get(row.id) or model()
+        one = old.get(row.id) or Station()
         for field, value in row.dict(exclude={"id"}).items():
             setattr(one, field, value)
         one.position = position
         one.save()
-    Dish.objects.filter(**{f"{model._meta.model_name}__is_active": False}).update(**{model._meta.model_name: None})
-    record(request, action, subject=model._meta.verbose_name_plural, names=[", ".join(before), ", ".join(row.name for row in rows)])
-    return menu_state(full=True)
-
-
-@router.put("/menu/courses", auth=needs("manage_menu"))
-@transaction.atomic
-def change_courses(request, data: CoursesIn):
-    return save_list(request, Course, data.rows, "courses_changed")
-
-
-@router.put("/menu/stations", auth=needs("manage_menu"))
-@transaction.atomic
-def change_stations(request, data: StationsIn):
-    return save_list(request, Station, data.rows, "stations_changed")
-
-
-class SharedGroupIn(OptionGroupIn):
-    dish_ids: list[int] = Field(default=[], max_length=1000)
-
-
-def save_shared(request, group, data, action):
-    check_groups([data])
-    if data.pick_min and MealPart.objects.filter(dish__in=data.dish_ids, meal__is_active=True).exists():
-        raise Problem(409, "in_a_meal", "One of these dishes is part of a set meal, so this question cannot be required.")
-    before = [d.name for d in group.dishes.all()] if group.pk else []
-    save_group(group, data)
-    group.dishes.set(Dish.objects.filter(id__in=data.dish_ids, is_active=True))
-    record(request, action, subject=group.name, dishes=[", ".join(before), ", ".join(d.name for d in group.dishes.all())],
-        options=", ".join(f"{o.name} +{o.price / 100:g}" for o in data.options))  # fmt: skip
-    return menu_state(full=True)
-
-
-@router.post("/menu/groups", auth=needs("manage_menu"))
-@transaction.atomic
-def add_shared_group(request, data: SharedGroupIn):
-    return save_shared(request, OptionGroup(), data, "group_added")
-
-
-def shared_group(group_id):
-    return get_object_or_404(OptionGroup.objects.select_for_update(of=("self",)), pk=group_id, dish=None, is_active=True)
-
-
-@router.put("/menu/groups/{int:group_id}", auth=needs("manage_menu"))
-@transaction.atomic
-def change_shared_group(request, group_id: int, data: SharedGroupIn):
-    return save_shared(request, shared_group(group_id), data, "group_changed")
-
-
-@router.post("/menu/groups/{int:group_id}/remove", auth=needs("manage_menu"))
-@transaction.atomic
-def remove_shared_group(request, group_id: int):
-    """It leaves every dish. Orders keep their own copy of what was chosen."""
-    group = shared_group(group_id)
-    group.is_active = False
-    group.save(update_fields=["is_active"])
-    group.dishes.clear()
-    record(request, "group_removed", subject=group.name)
+    Dish.objects.filter(station__is_active=False).update(station=None)
+    record(request, "stations_changed", subject="stations", names=[", ".join(before), ", ".join(row.name for row in rows)])
     return menu_state(full=True)
 
 
@@ -701,18 +708,22 @@ def drop_unused_photo(code):
             Photo.objects.filter(pk=code).delete()
 
 
-def keep_photo(raw, size=(800, 800), square=True):
+def keep_photo(raw, size=(800, 800), square=True, least=0):
     """Draws the picture again as a WebP: this drops hidden data such as the place it was taken."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            picture = Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP"])
+            picture = Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP", "GIF"])
+            if min(picture.size) < least:
+                raise Problem(422, "too_small", f"This photo is too small. It needs at least {least} × {least} pixels.")
             picture = ImageOps.exif_transpose(picture)
             picture = picture.convert("RGBA" if picture.has_transparency_data else "RGB")
             if square:
                 picture = ImageOps.fit(picture.convert("RGB"), size)
             else:
                 picture.thumbnail(size)
+    except Problem:
+        raise
     except Exception:  # a broken picture can fail in many ways; none of them is our fault
         raise Problem(422, "not_a_photo", "This file is not a photo we can read. Use a JPEG, PNG or WebP.") from None
     out = io.BytesIO()

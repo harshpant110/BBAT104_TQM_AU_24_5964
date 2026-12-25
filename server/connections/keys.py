@@ -13,10 +13,9 @@ from guests.visitors import hashed, tidy_phone
 from people import limits
 from people.access import Problem
 from people.fields import Day, Email, Limited, Name, Phone
-from guests.models import Customer
-from regulars.models import Letter
 from restaurant.models import Restaurant
 from service.bookings import book_online, online_times
+from service.floor import add_totals
 from service.models import Dish, Order
 
 from .incoming import Number, OrderIn, key_of, take
@@ -24,12 +23,18 @@ from .models import Key
 
 router = Router()
 RIGHTS = {
-    "menu": "Read the menu",
-    "read_orders": "Read orders",
-    "make_orders": "Make orders",
-    "book": "Make bookings",
-    "personal": "See names and phone numbers",
-    "letters": "Send messages to customers from your lists, with names and phone numbers",
+    "menu": "View menu",
+    "make_orders": "Create orders",
+    "read_orders": "View order status",
+    "personal": "View order customer details",
+    "book": "Book tables",
+}
+WHAT = {
+    "menu": "Read the menu, categories, and prices.",
+    "make_orders": "Place a new takeaway order.",
+    "read_orders": "Look up the status, items and totals of orders. Never includes customer details.",
+    "personal": "The customer’s name and mobile number with the orders it reads.",
+    "book": "Look up free times and create a new table reservation.",
 }
 A_MINUTE = 120  # calls
 
@@ -82,7 +87,7 @@ def order_dict(order, personal=False):
 def list_orders(request, day: Day | None = None, after: int = 0):
     """The orders of one working day, 100 at a time: `after` is the last number you have."""
     found = with_lines(Order.objects.filter(day=day or Restaurant.current().day_of(), id__gt=after).order_by("id"))[:100]
-    return {"orders": [order_dict(order, "personal" in request.key.rights) for order in found]}
+    return {"orders": [order_dict(order, "personal" in request.key.rights) for order in add_totals(list(found))]}
 
 
 @router.get("/connect/orders/{int:order_id}", auth=ByKey("read_orders"))
@@ -95,14 +100,6 @@ def make_order(request, data: OrderIn):
     """A takeaway order at our prices, paid at the counter. It waits for staff when takeaway orders do."""
     order = take(f"key {request.key.id}", data, source=Order.Source.SOFTWARE, came_from=request.key.name, waits=Restaurant.current().takeaway_waits)
     return order_dict(with_lines(Order.objects).get(pk=order.pk))
-
-
-@router.get("/connect/letters/{int:letter_id}", auth=ByKey("letters"))
-def read_letter(request, letter_id: int):
-    """One message, and who gets it: for a program that sends SMS or WhatsApp. Whoever said no since then is not in it."""
-    letter = get_object_or_404(Letter, pk=letter_id, way=Letter.Way.PHONE)
-    people = Customer.objects.filter(letters__letter=letter, no_adverts=False, is_active=True).exclude(phone="").order_by("id")
-    return {"id": letter.id, "text": letter.text, "people": list(people.values("name", "phone"))}
 
 
 @router.get("/connect/booking-times", auth=ByKey("book"))

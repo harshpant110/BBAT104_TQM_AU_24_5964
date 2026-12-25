@@ -1,107 +1,192 @@
-import { useEffect, useRef, useState } from "react";
+/* A touch screen in the restaurant. Nobody is signed in, so between two guests it forgets everything. */
+import { ArrowLeft, Check, CircleCheck, Globe, Printer, RefreshCw, ShoppingBag, UtensilsCrossed, WifiOff, X } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import type { Dish } from "../api";
-import { CategoryBar, DishDialog, DishFacts, DishPhoto, hasChoices, priceOf, priceTag } from "../dishes";
-import { Button, Dialog, FoodMark, Loading, Problem, rupees } from "../ui";
-import { many, t } from "../words";
-import { asSent, type GuestMenu, type Item, post, type Site, useAct, useBasket, useGet } from "./data";
-import { FillScreen, LanguageChoice, useAwake, useNow } from "./device";
-import { choose, useLanguage } from "./language";
-import { BasketList, SoldOut, TaxNote, Unsure, useQuote, useShown } from "./Menu";
-import { SumsTable } from "./Sums";
+import type { ApiError } from "../api";
+import { rupees, when } from "../ui";
+import { t } from "../words";
+import { asSent, type GuestMenu, post, type Site, type Sums, useAct, useBasket, useGet, useQuote } from "./data";
+import { useAwake, useNow } from "./device";
+import { choose, LANGUAGES, useLanguage } from "./language";
+import { BasketRows, Big, FINGER, Gone, items, Notice, Ordering, useShelf } from "./Shop";
+import { Bill, type Listed } from "./Sums";
 
 type Way = "dine_in" | "takeaway";
 type KioskInfo = { name: string; logo: string | null; ways: Way[]; is_paused: boolean };
-type Made = { number: number; total: number; waits: boolean };
+type Made = { number: string; total: number; waits: boolean; code: string };
+type Ticket = Made & { sums: Sums; lines: Listed[] };
 const QUIET = 60; // seconds without a touch, then a warning
 const WARNING = 15;
 const NUMBER = 25; // the order number stays this long
+const SIGNS = { dine_in: UtensilsCrossed, takeaway: ShoppingBag };
 const wayText = (way: Way) => (way === "dine_in" ? t("Eat here") : t("Take away"));
+const broken = (error: ApiError | null) => ["offline", "server"].includes(error?.code ?? "");
 
-/** A touch screen in the restaurant. Nobody is signed in, so between two guests it forgets everything. */
 export function KioskPage({ site }: { site: Site }) {
   const { code } = useParams();
   const info = useGet<KioskInfo>(`/kiosk/${code}`, 20);
+  const menu = useGet<GuestMenu>("/menu?at_table=true", 15);
   // Every guest gets a new page, so nothing of the last one is left.
   const [round, setRound] = useState(0);
   useAwake();
-  if (!info.data || info.error?.code === "not_found") {
-    return (
-      <main className="grid min-h-dvh place-items-center p-8 text-2xl">
-        <Loading error={info.error} />
-      </main>
-    );
-  }
-  return <Visit key={round} site={site} code={code!} info={info.data} isLost={info.isError} onEnd={() => setRound((n) => n + 1)} />;
+  document.title = info.data?.name ?? t("Order here");
+  const again = () => (void info.refetch(), void menu.refetch());
+  return (
+    // Everything on it is measured in rem, so it grows with the screen.
+    <div className="kiosk device fixed inset-0 overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] select-none">
+      <Visit key={round} site={site} code={code!} info={info.data} menu={menu.data} trouble={info.error ?? menu.error} onAgain={again} onEnd={() => setRound((n) => n + 1)} />
+    </div>
+  );
 }
 
-function Visit({ site, code, info, isLost, onEnd }: { site: Site; code: string; info: KioskInfo; isLost: boolean; onEnd: () => void }) {
-  const [begun, setBegun] = useState(false);
-  const [way, setWay] = useState<Way | null>(null);
-  const [made, setMade] = useState<Made | null>(null);
-  const { clear } = useBasket("kiosk");
-  const chosen = useLanguage();
+type VisitProps = { site: Site; code: string; info?: KioskInfo; menu?: GuestMenu; trouble: ApiError | null; onAgain: () => void; onEnd: () => void };
+function Visit({ site, code, info, menu, trouble, onAgain, onEnd }: VisitProps) {
+  const [step, setStep] = useState<"welcome" | "way" | "menu" | "check">("welcome");
+  const [way, setWay] = useState<Way>("dine_in");
+  const [made, setMade] = useState<Ticket | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const own = useBasket("kiosk");
+  const { basket, count, add, setQuantity, save, clear } = own;
+  const shelf = useShelf(menu, basket, save);
+  const language = useLanguage();
   useEffect(() => {
-    if (begun) return;
+    if (step !== "welcome") return;
     const forget = setTimeout(() => void choose(undefined, false), QUIET * 1000); // somebody chose a language and went away
     return () => clearTimeout(forget);
-  }, [begun, chosen]);
+  }, [step, language]);
   const end = () => {
     clear();
     void choose(undefined, false); // the next guest starts in the language of the kiosk
     onEnd();
   };
-  const begin = () => {
+  const start = () => {
     clear(); // also after the screen was switched off halfway through an order
-    setBegun(true);
-    if (info.ways.length === 1) setWay(info.ways[0]!);
+    // Browsers fill the screen only after a touch.
+    if (!document.fullscreenElement) void document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
+    if (info!.ways.length === 1) setWay(info!.ways[0]!);
+    setStep(info!.ways.length === 1 ? "menu" : "way");
   };
-  if (made) return <Number made={made} way={way!} onEnd={end} />;
-  if (!begun) {
-    const closed = isLost ? t("One moment, please. There is no connection. You can order at the counter.") : info.is_paused ? t("The kitchen is very busy. Please order at the counter.") : "";
-    return (
-      <main className="grid min-h-dvh place-content-center justify-items-center gap-8 p-8 text-center">
-        {info.logo && <img src={info.logo} alt="" className="max-h-56 max-w-md object-contain" />}
-        <h1 className="!text-6xl">{info.name}</h1>
-        {closed ? (
-          <p role="status" className="max-w-xl text-3xl">
-            {closed}
-          </p>
-        ) : (
-          <Button kind="main" className="!px-14 !py-8 !text-4xl" onClick={begin}>
-            {t("Tap to order")}
-          </Button>
-        )}
-        <LanguageChoice keep={false} className="!min-h-16 max-w-80 !text-2xl" />
-        <div className="absolute end-4 bottom-4">
-          <FillScreen />
-        </div>
-      </main>
-    );
-  }
+
+  if (made) return <Done info={info!} way={way} made={made} isLost={broken(trouble)} onEnd={end} />;
+  if (!info || !menu || step === "welcome" || trouble?.code === "not_found") return <Welcome {...{ info, menu, trouble, onAgain }} onStart={start} />;
+
+  const header = (
+    <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-2">
+      <p className="min-w-32 flex-1 truncate text-[1.4rem] font-bold">{info.name}</p>
+      {step !== "way" && <span className={PILL}>{wayText(way)}</span>}
+      {step === "menu" && !count && info.ways.length > 1 && <button type="button" className={`-ms-2 rounded-xl px-3 font-semibold text-primary underline-offset-4 hover:underline ${FINGER}`} onClick={() => setStep("way")}>{t("Change")}</button>}
+      <Languages />
+      <button type="button" onClick={() => (count ? setLeaving(true) : end())} className={`inline-flex items-center gap-2 rounded-xl border-2 border-border px-4 text-[1.05rem] font-semibold hover:bg-secondary ${FINGER}`}>
+        <X className="size-5" aria-hidden /> {t("Cancel")}
+      </button>
+    </header>
+  );
   return (
     <>
-      {way ? <Ordering site={site} code={code} name={info.name} way={way} onEnd={end} onMade={setMade} /> : <ChooseWay onChoose={setWay} onEnd={end} />}
-      <StillThere onEnd={end} />
+      {broken(trouble) && step !== "check" && <div className="absolute inset-x-0 top-0 z-20 p-3"><NoConnection /></div>}
+      {step === "way" && (
+        <div className="flex h-full flex-col">
+          {header}
+          <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-10 px-8 text-center">
+            <h1 className="text-[2.75rem] font-bold">{t("Where will you eat?")}</h1>
+            <div className="flex w-full max-w-4xl flex-col gap-6 sm:flex-row">
+              {info.ways.map((one) => {
+                const Sign = SIGNS[one];
+                return (
+                  <button key={one} type="button" onClick={() => (setWay(one), setStep("menu"))}
+                    className={`flex min-h-56 flex-1 flex-col items-center justify-center gap-4 rounded-3xl border-4 border-border bg-card text-[2rem] font-bold transition-colors hover:border-primary hover:bg-accent active:scale-[0.98] ${FINGER}`}>
+                    <Sign className="size-16 text-primary" aria-hidden /> {wayText(one)}
+                  </button>
+                );
+              })}
+            </div>
+          </main>
+        </div>
+      )}
+      {step === "menu" && <Ordering {...{ site, menu, shelf, count, header }} onAdd={add} onChange={setQuantity} onReview={() => setStep("check")} />}
+      {step === "check" && <Review {...{ code, way, header, shelf, own }} isLost={broken(trouble)} onBack={() => setStep("menu")} onMade={setMade} onEnd={end} />}
+      {leaving && (
+        <Ask title={t("Cancel your order and go back to the start?")} onClose={() => setLeaving(false)}>
+          <div className="flex gap-3">
+            <Big look="plain" large className="flex-1" onClick={() => setLeaving(false)}>{t("Keep ordering")}</Big>
+            <Big look="danger" large className="flex-1" onClick={end}>{t("Cancel")}</Big>
+          </div>
+        </Ask>
+      )}
+      {/* What may already be with the kitchen is not thrown away by the clock. */}
+      {!basket.unsure && <StillThere onEnd={end} />}
     </>
   );
 }
 
-function ChooseWay({ onChoose, onEnd }: { onChoose: (way: Way) => void; onEnd: () => void }) {
+const PILL = "rounded-full bg-secondary px-4 py-2 text-[1.05rem] font-semibold";
+const NoConnection = () => <Notice kind="error" title={t("No connection")}>{t("Orders can't be placed until the connection is back.")}</Notice>;
+
+function Welcome({ info, menu, trouble, onAgain, onStart }: Pick<VisitProps, "info" | "menu" | "trouble" | "onAgain"> & { onStart: () => void }) {
+  const retry = <Big look="plain" onClick={onAgain}><RefreshCw className="size-5" aria-hidden /> {t("Try now")}</Big>;
+  const body = () => {
+    if (trouble?.code === "not_found") return <Notice kind="error" title={t("This kiosk is not available")}>{t("Please tell a member of staff.")}</Notice>;
+    if (trouble) return <Notice kind="error" title={t("We can't reach the restaurant")} action={retry}>{t("We are retrying automatically. If this continues, please tell a member of staff.")}</Notice>;
+    if (!info || !menu) return <div role="status" aria-label={t("Loading…")} className="h-16 w-[22rem] max-w-full animate-pulse rounded-2xl bg-secondary motion-reduce:animate-none" />;
+    if (info.is_paused) return <Notice kind="warning" title={t("The kitchen is very busy. Please order at the counter.")} />;
+    if (!menu.categories.length) return <Notice kind="warning" title={t("Nothing is available right now")} action={retry}>{t("Please ask a member of staff.")}</Notice>;
+    return <Big large className="min-w-[min(22rem,100%)] text-[1.75rem]!" onClick={onStart}>{t("Touch the screen to start")}</Big>;
+  };
   return (
-    <main className="grid min-h-dvh place-content-center justify-items-center gap-10 p-8 text-center">
-      <h1 className="!text-5xl">{t("Where will you eat?")}</h1>
-      <div className="grid gap-6 sm:grid-cols-2">
-        {(["dine_in", "takeaway"] as const).map((way) => (
-          <Button key={way} className="!px-14 !py-16 !text-4xl" onClick={() => onChoose(way)}>
-            {wayText(way)}
-          </Button>
-        ))}
+    <main className="flex h-full flex-col items-center justify-center gap-8 px-8 text-center">
+      {info?.logo ? <img src={info.logo} alt="" className="size-28 rounded-3xl object-contain" /> : <UtensilsCrossed className="size-20 text-primary" aria-hidden />}
+      <div>
+        <h1 className="min-h-[1.25em] text-[3rem] leading-tight font-bold tracking-tight">{info?.name}</h1>
+        <p className="mt-2 text-[1.75rem] text-muted-foreground">{t("Order here")}</p>
       </div>
-      <Button className="!px-8 !text-xl" onClick={onEnd}>
-        {t("Back to the start")}
-      </Button>
+      <div className="flex max-w-2xl justify-center">{body()}</div>
     </main>
+  );
+}
+
+function Languages() {
+  const now = useLanguage();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const leave = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    addEventListener("keydown", leave);
+    return () => removeEventListener("keydown", leave);
+  }, [open]);
+  return (
+    <span className="relative">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={`inline-flex items-center gap-2 rounded-xl bg-secondary px-4 text-[1.05rem] font-bold hover:bg-muted ${FINGER}`}>
+        <Globe className="size-5" aria-hidden /> <span lang={now}>{LANGUAGES[now]}</span> <span className="sr-only">{t("Language")}</span>
+      </button>
+      {open && (
+        <>
+          <span className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div role="group" aria-label={t("Language")}
+            className="fixed inset-x-3 top-20 z-50 grid max-h-[calc(100dvh-6rem)] grid-cols-2 gap-2 overflow-y-auto rounded-2xl border border-border bg-card p-3 shadow-xl sm:absolute sm:inset-x-auto sm:end-0 sm:top-full sm:mt-2 sm:w-[34rem] sm:grid-cols-3">
+            {Object.entries(LANGUAGES).map(([code, name]) => (
+              <button key={code} type="button" autoFocus={code === now} lang={code} aria-pressed={code === now} onClick={() => (void choose(code, false), setOpen(false))}
+                className={`flex items-center justify-between gap-2 rounded-xl px-4 text-start text-[1.05rem] font-semibold ${code === now ? "bg-primary text-primary-foreground" : "bg-secondary hover:bg-muted"} ${FINGER}`}>
+                {name} {code === now && <Check className="size-5 shrink-0" aria-hidden />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </span>
+  );
+}
+
+/** A question over everything else. */
+function Ask({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const box = useRef<HTMLDialogElement>(null);
+  useEffect(() => box.current?.showModal(), []);
+  return (
+    <dialog ref={box} aria-label={title} onClose={onClose} className="m-auto w-full max-w-[min(40rem,calc(100%-3rem))] rounded-3xl bg-card p-8 text-center text-foreground shadow-2xl backdrop:bg-black/60">
+      <div className="flex flex-col gap-5">
+        <p className="text-[1.75rem] font-bold">{title}</p>
+        {children}
+      </div>
+    </dialog>
   );
 }
 
@@ -110,239 +195,122 @@ function StillThere({ onEnd }: { onEnd: () => void }) {
   const now = useNow();
   const touched = useRef(Date.now());
   const left = Math.ceil(QUIET + WARNING - (now - touched.current) / 1000);
+  const warns = left <= WARNING;
+  const stay = () => (touched.current = Date.now());
   useEffect(() => {
-    const touch = () => (touched.current = Date.now());
+    if (warns) return; // then only the button counts
     const signs = ["pointerdown", "keydown", "wheel", "touchmove"] as const;
-    for (const sign of signs) addEventListener(sign, touch, { passive: true, capture: true });
+    for (const sign of signs) addEventListener(sign, stay, { passive: true, capture: true });
     return () => {
-      for (const sign of signs) removeEventListener(sign, touch, { capture: true });
+      for (const sign of signs) removeEventListener(sign, stay, { capture: true });
     };
-  }, []);
+  }, [warns]);
   useEffect(() => {
     if (left <= 0) onEnd();
   }, [left <= 0]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (left > WARNING || left <= 0) return null;
-  const stay = () => (touched.current = Date.now());
+  if (!warns || left <= 0) return null;
   return (
-    <Dialog title={t("Are you still there?")} onClose={stay}>
-      <p className="mb-6 text-xl">{t("We start again in {n} seconds, and your order is gone.", { n: left })}</p>
-      <div className="flex flex-wrap justify-between gap-3">
-        <Button className="!px-6 !py-4 !text-xl" onClick={onEnd}>
-          {t("Start again")}
-        </Button>
-        <Button kind="main" className="!px-6 !py-4 !text-xl" onClick={stay}>
-          {t("Go on with my order")}
-        </Button>
-      </div>
-    </Dialog>
+    <Ask title={t("Are you still there?")} onClose={stay}>
+      <p aria-live="polite" className="text-[1.35rem] text-muted-foreground tabular-nums">{t("Your order will be cleared in {seconds} s", { seconds: left })}</p>
+      <Big large onClick={stay}>{t("I'm still here")}</Big>
+    </Ask>
   );
 }
 
-/** Whether a dish in the basket can still be had the way it was chosen. */
-function isThere(dish: Dish | undefined, item: Item) {
-  if (!dish?.is_available) return false;
-  const options = dish.option_groups.flatMap((group) => group.options.map((option) => option.id));
-  const parts = new Set(dish.parts.filter((part) => part.is_available).map((part) => part.dish_id));
-  return item.options.every((id) => options.includes(id)) && (item.picks ?? []).every((id) => parts.has(id)) && (item.portion !== "half" || dish.half_price !== null);
-}
-
-function Ordering({ site, code, name, way, onEnd, onMade }: { site: Site; code: string; name: string; way: Way; onEnd: () => void; onMade: (made: Made) => void }) {
-  const menu = useGet<GuestMenu>("/menu?at_table=true", 15);
-  const { basket, count, add, setQuantity, save } = useBasket("kiosk");
-  const shown = useShown(menu.data?.categories ?? []);
-  const [open, setOpen] = useState<Dish | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [gone, setGone] = useState<string[]>([]);
-  const names = useRef(new Map<number, string>());
-  const dishes = new Map((menu.data?.categories ?? []).flatMap((category) => category.dishes).map((dish) => [dish.id, dish]));
-  for (const [id, dish] of dishes) names.current.set(id, dish.name);
-
-  // What sold out since the guest chose it leaves the basket, and the guest is told. Not while an order may be on its way.
-  const lost = menu.data && !basket.unsure ? basket.items.filter((item) => !isThere(dishes.get(item.dish_id), item)) : [];
-  useEffect(() => {
-    if (!lost.length) return;
-    setGone((before) => [...new Set([...before, ...lost.map((item) => names.current.get(item.dish_id) ?? t("One dish"))])]);
-    save({ ...basket, items: basket.items.filter((item) => !lost.includes(item)) });
-  }, [lost.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (!menu.data) {
-    return (
-      <main className="p-8 text-xl">
-        <Loading error={menu.error} />
-      </main>
-    );
-  }
-  const total = basket.items.reduce((sum, item) => sum + priceOf(dishes.get(item.dish_id), item), 0);
-  const inBasket = (dish: Dish) => basket.items.filter((item) => item.dish_id === dish.id).reduce((sum, item) => sum + item.quantity, 0);
+type ReviewProps = { code: string; way: Way; header: ReactNode; own: ReturnType<typeof useBasket>; shelf: ReturnType<typeof useShelf>; isLost: boolean; onBack: () => void; onMade: (made: Ticket) => void; onEnd: () => void };
+/** The last look before it is sent. Sent again after a broken connection, it is still one order. */
+function Review({ code, way, header, own, shelf, isLost, onBack, onMade, onEnd }: ReviewProps) {
+  const { basket, count, save, clear, setQuantity } = own;
+  const quote = useQuote(basket, true);
+  const lines = shelf.rows.map((row) => ({ name: [row.name, row.chosen].filter(Boolean).join(", "), quantity: row.item.quantity, amount: row.amount }));
+  const send = useAct(
+    () => post<Made>(`/kiosk/${code}/orders`, { key: basket.key, kind: way, items: asSent(basket.items), total: quote.data!.total }),
+    (made) => {
+      clear();
+      onMade({ ...made, sums: quote.data!, lines });
+    },
+  );
+  const confirm = () => send.mutate(undefined, { onError: (error) => save({ ...basket, unsure: broken(error) }) });
+  const trouble = send.error;
+  const box = "rounded-3xl border-2 border-border bg-card";
   return (
-    <div className="mx-auto flex min-h-dvh max-w-6xl flex-col px-5 text-lg">
-      <header className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <h1>{checking ? t("Your order") : t("Menu")}</h1>
-        <p className="me-auto text-xl text-quiet">
-          {name}, {wayText(way).toLowerCase()}
-        </p>
-        <Button className="!px-6 !text-lg" onClick={onEnd}>
-          {t("Start again")}
-        </Button>
-      </header>
-      {checking ? (
-        <Check code={code} way={way} dishes={dishes} setQuantity={setQuantity} onBack={() => setChecking(false)} onMade={onMade} onEnd={onEnd} />
-      ) : (
-        <main className="flex-1">
-          <TaxNote site={site} />
-          <div className="sticky top-0 z-5 -mx-5 mt-3 mb-5 border-b border-line bg-ground px-5 py-3">
-            {shown.bar}
-            {!shown.isSearching && shown.categories.length > 1 && <CategoryBar categories={shown.categories} />}
+    <div className="flex h-full flex-col">
+      {header}
+      <Gone names={shelf.gone} />
+      <main className="flex min-h-0 flex-1 flex-col gap-4 p-4 lg:flex-row lg:gap-6 lg:p-6">
+        <section className={`flex min-h-0 flex-1 flex-col ${box}`}>
+          <h1 className="flex items-center justify-between gap-3 border-b border-border p-5 text-[1.9rem] font-bold">{t("Check your order")} <span className={`text-[1.1rem]! py-1! ${PILL}`}>{wayText(way)}</span></h1>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5"><BasketRows rows={shelf.rows} locked={send.isPending || basket.unsure} onChange={setQuantity} /></div>
+        </section>
+        <section aria-label={t("Total")} className={`flex shrink-0 flex-col justify-between gap-4 overflow-y-auto p-5 lg:w-[26rem] ${box}`}>
+          <div className="grid gap-2">
+            {quote.data && count > 0 && <Bill sums={quote.data} className="text-[1.15rem] [&_[data-total]]:text-[2rem] [&_[data-total]]:font-bold" />}
+            <p className="text-muted-foreground">{items(count)}</p>
+            <p className="text-[1.05rem] font-medium">{t("You pay at the counter.")}</p>
           </div>
-          {shown.categories.length === 0 && <p>{t("Nothing on the menu fits. Search for something else, or show everything.")}</p>}
-          {shown.categories.map((category) => (
-            <section key={category.id} id={`category-${category.id}`} aria-label={category.name} className="mb-10 scroll-mt-40">
-              <h2 className="mb-3 text-3xl">{category.name}</h2>
-              <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {category.dishes.map((dish) => (
-                  <Card key={dish.id} dish={dish} n={inBasket(dish)} onOpen={() => setOpen(dish)} onAdd={() => (hasChoices(dish) ? setOpen(dish) : add(dish))} />
-                ))}
-              </ul>
-            </section>
-          ))}
-        </main>
-      )}
-      {!checking && count > 0 && (
-        <div className="sticky bottom-0 z-10 -mx-5 border-t border-line bg-panel p-4">
-          <Button kind="main" className="flex w-full items-center justify-between gap-4 !py-5 !text-2xl" onClick={() => setChecking(true)}>
-            <span>
-              {many(count, "{n} dish", "{n} dishes")}, {rupees(total)}
-            </span>
-            <span>{t("See your order")}</span>
-          </Button>
-        </div>
-      )}
-      {open && (
-        <DishDialog
-          dish={open}
-          most={20}
-          note={t("Anything the kitchen should know? (optional)")}
-          onClose={() => setOpen(null)}
-          onAdd={
-            open.is_available && !open.per_kilo
-              ? (chosen) => {
-                  add(open, chosen);
-                  setOpen(null);
-                }
-              : undefined
-          }
-        />
-      )}
-      {gone.length > 0 && !open && (
-        <Dialog title={t("Just sold out")} onClose={() => setGone([])}>
-          <p className="mb-6 text-xl">{t("{dishes}. We took it out of your order.", { dishes: gone.join(", ") })}</p>
-          <div className="grid">
-            <Button kind="main" className="!py-4 !text-xl" onClick={() => setGone([])}>
-              {t("All right")}
-            </Button>
+          <div className="grid gap-3">
+            {shelf.blocked && <Notice kind="warning" title={t("Remove paused items to send this order.")} />}
+            {isLost && !trouble && <NoConnection />}
+            {trouble?.code === "offline" ? (
+              <Notice kind="error" title={t("No connection to the restaurant")}>{t("We don't know whether your order arrived. Press “Try again”; a duplicate order will not be created.")}</Notice>
+            ) : trouble?.code === "server" ? (
+              <Notice kind="error" title={t("The server is not responding")}>{t("We don't know whether your order arrived. Press “Try again”; a duplicate order will not be created.")}</Notice>
+            ) : trouble?.code === "slow_down" ? (
+              <Notice kind="error" title={t("Too many attempts")}>{t("Wait a few seconds and try again.")}</Notice>
+            ) : (trouble ?? quote.error) && <Notice kind="error" title={t("We couldn't send your order")}>{(trouble ?? quote.error)!.message}</Notice>}
+            <Big large busy={send.isPending} disabled={isLost || shelf.blocked || !count || !quote.data} onClick={confirm}>
+              {send.isPending ? t("Sending…") : basket.unsure ? <><RefreshCw className="size-6" aria-hidden /> {t("Try again")}</> : t("Confirm order")}
+            </Big>
+            {basket.unsure ? (
+              <Big look="plain" disabled={send.isPending} onClick={onEnd}>{t("Start over")}</Big>
+            ) : (
+              <Big look="plain" disabled={send.isPending} onClick={onBack}><ArrowLeft className="size-5" aria-hidden /> {t("Keep ordering")}</Big>
+            )}
           </div>
-        </Dialog>
-      )}
+        </section>
+      </main>
     </div>
   );
 }
 
-function Card({ dish, n, onOpen, onAdd }: { dish: Dish; n: number; onOpen: () => void; onAdd: () => void }) {
-  const out = !dish.is_available;
-  return (
-    <li className={`flex flex-col overflow-hidden rounded-lg border bg-panel ${n ? "border-accent" : "border-line"}`}>
-      <button type="button" onClick={onOpen} className={`flex flex-1 flex-col text-start ${out ? "opacity-60" : ""}`} aria-label={t("{dish}, more about it", { dish: dish.name })}>
-        <DishPhoto dish={dish} className="!aspect-[3/2] w-full !rounded-none" />
-        <span className="block p-4 pb-0">
-          <span className="flex items-start gap-2 text-xl font-semibold">
-            <span className="flex h-[1.5em] shrink-0 items-center">
-              <FoodMark type={dish.food_type} />
-            </span>
-            {dish.name}
-          </span>
-          {dish.description && <span className="line-clamp-2 text-quiet"><bdi>{dish.description}</bdi></span>}
-          <DishFacts dish={dish} />
-        </span>
-      </button>
-      <div className="mt-auto flex items-center justify-between gap-3 p-4">
-        <span className="font-semibold tabular-nums">{priceTag(dish)}</span>
-        {out ? (
-          <SoldOut dish={dish} />
-        ) : dish.per_kilo ? (
-          <span className="text-end text-quiet">{t("Order it at the counter")}</span>
-        ) : (
-          <Button onClick={onAdd} aria-label={t("Add {dish}", { dish: dish.name })} className={`!min-h-14 !px-6 !text-xl ${n ? "border-accent text-accent" : ""}`}>
-            {n ? `${n} +` : t("Add")}
-          </Button>
-        )}
-      </div>
-    </li>
-  );
-}
-
-type CheckProps = {
-  code: string;
-  way: Way;
-  dishes: Map<number, Dish>;
-  setQuantity: (id: string, n: number) => void;
-  onBack: () => void;
-  onMade: (made: Made) => void;
-  onEnd: () => void;
-};
-/** The last look before it is sent. Sent again after a broken connection, it is still one order. */
-function Check({ code, way, dishes, setQuantity, onBack, onMade, onEnd }: CheckProps) {
-  const { basket, count, save, clear } = useBasket("kiosk");
-  const quote = useQuote(basket, true);
-  const send = useAct(
-    () => post<Made>(`/kiosk/${code}/orders`, { key: basket.key, kind: way, items: asSent(basket.items), total: quote.data?.total ?? 0 }),
-    (made) => {
-      clear();
-      onMade(made);
-    },
-  );
-  const sendNow = () => send.mutate(undefined, { onError: (error) => save({ ...basket, unsure: ["offline", "server"].includes(error.code) }) });
-  return (
-    <main className="grid flex-1 content-start gap-8 pb-8 md:grid-cols-[1.3fr_1fr]">
-      <section aria-label={t("Dishes")}>
-        <BasketList basket={basket} dishes={dishes} setQuantity={setQuantity} />
-        <Button className="mt-5 !px-6 !py-3 !text-lg" disabled={basket.unsure} onClick={onBack}>
-          {t("Add more")}
-        </Button>
-      </section>
-      <section aria-label={t("Total")} className="grid content-start gap-5">
-        {count > 0 && (quote.data ? <SumsTable sums={quote.data} /> : <Loading error={quote.error} />)}
-        <p className="text-xl">{t("You get a number and pay at the counter.")}</p>
-        {basket.unsure ? <Unsure /> : <Problem error={send.error} />}
-        <Button kind="main" className="!py-6 !text-2xl" disabled={send.isPending || !count || !quote.data} onClick={sendNow}>
-          {send.isPending ? t("Sending…") : basket.unsure ? t("Send it again") : t("Send the order")}
-        </Button>
-        {basket.unsure && (
-          <Button className="!py-3 !text-lg" disabled={send.isPending} onClick={onEnd}>
-            {t("Start again")}
-          </Button>
-        )}
-      </section>
-    </main>
-  );
-}
-
-function Number({ made, way, onEnd }: { made: Made; way: Way; onEnd: () => void }) {
+function Done({ info, way, made, isLost, onEnd }: { info: KioskInfo; way: Way; made: Ticket; isLost: boolean; onEnd: () => void }) {
   const [since] = useState(() => Date.now());
-  const isOver = useNow() - since > NUMBER * 1000;
+  const left = Math.max(0, NUMBER - Math.floor((useNow() - since) / 1000));
   useEffect(() => {
-    if (isOver) onEnd();
-  }, [isOver]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!left) onEnd();
+  }, [left]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <main className="grid min-h-dvh place-content-center justify-items-center gap-6 p-8 text-center">
-      <p className="text-3xl text-quiet">{wayText(way)}</p>
-      <h1 className="grid gap-2 !text-4xl">
-        {t("Your order number")} <strong className="text-[min(14rem,30vw)] leading-none font-bold tracking-tight text-accent tabular-nums">{made.number}</strong>
-      </h1>
-      <p className="max-w-2xl text-3xl">{t("Please pay {total} at the counter.", { total: rupees(made.total) })}</p>
-      {made.waits && <p className="max-w-2xl text-2xl text-quiet">{t("We start cooking once somebody there has seen it.")}</p>}
-      <Button className="mt-4 !px-12 !py-5 !text-2xl" onClick={onEnd}>
-        {t("Done")}
-      </Button>
-    </main>
+    <>
+      <main className="flex h-full flex-col items-center justify-center gap-6 overflow-y-auto px-8 py-6 text-center print:hidden">
+        <CircleCheck className="size-24 shrink-0 text-success" aria-hidden />
+        <h1 className="text-[3rem] leading-tight font-bold">{t("Order sent!")}</h1>
+        <div role="status">
+          <p className="text-[1.5rem] text-muted-foreground">{t("Your order number")}</p>
+          <p className="text-[5.5rem] leading-none font-extrabold tracking-wide text-primary tabular-nums">{made.number.split("-").pop()}</p>
+          <p className="mt-1 text-muted-foreground tabular-nums">{made.number}</p>
+        </div>
+        <p className="text-[1.5rem] font-semibold">{t("Please pay at the counter. Your order is not paid yet.")}</p>
+        {made.waits && <p className="text-[1.25rem] text-muted-foreground">{t("waiting for the restaurant to confirm")}</p>}
+        <p className="text-[1.25rem] tabular-nums">{t("Total")}: <strong>{rupees(made.total)}</strong></p>
+        <div className="flex flex-wrap justify-center gap-4">
+          <Big look="plain" large onClick={() => print()}><Printer className="size-6" aria-hidden /> {t("Print ticket")}</Big>
+          <Big large onClick={onEnd}>{t("New order")}</Big>
+        </div>
+        <p className="text-[1.1rem] text-muted-foreground tabular-nums">{t("Back to the start in {seconds} s", { seconds: left })}</p>
+        {isLost && <p className="flex items-center gap-2 text-muted-foreground"><WifiOff className="size-5" aria-hidden /> {t("No connection")}</p>}
+      </main>
+      {/* The paper for the guest. The browser shows its own print window; whether paper came out, nobody can know. */}
+      <section aria-hidden className="slip hidden print:block">
+        <p className="text-center text-[16px] font-bold">{info.name}</p>
+        <p className="mt-2 text-center">{t("Order")}</p>
+        <p className="text-center text-[44px] leading-none font-extrabold">{made.number.split("-").pop()}</p>
+        <p className="text-center">{made.number}</p>
+        <p className="mt-2 flex justify-between font-bold"><span>{wayText(way)}</span><span>{when(new Date(since).toISOString())}</span></p>
+        <Bill sums={made.sums} lines={made.lines} className="my-2 border-y border-dashed border-black py-2" />
+        <p className="text-center text-[18px] font-extrabold">{t("NOT PAID")}</p>
+        <p className="text-center">{t("Pay at the counter")}</p>
+        <img src={made.code} alt="" className="mx-auto mt-2 w-32" />
+      </section>
+    </>
   );
 }

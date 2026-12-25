@@ -107,7 +107,8 @@ def work_out(items, bill_discounts=(), *, split="cgst_sgst", service_percent=0, 
         taxes.append(tax)
     taxable = sum(item.taxable for item in items)
 
-    service_charge = part_of(taxable, service_percent) + service_amount
+    eaten = taxable + gst_inside  # what the dishes cost after discounts
+    service_charge = part_of(eaten, service_percent) + service_amount if eaten else 0
     exact = taxable + sum(tax.cgst + tax.sgst + tax.igst for tax in taxes) + service_charge
     total = rounded(Decimal(exact) / 100) * 100 if round_to_rupee else exact
     return Result(

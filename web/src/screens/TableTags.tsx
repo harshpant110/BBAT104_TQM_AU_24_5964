@@ -1,194 +1,240 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { call } from "../api";
 import { useAct, useLive } from "../live";
-import { Actions, Button, Check, Choice, Dialog, Field, Form, Loading, Mark, PageHead, post, Problem, Rows, Section, when } from "../ui";
-import { Saved } from "./Rules";
+import { say, sayWhy } from "../toast";
+import { Button, Card, Choice, Dialog, Field, Foot, Form, Loading, Mark, post, Problem, Switch, TextArea, when } from "../ui";
 import { said, t } from "../words";
 
-type Tag = { id: number; table_id: number; table: string; name: string; is_on: boolean; off_reason: string; number: string; count: number; tapped_at: string | null };
-type Setup = { tag_ordering: boolean; tags_open_tables: boolean; table_ordering: boolean; tags: Tag[]; touches: { id: number; at: string; table: string; tag: string; problem: string }[]; tables: { id: number; name: string }[] };
-type Keys = { address: string; keys: string[] };
+type Tag = {
+  id: number; table_id: number; table: string; name: string; is_on: boolean; off_reason: string; number: string; count: number; tapped_at: string | null;
+  is_secure: boolean; key_version: number; replaces: boolean;
+};
+type Setup = { tag_ordering: boolean; tags_open_tables: boolean; table_ordering: boolean; tags: Tag[]; tables: { id: number; name: string; section: string }[] };
+type Doing = "write" | "test" | "log" | "keys" | "replace" | "off";
 
-/** Tags on the tables that guests touch with their phone instead of scanning a code. */
+/** How guests start to order at a table: with the code on the staff screen, or by holding their phone to a tag. */
 export function TableTagsScreen() {
   const { data, error } = useLive<Setup>("table-tags");
-  const [open, setOpen] = useState<Tag | "new" | null>(null);
-  const [changing, setChanging] = useState<Tag | null>(null);
-  const save = useAct((values: Record<string, string>) => call("PUT", "table-tags/rules", { tag_ordering: "tag_ordering" in values, tags_open_tables: "tags_open_tables" in values }));
+  const [open, setOpen] = useState<{ tag: Tag; doing: Doing } | null>(null);
+  const save = useAct((rules: Partial<Setup>) => call("PUT", "table-tags/rules", { tag_ordering: data!.tag_ordering, tags_open_tables: data!.tags_open_tables, ...rules }));
+  const add = useAct((values: Record<string, string>) => post<Setup & { id: number }>("table-tags", { table_id: Number(values.table_id), name: values.name, is_secure: values.kind === "secure" }), (made) =>
+    setOpen({ tag: made.tags.find((tag) => tag.id === made.id)!, doing: "write" }),
+  );
   if (!data) return <Loading error={error} />;
+  const rule = (title: string, about: string, on: boolean, locked: boolean, change: (on: boolean) => Partial<Setup>) => (
+    <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
+      <div>
+        <p className="font-medium">{title}</p>
+        <p className="text-xs text-muted-foreground">{about}</p>
+      </div>
+      <Switch label={title} on={on} disabled={locked || save.isPending} onChange={(next) => save.mutate(change(next), { onError: sayWhy })} />
+    </div>
+  );
+  const close = () => setOpen(null);
   return (
-    <>
-      <PageHead title={t("Table tags")}>
-        <Button kind="main" onClick={() => setOpen("new")}>
-          {t("Add a tag")}
-        </Button>
-      </PageHead>
-      <p className="mb-6 max-w-2xl text-quiet">
-        {t("A guest holds their phone to the tag on the table and orders, without a code. This needs secure tags of the kind NTAG 424 DNA: they prove with every tap that the phone is really there. A simple tag works too, but then it is no more than the printed code: write the link from the QR codes on it.")}
-      </p>
-      {!data.table_ordering && <p className="mb-5 max-w-2xl rounded-md border border-bad px-3 py-2">{t("Ordering at the table is switched off, so tags do nothing yet. The Owner switches it on under Online ordering.")}</p>}
-      <Form className="mb-8 grid max-w-2xl gap-2" onSubmit={(values) => save.mutate(values)}>
-        <Check name="tag_ordering" label={t("Guests can order after a tap")} hint={t("A tap counts for 30 minutes and for one visit. Copied or repeated ones are refused.")} defaultChecked={data.tag_ordering} />
-        <Check name="tags_open_tables" label={t("The first order after a tap opens the table")} hint={t("Only a table that is free and not kept, blocked or booked. It closes when the bill is paid.")} defaultChecked={data.tags_open_tables} />
-        <Problem error={save.error} />
-        <Saved label={t("Save")} busy={save.isPending} done={save.isSuccess} />
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="text-[32px] leading-normal">{t("Table ordering mode")}</h1>
+        <p className="text-sm text-muted-foreground">{t("Choose how guests start ordering at a table. The simple way needs nothing extra; NFC tags are optional.")}</p>
+      </div>
+      {!data.table_ordering && <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{t("Ordering at the table is switched off, so tags do nothing yet. The Owner switches it on under Settings, Customer experience.")}</p>}
+      <Card className="gap-4">
+        <div className="flex items-center gap-2">
+          <Mark tone="accent">{data.tags_open_tables && data.tag_ordering ? t("Advanced") : t("Basic")}</Mark>
+          <span className="text-muted-foreground">{data.tags_open_tables && data.tag_ordering ? t("Guests can tap a secure tag; the first order opens the table.") : t("Guests scan the table QR and enter the table code staff give them.")}</span>
+        </div>
+        {rule(
+          t("Secure NFC tags"),
+          t("Guests tap the card on the table with their own phone. Needs NTAG 424 DNA tags; ordinary cards stay as low-security QR links. Works over the guest’s mobile data, no restaurant Wi-Fi."),
+          data.tag_ordering,
+          data.tag_ordering && data.tags_open_tables,
+          (tag_ordering) => ({ tag_ordering }),
+        )}
+        {rule(
+          t("Open and close tables automatically"),
+          t("The first valid guest order opens the table; settling the last order closes it. Staff no longer open tables by hand. An unpaid table is never closed by a timer. Needs secure NFC tags."),
+          data.tags_open_tables,
+          !data.tag_ordering,
+          (tags_open_tables) => ({ tags_open_tables }),
+        )}
+        <p className="text-xs text-muted-foreground">{t("Turning these off never deletes anything: tags, taps and past sessions are kept.")}</p>
+      </Card>
+      {data.tag_ordering && (
+        <>
+          <Card className="block">
+            <Form key={data.tags.length} className="grid gap-3 sm:grid-cols-[1fr_1fr_9rem_auto] sm:items-end" onSubmit={(values) => add.mutate(values)}>
+              <Choice label={t("Table")} name="table_id" defaultValue="" error={add.error}>
+                <option value="">{t("Choose…")}</option>
+                {data.tables.map((table) => <option key={table.id} value={table.id}>{table.section ? t("{floor} · Table {name}", { floor: table.section, name: table.name }) : t("Table {name}", { name: table.name })}</option>)}
+              </Choice>
+              <Field label={t("Label (optional)")} name="name" maxLength={40} autoComplete="off" placeholder={t("Window side")} error={add.error} />
+              <Choice label={t("Type")} name="kind">
+                <option value="secure">{t("Secure (NTAG 424)")}</option>
+                <option value="basic">{t("Ordinary card")}</option>
+              </Choice>
+              <Button kind="main" type="submit" disabled={add.isPending}>{add.isPending ? t("Adding…") : t("Add tag")}</Button>
+            </Form>
+            <Problem error={add.error} />
+          </Card>
+          {!data.tags.length ? (
+            <Card className="py-10 text-center text-muted-foreground">{t("No tags yet. Add one above, write it with an NTAG 424 DNA tool, then press Test tap.")}</Card>
+          ) : (
+            <ul className="flex flex-col gap-3">{data.tags.map((tag) => <li key={tag.id}><OneTag tag={tag} onDo={(doing) => setOpen({ tag, doing })} /></li>)}</ul>
+          )}
+        </>
+      )}
+      {open?.doing === "write" && <WriteTag tag={open.tag} onClose={close} />}
+      {open?.doing === "test" && <TestTap onClose={close} />}
+      {open?.doing === "log" && <TapLog tag={open.tag} onClose={close} />}
+      {open && ["keys", "replace", "off"].includes(open.doing) && <ChangeTag tag={open.tag} doing={open.doing as "keys"} onClose={close} onWrite={(tag) => setOpen({ tag, doing: "write" })} />}
+    </div>
+  );
+}
+
+function OneTag({ tag, onDo }: { tag: Tag; onDo: (doing: Doing) => void }) {
+  const on = useAct(() => call("PUT", `table-tags/${tag.id}`, { name: tag.name, is_on: true }));
+  const facts: [string, ReactNode][] = [
+    [t("Chip"), tag.number ? <span className="font-mono break-all">{tag.number}</span> : t("not bound yet")],
+    [t("Keys"), tag.is_secure ? t("version {n}", { n: tag.key_version }) : t("none")],
+    [t("Last good tap"), tag.tapped_at ? when(tag.tapped_at) : t("never")],
+    [t("Counter"), tag.count || "–"],
+  ];
+  const button = (doing: Doing, name: string, look = "") => <Button key={doing} size="tall" className={look} onClick={() => onDo(doing)}>{name}</Button>;
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">{t("Table {name}", { name: tag.table })}</span>
+        {tag.name && <span className="text-muted-foreground">{tag.name}</span>}
+        {!tag.is_on ? <Mark tone="plain">{t("Disabled")}</Mark> : tag.tapped_at || !tag.is_secure ? <Mark tone="accent">{t("Active")}</Mark> : <Mark tone="quiet">{t("Not proven yet")}</Mark>}
+        <Mark tone="plain">{tag.is_secure ? t("Secure") : t("Ordinary card")}</Mark>
+        {tag.replaces && <span className="text-xs text-muted-foreground">{t("replaces an older tag")}</span>}
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground sm:grid-cols-4">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd className="text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {!tag.is_on && <p className="text-xs text-muted-foreground">{t("Disabled: {reason}", { reason: said(tag.off_reason) })}</p>}
+      <div className="flex flex-wrap gap-2">
+        {tag.is_on && button("write", t("What to write on it"))}
+        {tag.is_secure && tag.is_on && button("test", t("Test tap"))}
+        {tag.is_secure && button("log", t("Tap log"))}
+        {tag.is_secure && button("keys", t("Rotate keys"))}
+        {button("replace", t("Replace tag"))}
+        {tag.is_on ? button("off", t("Disable"), "text-destructive") : <Button size="tall" disabled={on.isPending} onClick={() => on.mutate(undefined, { onError: sayWhy })}>{t("Switch on again")}</Button>}
+      </div>
+    </Card>
+  );
+}
+
+function Copy({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium">{label}</span>
+      <div className="flex gap-2">
+        <input readOnly aria-label={label} value={value} onFocus={(event) => event.currentTarget.select()} className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-transparent px-2 font-mono text-xs" />
+        <Button size="tall" onClick={() => void navigator.clipboard?.writeText(value).then(() => say(t("Copied")))}>{t("Copy")}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** What goes on the chip. The keys show only after a press, because whoever knows them can copy the tag. */
+function WriteTag({ tag, onClose }: { tag: Tag; onClose: () => void }) {
+  const show = useAct(() => post<{ address: string; keys: string[] }>(`table-tags/${tag.id}/keys`));
+  return (
+    <Dialog size="large" title={t("Write this tag")} about={`${t("Table {name}", { name: tag.table })}${tag.name && ` · ${tag.name}`}`} onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        {tag.is_secure && <p role="alert" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">{t("Whoever knows these keys can copy the tag, so each look at them is in the audit log. If somebody else saw them, rotate the keys.")}</p>}
+        {!show.data ? (
+          <Button kind="main" className="self-start" disabled={show.isPending} onClick={() => show.mutate()}>{tag.is_secure ? t("Show the link and the keys") : t("Show the link")}</Button>
+        ) : (
+          <>
+            <Copy label={tag.is_secure ? t("Link to write (with the two placeholders)") : t("Link to write")} value={show.data.address} />
+            {[t("Key 1: decrypts the chip number and counter"), t("Key 2: checks the signature"), t("Key 0: to configure the tag again later")].map((label, i) => show.data!.keys.length > 0 && <Copy key={label} label={label} value={show.data!.keys[[1, 2, 0][i]!]!} />)}
+            <p className="text-xs text-muted-foreground">
+              {tag.is_secure
+                ? t("Use an NTAG 424 DNA tool. Switch on SDM with chip number and read counter, encrypted with key 1, in place of the zeros after “e=”, and the signature with key 2 in place of those after “c=”. The signature covers nothing before it. Then press Test tap.")
+                : t("An ordinary card is no more than the printed QR code: guests still need the code or the screen of the waiter.")}
+            </p>
+          </>
+        )}
+        <Problem error={show.error} />
+        <Foot><Button kind="main" size="tall" onClick={onClose}>{show.data?.keys.length ? t("I have written the keys") : t("Done")}</Button></Foot>
+      </div>
+    </Dialog>
+  );
+}
+
+type Checked = { table: string; problem: string; number: string; count: number };
+function TestTap({ onClose }: { onClose: () => void }) {
+  const check = useAct((values: Record<string, string>) => post<Checked>("table-tags/check", values), ({ problem }) => {
+    if (problem) return;
+    say(t("Tag verified"));
+    onClose();
+  });
+  return (
+    <Dialog title={t("Test tap")} about={t("Tap the tag with a phone, copy the address it opens, and paste it here. The first good test proves the tag and ties it to its chip.")} onClose={onClose}>
+      <Form className="flex flex-col gap-4" onSubmit={(values) => check.mutate(values)}>
+        {check.data?.problem && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-destructive">{said(check.data.problem)}</p>}
+        <TextArea label={t("Link the tag opened")} name="address" rows={3} placeholder="https://…/tag/abc123?e=…&c=…" error={check.error} />
+        <Problem error={check.error} />
+        <Foot>
+          <Button size="tall" onClick={onClose}>{t("Cancel")}</Button>
+          <Button size="tall" kind="main" type="submit" disabled={check.isPending}>{check.isPending ? t("Checking…") : t("Verify")}</Button>
+        </Foot>
       </Form>
-      {data.tags.length === 0 ? (
-        <p className="text-quiet">{t("No tag yet.")}</p>
-      ) : (
-        <ul className="max-w-3xl divide-y divide-line rounded-lg border border-line bg-panel">
-          {data.tags.map((tag) => (
-            <li key={tag.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <span>
-                <span className="font-semibold">{t("Table {table}", { table: tag.table })}</span> {tag.name} {!tag.is_on ? <Mark tone="bad">{t("Off")}</Mark> : tag.tapped_at ? <Mark tone="good">{t("Works")}</Mark> : <Mark tone="quiet">{t("Not tapped yet")}</Mark>}
-                {!tag.is_on && <span className="block text-base">{tag.off_reason}</span>}
-                {tag.tapped_at && (
-                  <span className="block text-base text-quiet">
-                    {t("Tag {number}, last tap {tapped_at}", { number: tag.number, tapped_at: when(tag.tapped_at) })}
-                  </span>
-                )}
-              </span>
-              <span className="flex flex-wrap gap-2">
-                <Button aria-label={t("Change the tag of table {table}", { table: tag.table })} onClick={() => setChanging(tag)}>
-                  {t("Change")}
-                </Button>
-                <Button aria-label={t("What to write on the tag of table {table}", { table: tag.table })} onClick={() => setOpen(tag)}>
-                  {t("What to write on it")}
-                </Button>
-              </span>
+    </Dialog>
+  );
+}
+
+function TapLog({ tag, onClose }: { tag: Tag; onClose: () => void }) {
+  const { data, error } = useLive<{ touches: { id: number; at: string; problem: string }[] }>(`table-tags/${tag.id}/touches`);
+  return (
+    <Dialog title={t("Tap log")} about={t("Table {name}. The latest 100 taps, good and bad.", { name: tag.table })} onClose={onClose}>
+      {!data ? <Loading error={error} /> : !data.touches.length ? <p className="text-muted-foreground">{t("No taps yet.")}</p> : (
+        <ul className="divide-y divide-border">
+          {data.touches.map((one) => (
+            <li key={one.id} className="flex justify-between gap-3 py-1.5">
+              <span className={one.problem && "font-medium text-destructive"}>{one.problem ? said(one.problem) : t("Good")}</span>
+              <span className="text-muted-foreground">{when(one.at)}</span>
             </li>
           ))}
         </ul>
       )}
-      {data.tags.length > 0 && <TryAddress />}
-      {data.tags.length > 0 && (
-        <Section title={t("Last taps")}>
-          <Rows
-            head={[t("When"), t("Table"), t("Tag"), t("What came of it")]}
-            rows={data.touches.map((one) => [when(one.at), one.table, one.tag, one.problem ? <span className="text-bad">{said(one.problem)}</span> : t("Good")])}
-            empty={t("Nobody has tapped yet.")}
-          />
-        </Section>
-      )}
-      {changing && <ChangeTag tag={changing} onClose={() => setChanging(null)} />}
-      {open === "new" && <AddTag tables={data.tables} onClose={() => setOpen(null)} />}
-      {open && open !== "new" && <WriteTag tag={open} onClose={() => setOpen(null)} />}
-    </>
-  );
-}
-
-function AddTag({ tables, onClose }: { tables: Setup["tables"]; onClose: () => void }) {
-  const add = useAct((values: Record<string, string>) => post("table-tags", { table_id: Number(values.table_id), name: values.name }), onClose);
-  return (
-    <Dialog title={t("Add a tag")} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => add.mutate(values)}>
-        <Choice label={t("Table")} name="table_id" error={add.error}>
-          {tables.map((table) => (
-            <option key={table.id} value={table.id}>
-              {t("Table {name}", { name: table.name })}
-            </option>
-          ))}
-        </Choice>
-        <Field label={t("Name (optional)")} name="name" maxLength={40} autoComplete="off" error={add.error} hint={t("Such as Window side, when a table has two.")} />
-        <Problem error={add.error} />
-        <Actions onClose={onClose} busy={add.isPending} label={t("Add")} />
-      </Form>
     </Dialog>
   );
 }
 
-function ChangeTag({ tag, onClose }: { tag: Tag; onClose: () => void }) {
-  const [isOn, setIsOn] = useState(tag.is_on);
-  const save = useAct((values: Record<string, string>) => call("PUT", `table-tags/${tag.id}`, { name: values.name, is_on: isOn, off_reason: values.off_reason ?? "" }), onClose);
-  const renew = useAct(() => post(`table-tags/${tag.id}/new-keys`), onClose);
+const CHANGES = {
+  keys: [t("Rotate keys?"), t("The old keys stop working immediately and the tag must be written with the new keys and tested again before guests can use it."), t("Rotate keys")],
+  replace: [t("Replace this tag?"), t("The old tag is disabled for good and a new tag record is made for the same table."), t("Replace")],
+  off: [t("Disable this tag?"), t("Taps on this tag stop working immediately. Use this for a lost, copied or photographed tag."), t("Disable tag")],
+} as const;
+
+function ChangeTag({ tag, doing, onClose, onWrite }: { tag: Tag; doing: keyof typeof CHANGES; onClose: () => void; onWrite: (tag: Tag) => void }) {
+  const [title, about, label] = CHANGES[doing];
+  const run = useAct(
+    async (reason: string) => {
+      if (doing === "off") return void (await call("PUT", `table-tags/${tag.id}`, { name: tag.name, is_on: false, off_reason: reason }));
+      const after = await post<Setup & { id?: number }>(`table-tags/${tag.id}/${doing === "keys" ? "new-keys" : "replace"}`);
+      return after.tags.find((one) => one.id === (after.id ?? tag.id));
+    },
+    (changed) => (changed ? onWrite(changed) : onClose()),
+  );
   return (
-    <Dialog title={t("The tag of table {table}", { table: tag.table })} onClose={onClose}>
-      <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
-        <Field label={t("Name (optional)")} name="name" defaultValue={tag.name} maxLength={40} autoComplete="off" error={save.error} hint={t("Such as Window side, when a table has two.")} />
-        <Check label={t("Switched on")} checked={isOn} onChange={(event) => setIsOn(event.target.checked)} />
-        {!isOn && <Field label={t("Why it is off")} name="off_reason" defaultValue={tag.off_reason} maxLength={300} autoComplete="off" error={save.error} hint={t("Such as lost, broken or taken away.")} />}
-        <Problem error={save.error} />
-        <Actions onClose={onClose} busy={save.isPending} label={t("Save")} />
+    <Dialog title={title} about={about} onClose={onClose}>
+      <Form className="flex flex-col gap-4" onSubmit={({ off_reason }) => run.mutate(off_reason ?? "")}>
+        {doing === "off" && <Field label={t("Why (kept in the record)")} name="off_reason" maxLength={300} autoComplete="off" placeholder={t("Lost, copied, damaged…")} error={run.error} />}
+        <Problem error={run.error} />
+        <Foot>
+          <Button size="tall" onClick={onClose}>{t("Cancel")}</Button>
+          <Button size="tall" type="submit" kind={doing === "off" ? "danger" : "main"} disabled={run.isPending}>{label}</Button>
+        </Foot>
       </Form>
-      <div className="mt-6 grid gap-2 border-t border-line pt-4">
-        <p className="text-quiet">{t("A new tag in place of this one, or somebody saw its keys? With new keys the old tag stops at once, and the new ones have to be written on a tag.")}</p>
-        <Problem error={renew.error} />
-        <Button className="justify-self-start" disabled={renew.isPending} onClick={() => renew.mutate()}>
-          {t("Give it new keys")}
-        </Button>
-      </div>
     </Dialog>
   );
 }
-
-/** Whoever writes tags pastes what the phone opened, and sees whether the tag is written right. */
-function TryAddress() {
-  const check = useAct((values: Record<string, string>) => post<{ table: string; problem: string; number: string; count: number }>("table-tags/check", values));
-  return (
-    <Section title={t("Check an address")}>
-      <Form className="grid max-w-2xl gap-3" onSubmit={(values) => check.mutate(values)}>
-        <Field label={t("The address that a tag opened")} name="address" inputMode="url" autoComplete="off" error={check.error} hint={t("Copy it from the browser of the phone. Checking does not use it up.")} />
-        <Button type="submit" className="justify-self-start" disabled={check.isPending}>
-          {t("Check it")}
-        </Button>
-        <Problem error={check.error} />
-        {check.data && (
-          <p role="status" className={check.data.problem ? "text-bad" : "text-good"}>
-            {check.data.problem ? said(check.data.problem) : t("Written right.")}
-            {check.data.table && ` ${t("Table {table}", { table: check.data.table })}`}
-            {check.data.number && `, ${t("tag {number}, read {count} times", { number: check.data.number, count: check.data.count })}`}
-          </p>
-        )}
-      </Form>
-    </Section>
-  );
-}
-
-function WriteTag({ tag, onClose }: { tag: Tag; onClose: () => void }) {
-  const show = useAct(() => post<Keys>(`table-tags/${tag.id}/keys`));
-  const remove = useAct(() => call("DELETE", `table-tags/${tag.id}`), onClose);
-  const line = (name: string, value: string) => (
-    <div key={name}>
-      <dt className="font-semibold">{name}</dt>
-      <dd>
-        <code className="break-all">{value}</code>
-      </dd>
-    </div>
-  );
-  return (
-    <Dialog title={t("The tag of table {table}", { table: tag.table })} onClose={onClose} wide>
-      <div className="grid gap-5">
-        <p>{t("An app for writing NTAG 424 DNA tags, such as NXP TagWriter, puts this on the tag once. Whoever knows the keys can copy the tag, so each look at them is in the audit log.")}</p>
-        {show.data ? (
-          <>
-            <dl className="grid gap-3 text-base">
-              {line(t("Address"), show.data.address)}
-              {line(t("Key 0, to change the tag later"), show.data.keys[0]!)}
-              {line(t("Key 1, for the locked number and count"), show.data.keys[1]!)}
-              {line(t("Key 2, for the signature"), show.data.keys[2]!)}
-            </dl>
-            <ol className="ml-5 grid list-decimal gap-1 text-base">
-              <li>{t("Write the address as a link.")}</li>
-              <li>{t("Switch on the changing part of the link (it is called SDM or SUN), with number and read counter, locked.")}</li>
-              <li>{t("The locked number and count go in place of the zeros after “e=”, the signature in place of those after “c=”. The signature covers nothing before it.")}</li>
-              <li>{t("Set the three keys, with key 1 for the number and count and key 2 for the signature.")}</li>
-              <li>{t("Hold a phone to it. This page then shows that it works.")}</li>
-            </ol>
-          </>
-        ) : (
-          <Button className="justify-self-start" kind="main" disabled={show.isPending} onClick={() => show.mutate()}>
-            {t("Show the address and the keys")}
-          </Button>
-        )}
-        <Problem error={show.error ?? remove.error} />
-        <div className="flex flex-wrap justify-between gap-3">
-          <Button kind="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
-            {t("Remove this tag")}
-          </Button>
-          <Button onClick={onClose}>{t("Close")}</Button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-

@@ -5,7 +5,6 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 from django.db import transaction
-from django.db.models import Q
 from django.shortcuts import get_object_or_404
 
 from people.access import Problem
@@ -16,7 +15,7 @@ from stock.models import InvoicePayment, PayWay
 
 from .models import BankLine, Expense
 
-MOST_LINES, DAYS_APART = 5000, 5
+MOST_LINES, DAYS_APART, DAYS_NEARBY = 5000, 5, 15
 COLUMNS = {
     "date": "day", "transaction date": "day", "txn date": "day", "value date": "day", "tran date": "day", "day": "day",
     "description": "text", "narration": "text", "particulars": "text", "details": "text", "remarks": "text", "transaction remarks": "text",
@@ -53,8 +52,8 @@ def read_amount(text):
 
 
 @transaction.atomic
-def load(request, save):
-    """Reads a statement. Without `save` it only says what it found."""
+def load(request):
+    """Reads a statement. Lines that came before are left out."""
     ready, problems = [], []
     for number, row in read_sheet(request, COLUMNS, MOST_LINES):
         day = read_day(row.get("day", ""))
@@ -72,11 +71,11 @@ def load(request, save):
         if seen[line] > known[line]:
             new.append(BankLine(day=line[0], text=line[1], amount=line[2], nth=seen[line]))
     matched = 0
-    if save and new:
+    if new:
         BankLine.objects.bulk_create(new)
-        matched = match_the_clear_ones()
+        matched = match_nearest()
         record(request, "statement_loaded", subject="Bank statement", new=len(new), skipped=len(ready) - len(new), matched=matched)
-    return {"new": len(new), "known": len(ready) - len(new), "problems": problems[:100], "problem_count": len(problems), "matched": matched, "saved": save}
+    return {"new": len(new), "known": len(ready) - len(new), "problems": problems[:100], "problem_count": len(problems), "matched": matched}
 
 
 # ---------------------------------------------------------------- what fits what
@@ -95,29 +94,31 @@ def loose_payments():
     return InvoicePayment.objects.filter(way__in=by_bank, amount__gt=0, taken_back=None, bank_line=None).select_related("invoice__supplier")
 
 
-def fitting(lines):
-    """{line id: [the costs it can be]}, looked up once for all lines."""
+def match_nearest():
+    """Every open line gets the cost of the same amount that is nearest in time, if there is one within a few days."""
+    lines = list(open_lines().select_for_update(of=("self",)).order_by("day", "id"))
     if not lines:
-        return {}
-    days, apart, costs = [line.day for line in lines], timedelta(days=DAYS_APART), defaultdict(list)
+        return 0
+    days, apart, costs, matched = [line.day for line in lines], timedelta(days=DAYS_APART), defaultdict(list), 0
     for rows in (loose_expenses(), loose_payments()):
         for one in rows.filter(day__range=(min(days) - apart, max(days) + apart)):
             costs[-one.amount].append(one)
-    return {line.id: [one for one in costs[line.amount] if abs(one.day - line.day) <= apart] for line in lines}
-
-
-def match_the_clear_ones():
-    """Only where one line and one cost fit each other and nothing else. The rest is for a person."""
-    lines = list(open_lines().order_by("day", "id"))
-    fits = fitting(lines)
-    wanted = Counter((type(one), one.pk) for found in fits.values() for one in found)
-    matched = 0
     for line in lines:
-        found = fits[line.id]
-        if len(found) == 1 and wanted[type(found[0]), found[0].pk] == 1:
-            setattr(line, "expense" if isinstance(found[0], Expense) else "payment", found[0])
+        near = [one for one in costs[line.amount] if abs(one.day - line.day) <= apart]
+        if near:
+            one = min(near, key=lambda one: abs(one.day - line.day))
+            costs[line.amount].remove(one)
+            setattr(line, "expense" if isinstance(one, Expense) else "payment", one)
             line.save(update_fields=["expense", "payment"])
             matched += 1
+    return matched
+
+
+@transaction.atomic
+def match_all(request):
+    matched = match_nearest()
+    if matched:
+        record(request, "statement_line_changed", subject="Bank statement", matched=matched)
     return matched
 
 
@@ -127,28 +128,40 @@ def cost_dict(one):
     return {"kind": "payment", "id": one.id, "day": one.day, "amount": one.amount, "name": one.invoice.supplier.name, "note": f"Invoice {one.invoice.number}"}
 
 
-def line_dict(line, suggestions=()):
+def line_dict(line):
     match = line.expense or line.payment
+    status = "matched" if match else "ignored" if line.is_set_aside else "unmatched"
+    return {"id": line.id, "day": line.day, "text": line.text, "amount": line.amount, "status": status, "match": cost_dict(match) if match else None}
+
+
+def statement():
+    lines = [line_dict(line) for line in BankLine.objects.select_related("expense__category", "payment__invoice__supplier")[:1000]]
+    count = Counter(line["status"] for line in lines)
     return {
-        "id": line.id, "day": line.day, "text": line.text, "amount": line.amount, "is_set_aside": line.is_set_aside,
-        "match": cost_dict(match) if match else None, "suggestions": [cost_dict(one) for one in suggestions],
+        "lines": lines, "matched": count["matched"], "unmatched": count["unmatched"],
+        "money_in": sum(max(line["amount"], 0) for line in lines), "money_out": -sum(min(line["amount"], 0) for line in lines),
     }  # fmt: skip
+
+
+def nearby(line_id):
+    """What a person may choose from: any amount, because a bank can take a fee or two bills can be paid at once."""
+    line = get_object_or_404(BankLine, pk=line_id)
+    if line.amount >= 0:
+        return []
+    days = {"day__range": (line.day - timedelta(days=DAYS_NEARBY), line.day + timedelta(days=DAYS_NEARBY))}
+    found = [*loose_expenses().filter(**days), *loose_payments().filter(**days)]
+    return [cost_dict(one) for one in sorted(found, key=lambda one: one.day, reverse=True)[:50]]
 
 
 @transaction.atomic
 def match(request, line_id, kind, one_id):
-    """Says which cost a line is, or with no kind that it is none of them after all."""
     line = get_object_or_404(BankLine.objects.select_for_update(of=("self",)), pk=line_id)
-    if kind and (line.amount >= 0 or line.expense_id or line.payment_id or line.is_set_aside):
+    if line.amount >= 0 or line.expense_id or line.payment_id or line.is_set_aside:
         raise Problem(409, "line_taken", "This line is matched already, or no money went out.")
-    line.expense = line.payment = None
-    if kind:
-        one = get_object_or_404(loose_expenses() if kind == "expense" else loose_payments(), pk=one_id)
-        if one.amount != -line.amount or abs(one.day - line.day).days > DAYS_APART:
-            raise Problem(409, "no_match", f"The amount must be the same, and the days at most {DAYS_APART} apart.")
-        setattr(line, kind, one)
+    rows = loose_expenses() if kind == "expense" else loose_payments()
+    setattr(line, kind, get_object_or_404(rows.select_for_update(of=("self",)), pk=one_id))
     line.save(update_fields=["expense", "payment"])
-    record(request, "statement_line_changed", subject=f"{line.day:%d %b %Y}, {rupees(-line.amount)}", matched=str(line.expense or line.payment or "nothing"))
+    record(request, "statement_line_changed", subject=f"{line.day:%d %b %Y}, {rupees(-line.amount)}", matched=str(line.expense or line.payment))
     return line
 
 
@@ -157,21 +170,7 @@ def set_aside(request, line_id, aside):
     line = get_object_or_404(BankLine.objects.select_for_update(of=("self",)), pk=line_id)
     if aside and (line.expense_id or line.payment_id):
         raise Problem(409, "line_taken", "This line is matched. Undo that first.")
-    line.is_set_aside = aside
-    line.save(update_fields=["is_set_aside"])
-    record(request, "statement_line_changed", subject=f"{line.day:%d %b %Y}, {rupees(-line.amount)}", set_aside=aside)
+    line.is_set_aside, line.expense, line.payment = aside, None, None
+    line.save(update_fields=["is_set_aside", "expense", "payment"])
+    record(request, "statement_line_changed", subject=f"{line.day:%d %b %Y}, {rupees(abs(line.amount))}", set_aside=aside)
     return line
-
-
-def lines(which, since, until):
-    found = BankLine.objects.select_related("expense__category", "payment__invoice__supplier").filter(day__range=(since, until))
-    is_matched = Q(expense__isnull=False) | Q(payment__isnull=False)
-    match which:
-        case "open":
-            return found.filter(amount__lt=0, is_set_aside=False).exclude(is_matched)
-        case "matched":
-            return found.filter(is_matched)
-        case "aside":
-            return found.filter(is_set_aside=True)
-        case "in":
-            return found.filter(amount__gt=0)

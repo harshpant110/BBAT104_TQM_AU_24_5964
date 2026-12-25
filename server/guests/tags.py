@@ -26,7 +26,7 @@ from people.fields import Limited
 from restaurant.api import save
 from restaurant.models import Restaurant
 from restroflow.secret import locked, opened
-from service.kitchen import Wait, new_ticket
+from service.kitchen import new_ticket
 from service.models import Order, Table
 from service.orders import free_table, priced_lines
 
@@ -92,7 +92,7 @@ class TapIn(Schema):
 
 def look_at(tag, who, proof):
     """(what the tag said about itself, what is wrong with it)."""
-    keys = opened("table tag", tag.keys)
+    keys = tag.keys and opened("table tag", tag.keys)
     found = keys and read_tap(who, proof, *(bytes.fromhex(key) for key in json.loads(keys)[1:]))
     if not found:
         return None, "The keys do not fit"
@@ -132,7 +132,7 @@ def take_tap(request, response, code, data):
 
 
 @transaction.atomic
-def order_by_tap(request, code, *, name, key, items):
+def order_by_tap(request, code, *, name, key, items, pay_now=False):
     """The first real order opens the table. Until then a tap changes nothing."""
     table = orders.table_by_code(code)
     Table.objects.select_for_update(of=("self",)).get(pk=table.pk)
@@ -142,25 +142,27 @@ def order_by_tap(request, code, *, name, key, items):
     tap = tap_of(request.device, table)
     if not tap:
         raise Problem(409, "tap_again", "Please hold your phone to the tag on the table once more.")
-    order = orders.open_order(table)
-    if order:  # somebody opened it in the meantime
+    order, restaurant = orders.open_order(table), Restaurant.current()
+    if order and not orders.visit_of(order) and restaurant.tags_open_tables:
+        orders.open_visit(order)
+    if order and orders.visit_of(order):  # somebody opened it in the meantime
         orders.join(table, request.device, name)
-        orders.order_at_table(request, order.id, key=key, items=items)
+        orders.order_at_table(request, order.id, key=key, items=items, pay_now=pay_now)
         return order
-    restaurant = Restaurant.current()
     orders.refuse_if_paused(restaurant)
     try:
         if not restaurant.tags_open_tables:
             raise Problem(409, "table_closed", "")
-        table = free_table(table.id)
+        table = free_table(table.id, for_strangers=True)
     except Problem:  # kept, booked or not cleaned yet: that is for the staff to say
         raise Problem(409, "table_closed", "This table is not open yet. Please ask your waiter to open it.") from None
     order = Order.objects.create(
         key=key, kind=Order.Kind.DINE_IN, table=table, waiter=table.waiter or tap.tag.made_by, day=restaurant.day_of(), customer=request.customer
     )
+    orders.open_visit(order)
     Seat.objects.create(order=order, device=request.device, name=name, way=Seat.Way.TAG)
     tap.delete()
-    new_ticket(order, priced_lines(items, by_guest=True), key=key, waits_for=Wait.STAFF if restaurant.first_table_order_waits else "")
+    new_ticket(order, priced_lines(items, by_guest=True), key=key, waits_for=orders.waiting_for(restaurant.first_table_order_waits, pay_now))
     record(request, "table_opened_by_guest", who="Guest", subject=order)
     return order
 
@@ -173,13 +175,11 @@ def tags_dict():
     return {
         "tag_ordering": restaurant.tag_ordering, "tags_open_tables": restaurant.tags_open_tables, "table_ordering": restaurant.table_ordering,
         "tags": [
-            {"id": t.id, "table_id": t.table_id, "table": t.table.name, "name": t.name, "is_on": t.is_on, "off_reason": t.off_reason, "number": t.number.upper(), "count": t.count, "tapped_at": t.tapped_at}
+            {"id": t.id, "table_id": t.table_id, "table": t.table.name, "name": t.name, "is_on": t.is_on, "off_reason": t.off_reason, "number": t.number.upper(), "count": t.count, "tapped_at": t.tapped_at,
+             "is_secure": bool(t.keys), "key_version": t.key_version, "replaces": t.replaces_id is not None}
             for t in Tag.objects.filter(table__is_active=True).select_related("table")
         ],
-        "touches": [
-            {"id": t.id, "at": t.at, "table": t.tag.table.name, "tag": t.tag.name, "problem": t.problem} for t in Touch.objects.select_related("tag__table")[:TOUCHES]
-        ],
-        "tables": [{"id": t.id, "name": t.name} for t in Table.objects.filter(is_active=True)],
+        "tables": [{"id": t.id, "name": t.name, "section": t.section} for t in Table.objects.filter(is_active=True)],
     }  # fmt: skip
 
 
@@ -202,6 +202,7 @@ def save_tag_rules(request, data: TagRules):
 class TagIn(Schema):
     table_id: int
     name: Limited(40) = ""
+    is_secure: bool = True  # or an ordinary card, which only opens the table's printed link
 
 
 def new_keys():
@@ -212,8 +213,26 @@ def new_keys():
 @transaction.atomic
 def add_tag(request, data: TagIn):
     table = get_object_or_404(Table, pk=data.table_id, is_active=True)
-    tag = Tag.objects.create(table=table, name=data.name, keys=new_keys(), made_by=request.user)
+    tag = Tag.objects.create(table=table, name=data.name, keys=new_keys() if data.is_secure else "", made_by=request.user)
     record(request, "tag_added", subject=table)
+    return {"id": tag.id, **tags_dict()}
+
+
+@router.get("/table-tags/{int:tag_id}/touches", auth=SETS_UP)
+def list_touches(request, tag_id: int):
+    found = get_object_or_404(Tag, pk=tag_id).touches.all()[:TOUCHES]
+    return {"touches": [{"id": t.id, "at": t.at, "problem": t.problem} for t in found]}
+
+
+@router.post("/table-tags/{int:tag_id}/replace", auth=SETS_UP)
+@transaction.atomic
+def replace_tag(request, tag_id: int):
+    """A new tag for the same table. The old one is off for good, and stays in the list."""
+    old = get_object_or_404(Tag.objects.select_for_update(of=("self",)).select_related("table"), pk=tag_id)
+    old.is_on, old.off_reason = False, "Replaced"
+    old.save(update_fields=["is_on", "off_reason"])
+    tag = Tag.objects.create(table=old.table, name=old.name, keys=new_keys() if old.keys else "", made_by=request.user, replaces=old)
+    record(request, "tag_added", subject=old.table, reason="Replaces an older tag")
     return {"id": tag.id, **tags_dict()}
 
 
@@ -241,8 +260,10 @@ def change_tag(request, tag_id: int, data: TagChangeIn):
 def renew_keys(request, tag_id: int):
     """For a new tag in place of this one, or when somebody saw the keys. The old tag stops at once."""
     tag = get_object_or_404(Tag.objects.select_for_update(of=("self",)).select_related("table"), pk=tag_id)
-    tag.keys, tag.number, tag.count, tag.tapped_at = new_keys(), "", 0, None
-    tag.save(update_fields=["keys", "number", "count", "tapped_at"])
+    if not tag.keys:
+        raise Problem(409, "no_keys", "An ordinary card has no keys.")
+    tag.keys, tag.number, tag.count, tag.tapped_at, tag.key_version = new_keys(), "", 0, None, tag.key_version + 1
+    tag.save(update_fields=["keys", "number", "count", "tapped_at", "key_version"])
     tag.taps.all().delete()
     record(request, "tag_changed", subject=tag.table, new_keys=True)
     return tags_dict()
@@ -253,15 +274,20 @@ class AddressIn(Schema):
 
 
 @router.post("/table-tags/check", auth=SETS_UP)
+@transaction.atomic
 def check_address(request, data: AddressIn):
-    """What an address that a tag opened says. It uses nothing up: the same address still works after it."""
+    """What an address that a tag opened says. The first good one ties the tag to its chip. It uses nothing up:
+    the same address still works after it."""
     found = urlsplit(data.address)
     asked = parse_qs(found.query)
-    tag = Tag.objects.select_related("table").filter(code=found.path.rstrip("/").rpartition("/")[2]).first()
+    tag = Tag.objects.select_for_update(of=("self",)).select_related("table").filter(code=found.path.rstrip("/").rpartition("/")[2]).first()
     if not tag:
         return {"table": "", "problem": "This is not the address of a tag here", "number": "", "count": 0}
     said, problem = look_at(tag, asked.get("e", [""])[0], asked.get("c", [""])[0])
     number, count = said or ("", 0)
+    if number and not problem and tag.is_on and not tag.number:
+        tag.number, tag.tapped_at = number, timezone.now()
+        tag.save(update_fields=["number", "tapped_at"])
     return {"table": tag.table.name, "problem": problem or ("" if tag.is_on else "Switched off"), "number": number.upper(), "count": count}
 
 
@@ -269,6 +295,8 @@ def check_address(request, data: AddressIn):
 def show_keys(request, tag_id: int):
     """What has to be written on the tag. Each look at it is in the audit log."""
     tag = get_object_or_404(Tag.objects.select_related("table"), pk=tag_id)
+    if not tag.keys:
+        return {"address": f"{settings.PUBLIC_URL}/t/{tag.table.code}", "keys": []}
     keys = opened("table tag", tag.keys)
     if not keys:
         raise Problem(409, "keys_lost", "These keys can no longer be read. Remove the tag and add it again.")

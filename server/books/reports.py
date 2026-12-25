@@ -2,21 +2,23 @@
 
 from collections import defaultdict
 from datetime import timedelta
+from decimal import Decimal
 
 from django.db.models import Count, F, Q, Sum
 
 from money.deposits import money_in
-from money.models import NOT_MONEY, Bill, Deposit, Payment, Refund
-from money.reports import buckets, figures, start_of, sums
+from money.models import NOT_MONEY, BillTax, Deposit, Payment, Refund
+from money.pdf import credited_taxes
+from money.reports import sums
 from money.till import total
-from regulars.ledger import given_away, owed_to_guests, sold_cards
+from regulars.ledger import owed_to_guests, sold_cards
+from reports.desk import settled_bills
 from restaurant.models import Restaurant
-from staffing.wages import costs as wage_costs
-from staffing.wages import owed_and_paid
-from stock.models import GoneBack, Invoice, InvoicePayment, Move, PayWay, Sold
-from stock.reports import KEPT_COST, food_cost
+from service.models import Order
+from staffing.models import PayLine
+from stock.models import GoneBack, Invoice, InvoicePayment, Item, Move, PayWay
 
-from .models import Budget, Category, Expense
+from .models import Budget, Expense
 
 COUNTS = Q(status=Expense.Status.APPROVED)
 
@@ -38,68 +40,68 @@ def spent(since, until):
     }
 
 
-# Stock that changed its value without being bought, sold or thrown away: corrections, counts, and the difference production makes
-OTHER_MOVES = [Move.Kind.CORRECTION, Move.Kind.COUNT, Move.Kind.MADE, Move.Kind.USED]
+def paid_wages(**until):
+    """What finished wages come to. Tips in them belong to the staff and are no cost."""
+    lines = PayLine.objects.filter(run__status__in=["final", "paid"], **{f"run__until__{how}": day for how, day in until.items()})
+    return lines.aggregate(sum=Sum(F("total") - F("tips")))["sum"] or 0
 
 
-def profit(since, until, step="month"):
-    """Revenue less what it cost. Food counts when it is sold, not when it is bought."""
-    money, food, expenses = figures(since, until), food_cost(since, until), spent(since, until)
-    sold, back = money["sold"], money["credit_notes"]
-    extra = sold["service_charge"] + sold["rounding"] - (back["amount"] - back["taxable"] - back["tax"])
-    moved = Move.objects.filter(kind__in=OTHER_MOVES, day__range=(since, until)).aggregate(sum=Sum("value"))["sum"] or 0
-    stock = {"food": food["cost"], "waste": food["waste"], "other": -round(moved)}
-    wages, given = wage_costs(since, until), given_away(since, until)
-    costs = sum(stock.values()) + expenses["total"] + sum(wages.values()) + sum(given.values())
-    empty = {"extra": 0, "food": 0, "wages": 0, "given": 0, "expenses": 0}
-    rows = {row["from"]: {"from": row["from"], "revenue": row["revenue"], **empty} for row in buckets(since, until, step)}
-    days = {"day__range": (since, until)}
-    more = Sum(F("service_charge") + F("rounding"))
-    for row in Bill.objects.filter(status="issued", **days).values("day").order_by("day").annotate(sum=more):
-        rows[start_of(row["day"], since, step)]["extra"] += row["sum"]
-    for row in Refund.objects.filter(lowers_bill=True, **days).values("day").order_by("day").annotate(sum=Sum(F("amount") - F("taxable") - F("tax"))):
-        rows[start_of(row["day"], since, step)]["extra"] -= row["sum"]
-    for row in Sold.objects.filter(**days).values("day").order_by("day").annotate(sum=Sum(KEPT_COST)):
-        rows[start_of(row["day"], since, step)]["food"] += round(row["sum"] or 0)
-    for row in Move.objects.filter(kind__in=[Move.Kind.WASTE, *OTHER_MOVES], **days).values("day").order_by("day").annotate(sum=Sum("value")):
-        rows[start_of(row["day"], since, step)]["food"] -= round(row["sum"] or 0)
-    for row in Expense.objects.filter(COUNTS, day__range=(since, until)).values("day").order_by("day").annotate(sum=Sum("amount")):
-        rows[start_of(row["day"], since, step)]["expenses"] += row["sum"]
-    for day, amount in wages.items():
-        rows[start_of(day, since, step)]["wages"] += amount
-    for day, amount in given.items():
-        rows[start_of(day, since, step)]["given"] += amount
-    income = money["revenue"] + extra
+def paid_profit(since, until):
+    """Profit and loss by what was paid: settled bills, less refunds, expenses and finished wages."""
+    bills, back = settled_bills(since, until), Refund.objects.filter(lowers_bill=True, day__range=(since, until))
+    sold, returned = sums(bills, "total", "cgst", "sgst", "igst"), sums(back, "amount", "tax")
+    tax = sold["cgst"] + sold["sgst"] + sold["igst"] - returned["tax"]
+    expenses, wages = spent(since, until), paid_wages(gte=since, lte=until)
+    net = sold["total"] - tax - returned["amount"]
     return {
-        "revenue": money["revenue"], "extra": extra, "income": income, **stock, "wages": sum(wages.values()), "given": sum(given.values()), "expenses": expenses, "costs": costs, "profit": income - costs,
-        "unknown": food["unknown"],
-        "steps": [{**row, "profit": row["revenue"] + row["extra"] - row["food"] - row["wages"] - row["given"] - row["expenses"]} for row in rows.values()],
+        "orders": bills.count(), "collected": sold["total"], "tax": tax, "refunds": returned["amount"], "net_sales": net,
+        "expenses": sorted(expenses["categories"], key=lambda row: row["name"].lower()), "wages": wages, "profit": net - expenses["total"] - wages,
     }  # fmt: skip
+
+
+def gst(since, until):
+    """What guests paid for settled bills by rate of tax, less what went back to them."""
+    rates, bills = defaultdict(lambda: [0, 0]), settled_bills(since, until)
+    taxes = BillTax.objects.filter(bill__in=bills.values("id")).values("rate").order_by("rate")
+    for row in taxes.annotate(sale=Sum("taxable"), tax=Sum(F("cgst") + F("sgst") + F("igst"))):
+        rates[row["rate"]] = [row["sale"], row["tax"]]
+    # Before the restaurant had a GST number its bills named no rate.
+    rates[Decimal(0)][0] += sums(bills, "taxable")["taxable"] - sum(sale for sale, _ in rates.values())
+    for refund in Refund.objects.filter(lowers_bill=True, day__range=(since, until)).select_related("bill").prefetch_related("bill__taxes"):
+        for rate, taxable, *parts in credited_taxes(refund) or [(Decimal(0), refund.taxable)]:
+            rates[rate][0] -= taxable
+            rates[rate][1] -= sum(parts)
+    return [{"rate": f"{rate.normalize():f}", "taxable": sale, "tax": tax} for rate, (sale, tax) in sorted(rates.items()) if sale or tax or len(rates) == 1]
+
+
+def branches(since, until):
+    """The one place there is, in the form a comparison would have."""
+    bills = settled_bills(since, until)
+    return {
+        "name": Restaurant.current().branch_name,
+        "orders": bills.count(), "sales": sums(bills, "total")["total"] + (Payment.objects.filter(bill__in=bills.values("id")).aggregate(sum=Sum("tip"))["sum"] or 0),
+        "open": Order.objects.filter(status="open", is_paid=False).count(), "low": Item.objects.filter(is_active=True, low_since__isnull=False).count(),
+        "stock": stock_value(),
+    }  # fmt: skip
+
+
+def stock_value(**until):
+    """Stock that went below zero is a typing gap, not a debt."""
+    return round(sum(max(row["sum"] or 0, 0) for row in Move.objects.filter(**until).values("item").order_by().annotate(sum=Sum("value"))))
 
 
 def balance(day):
-    """An estimate from what is written down here: what the restaurant has, and what it owes."""
+    """An estimate from what is written down here: what the restaurant has, and what it owes. The rest belongs to the Owner."""
     until = {"day__lte": day}
-    paid_in, paid_back = Payment.objects.filter(**until), Refund.objects.filter(**until)
-    settled = sums(paid_in, "amount")["amount"] - sums(paid_back, "amount")["amount"]
-    received = settled - sums(paid_in.filter(method__in=NOT_MONEY), "amount")["amount"] + sums(paid_back.filter(method__in=NOT_MONEY), "amount")["amount"]
-    received += sums(sold_cards(**until), "value")["value"] + money_in(**until)
-    billed = sums(Bill.objects.filter(status="issued", **until), "total", "cgst", "sgst", "igst")
-    credited = sums(Refund.objects.filter(lowers_bill=True, **until), "amount", "tax")
-    paid = InvoicePayment.objects.filter(**until)
-    suppliers = sums(paid.exclude(way=PayWay.CREDIT), "amount")["amount"]
+    paid_in, paid_back = (rows.filter(**until).exclude(method__in=NOT_MONEY) for rows in (Payment.objects, Refund.objects))
+    received = sums(paid_in, "amount")["amount"] - sums(paid_back, "amount")["amount"] + sums(sold_cards(**until), "value")["value"] + money_in(**until)
+    suppliers = sums(InvoicePayment.objects.filter(**until).exclude(way=PayWay.CREDIT), "amount")["amount"]
     expenses = sums(Expense.objects.filter(COUNTS, **until), "amount")["amount"]
-    # Stock that went below zero is a typing gap, not a debt.
-    stock = sum(max(row["sum"] or 0, 0) for row in Move.objects.filter(**until).values("item").order_by().annotate(sum=Sum("value")))
     # Goods that went back lower what is owed: first the invoice, then as credit.
     owed = sums(Invoice.objects.filter(is_cancelled=False, **until), "total")["total"] - suppliers - sums(GoneBack.objects.filter(**until), "value")["value"]
-    staff, wages = owed_and_paid(day)
-    has = {"money": received - expenses - suppliers - wages, "guests": billed["total"] - credited["amount"] - settled, "stock": round(stock)}
-    owes = {"suppliers": owed, "staff": staff, "gifts": sum(owed_to_guests(day).values()), "deposits": total(Deposit.objects.filter(**until), "change")}
-    return {
-        "day": day, "received": received, "expenses": expenses, "suppliers_paid": suppliers, "wages": wages, "has": has, "owes": owes,
-        "rest": sum(has.values()) - sum(owes.values()), "gst": billed["cgst"] + billed["sgst"] + billed["igst"] - credited["tax"],
-    }  # fmt: skip
+    has = {"money": received - expenses - suppliers - paid_wages(lte=day), "stock": stock_value(**until)}
+    owes = {"suppliers": owed, "gifts": sum(owed_to_guests(day).values()), "deposits": total(Deposit.objects.filter(**until), "change")}
+    return {"has": has, "owes": owes}
 
 
 def month_of(day):
@@ -108,20 +110,11 @@ def month_of(day):
 
 
 def budgets(day):
+    """Budget and spending of a month, by category, and what was spent without a budget."""
     first, last = month_of(day)
-    planned = dict(Budget.objects.filter(month=first).values_list("category", "amount"))
-    before = dict(Budget.objects.filter(month=month_of(first - timedelta(days=1))[0]).values_list("category", "amount"))
-    used, waiting = defaultdict(int), defaultdict(int)
-    for row in Expense.objects.filter(day__range=(first, last), status__in=["approved", "waiting"]).values("category", "status").order_by().annotate(sum=Sum("amount")):
-        (used if row["status"] == "approved" else waiting)[row["category"]] = row["sum"]
+    used = {row["id"]: row for row in spent(first, last)["categories"]}
     rows = [
-        {
-            "id": c.id, "name": c.name, "budget": planned.get(c.id), "used": used[c.id], "waiting": waiting[c.id], "before": before.get(c.id),
-            "left": planned[c.id] - used[c.id] if c.id in planned else None,
-        }
-        for c in Category.objects.all()
-        if c.is_active or c.id in planned or used[c.id]
-    ]  # fmt: skip
-    today = Restaurant.current().day_of()
-    return {"month": first, "rows": rows, "is_over": last < today}
-
+        {"id": b.id, "name": b.category.name, "budget": b.amount, "used": used.pop(b.category_id, {"amount": 0})["amount"]}
+        for b in Budget.objects.filter(month=first).select_related("category").order_by("category__name")
+    ]
+    return {"rows": rows, "others": sorted(({"name": row["name"], "used": row["amount"]} for row in used.values()), key=lambda row: row["name"])}

@@ -19,22 +19,22 @@ def stock_alerts(user):
     had_some = Exists(Move.objects.filter(item=OuterRef("pk")))
     for item in Item.objects.filter(had_some, low_since__isnull=False).order_by("-low_since")[:20]:
         text = f"{item} is low: {shown(item.on_hand)} {item.unit} left"
-        found.append({"key": f"low-{item.id}-{item.low_since:%y%m%d%H%M%S%f}", "kind": "stock", "text": text, "to": f"/stock/{item.id}"})
+        found.append({"key": f"low-{item.id}-{item.low_since:%y%m%d%H%M%S%f}", "kind": "stock", "text": text, "to": "/inventory?filter=low"})
     past = [batch for batch in expiring() if batch["is_past"]]
     if past:
         names = ", ".join(sorted({batch["item"] for batch in past}))
-        found.append({"key": f"past-{max(b['id'] for b in past)}-{len(past)}", "kind": "stock", "text": f"Past the use-by date: {names}", "to": "/stock/expiring"})
+        found.append({"key": f"past-{max(b['id'] for b in past)}-{len(past)}", "kind": "stock", "text": f"Past the use-by date: {names}", "to": "/inventory/shopping-list#expiring"})
     if user.can("manage_stock"):
         for entry in Entry.objects.filter(look="waiting", status="posted").select_related("made_by"):
-            found.append({"key": f"waste-{entry.id}", "kind": "approval", "text": f"{entry.made_by} threw away a large amount", "to": f"/stock-log/{entry.id}"})
+            found.append({"key": f"waste-{entry.id}", "kind": "approval", "text": f"{entry.made_by} threw away a large amount", "to": f"/inventory/journal?entry={entry.id}"})
         for wanted in Wanted.objects.filter(status="waiting").select_related("asked_by"):
             text = f"{wanted.asked_by} asks for goods" + (", urgent" if wanted.is_urgent else "")
-            found.append({"key": f"wanted-{wanted.id}", "kind": "approval", "text": text, "to": "/wanted"})
+            found.append({"key": f"wanted-{wanted.id}", "kind": "approval", "text": text, "to": "/inventory/procurement"})
         for entry in Entry.objects.filter(status="draft", kind__in=["count", "correction"]).exclude(made_by=user).select_related("made_by"):
-            found.append({"key": f"draft-{entry.id}", "kind": "approval", "text": f"{entry.made_by} wrote a {entry.get_kind_display().lower()} to post", "to": f"/stock-log/{entry.id}"})
+            found.append({"key": f"draft-{entry.id}", "kind": "approval", "text": f"{entry.made_by} wrote a {entry.get_kind_display().lower()} to post", "to": f"/inventory/journal?entry={entry.id}"})
     since = timezone.now() - timedelta(hours=12)
     for wanted in Wanted.objects.filter(asked_by=user, decided_at__gt=since).exclude(status="waiting"):
         said = "refused" if wanted.status == "refused" else "approved"
         text = f"Your request for goods was {said}" + (f": {wanted.answer}" if wanted.answer else "")
-        found.append({"key": f"answered-{wanted.id}", "kind": "decided", "text": text, "to": "/wanted"})
+        found.append({"key": f"answered-{wanted.id}", "kind": "decided", "text": text, "to": "/inventory/procurement"})
     return found

@@ -1,6 +1,8 @@
 """Setting up printers, asking for a copy, and handing jobs to a Windows computer or a phone that prints them."""
 
 import base64
+import os
+import socket
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal
@@ -20,7 +22,8 @@ from people.access import Problem, needs
 from people.audit import record
 from people.fields import Limited
 from regulars.models import GiftCard
-from service.models import Order, Station, Ticket, new_code
+from service.api import PRINTS_TICKETS, tickets_of
+from service.models import Order, Station, new_code
 from service.orders import visible_orders
 
 from .models import Printer, PrintJob
@@ -149,6 +152,21 @@ def test_print(request, printer_id: int, what: Literal["test", "sample", "drawer
     return read_setup(request)
 
 
+@router.get("/printers/{int:printer_id}/check", auth=SETS_UP)
+def check_printer(request, printer_id: int):
+    """Whether it can be reached right now."""
+    printer = get_object_or_404(Printer, pk=printer_id)
+    if printer.way == Way.NETWORK:
+        host, port = printer.address.split(":")
+        try:
+            socket.create_connection((host, int(port)), timeout=2).close()
+        except OSError:
+            return {"is_there": False, "text": "Printer not reachable"}
+        return {"is_there": True, "text": f"Printer reachable at {printer.address}"}
+    there = os.access(printer.address, os.W_OK) if printer.way == Way.USB else bool(printer.seen_at and printer.seen_at > timezone.now() - timedelta(minutes=1))
+    return {"is_there": there, "text": "Printer detected" if there else "No printer detected"}
+
+
 @router.post("/printers/{int:printer_id}/new-code", auth=SETS_UP)
 def give_new_code(request, printer_id: int):
     """The program that is running somewhere stops at once. A new download works."""
@@ -189,10 +207,10 @@ def printer_for(printer_id, **use):
     return printer
 
 
-@router.post("/kitchen/tickets/{int:ticket_id}/print", auth=needs("work_kitchen", "manage_orders"))
+@router.post("/kitchen/tickets/{int:ticket_id}/print", auth=PRINTS_TICKETS)
 def print_ticket(request, ticket_id: int, data: CopyIn):
     """A copy, from the printer that had the first one."""
-    ticket = get_object_or_404(Ticket.objects.exclude(number=None), pk=ticket_id)
+    ticket = get_object_or_404(tickets_of(request.user).exclude(number=None), pk=ticket_id)
     printer = Printer.objects.filter(is_on=True, for_tickets=True, jobs__ticket=ticket).order_by("jobs__id").first() or kitchen_printers(ticket).first()
     if not printer:
         raise Problem(409, "no_printer", "No printer is set up for this station.")

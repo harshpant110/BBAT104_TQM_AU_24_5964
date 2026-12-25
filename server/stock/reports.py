@@ -44,10 +44,10 @@ def stock_report(since, until):
     fields = {name: Coalesce(Sum("amount", filter=Q(day__gte=since, kind__in=kinds)), ZERO) for name, kinds in COLUMNS.items()}
     found = {row["item"]: row for row in moves.annotate(opening=Coalesce(Sum("amount", filter=Q(day__lt=since)), ZERO), closing=Sum("amount"), **fields)}
     rows = []
-    for item in Item.objects.filter(Q(is_active=True) | Q(pk__in=found)):
+    for item in Item.objects.filter(Q(is_active=True) | Q(pk__in=found)).select_related("place"):
         row = found.get(item.id) or {name: ZERO for name in ("opening", "closing", *COLUMNS)}
         rows.append(
-            {"item_id": item.id, "item": item.name, "group": item.group, "unit": item.unit}
+            {"item_id": item.id, "item": item.name, "group": item.group, "unit": item.unit, "is_made": item.is_made, "place": str(item.place or "")}
             | {name: row[name] for name in ("opening", *COLUMNS, "closing")}
             | {"value": None if item.cost is None else round(max(row["closing"], ZERO) * item.cost)}
         )
@@ -56,7 +56,7 @@ def stock_report(since, until):
 
 def waste(since, until):
     """What was thrown away, by item, by reason and by person. An entry that was undone counts as nothing."""
-    moves = Move.objects.filter(kind=Kind.WASTE, day__range=(since, until), entry__isnull=False).select_related("item", "entry__made_by")
+    moves = Move.objects.filter(kind=Kind.WASTE, day__range=(since, until), entry__isnull=False).select_related("item", "entry__made_by").prefetch_related("entry__lines")
     by_item, by_why, by_person = {}, defaultdict(int), defaultdict(int)
     for move in moves:
         row = by_item.setdefault(move.item_id, {"item_id": move.item_id, "item": move.item.name, "unit": move.item.unit, "amount": ZERO, "cost": ZERO, "is_known": True})
@@ -64,13 +64,36 @@ def waste(since, until):
         row["amount"] -= move.amount
         row["cost"] += cost
         row["is_known"] &= move.value is not None
-        by_why[move.entry.get_why_display()] += cost
+        why = next((line.why for line in move.entry.lines.all() if line.item_id == move.item_id), "") or move.entry.why
+        by_why[Entry.Why(why).label] += cost
         by_person[move.entry.made_by.full_name] += cost
     ranked = lambda totals: [{"name": n, "cost": round(c)} for n, c in sorted(totals.items(), key=lambda pair: -pair[1]) if c]  # noqa: E731
     items = sorted((row for row in by_item.values() if row["amount"]), key=lambda row: -row["cost"])
     return {
         "total": round(sum(row["cost"] for row in items)), "items": [{**row, "cost": round(row["cost"])} for row in items],
         "reasons": ranked(by_why), "people": ranked(by_person),
+    }  # fmt: skip
+
+
+def waste_summary(entries, asked):
+    """Amounts only. What a batch lost was never in stock, so it is counted apart."""
+    items, reasons, days, inside, waiting = {}, {}, defaultdict(int), 0, 0
+    for entry in entries:
+        days[entry.day] += 1
+        waiting += entry.look == Entry.Look.WAITING
+        if entry.in_batch:
+            inside += 1
+            continue
+        for line in entry.lines.all():
+            why = line.why or entry.why
+            if asked.item_id and line.item_id != asked.item_id or asked.why and why != asked.why or asked.is_made is not None and line.item.is_made != asked.is_made:
+                continue
+            for rows, key, name in ((items, line.item_id, line.item.name), (reasons, (why, line.item.unit), Entry.Why(why).label)):
+                row = rows.setdefault(key, {"name": name, "why": why, "unit": line.item.unit, "amount": ZERO})
+                row["amount"] += line.amount
+    return {
+        "entries": sum(days.values()), "in_batch": inside, "waiting": waiting, "items": sorted(items.values(), key=lambda r: -r["amount"]),
+        "reasons": sorted(reasons.values(), key=lambda r: -r["amount"]), "days": [{"day": day, "entries": n} for day, n in sorted(days.items())],
     }  # fmt: skip
 
 
@@ -153,7 +176,7 @@ def recipe_list():
     def dish_cost(recipe):
         return None if recipe is None or recipe.way == Recipe.Way.NONE else cost_of(recipe.lines.all(), cost)
 
-    for dish in Dish.objects.filter(is_active=True, category__is_active=True).select_related("category").prefetch_related("parts__dish").order_by("category__position", "category_id", "position", "id"):
+    for dish in Dish.objects.filter(is_active=True, category__is_active=True).select_related("category").prefetch_related("parts__dish").order_by("category__position", "category_id", "name", "id"):
         recipe = of_dish.get(dish.id)
         each = dish_cost(recipe)
         if dish.is_meal and dish.picks_min is None:  # it takes what its dishes take
@@ -172,9 +195,10 @@ def recipe_list():
     options = [
         {
             "kind": "option", "id": o.id, "name": o.name, "category": f"{o.group.dish or 'Shared'}: {o.group.name}", "price": o.price,
+            "dish_ids": [o.group.dish_id] if o.group.dish_id else [dish.id for dish in o.group.dishes.all()],
             **about(of_option.get(o.id)), "way": of_option[o.id].way if o.id in of_option else "", "cost": (each := dish_cost(of_option.get(o.id))) and round(each),
         }
-        for o in Option.objects.filter(Q(group__dish=None) | Q(group__dish__is_active=True, group__dish__category__is_active=True)).select_related("group__dish")
+        for o in Option.objects.filter(Q(group__dish=None) | Q(group__dish__is_active=True, group__dish__category__is_active=True)).select_related("group__dish").prefetch_related("group__dishes")
     ]  # fmt: skip
     made = [
         {
@@ -191,11 +215,11 @@ def expiring():
     """Batches past their date, and those that must be used soon."""
     restaurant = Restaurant.current()
     today = restaurant.day_of()
-    found = Batch.objects.filter(left__gt=0, use_by__lte=today + timedelta(days=restaurant.use_soon_days)).select_related("item")
+    found = Batch.objects.filter(left__gt=0, use_by__lte=today + timedelta(days=restaurant.use_soon_days)).select_related("item__place")
     return [
         {
             "id": b.id, "item_id": b.item_id, "item": b.item.name, "unit": b.item.unit, "number": b.number, "use_by": b.use_by, "left": b.left,
-            "is_past": b.use_by < today,
+            "place": str(b.item.place or ""), "days": (b.use_by - today).days, "is_past": b.use_by < today,
         }
         for b in found.order_by("use_by", "id")
     ]  # fmt: skip

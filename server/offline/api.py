@@ -114,10 +114,10 @@ def read_pack(request):
         limits = [restaurant.owner_approves_refund, None if user.can("approve_requests") else restaurant.refund_limit]
         pack["refund"] = {"bills": to_refund(restaurant), "limit": min((limit for limit in limits if limit is not None), default=None)}
     if user.can("record_expenses"):
-        pack["expense"] = {"categories": [{"id": c.id, "name": c.name} for c in Category.objects.filter(is_active=True)]}
+        pack["expense"] = {"categories": list(Category.objects.filter(is_active=True).values_list("name", flat=True))}
     if user.can("work_kitchen"):
         active = OrderLine.objects.filter(status__in=kitchen.STEPS).values("ticket")
-        pack["kitchen"] = [ticket_dict(ticket) for ticket in TICKETS.filter(id__in=active)]
+        pack["kitchen"] = [ticket_dict(ticket) | {"guest": ""} for ticket in TICKETS.filter(id__in=active)]
     return pack
 
 
@@ -170,7 +170,7 @@ def add_sale(request, data: SaleIn):
     order.lines.update(status=OrderLine.Status.SERVED, served_at=timezone.now())
     ticket.waits_for = ""
     ticket.save(update_fields=["waits_for"])
-    bill = Bill.objects.create(order=order, cashier=user)
+    bill = Bill.objects.create(order=order, cashier=user, with_service_charge=False)
     total = bills.work_out_draft(bill)[1].total
     if total != data.total:
         raise Problem(409, "total_changed", f"This comes to {rupees(total)}, not {rupees(data.total)}. GST or rounding may have changed since.")
@@ -189,7 +189,7 @@ def collect(request, order_id: int, data: CollectIn):
 
 
 class ExpenseIn(Schema):
-    category_id: int
+    category: Limited(60, 1)
     amount: SomePaise
     paid_from: Literal["till", "box"]
     note: Reason
@@ -198,13 +198,11 @@ class ExpenseIn(Schema):
 @router.post("/offline/expenses", auth=needs("record_expenses"))
 @transaction.atomic
 def add_expense(request, data: ExpenseIn):
-    """On the day it was paid, but money from a till counts today, and a closed day stays as it is."""
+    """On the day it was paid, but money from a till counts today."""
     key, made_at = kept(request)
     restaurant = Restaurant.current()
-    day = restaurant.day_of(made_at)
-    if data.paid_from == Expense.Source.TILL or till.is_closed(day):
-        day = restaurant.day_of()
-    write_expense(request, key=key, day=day, payee="", receipt="", **data.dict())
+    day = restaurant.day_of() if data.paid_from == Expense.Source.TILL else restaurant.day_of(made_at)
+    write_expense(request, key=key, day=day, category=data.category, amount=data.amount, paid_from=data.paid_from, note=data.note)
     return {}
 
 

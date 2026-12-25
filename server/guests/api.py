@@ -32,8 +32,9 @@ from people.fields import Day, Email, Limited, Name, Paise, Password, Phone
 from regulars import letters, records
 from restaurant import hours
 from restaurant.models import Closure, GstStatus, Restaurant, SpecialDay
-from service.bookings import AHEAD, HOLDS, book_online, cancel_by_guest, largest_party, online_times
 from service.api import ItemIn
+from service.bookings import AHEAD, HOLDS, book_online, cancel_by_guest, largest_party, online_times
+from service.floor import add_totals, total
 from service.menu import GUEST_PARTS, dish_dict
 from service.models import Booking, Category, Order, OrderLine
 
@@ -66,9 +67,9 @@ def read_site(request):
     photos = list(SitePhoto.objects.filter(is_shown=True))
     one = {p.place: photo_url(p) for p in photos if p.place in ("logo", "opening")}
     return {
-        "csrf": csrf, "name": r.name, "tagline": r.tagline, "story": r.story, "address": r.address, "directions": r.directions,
-        "map_link": r.map_link, "phone": r.phone, "email": r.email, "links": r.links, "booking_note": r.booking_note,
-        "takeaway_note": r.takeaway_note, "logo": one.get("logo"), "opening": one.get("opening"),
+        "csrf": csrf, "name": r.name, "tagline": r.tagline, "story": r.story, "address": r.address_for_guests, "address_lines": r.address_lines, "directions": r.directions,
+        "map_link": r.map_address, "phone": r.phone, "email": r.email, "links": r.links, "booking_note": r.booking_note,
+        "takeaway_note": r.takeaway_note, "allergen_names": r.allergen_names, "logo": one.get("logo"), "opening": one.get("opening"),
         "photos": [
             {"id": p.id, "place": p.place, "url": photo_url(p), "caption": p.caption, "description": p.description}
             for p in photos if p.place not in one
@@ -86,6 +87,7 @@ def read_site(request):
         "has_hours": hours.has_any(),
         "bookings": largest > 0, "largest_party": largest, "days_ahead": AHEAD,
         "table_ordering": r.table_ordering, "takeaway": orders.takeaway_state(r), "smallest_takeaway": r.smallest_takeaway, "pay_online": online.is_ready(),
+        "test_payments": not r.payments_are_live,
         "other_prices": r.online_takeaway and bool(r.online_price_percent or r.online_price_amount),
         "tax": {
             "gst": r.charges_gst, "inside": r.prices_with_gst, "rate": f"{r.gst_rate:f}", "composition": r.gst_status_now == GstStatus.COMPOSITION,
@@ -125,8 +127,9 @@ def read_guest_menu(request, at_table: bool = False, later: bool = False):
                 shown = dish_dict(dish)
                 if r.online_takeaway and not at_table:
                     online_prices(shown, r)
-                hours = {"is_available": False, "served": [off.served_from, off.served_until]} if off else {}
-                dishes.append({**shown, "gst_rate": f"{rate:f}" if other else None, **hours})
+                timed = off or next((one for one in (dish, category) if one.served_from), None)
+                hours = {"served": [timed.served_from, timed.served_until]} if timed else {}
+                dishes.append({**shown, "gst_rate": f"{rate:f}" if other else None, **hours, **({"is_available": False} if off else {})})
         if dishes:
             found.append({"id": category.id, "name": category.name, "dishes": dishes})
     return {"categories": found}
@@ -170,9 +173,9 @@ def quote_basket(request, data: QuoteIn):
 @router.get("/site/booking-times", auth=guest)
 def read_booking_times(request, day: Day, guests: int):
     if not Restaurant.current().online_bookings:
-        return {"times": [], "reason": "off"}
+        return {"times": [], "taken": [], "reason": "off"}
     found = online_times(day, max(1, min(guests, 500)))
-    return {"times": found.times, "reason": found.reason}
+    return {"times": found.times, "taken": found.taken, "reason": found.reason}
 
 
 class BookingIn(Schema):
@@ -189,12 +192,12 @@ def booking_dict(b):
     """What the holder of the link sees."""
     deposit = deposits.deposit_dict(b, short=True)
     return {
-        "code": b.code, "status": "completed" if b.order_id and b.order.status == "closed" else b.status, "starts_at": b.starts_at,
+        "code": b.code, "status": "completed" if b.order_id and b.order.status == "closed" else b.for_the_guest, "starts_at": b.starts_at,
         "guests": b.guests, "name": b.name, "note": b.note, "reason": b.end_reason if b.status == "declined" else "",
         "can_cancel": b.status in HOLDS, "is_past": b.starts_at < timezone.now(),
         "deposit": deposit and {
-            "asked": deposit["asked"], "received": deposit["received"], "held": deposit["held"], "due": deposit["due"],
-            "upi": upi.code(deposit["due"], f"Booking {b.id}"),
+            "asked": deposit["asked"], "received": deposit["received"], "held": deposit["held"], "due": deposit["due"] if b.status in HOLDS else 0,
+            "upi": upi.code(deposit["due"] if b.status in HOLDS else 0, f"Booking {b.id}"),
         },
     }  # fmt: skip
 
@@ -230,11 +233,12 @@ def read_table(request, code: str):
     """What a phone learns from the printed code: which table it is, and whether it can join. Nothing about the bill."""
     table = orders.table_by_code(code)
     order = orders.open_order(table) if Restaurant.current().table_ordering else None
+    order = order if order and orders.visit_of(order) else None
     joined = bool(order and orders.seat_at(order, request.device))
     return {
         "table": table.name,
         "state": "off" if not Restaurant.current().table_ordering else "joined" if joined else "open" if order else "closed",
-        "needs_code": bool(order and not joined and order.seats.exists() and not tags.tap_of(request.device, table)),
+        "needs_code": bool(order and not joined and orders.first_seat(order) and not tags.tap_of(request.device, table)),
         "opens": not order and tags.table_to_open(request.device) == table,  # this phone tapped the table: its first order opens it
         "order_id": order.id if joined else None,
     }
@@ -263,6 +267,8 @@ def guest_order(request, order):
     lines = [line for line in order.lines.all() if not line.part_of_id]
     live = [line for line in lines if line.status != S.CANCELLED]
     issued = bill and bill.status == "issued"
+    visit = orders.visit_of(order) if order.table_id and order.status == "open" else None
+    payments = list(bill.payments.all()) if issued else []
     if issued:
         money = bills.money_on(bill)
         sums = sums_dict(bill)
@@ -279,7 +285,7 @@ def guest_order(request, order):
     rating = order.ratings.first()
     pages = list(order.online_payments.all())
     return {
-        "id": order.id, "kind": order.kind, "place": order.place, "table_code": order.table.code if table and is_open else None,
+        "id": order.id, "number": order.number, "kind": order.kind, "in_account": bool(request.customer and order.customer_id == request.customer.id), "place": order.place, "table_code": order.table.code if table and is_open else None,
         "stage": stage, "opened_at": order.opened_at, "note": order.note, "reason": order.cancel_reason if order.ended == "declined" else "",
         "lines": [
             {
@@ -289,15 +295,16 @@ def guest_order(request, order):
             for line in lines
         ],
         "sums": sums, "paid": paid, "due": due if is_open else 0, "is_paid": order.is_paid, "bill": bill.number if issued else "",
-        "bill_asked": bool(order.bill_asked_at), "waiter_called": bool(order.waiter_called_at),
+        "paid_by": list(dict.fromkeys(p.method for p in payments)), "paid_at": max((p.at for p in payments), default=None),
+        "name": order.guest_name, "phone": order.guest_phone, "bill_asked": bool(order.bill_asked_at), "waiter_called": bool(order.waiter_called_at),
         "payment_problem": odd,
-        "pay_until": order.payable_since + online.PAY_WITHIN if stage == "to_pay" else None,
+        "pay_until": order.payable_since + online.PAY_WITHIN if stage == "to_pay" and order.payable_since else None,
         "last_payment": pages[0].status if pages else None,
         "refunds": [
             {"id": r.id, "amount": r.amount, "status": r.status, "at": r.at} for p in pages for r in p.refunds.all()
         ],
         "can": {
-            "order": table and is_open and not order.is_billed and Restaurant.current().table_ordering,
+            "order": bool(visit) and not order.is_billed and Restaurant.current().table_ordering,
             "call": table and is_open,
             "ask_bill": table and is_open and bool(live) and not order.bill_asked_at and not issued,
             "pay": is_open and due > 0 and accepted and not odd and online.is_ready() and not (bill and bill.status == "draft" and bill.cashier_id),
@@ -307,7 +314,7 @@ def guest_order(request, order):
         },
         "rating": rating and {"stars": rating.stars, "text": rating.text},
         "phones": [seat.name for seat in order.seats.all() if seat.name] if table and is_open else [],
-        "join_code": orders.visit_of(order).code if table and is_open else "",
+        "join_code": visit.code if visit else "",
     }  # fmt: skip
 
 
@@ -318,7 +325,7 @@ def list_guest_orders(request):
         return {"orders": [], "tapped": None}
     table = tags.table_to_open(request.device)
     recent = Order.objects.filter(seats__device=request.device).filter(Q(status="open") | Q(closed_at__gt=timezone.now() - timedelta(hours=12)))
-    return {"orders": [short_order(o) for o in with_lines(recent)[:10]], "tapped": table and {"code": table.code, "place": f"Table {table.name}"}}
+    return {"orders": [short_order(o) for o in add_totals(list(with_lines(recent)[:10]))], "tapped": table and {"code": table.code, "place": f"Table {table.name}"}}
 
 
 def with_lines(found):
@@ -330,9 +337,10 @@ def short_order(order):
     whole = [line for line in order.lines.all() if not line.part_of_id]
     dishes = [line for line in whole if line.status != S.CANCELLED] or whole
     return {
-        "id": order.id, "kind": order.kind, "place": order.place, "stage": orders.stage(order), "opened_at": order.opened_at,
-        "dishes": ", ".join(f"{line.quantity} × {line.name}" for line in dishes), "total": bill.total if bill else sum(line.amount for line in dishes),
-        "is_paid": order.is_paid, "bill": bill.number if bill else "",
+        "id": order.id, "number": order.number, "kind": order.kind, "place": order.place, "stage": orders.stage(order), "opened_at": order.opened_at,
+        "dishes": ", ".join(f"{line.quantity} × {line.name}" for line in dishes), "total": bill.total if bill else total(order) or sum(line.amount for line in dishes),
+        "is_paid": order.is_paid, "bill": bill.number if bill else "", "count": sum(line.quantity for line in dishes),
+        "table_code": order.table.code if order.table_id and order.status == "open" else None,
     }  # fmt: skip
 
 
@@ -365,13 +373,19 @@ def read_guest_order(request, order_id: int):
 
 class SendIn(BasketIn):
     key: UUID
+    pay_now: bool = False  # on the phone, before the kitchen starts
 
 
 @router.post("/site/orders/{int:order_id}/send", auth=guest)
 def send_more(request, order_id: int, data: SendIn):
     slow_down(request, "send", 200)
-    orders.order_at_table(request, order_id, key=data.key, items=few_enough(data.items))
+    orders.order_at_table(request, order_id, key=data.key, items=few_enough(data.items), pay_now=data.pay_now)
     return guest_order(request, orders.order_for(request, order_id))
+
+
+@router.post("/site/orders/{int:order_id}/pay-at-register", auth=guest)
+def pay_at_register(request, order_id: int):
+    return guest_order(request, orders.pay_at_register(request, order_id))
 
 
 class OpenIn(SendIn):
@@ -381,7 +395,7 @@ class OpenIn(SendIn):
 @router.post("/site/tables/{code}/order", auth=guest)
 def open_with_order(request, code: str, data: OpenIn):
     slow_down(request, "send", 200)
-    order = tags.order_by_tap(request, code, name=data.name, key=data.key, items=few_enough(data.items))
+    order = tags.order_by_tap(request, code, name=data.name, key=data.key, items=few_enough(data.items), pay_now=data.pay_now)
     return guest_order(request, order)
 
 
@@ -452,7 +466,7 @@ def read_bill(request, token: str):
     owes = bill.status == "issued" and money.due > 0
     can_pay = owes and online.is_ready() and bill.order.status == "open"
     return {
-        "number": bill.number, "status": bill.status, "issued_at": bill.issued_at, "place": bill.order.place,
+        "number": bill.number, "order": bill.order.number, "opened_at": bill.order.opened_at, "status": bill.status, "issued_at": bill.issued_at, "place": bill.order.place,
         "lines": [
             {"id": line.id, "name": line.name, "options": line.options, "quantity": line.quantity, "amount": line.amount} for line in bill.lines.all()
         ],
@@ -467,7 +481,7 @@ def bill_so_far(bill):
     """The guests look at the sums before the bill is issued. The same page becomes the bill then."""
     lines, sums, _ = bills.work_out_draft(get_object_or_404(Bill, pk=bill.pk, order__status="open"))
     return {
-        "number": "", "status": "draft", "issued_at": None, "place": bill.order.place, "paid": 0, "due": 0, "can_pay": False, "upi": None,
+        "number": "", "order": bill.order.number, "opened_at": bill.order.opened_at, "status": "draft", "issued_at": None, "place": bill.order.place, "paid": 0, "due": 0, "can_pay": False, "upi": None,
         "lines": [{"id": line.id, "name": line.name, "options": line.options, "quantity": line.quantity, "amount": line.amount} for line in lines],
         "sums": sums_dict(sums),
     }  # fmt: skip
@@ -685,7 +699,7 @@ def read_account(request):
     me = request.customer
     return {
         **account_dict(me),
-        "orders": [short_order(o) for o in with_lines(me.orders.all())[:50]],
+        "orders": [short_order(o) for o in add_totals(list(with_lines(me.orders.all())[:50]))],
         "bookings": [booking_dict(b) for b in deposits.with_deposits(me.bookings.select_related("order")).order_by("-starts_at")[:50]],
     }
 
@@ -756,7 +770,7 @@ class ResetIn(Schema):
 
 
 @router.post("/site/account/reset", auth=guest)
-def reset_password(request, response: HttpResponse, data: ResetIn):
+def reset_password(request, data: ResetIn):
     slow_down(request, "reset", 20)
     try:
         customer_id, was = signing.loads(data.token, salt="restroflow.customer-reset", max_age=30 * 60)
@@ -769,8 +783,7 @@ def reset_password(request, response: HttpResponse, data: ResetIn):
     customer.password = make_password(data.new)
     customer.save(update_fields=["password"])
     customer.sign_ins.all().delete()
-    sign_in(request, response, customer, False)
-    return account_dict(customer)
+    return {"changed": True}
 
 
 @router.post("/site/no-more/{token}", auth=guest)

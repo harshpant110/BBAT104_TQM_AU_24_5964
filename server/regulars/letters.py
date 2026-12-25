@@ -1,4 +1,4 @@
-"""One message to many customers: by email, which goes out by itself, or as a list to send by SMS or WhatsApp."""
+"""One message to many customers: by email, or by SMS and WhatsApp through another program."""
 
 import logging
 from datetime import timedelta
@@ -9,19 +9,26 @@ from django.core import signing
 from django.core.mail import EmailMessage, get_connection
 from django.db import transaction
 from django.db.models import F
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from connections.models import Address
 from people.access import Problem
 from people.audit import record
 from restaurant.models import Restaurant
 from restroflow.clock import server_is_gone
 
-from .models import Letter, Recipient
+from .models import Campaign, Letter, Recipient
 from .records import AWAY, REGULAR, known, with_visits
 
 log = logging.getLogger(__name__)
 MOST_PEOPLE, PAUSE, AT_ONCE, MOST_TRIES = 500, timedelta(hours=1), 60, 3
 Group, Way = Letter.Group, Letter.Way
+
+
+def someone_sends():
+    """Whether another program is told to send SMS and WhatsApp for us."""
+    return Address.objects.filter(is_on=True, events__contains=["campaign.message"]).exists()
 
 
 def people_in(group, way):
@@ -38,23 +45,24 @@ def people_in(group, way):
 
 
 @transaction.atomic
-def write_letter(request, *, group, way, subject, text):
-    if way == Way.EMAIL and not settings.EMAIL_HOST:
-        raise Problem(409, "no_email", "Sending email is not set up on this server. Choose SMS or WhatsApp to get a list.")
-    if way == Way.PHONE and not request.user.can("export_reports"):
-        raise Problem(403, "not_allowed", "Only people who may download reports can get a list of phone numbers.")
-    Restaurant.objects.select_for_update().get()  # two people sending at once wait for each other here
-    last = Letter.objects.filter(at__gt=timezone.now() - PAUSE).first()
-    if last:
-        again = timezone.localtime(last.at + PAUSE)
-        raise Problem(409, "too_soon", f"The last message is less than an hour old. You can write again at {again:%I:%M %p}.")
-    ids = list(people_in(group, way).values_list("pk", flat=True)[:MOST_PEOPLE])
+def send_campaign(request, campaign_id):
+    """Emails go out by the clock, some every minute. For SMS and WhatsApp the program that is told about it sends each one, see connections/messages.py."""
+    campaign = get_object_or_404(Campaign.objects.select_for_update(), pk=campaign_id)
+    if campaign.letters.filter(at__gt=timezone.now() - PAUSE).exists():
+        raise Problem(409, "too_soon", "This campaign was sent less than an hour ago.")
+    if campaign.way == Way.EMAIL and not settings.EMAIL_HOST:
+        raise Problem(409, "no_email", "Email is not set up on this server (EMAIL_HOST).")
+    if campaign.way != Way.EMAIL and not someone_sends():
+        raise Problem(409, "no_sender", f"Sending {campaign.get_way_display()} needs a webhook subscribed to “campaign.message” (Settings > Webhooks), connected to your messaging service.")
+    ids = list(people_in(campaign.group, campaign.way).values_list("pk", flat=True)[: MOST_PEOPLE + 1])
     if not ids:
-        raise Problem(409, "nobody", "There is nobody in this group we can reach this way.")
-    letter = Letter.objects.create(group=group, way=way, subject=subject, text=text, by=request.user)
-    Recipient.objects.bulk_create(Recipient(letter=letter, customer_id=pk) for pk in ids)
-    record(request, "letter_written", subject=letter, to=letter.get_group_display(), people=len(ids), way=letter.get_way_display())
-    return letter
+        raise Problem(409, "nobody", "No customers match this campaign yet.")
+    if len(ids) > MOST_PEOPLE:
+        raise Problem(409, "too_many", f"A campaign can reach at most {MOST_PEOPLE} customers at once. Choose a smaller audience.")
+    letter = Letter.objects.create(campaign=campaign, group=campaign.group, way=campaign.way, subject=campaign.subject or campaign.name, text=campaign.text, by=request.user)
+    Recipient.objects.bulk_create(Recipient(letter=letter, customer_id=pk, sent_at=None if campaign.way == Way.EMAIL else letter.at) for pk in ids)
+    record(request, "letter_written", subject=campaign, to=letter.get_group_display(), people=len(ids), way=letter.get_way_display())
+    return len(ids)
 
 
 SALT = "restroflow.no-more-letters"
@@ -97,7 +105,7 @@ def send_some(waiting, mails):
         # Counted before it is sent: a crash in between must not send the same message again and again.
         Recipient.objects.filter(pk=to.pk).update(tries=to.tries + 1)
         foot = "\n".join(line for line in (restaurant.name, restaurant.address, restaurant.phone) if line)
-        text = f"Hello {guest.name},\n\n{to.letter.text}\n\n{foot}\n\nYou get this as a guest of ours. If you want no more messages like this:\n{stop_link(guest)}"
+        text = f"{to.letter.text}\n\n{foot}\n\nYou get this as a guest of ours. If you want no more messages like this:\n{stop_link(guest)}"
         try:
             EmailMessage(to.letter.subject or f"News from {restaurant.name}", text, None, [guest.email], connection=mails).send()
         except Exception as error:  # a mail server can fail in many ways; the next round tries again

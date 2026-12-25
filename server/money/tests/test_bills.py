@@ -15,7 +15,7 @@ from people.models import AuditEntry, RoleGrant, Staff
 from people.permissions import Role
 from people.tests.helpers import make_staff
 from restaurant.models import Counter, Restaurant
-from service.models import Table
+from service.models import Order, Table
 
 from .base import MoneyTestCase
 
@@ -100,12 +100,12 @@ class BillTests(MoneyTestCase):
         self.ok(self.owner, "put", "money-rules", {**rules, "cash_needs_till": False})
         self.paid(method="cash")
 
-    def test_the_service_charge_needs_the_guests_yes(self):
+    def test_the_service_charge_is_added_unless_the_guests_say_no(self):
         self.ok(self.manager, "put", "service-settings", {"service_charge_percent": 10, "round_to_rupee": True, "kitchen_target_minutes": 20})
         bill = self.draft()
-        self.assertEqual(bill["figures"]["service_charge"], 0)
-        bill = self.ok(self.cashier, "put", f"bills/{bill['id']}", {"with_service_charge": True})
         self.assertEqual((bill["figures"]["service_charge"], bill["figures"]["total"]), (2000, 23000))
+        bill = self.ok(self.cashier, "put", f"bills/{bill['id']}", {"with_service_charge": False})
+        self.assertEqual((bill["figures"]["service_charge"], bill["figures"]["total"]), (0, 21000))
 
     def test_customer_details_are_hidden_from_the_owner(self):
         bill = self.draft()
@@ -179,10 +179,35 @@ class BillTests(MoneyTestCase):
     def test_waiters_and_the_kitchen_reach_no_money(self):
         bill = self.issue(self.draft())
         for client in (self.waiter, self.chef):
-            for path in ("bills", f"bills/{bill['id']}", "billing", "till", "tills", "reports/sales", "days", "approvals", "money-rules"):
+            for path in ("bills", f"bills/{bill['id']}", "till", "tills", "reports/view/days", "cash-close", "approvals", "money-rules"):
                 self.no("not_allowed", client, "get", path)
+        self.no("not_allowed", self.chef, "get", "billing")
+        # A waiter sees where the bills of their own orders stand, and prints them.
+        self.assertEqual([row["bill"]["due"] for row in self.ok(self.waiter, "get", "billing")["orders"]], [bill["due"]])
+        self.assertEqual(self.waiter.get(f"/api/bills/{bill['id']}/invoice.pdf").status_code, 200)
+        other = self.client_for("waiter2")
+        self.assertEqual(self.ok(other, "get", "billing")["orders"], [])
+        self.no("not_found", other, "get", f"bills/{bill['id']}/invoice.pdf")
         mine = self.ok(self.waiter, "get", "reports/mine")
         self.assertEqual(mine, {"orders": 1, "open": 1, "sales": 20000, "dine_in": 1, "takeaway": 0, "settled": 0, "bill_asked": 0, "served": 0, "guests": 0})
+
+    def test_the_history_of_orders(self):
+        Table.objects.update(waiter=None)
+        paid, void, part = self.paid(table=self.t1), self.issue(self.draft(table=self.t2)), self.issue(self.draft(table=self.t3))
+        self.pay(part, amount=5000)
+        self.ok(self.manager, "post", f"bills/{void['id']}/cancel", {"reason": "Wrong table"})
+        self.ok(self.manager, "post", f"orders/{void['order']['id']}/cancel", {"reason": "Guests left", "confirmed": True})
+        read = lambda **filters: {row["id"]: row for row in self.ok(self.manager, "get", "orders/history?" + urlencode(filters))["orders"]}
+        rows = read()
+        self.assertEqual(set(rows), {paid["order"]["id"], void["order"]["id"]})
+        self.assertEqual((rows[paid["order"]["id"]]["bill"]["total"], rows[paid["order"]["id"]]["bill"]["is_void"]), (paid["figures"]["total"], False))
+        self.assertTrue(rows[void["order"]["id"]]["bill"]["is_void"])
+        self.assertEqual(set(read(text=paid["order"]["number"])), {paid["order"]["id"]})
+        self.assertEqual(read(of="online"), {})
+        Order.objects.filter(pk=paid["order"]["id"]).update(day=date.fromisoformat(self.day()) - timedelta(days=7))
+        self.assertEqual(set(read()), {void["order"]["id"]})
+        self.assertIn(paid["order"]["id"], read(since=date.fromisoformat(self.day()) - timedelta(days=8)))
+        self.assertEqual(self.ok(self.client_for("waiter2"), "get", "orders/history")["orders"], [])
 
     def test_finding_bills_again(self):
         Table.objects.update(waiter=None)
@@ -202,7 +227,7 @@ class BillTests(MoneyTestCase):
         self.assertEqual(found(status="refunded"), [refunded["id"]])
         self.assertCountEqual(found(status="paid"), [refunded["id"], plain["id"]])
         self.assertEqual(found(status="cancelled"), [])
-        self.assertEqual(found(text=f"#{plain['order']['id']}"), [plain["id"]])
+        self.assertEqual(found(text=f"#{plain['order']['number']}"), [plain["id"]])
         self.assertEqual(found(until=date.fromisoformat(self.day()) - timedelta(days=1)), [])
         self.assertEqual((found(text="nila"), found(text="98765")), ([reduced["id"]], [reduced["id"]]))
         self.assertEqual((found(self.owner, text="nila"), found(self.owner, text="98765")), ([], []))  # guests stay private
@@ -217,7 +242,6 @@ class BillTests(MoneyTestCase):
         self.assertTrue(self.ok(self.cashier, "get", "billing")["orders"][0]["bill_asked_at"])
         bill = self.ok(self.cashier, "post", f"orders/{order['id']}/bill")
         self.assertEqual(self.ok(self.cashier, "get", "billing")["orders"][0]["bill"]["status"], "draft")
-        self.no("no_service_charge", self.cashier, "put", f"bills/{bill['id']}", {"with_service_charge": True})
         self.ok(self.manager, "post", f"orders/{order['id']}/cancel", {"reason": "Guests left"})
         self.no("order_finished", self.cashier, "post", f"orders/{order['id']}/bill")
         self.assertGreaterEqual(self.call(self.cashier, "post", f"bills/{bill['id']}/issue", {"total": 21000}).status_code, 400)
@@ -256,9 +280,14 @@ class DiscountTests(MoneyTestCase):
         self.assertIsNone(self.discount(bill, amount=1500)["asked"])
         self.assertIsNotNone(self.discount(bill, amount=1)["asked"])
 
-    def test_no_limit_set_means_always_ask(self):
-        Staff.objects.filter(role="cashier").update(discount_percent_limit=0)
-        self.assertIsNotNone(self.discount(self.draft(), amount=1)["asked"])
+    def test_the_lower_limit_counts(self):
+        """The restaurant's for everybody, somebody's own only when it is lower."""
+        for restaurant, own, percent, asks in [(20, None, 20, False), (20, None, 21, True), (10, 50, 10, False), (10, 50, 11, True), (20, 0, 1, True)]:
+            with self.subTest(restaurant=restaurant, own=own, percent=percent), transaction.atomic():
+                Restaurant.objects.update(most_discount_percent=restaurant)
+                Staff.objects.filter(role="cashier").update(discount_percent_limit=own)
+                self.assertEqual(self.discount(self.draft(), percent=percent)["asked"] is not None, asks)
+                transaction.set_rollback(True)
 
     def test_approval_in_the_queue(self):
         bill = self.draft((self.dal, 1), (self.roti, 1))
@@ -277,7 +306,9 @@ class DiscountTests(MoneyTestCase):
     def test_nobody_approves_their_own_request(self):
         bill = self.draft()
         self.ok(self.manager, "post", f"bills/{bill['id']}/take-over")
-        asked = self.discount(bill, client=self.manager, percent=5)["asked"]  # a Manager without a personal limit
+        self.assertIsNone(self.discount(bill, client=self.manager, percent=50)["asked"])  # who approves discounts needs nobody
+        Restaurant.objects.update(owner_approves_discount_percent=50)
+        asked = self.discount(bill, client=self.manager, percent=5)["asked"]
         self.no("own_request", self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": True})
         pin = self.pin(self.manager)
         me = self.staff[Role.MANAGER].id
@@ -328,15 +359,7 @@ class DiscountTests(MoneyTestCase):
         self.assertTrue(self.discount(bill, percent=8)["asked"]["needs_owner"])
         self.assertEqual(self.ok(self.cashier, "get", f"bills/{bill['id']}")["figures"]["discount"], 4000)
 
-        Restaurant.objects.update(owner_approves_discount_percent=None, most_discount_percent=30)
-        order = self.send(self.open(table=self.t1), (self.dal, 1))
-        bill = self.ok(self.cashier, "post", f"orders/{order['id']}/bill")
-        asked = [self.discount(bill, percent=percent)["asked"]["id"] for percent in (20, 15)]
-        self.ok(self.manager, "post", f"approvals/{asked[0]}/decide", {"approve": True})
-        self.no("over_ceiling", self.owner, "post", f"approvals/{asked[1]}/decide", {"approve": True})
-
     def test_the_owners_limits_count_again_when_dishes_are_cancelled(self):
-        Restaurant.objects.update(most_discount_percent=30)
         order = self.send(self.open(), (self.dal, 4))
         bill = self.ok(self.cashier, "post", f"orders/{order['id']}/bill")
         asked = self.discount(bill, amount=20000)["asked"]
@@ -344,8 +367,7 @@ class DiscountTests(MoneyTestCase):
         body = {"items": [{"line_id": order["tickets"][0]["lines"][0]["id"], "quantity": 3}], "reason": "Guests left early"}
         self.ok(self.manager, "post", f"orders/{order['id']}/cancel-dishes", body)
         total = self.ok(self.cashier, "get", f"bills/{bill['id']}")["figures"]["total"]
-        self.no("over_ceiling", self.cashier, "post", f"bills/{bill['id']}/issue", {"total": total})
-        Restaurant.objects.update(most_discount_percent=None, owner_approves_discount_percent=30)
+        Restaurant.objects.update(owner_approves_discount_percent=30)
         self.no("over_limit", self.cashier, "post", f"bills/{bill['id']}/issue", {"total": total})
 
     def test_only_the_owner_sets_limits(self):
@@ -355,7 +377,6 @@ class DiscountTests(MoneyTestCase):
             self.no("not_allowed", client, "get", "money-rules")
         self.ok(self.owner, "put", f"money-rules/people/{who}", {"discount_percent_limit": 20, "discount_amount_limit": 50000})
         self.assertEqual(AuditEntry.objects.get(action="discount_limit_changed").details["discount_percent_limit"], ["10.00", "20.00"])
-        self.no("no_discounts", self.owner, "put", f"money-rules/people/{self.waiter2.id}", {"discount_percent_limit": 5})
         for bad in (101, -1, 5.555):
             self.no("check_fields", self.owner, "put", f"money-rules/people/{who}", {"discount_percent_limit": bad})
 
@@ -382,7 +403,7 @@ class CancelDishTests(MoneyTestCase):
         asked = self.ok(self.waiter, "post", path, body)
         self.no("not_allowed", self.waiter, "post", f"approvals/{asked['id']}/decide", {"approve": True})
         self.ok(self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": True})
-        self.assertEqual(self.ok(self.waiter, "get", f"orders/{order['id']}")["total"], 20000)
+        self.assertEqual(self.ok(self.waiter, "get", f"orders/{order['id']}")["total"], 21000)
         self.assertEqual(self.ok(self.waiter, "get", "approvals/mine")["approvals"][0]["status"], "approved")
 
 
@@ -479,7 +500,17 @@ class RefundTests(MoneyTestCase):
         self.no("too_much", self.cashier, "post", f"bills/{bill['id']}/refunds", self.refund_body(21001))
         self.refund(bill, self.refund_body(21000))
         self.no("too_much", self.cashier, "post", f"bills/{bill['id']}/refunds", self.refund_body(1))
-        self.no("has_credit_note", self.cashier, "post", f"bills/{bill['id']}/cancel", {"reason": "Mistake"})
+
+    def test_a_paid_bill_is_voided_once_all_its_money_went_back(self):
+        Restaurant.objects.update(refund_limit=1000000)
+        bill = self.paid()
+        void = lambda code=None: (self.no if code else self.ok)(*filter(None, [code]), self.manager, "post", f"bills/{bill['id']}/cancel", {"reason": "Mistake"})  # noqa: E731
+        void("has_payments")
+        self.refund(bill, self.refund_body(21000))
+        after = void()["bill"]
+        self.assertEqual((after["status"], after["is_void"], after["cancel_reason"], after["order"]["is_paid"]), ("issued", True, "Mistake", True))
+        void("wrong_state")
+        self.assertEqual(Bill.objects.get(pk=bill["id"]).cancelled_by, self.staff[Role.MANAGER])
 
     def test_a_manager_asks_the_owner_to_change_the_limit(self):
         asked = self.ok(self.manager, "post", "refund-limit/ask", {"amount": 20000, "reason": "Too many small requests"})

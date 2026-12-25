@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from urllib.parse import quote
 
 from django.db import connection, models
 from django.db.models import Q
@@ -28,6 +29,8 @@ class Restaurant(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1)
     name = models.CharField(max_length=120)
     legal_name = models.CharField(max_length=160, blank=True)
+    trade_name = models.CharField(max_length=160, blank=True)  # on bills in place of the name
+    branch_name = models.CharField(max_length=80, default="Main Branch")
     address = models.CharField(max_length=300, blank=True)
     phone = models.CharField(max_length=20, blank=True)
     email = models.EmailField(blank=True)
@@ -44,31 +47,37 @@ class Restaurant(models.Model):
     invoice_prefix = models.CharField(max_length=3, blank=True)
 
     # Service settings, set by the Manager
-    service_charge_percent = models.DecimalField(max_digits=4, decimal_places=2, default=0)
-    service_charge_amount = models.PositiveIntegerField(default=0)  # or a fixed amount for each bill, in paise
+    service_charge_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    service_charge_amount = models.PositiveIntegerField(default=0)  # and a fixed amount for each bill, in paise
     prices_with_gst = models.BooleanField(default=False)  # the menu prices have GST inside; without it GST comes on top
     round_to_rupee = models.BooleanField(default=True)
     kitchen_target_minutes = models.PositiveSmallIntegerField(default=15)
+    fast_kitchen = models.BooleanField(default=False)  # a new ticket is cooked at once, without accepting it first
     no_kitchen = models.BooleanField(default=False)  # a simple counter: orders are only bills, set by the Owner
     owner_approves_prices = models.BooleanField(default=False)  # a Manager's new prices wait for the Owner
 
     # The website: words, set by the Owner and the Manager. Empty means it is not shown.
     tagline = models.CharField(max_length=160, blank=True)
     story = models.TextField(blank=True)
-    directions = models.CharField(max_length=500, blank=True)
-    map_link = models.URLField(max_length=500, blank=True)
+    site_address = models.JSONField(default=dict)  # {"line1", "line2", "city", "region", "postal_code", "country"}; empty: the address of the branch
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True)
+    directions = models.CharField(max_length=1000, blank=True)
+    map_link = models.URLField(max_length=500, blank=True)  # without a latitude and longitude
     links = models.JSONField(default=list)  # [{"name": ..., "url": ...}]
-    booking_note = models.CharField(max_length=300, blank=True)
-    takeaway_note = models.CharField(max_length=300, blank=True)
+    booking_note = models.CharField(max_length=500, blank=True)
+    takeaway_note = models.CharField(max_length=500, blank=True)
 
     # Stock rules, set by the Manager
-    use_soon_days = models.PositiveSmallIntegerField(default=3)  # goods whose use-by date is this near are listed
+    use_soon_days = models.PositiveSmallIntegerField(default=7)  # goods whose use-by date is this near are listed
     price_rise_percent = models.DecimalField(max_digits=5, decimal_places=2, default=5)  # a delivery that costs more than this stands out
     batch_costs = models.BooleanField(default=False)  # on: labour, gas and packing count in what a batch costs
 
     # The allergens this restaurant looks at, and where that list comes from. Empty: nothing about allergens anywhere.
     allergens = models.JSONField(default=list)
-    allergen_source = models.CharField(max_length=200, blank=True)
+    allergen_names = models.JSONField(default=dict)  # {code: name} of those the restaurant calls something else than service.models.ALLERGENS does
+    allergens_on = models.BooleanField(default=False)  # off: nothing about allergens is written down or shown
+    allergen_source = models.CharField(max_length=2000, blank=True)
 
     # What guests can do by themselves, set by the Owner
     online_bookings = models.BooleanField(default=False)
@@ -76,7 +85,7 @@ class Restaurant(models.Model):
     booking_emails = models.BooleanField(default=True)
     booking_reminders = models.BooleanField(default=True)
     reminder_hours = models.PositiveSmallIntegerField(default=24)
-    table_ordering = models.BooleanField(default=False)
+    table_ordering = models.BooleanField(default=True)
     first_table_order_waits = models.BooleanField(default=False)
     tag_ordering = models.BooleanField(default=False)  # a tap on the tag of a table is as good as its code; set by the Manager
     tags_open_tables = models.BooleanField(default=False)  # and the first order after a tap opens the table
@@ -92,16 +101,13 @@ class Restaurant(models.Model):
     upi_address = models.CharField(max_length=100, blank=True)
     upi_name = models.CharField(max_length=60, blank=True)
 
-    # Customer screens at the tills
-    screen_idle_seconds = models.PositiveSmallIntegerField(default=45)  # then the adverts begin
-    screen_thanks_seconds = models.PositiveSmallIntegerField(default=8)
-
     # Kiosk, set by the Owner: what guests can order there, and the secret in its address
     kiosk_ways = models.CharField(max_length=10, blank=True, choices=[("", "Off"), ("dine_in", "Eat here"), ("takeaway", "Take away"), ("both", "Both")])
     kiosk_code = models.CharField(max_length=32, blank=True)
 
     # Online payments, set by the Owner
     payment_provider = models.CharField(max_length=20, blank=True)
+    other_gateways = models.JSONField(default=list)  # [{"name", "url"}] the Owner wants to remember; no payments go through them
     payments_are_live = models.BooleanField(default=False)
 
     # Money rules, set by the Owner. Amounts are in paise.
@@ -109,11 +115,11 @@ class Restaurant(models.Model):
     refund_limit = models.PositiveIntegerField(default=0)  # what a cashier may give back on one bill without asking
     owner_approves_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True)
     owner_approves_refund = models.PositiveIntegerField(null=True)
-    most_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True)  # of a bill, for everybody and whoever approves
+    most_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=20)  # of a bill without a Manager
     discount_needs_reason = models.BooleanField(default=True)
     cancel_limit = models.PositiveIntegerField(default=0)  # what a waiter may cancel on one order after it was sent, without asking
     owner_approves_expense = models.PositiveIntegerField(null=True)
-    expense_limit = models.PositiveIntegerField(default=0)  # what a cashier may spend in a day without asking, set by the Manager
+    expense_limit = models.PositiveIntegerField(default=0)  # what a cashier may spend in a day without asking
     # What the Owner is told about. Empty means never.
     watch_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, default=30)  # taken off one bill
     watch_cancels = models.PositiveSmallIntegerField(null=True, default=5)  # dishes and bills cancelled by one person in a day
@@ -145,6 +151,24 @@ class Restaurant(models.Model):
     @classmethod
     def current(cls):
         return cls.objects.filter(pk=1).first()
+
+    @property
+    def address_lines(self):
+        a = self.site_address
+        city = ", ".join(filter(None, [" ".join(filter(None, [a.get("postal_code"), a.get("city")])), a.get("region")]))
+        return [*filter(None, [a.get("line1"), a.get("line2"), city, a.get("country")])] or self.address.splitlines()
+
+    @property
+    def address_for_guests(self):
+        return ", ".join(self.address_lines)
+
+    @property
+    def map_address(self):
+        """Where the map leads there: the exact place, the link the Owner gave, or the address."""
+        if self.map_link and self.latitude is None:
+            return self.map_link
+        place = f"{self.latitude:f},{self.longitude:f}" if self.latitude is not None else self.address_for_guests
+        return f"https://www.google.com/maps/dir/?api=1&destination={quote(place, safe=",")}" if place else ""
 
     @property
     def has_service_charge(self):

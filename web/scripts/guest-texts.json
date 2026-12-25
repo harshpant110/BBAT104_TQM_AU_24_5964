@@ -43,5 +43,9 @@
   "Paying online is not possible at the moment.",
   "We received a payment for this order that needs a look. Please do not pay again. Ask our staff.", "There is nothing to pay on this order.",
   "Your payment has just arrived.", "Nobody has this code.",
-  "We are out of one of these dishes.", "The kitchen is very busy right now.", "The kitchen is closing.", "We are full at that time.", "We are closed on that day.", "This is a double booking."
+  "We are out of one of these dishes.", "The kitchen is very busy right now.", "The kitchen is closing.", "We are full at that time.", "We are closed on that day.", "This is a double booking.",
+  "Another guest is already ordering for this table. Please ask our staff for the table code.", "This order is already with the kitchen.", "Please sign in first. Then you can pay online and follow your order.",
+  "Waiting for the restaurant to confirm", "Waiting for your payment", "Confirmed and waiting for the kitchen", "Being prepared", "Ready for pickup", "Ready, coming to your table", "Served. Enjoy your meal!", "Collected. Enjoy your meal!", "The restaurant could not accept this order. Please call us.",
+  "Waiting for confirmation", "Confirmed", "Arrived", "Completed", "Missed", "Sent to the kitchen.", "The kitchen will start as soon as the payment is confirmed.", "The kitchen has your order.", "Being prepared.", "Ready, please collect it.", "Served. Enjoy!",
+  "Cash", "UPI", "Card", "Bank transfer", "Wallet", "Other", "Online", "Points", "Gift card", "Store credit"
 ]

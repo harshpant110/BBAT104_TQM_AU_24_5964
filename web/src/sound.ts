@@ -22,3 +22,4 @@ export function ring(long = false) {
     tone.stop(start + 0.5);
   });
 }
+export const switchSound = (on: boolean) => localStorage.setItem("sound", on ? "on" : "off");

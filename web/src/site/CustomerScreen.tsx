@@ -1,119 +1,122 @@
-import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { useEffect, useState } from "react";
+import { useParams, useSearchParams } from "react-router";
 import type { Upi } from "../api";
+import { BrandMark } from "../brand";
 import { ring } from "../sound";
-import { Loading, rupees, UpiCode } from "../ui";
+import { rupees } from "../ui";
 import { t } from "../words";
-import { type Sums, useGet } from "./data";
-import { FillScreen, useAwake, useNow } from "./device";
-import { SumsTable } from "./Sums";
+import { useGet } from "./data";
+import { useAwake, useNow } from "./device";
 
 type Line = { name: string; options: string[]; quantity: number; amount: number };
-type Shown = { kind: "thanks" } | { kind: "order" | "bill"; lines: Line[]; sums: Sums; due: number; upi: Upi | null };
-type Advert = { id: number; kind: "picture" | "video"; url: string; text: string; seconds: number; fills: boolean };
-type Screen = { name: string; logo: string | null; now: Shown | null; idle_seconds: number; adverts: Advert[] };
+type Shown = { kind: "order"; lines: Line[]; due: number } | { kind: "pay"; due: number; upi: Upi } | { kind: "thanks"; paid: number };
+type Advert = { id: number; kind: "picture" | "video"; url: string; text: string };
+type Screen = { now: Shown | null; advert_seconds: number; fills: boolean; adverts: Advert[] };
 
-/** The second screen at the till. It only listens: the till says what to show. */
+const Welcome = () => (
+  <div className="m-auto text-center">
+    <h1 className="text-5xl font-semibold tracking-tight">{t("Welcome")}</h1>
+    <p className="mt-3 text-xl text-muted-foreground">{t("Your order will appear here")}</p>
+  </div>
+);
+
+/** The second screen at the till. It only listens: the till says what to show. `?here` is the second window of the till itself. */
 export function CustomerScreenPage() {
   const { code } = useParams();
+  const here = useSearchParams()[0].has("here");
   const { data, error, dataUpdatedAt } = useGet<Screen>(`/screens/${code}`, 1);
-  const now = useNow();
-  const [quietSince, setQuietSince] = useState(now);
+  const isLost = useNow() - dataUpdatedAt > 6000; // the last picture stays
+  const [sounds, setSounds] = useState(false);
+  const now = data?.now;
+  const isPaid = now?.kind === "thanks";
   useAwake();
-  // After half a minute without an answer the order may be old, so it goes away.
-  const lost = Boolean(data) && now - dataUpdatedAt > 30_000;
-  const shown = lost || error?.code === "not_found" ? null : data?.now;
-  useEffect(() => {
-    if (shown) return () => setQuietSince(Date.now());
-  }, [Boolean(shown)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const isPaid = shown?.kind === "thanks";
   useEffect(() => {
     if (isPaid) ring();
   }, [isPaid]);
-  if (!data || error?.code === "not_found") {
+  if (error?.code === "not_found")
     return (
-      <main className="grid min-h-dvh place-items-center p-8 text-2xl">
-        <Loading error={error} />
-      </main>
-    );
-  }
-  if (isPaid) {
-    return (
-      <main className="grid min-h-dvh place-content-center gap-4 bg-accent p-8 text-center text-on-accent">
-        <h1 className="!text-7xl">{t("Thank you")}</h1>
-        <p className="text-3xl">{t("We hope to see you again soon.")}</p>
-      </main>
-    );
-  }
-  if (shown) return <Order shown={shown} name={data.name} />;
-  if (data.adverts.length && now - quietSince > data.idle_seconds * 1000) return <Adverts adverts={data.adverts} name={data.name} />;
-  return (
-    <main className="grid min-h-dvh place-content-center justify-items-center gap-6 p-8 text-center">
-      {data.logo && <img src={data.logo} alt="" className="max-h-56 max-w-md object-contain" />}
-      <h1 className="!text-6xl">{data.name}</h1>
-      <p className="text-3xl text-quiet">{lost ? t("One moment, please.") : t("Welcome")}</p>
-      <div className="absolute end-4 bottom-4">
-        <FillScreen />
-      </div>
-    </main>
-  );
-}
-
-function Order({ shown, name }: { shown: Extract<Shown, { sums: Sums }>; name: string }) {
-  const last = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    last.current?.scrollIntoView({ block: "nearest" }); // newer browsers return a promise here, which must not become the clean-up
-  }, [shown.lines.length]);
-  return (
-    <main className="grid h-dvh gap-8 p-8 text-xl max-md:overflow-y-auto md:grid-cols-[1.2fr_1fr]">
-      <section aria-label={t("Your order")} className="flex min-h-0 flex-col">
-        <h1 className="mb-4 !text-3xl">{name}</h1>
-        <ul className="min-h-0 flex-1 divide-y divide-line overflow-y-auto border-y border-line text-2xl">
-          {shown.lines.map((line, i) => (
-            <li key={i} ref={i === shown.lines.length - 1 ? last : undefined} className="flex justify-between gap-6 py-3">
-              <span>
-                {line.quantity} × {line.name}
-                {line.options.length > 0 && <span className="block text-lg text-quiet">{line.options.join(", ")}</span>}
-              </span>
-              <span className="tabular-nums">{rupees(line.amount)}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="pt-4">
-          <SumsTable sums={shown.sums} />
+      <main className="flex min-h-dvh items-center justify-center bg-background p-10 text-center">
+        <div>
+          <h1 className="text-3xl font-semibold">{error.message}</h1>
+          <p className="mt-2 text-muted-foreground">{t("Open Settings > Customer screen in RestroFlow and copy this screen’s link again.")}</p>
         </div>
-      </section>
-      <section aria-label={t("To pay")} className="grid content-center justify-items-center gap-6 rounded-lg bg-panel p-6 text-center">
-        <p className="text-2xl text-quiet">
-          {t("To pay")}
-          <strong className="block text-7xl font-bold tracking-tight text-ink tabular-nums">{rupees(shown.due)}</strong>
+      </main>
+    );
+  if (!data) return <main className="flex min-h-dvh items-center justify-center bg-black text-white/60">{t("Connecting…")}</main>;
+  const plays = !now && !here && data.adverts.length > 0;
+  return (
+    <main className={`device relative flex min-h-dvh flex-col ${plays ? "bg-black" : "bg-background p-10 text-foreground"}`} onClick={() => setSounds(true)}>
+      {here && !sounds && <p className="absolute end-4 top-4 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">{t("Tap anywhere to enable payment sound")}</p>}
+      {plays ? <Adverts {...data} /> : now ? <Now shown={now} /> : <Welcome />}
+      {isLost && (
+        <p role="status" className="absolute end-3 bottom-3 rounded-full bg-[#f59e0b]/90 px-3 py-1 text-xs font-medium text-black">
+          {t("Reconnecting… showing the last picture")}
         </p>
-        {shown.upi && <UpiCode upi={shown.upi} />}
-      </section>
+      )}
     </main>
   );
 }
 
-/** One after the other: a picture for its seconds, a video to its end. */
-function Adverts({ adverts, name }: { adverts: Advert[]; name: string }) {
+function Now({ shown }: { shown: Shown }) {
+  if (shown.kind === "thanks")
+    return (
+      <div className="m-auto text-center">
+        <h1 className="text-6xl font-semibold tracking-tight">{t("Thank you!")}</h1>
+        <p className="mt-4 text-3xl text-muted-foreground tabular-nums">{t("{amount} paid", { amount: rupees(shown.paid) })}</p>
+      </div>
+    );
+  if (shown.kind === "pay")
+    return (
+      <div className="m-auto flex flex-col items-center text-center">
+        <h1 className="text-3xl text-muted-foreground">{t("Scan to pay")}</h1>
+        <p className="mt-2 text-7xl font-semibold tracking-tight tabular-nums">{rupees(shown.due)}</p>
+        <img src={shown.upi.qr} alt={t("UPI code for {amount}", { amount: rupees(shown.due) })} className="mt-8 size-[368px] rounded-3xl bg-white p-6 shadow-xl" />
+        <p className="mt-6 text-xl text-muted-foreground">{shown.upi.name ? t("Pay to {name} with any UPI app", { name: shown.upi.name }) : t("Pay with any UPI app")}</p>
+        <div className="mt-3 flex items-center justify-center gap-8">
+          <BrandMark of="googlepay" name="Google Pay" className="size-14" />
+          <BrandMark of="phonepe" name="PhonePe" className="size-10" />
+          <BrandMark of="paytm" name="Paytm" className="size-14" />
+        </div>
+      </div>
+    );
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
+      <h1 className="mb-6 text-2xl font-semibold">{t("Your order")}</h1>
+      <ul className="flex flex-1 flex-col divide-y divide-border">
+        {shown.lines.map((line, i) => (
+          <li key={i} className="flex items-baseline justify-between gap-6 py-4 text-3xl">
+            <span>
+              <span className="me-4 text-muted-foreground">{line.quantity}×</span>
+              {[line.name, ...line.options].join(", ")}
+            </span>
+            <span className="tabular-nums">{rupees(line.amount)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-6 flex items-baseline justify-between border-t-2 border-foreground pt-6 text-5xl font-semibold">
+        <span>{t("Total")}</span>
+        <span className="tabular-nums">{rupees(shown.due)}</span>
+      </p>
+    </div>
+  );
+}
+
+/** One after the other: a picture for its seconds, a video to its end, five minutes at most. What does not load is left out. */
+function Adverts({ adverts, advert_seconds, fills }: Screen) {
   const [at, setAt] = useState(0);
   const advert = adverts[at % adverts.length]!;
+  const after = adverts[(at + 1) % adverts.length]!;
   const next = () => setAt((n) => n + 1);
-  const look = `size-full ${advert.fills ? "object-cover" : "object-contain"}`;
+  const skip = () => setTimeout(next, 1500);
   useEffect(() => {
-    if (advert.kind !== "picture") return;
-    const timer = setTimeout(next, advert.seconds * 1000);
+    if (after.kind === "picture") new Image().src = after.url;
+    const timer = setTimeout(next, advert.kind === "picture" ? advert_seconds * 1000 : 300_000);
     return () => clearTimeout(timer);
-  }, [at, advert.kind, advert.seconds]);
-  return (
-    <main className="relative h-dvh bg-black">
-      <h1 className="sr-only">{name}</h1>
-      {advert.kind === "picture" ? (
-        <img key={at} src={advert.url} alt={advert.text} className={look} />
-      ) : (
-        <video key={at} src={advert.url} className={look} autoPlay muted playsInline onEnded={next} onError={next} aria-label={advert.text} />
-      )}
-      {advert.text && <p className="absolute inset-x-0 bottom-0 bg-black/70 px-8 py-5 text-center text-3xl font-semibold text-white">{advert.text}</p>}
-    </main>
+  }, [at, advert.kind, advert_seconds, after.kind, after.url]);
+  const look = `h-dvh w-screen ${fills ? "object-cover" : "object-contain"}`;
+  return advert.kind === "picture" ? (
+    <img key={at} src={advert.url} alt={advert.text} className={look} onError={skip} />
+  ) : (
+    <video key={at} src={advert.url} className={look} autoPlay muted playsInline onEnded={next} onError={skip} aria-label={advert.text} />
   );
 }

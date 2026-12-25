@@ -5,7 +5,8 @@ The backup service (deploy/backup.sh) makes, checks and restores them. The app o
 
 import hashlib
 import re
-from datetime import timedelta
+from calendar import monthrange
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated
@@ -79,6 +80,23 @@ def storage_dict(storage):
     }  # fmt: skip
 
 
+def next_run():
+    """When the backup service makes the next copy by itself."""
+    rules, now = Restaurant.current(), timezone.localtime()
+    good = last_good()
+    for ahead in range(63):
+        day = now.date() + timedelta(days=ahead)
+        at = timezone.make_aware(datetime.combine(day, time(rules.backup_hour)))
+        if rules.backup_weekday:
+            fits = day.isoweekday() == rules.backup_weekday
+        elif rules.backup_monthday:
+            fits = day.day == min(rules.backup_monthday, monthrange(day.year, day.month)[1])
+        else:
+            fits = not good or (day - timezone.localdate(good)).days >= rules.backup_every
+        if fits and at > now:
+            return at
+
+
 class RulesIn(Schema):
     backup_every: Annotated[int, Field(ge=1, le=31)] = 1
     backup_weekday: Annotated[int, Field(ge=1, le=7)] | None = None
@@ -96,6 +114,7 @@ def state():
         "rules": read(RulesIn),
         "copies": copies(),
         "last_good": last_good(),
+        "next_at": next_run(),
         "last_failed": last.at if last and not last.is_good else None,
         "is_late": is_late(),
         "job": job and {
@@ -245,6 +264,15 @@ def change_storage(request, data: StorageIn):
             raise Problem(409, "storage_refused", str(error)) from None
     Storage.objects.update_or_create(pk=1, defaults={**values, "locked_key": locked(LOCK, secret), "problem": "", "tried_at": None})
     record(request, "backup_storage_changed", subject=data.bucket, address=data.address, is_on=data.is_on)
+    return state()
+
+
+@router.delete("/backups/outside", auth=OWNER)
+def forget_storage(request):
+    """What is there already stays there."""
+    if storage := Storage.objects.first():
+        record(request, "backup_storage_changed", subject=storage.bucket, removed=True)
+        storage.delete()
     return state()
 
 

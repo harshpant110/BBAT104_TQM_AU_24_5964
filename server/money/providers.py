@@ -43,6 +43,10 @@ class Provider:
     name = ""
     label = ""
     fields = {}  # the keys the Owner fills in: {field: label}
+    hints = {}  # where to find them: {field: sentence}
+    how = "Hosted Payment Link"
+    limits = ()  # what the Owner should know about it
+    docs = ""
     minutes = 20  # how long a page stays open
 
     def __init__(self, keys, is_live):
@@ -89,6 +93,11 @@ class Razorpay(Provider):
 
     name, label = "razorpay", "Razorpay"
     fields = {"key_id": "Key ID", "key_secret": "Key secret", "hook_secret": "Webhook secret"}
+    hints = {
+        "key_id": "Razorpay dashboard, Account & Settings, API keys. Test keys start with rzp_test_, Live keys with rzp_live_.",
+        "hook_secret": "The secret you typed when you added the webhook URL below in the Razorpay dashboard. Choose the event payment_link.paid.",
+    }
+    docs = "https://razorpay.com/docs/payments/payment-links/"
     url = "https://api.razorpay.com/v1"
 
     def headers(self):
@@ -142,8 +151,11 @@ class Razorpay(Provider):
 class Cashfree(Provider):
     """https://www.cashfree.com/docs/api-reference/payments/latest/payment-links and .../refunds"""
 
-    name, label = "cashfree", "Cashfree"
-    fields = {"key_id": "App ID", "key_secret": "Secret key"}
+    name, label = "cashfree", "Cashfree Payments"
+    fields = {"key_id": "App ID (client ID)", "key_secret": "Secret key"}
+    hints = {"key_id": "Cashfree dashboard, Developers, API keys. Use the Test (sandbox) keys in Test mode.", "key_secret": "Also used to verify webhook signatures."}
+    limits = ("Cashfree requires the payer phone number to create a link.",)
+    docs = "https://www.cashfree.com/docs/payments/payment-links"
 
     @property
     def url(self):
@@ -205,6 +217,10 @@ class Stripe(Provider):
 
     name, label = "stripe", "Stripe"
     fields = {"key_secret": "Secret key", "hook_secret": "Webhook signing secret"}
+    hints = {"key_secret": "Stripe dashboard, Developers, API keys.", "hook_secret": "Stripe dashboard, Developers, Webhooks, after you added the webhook URL below."}
+    how = "Hosted checkout"
+    limits = ("New accounts in India are by invitation only.",)
+    docs = "https://docs.stripe.com/payments/checkout"
     url = "https://api.stripe.com/v1"
     minutes = 31  # Stripe does not allow less than 30
 

@@ -57,7 +57,7 @@ class KioskOrderIn(BasketIn):
 
 
 def number_dict(order, total):
-    return {"number": order.id, "total": total, "waits": order.tickets.filter(waits_for=Wait.STAFF).exists()}
+    return {"id": order.id, "number": order.number, "code": qr_code(order.number), "total": total, "waits": order.tickets.filter(waits_for=Wait.STAFF).exists()}
 
 
 @router.post("/site/kiosk/{code}/orders", auth=Guest())

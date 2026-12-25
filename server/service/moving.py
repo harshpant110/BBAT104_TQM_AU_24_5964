@@ -73,7 +73,7 @@ def split(request, order_id, *, key, wanted):
             raise Problem(409, "try_again", "That did not work. Try again.")
         return already
     new = Order.objects.create(
-        key=key, kind=order.kind, source=order.source, way=order.way, table=order.table, waiter=order.waiter, opened_by=request.user, day=order.day,
+        key=key, kind=order.kind, source=order.source, by_guest=order.by_guest, way=order.way, table=order.table, waiter=order.waiter, opened_by=request.user, day=order.day,
         guest_name=order.guest_name, guest_phone=order.guest_phone, customer=order.customer, allergies=order.allergies,
         split_from_id=order.split_from_id or order.id, came_from=order.came_from, their_number=order.their_number, gst_by_app=order.gst_by_app,
     )  # fmt: skip

@@ -1,11 +1,13 @@
 """Tills, closing the day and the reports."""
 
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, transaction
 
-from money.models import Bill, CashMove, DayClose, Payment, Shift, TillCount
+from books.models import Expense
+from money.models import Approval, Bill, CashMove, DayClose, Payment, Shift, TillCount
+from money.reports import figures
 from people.models import AuditEntry
 from people.permissions import Role
 from people.tests.helpers import make_staff
@@ -68,6 +70,24 @@ class TillTests(MoneyTestCase):
         make_staff(Role.CASHIER, "cashier2")
         self.assertEqual(self.client_for("cashier2").get(f"/api/tills/{shift['id']}/report.pdf").status_code, 404)
 
+    def test_the_next_till_opens_while_a_count_waits(self):
+        self.open_till()
+        first = self.ok(self.cashier, "post", "till/count", {"counted": 99000})
+        self.assertEqual(self.ok(self.cashier, "get", "till")["shift"]["status"], "counted")
+        second = self.open_till(50000)
+        self.assertNotEqual(first["id"], second["id"])
+        self.pay(self.issue(self.draft()), method="cash", tendered=21000)
+        self.ok(self.manager, "post", f"tills/counts/{first['counts'][0]['id']}/decide", {"approve": False, "note": "Count it again"})
+        # The open one is counted first, then the one that came back.
+        mine = self.ok(self.cashier, "get", "till")["shift"]
+        self.assertEqual((mine["id"], mine["expected_cash"]), (second["id"], 71000))
+        self.ok(self.cashier, "post", "till/count", {"counted": 71000})
+        self.assertEqual(self.ok(self.cashier, "post", "till/count", {"counted": 100000, "note": "A note was stuck"})["id"], first["id"])
+        self.no("no_till", self.cashier, "post", "till/count", {"counted": 1})
+        for shift in self.ok(self.manager, "get", "tills")["running"]:
+            self.ok(self.manager, "post", f"tills/counts/{shift['counts'][-1]['id']}/decide", {"approve": True})
+        self.assertIsNone(self.ok(self.cashier, "get", "till")["shift"])
+
     def test_nobody_approves_their_own_till(self):
         self.open_till(client=self.manager)
         count = self.ok(self.manager, "post", "till/count", {"counted": 100000})["counts"][0]
@@ -76,57 +96,40 @@ class TillTests(MoneyTestCase):
 
 
 class DayTests(MoneyTestCase):
-    def test_closing_and_reopening(self):
+    def close(self, counted, day=None, **more):
+        return self.ok(self.manager, "post", f"cash-close/{day or self.day()}", {"counted": counted, **more})
+
+    def test_counting_the_cash_of_a_day(self):
         day = self.day()
-        self.ok(self.cashier, "post", "till/open", {"opening_cash": 0})
-        bill = self.paid()
-        self.no("tills_open", self.manager, "post", f"days/{day}/close")
-        count = self.ok(self.cashier, "post", "till/count", {"counted": 0})["counts"][0]
-        self.no("tills_open", self.manager, "post", f"days/{day}/close")
-        self.ok(self.manager, "post", f"tills/counts/{count['id']}/decide", {"approve": True})
-        self.no("no_reason", self.manager, "post", f"days/{day}/close")  # an order is still open
-        for client in (self.cashier, self.owner):
-            self.no("not_allowed", client, "post", f"days/{day}/close")
-        closed = self.ok(self.manager, "post", f"days/{day}/close", {"note": "One table still eating"})
-        self.assertEqual(closed["summary"]["revenue"], 20000)
-        self.no("day_closed", self.manager, "post", f"days/{day}/close")
-        # Nothing more goes into a closed day
-        self.no("day_closed", self.cashier, "post", "till/open", {"opening_cash": 0})
-        self.no("day_closed", self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(100))
-        self.no("not_allowed", self.owner, "post", f"days/{day}/ask-to-reopen", {"reason": "x"})
+        self.ok(self.cashier, "post", "till/open", {"opening_cash": 50000})
+        bill = self.pay(self.issue(self.draft((self.dal, 2))), method="cash", tendered=43000, tip=1000)
+        self.ok(self.manager, "post", "till/open", {"opening_cash": 5000})
+        self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(2000, "cash"))
+        spend = lambda amount, paid_from: self.ok(self.manager, "post", "expenses", {"key": str(uuid.uuid4()), "day": day, "category": "Milk", "amount": amount, "paid_from": paid_from})  # noqa: E731
+        spend(1500, "till")
+        spend(700, "bank")
+        gone = spend(800, "till")
+        self.ok(self.manager, "post", f"expenses/{gone['id']}/void", {"reason": "Entered twice"})
+        self.assertEqual(self.ok(self.owner, "get", "cash-close")["cash"], {"sales": 42000 + 1000 - 2000, "expenses": 1500})
+        for client in (self.cashier, self.waiter):
+            self.no("not_allowed", client, "get", "cash-close")
+            self.no("not_allowed", client, "post", f"cash-close/{day}", {"counted": 0})
+        self.no("not_yet", self.manager, "post", f"cash-close/{Restaurant.current().day_of() + timedelta(days=1)}", {"counted": 0})
+        self.assertEqual(self.close(94000, opening_cash=55000)["closed"], [{"day": day, "expected": 94500, "counted": 94000}])
+        self.no("day_closed", self.owner, "post", f"cash-close/{day}", {"counted": 0})
         with self.assertRaises(DatabaseError), transaction.atomic():
-            DayClose.objects.update(summary={})
-        asked = self.ok(self.manager, "post", f"days/{day}/ask-to-reopen", {"reason": "Forgot a refund"})
-        self.no("own_request", self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": True})
-        self.ok(self.owner, "post", f"approvals/{asked['id']}/decide", {"approve": True})
-        self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(2100))
-        again = self.ok(self.manager, "post", f"days/{day}/close", {"note": "Refund added"})
-        self.assertEqual(again["summary"]["revenue"], 18000)
-        history = self.ok(self.owner, "get", f"days/{day}")["history"]
-        self.assertEqual([h["reopen_reason"] for h in history], ["", "Forgot a refund"])
-        self.no("not_yet", self.manager, "post", f"days/{Restaurant.current().day_of() + timedelta(days=1)}/close")
+            DayClose.objects.update(counted=94500)
+        # The count includes the expenses of the tills. Everything else goes on.
+        self.no("day_closed", self.manager, "post", "expenses", {"key": str(uuid.uuid4()), "day": day, "category": "Milk", "amount": 100, "paid_from": "till"})
+        self.no("day_closed", self.manager, "post", f"expenses/{Expense.objects.get(amount=1500).id}/void", {"reason": "Not ours"})
+        spend(900, "bank")
+        self.pay(self.issue(self.draft(table=self.t1)))
 
-    def test_the_day_stays_open_while_someone_waits_for_an_answer(self):
-        self.ok(self.cashier, "post", "till/open", {"opening_cash": 0})
-        asked = self.ok(self.cashier, "post", f"bills/{self.issue(self.draft())['id']}/cancel", {"reason": "Wrong table"})["asked"]
-        count = self.ok(self.cashier, "post", "till/count", {"counted": 0})["counts"][0]
-        self.assertLessEqual({"/approvals", "/tills"}, {a["to"] for a in self.ok(self.manager, "get", "alerts")["alerts"]})
-        self.ok(self.manager, "post", f"tills/counts/{count['id']}/decide", {"approve": True})
-        self.no("requests_waiting", self.manager, "post", f"days/{self.day()}/close", {"note": "Going home"})
-        self.ok(self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": False, "note": "Bill is right"})
-        self.ok(self.manager, "post", f"days/{self.day()}/close", {"note": "Guests pay tomorrow"})
-
-    def test_a_bill_from_a_closed_day_cannot_be_cancelled(self):
-        bill = self.issue(self.draft())
-        yesterday = Restaurant.current().day_of() - timedelta(days=1)
-        with connection.cursor() as cursor:  # move it into the past, which the program itself can never do
-            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
-            cursor.execute("ALTER TABLE money_bill DISABLE TRIGGER bill_is_permanent")
-            Bill.objects.update(day=yesterday)
-            cursor.execute("ALTER TABLE money_bill ENABLE TRIGGER bill_is_permanent")
-        self.ok(self.manager, "post", f"days/{yesterday}/close", {"note": "One unpaid bill"})
-        asked = self.ok(self.cashier, "post", f"bills/{bill['id']}/cancel", {"reason": "Wrong table"})["asked"]
-        self.no("day_closed", self.manager, "post", f"approvals/{asked['id']}/decide", {"approve": True})
+    def test_a_request_to_reopen_from_before_can_still_be_answered(self):
+        self.close(0)
+        asked = Approval.objects.create(kind="reopen_day", summary="Reopen", reason="Forgot a refund", details={"day": self.day()}, needs_owner=True, asked_by=self.staff[Role.MANAGER])
+        self.ok(self.owner, "post", f"approvals/{asked.id}/decide", {"approve": True})
+        self.assertEqual(len(self.close(100)["closed"]), 1)
 
     def test_work_after_midnight_belongs_to_the_evening_before(self):
         from datetime import date, datetime
@@ -150,25 +153,20 @@ class ReportTests(MoneyTestCase):
         self.ok(self.manager, "post", f"approvals/{self.ok(self.cashier, 'post', f'bills/{gone["id"]}/cancel', {'reason': 'Test'})['asked']['id']}/decide",
                 {"approve": True})  # fmt: skip
 
-        sales = self.ok(self.owner, "get", "reports/sales")
-        figures = sales["figures"]
-        self.assertEqual((figures["revenue"], figures["gst"]), (36000 - 6000 + 20000, 1800 - 300 + 1000))
-        self.assertEqual((figures["collected"], figures["outstanding"], figures["bills"]), (37800 - 6300, 21000, 2))
-        self.assertEqual(figures["cancelled_bills"], {"count": 1, "amount": gone["figures"]["total"]})
-        day = self.day()
-        self.assertEqual(self.ok(self.owner, "get", f"days/{day}")["discounts"]["by_reason"], [{"name": "Birthday", "amount": 4000}])
-        self.assertEqual(self.ok(self.owner, "get", "reports/view/gst")["tables"][0]["rows"][0][:2], ["5%", 56000])
-        year = (date.fromisoformat(day) - timedelta(days=365)).isoformat()
-        for step in ("day", "week", "month"):
-            steps = self.ok(self.manager, "get", "reports/sales", {"step": step, "since": year, "until": day})["steps"]
-            self.assertEqual(sum(s["revenue"] for s in steps), figures["revenue"])
-            self.assertEqual(sum(s["gst"] for s in steps), figures["gst"])
-            self.assertEqual(sum(s["collected"] for s in steps), figures["collected"])
-        self.assertEqual(self.ok(self.manager, "get", f"days/{day}")["figures"]["revenue"], figures["revenue"])
-        self.assertEqual(self.ok(self.owner, "get", "days")["days"][0]["revenue"], figures["revenue"])
-        orders = self.ok(self.manager, "get", f"days/{day}")["orders"]
-        self.assertEqual((orders["all"], orders["dishes"][0]), (3, {"name": "Dal", "sold": 3, "amount": 60000}))
-        self.no("bad_dates", self.owner, "get", "reports/sales", {"since": day, "until": year})
+        today = Restaurant.current().day_of()
+        found = figures(today, today)
+        self.assertEqual((found["revenue"], found["gst"]), (36000 - 6000 + 20000, 1800 - 300 + 1000))
+        self.assertEqual((found["collected"], found["outstanding"], found["bills"]), (37800 - 6300, 21000, 2))
+        self.assertEqual(found["cancelled_bills"], {"count": 1, "amount": gone["figures"]["total"]})
+        self.assertEqual(self.ok(self.owner, "get", "workspace")["sales"]["revenue"]["today"], 31500)  # only settled bills, with GST
+        self.assertEqual(self.ok(self.owner, "get", "reports/summary/overview")["cards"][0]["value"], 31500)
+        view = lambda code: self.ok(self.owner, "get", f"reports/view/{code}")  # noqa: E731
+        self.assertEqual((view("days")["foot"][2], view("bills")["foot"][10:12]), (37800, [37800, 6300]))
+        self.assertEqual(view("discounts")["rows"][0][2:6], [4000, "", "", "Birthday"])
+        self.assertEqual(view("gst")["rows"], [["GST 5%", "5.00", 1, 30000, 750, 750, 0, 1500, 31500]])
+        self.assertEqual(view("unpaid")["foot"][5:], [24200, 0, 24200])  # the bill that is open, and the order whose bill was voided
+        year = (today - timedelta(days=365)).isoformat()
+        self.no("bad_dates", self.owner, "get", "reports/view/days", {"since": today.isoformat(), "until": year})
 
     def t1_free(self):
         from service.models import Table

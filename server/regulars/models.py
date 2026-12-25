@@ -83,18 +83,20 @@ class Letter(models.Model):
 
     class Group(models.TextChoices):
         ALL = "all", "All customers"
-        REGULAR = "regular", "Regular guests"
-        AWAY = "away", "Not seen for a while"
-        BIRTHDAY = "birthday", "Birthday this month"
+        REGULAR = "regular", "Loyal"
+        AWAY = "away", "Lapsed"
+        BIRTHDAY = "birthday", "Birthday month"
 
     class Way(models.TextChoices):
         EMAIL = "email", "Email"
-        PHONE = "phone", "SMS or WhatsApp"
+        SMS = "sms", "SMS"
+        WHATSAPP = "whatsapp", "WhatsApp"
 
     group = models.CharField(max_length=10, choices=Group)
     way = models.CharField(max_length=10, choices=Way)
     subject = models.CharField(max_length=120, blank=True)
     text = models.CharField(max_length=600)
+    campaign = models.ForeignKey("Campaign", null=True, on_delete=models.SET_NULL, related_name="letters")
     at = models.DateTimeField(auto_now_add=True)
     by = staff()
 
@@ -105,17 +107,17 @@ class Letter(models.Model):
         return f"Message {self.id}"
 
 
-class KeptLetter(models.Model):
-    """A message to write again: with its group, to be looked at and sent whenever it fits."""
+class Campaign(models.Model):
+    """A message with its group, to be sent whenever it fits, and again."""
 
-    name = models.CharField(max_length=60)
+    name = models.CharField(max_length=80)
     group = models.CharField(max_length=10, choices=Letter.Group)
     way = models.CharField(max_length=10, choices=Letter.Way)
-    subject = models.CharField(max_length=120, blank=True)
+    subject = models.CharField(max_length=120, blank=True)  # of the email; empty: the name
     text = models.CharField(max_length=600)
 
     class Meta:
-        ordering = ["name", "id"]
+        ordering = ["-id"]
 
     def __str__(self):
         return self.name

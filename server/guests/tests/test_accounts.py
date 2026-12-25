@@ -158,8 +158,10 @@ class SitePhotoTests(GuestTestCase):
     def test_the_photos_of_the_website(self):
         self.assertEqual(self.add("logo").status_code, 403)  # the Owner's
         self.assertEqual(self.add("logo", self.owner).status_code, 200)
-        self.add("opening")
-        self.add("opening", colour="green")
+        self.assertEqual(self.add("opening").status_code, 403)
+        self.add("opening", self.owner)
+        self.add("opening", self.owner, colour="green")
+        self.assertEqual(self.add("food", size=(400, 199)).json()["code"], "too_small")
         self.assertEqual(Photo.objects.count(), 2)  # the first opening photo is gone, not hidden
         photos = self.add("food", colour="red").json()["photos"]
         photo = next(p for p in photos if p["place"] == "food")

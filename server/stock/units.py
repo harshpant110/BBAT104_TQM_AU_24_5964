@@ -33,7 +33,7 @@ def units_of(item):
     """Every unit an amount of this item can be typed in, with how much of the item's own unit it is."""
     family, own = UNITS[item.unit]
     factors = {unit: Decimal(size) / own for unit, (kind, size) in UNITS.items() if kind == family}
-    return factors | {pack["name"]: Decimal(pack["amount"]) for pack in item.packs}
+    return factors | {pack["name"]: Decimal(pack["amount"]) if "amount" in pack else 1 / Decimal(pack["per"]) for pack in item.packs}
 
 
 def to_stock(item, amount, unit, field="lines"):
@@ -43,6 +43,8 @@ def to_stock(item, amount, unit, field="lines"):
     if factor is None:
         raise Problem(422, "wrong_unit", f"{item} is kept in {item.unit}. {unit} does not fit to that.", {field: "Choose another unit."})
     exact = Decimal(amount) * factor
+    if any(pack["name"] == unit and "per" in pack for pack in item.packs):  # a third of a kilo to the piece never fits exactly
+        exact = rounded(exact) or exact
     if exact != exact.quantize(STEP):
         raise Problem(422, "too_small", f"{amount} {unit} of {item} is less than a thousandth of a {item.unit}. Keep it in a smaller unit.", {field: "Too small."})
     if abs(exact) > MOST:

@@ -77,7 +77,7 @@ def let_through(ticket):
         ticket.save(update_fields=["waits_for"])
     for number, (station, its_lines) in enumerate(grouped(lines, lambda line: None if counter else line.dish.station_id)):
         one = ticket if not number else Ticket(
-            order=order, key=uuid.uuid5(uuid.UUID(str(ticket.key)), f"station {station}"), is_priority=ticket.is_priority, sent_by=ticket.sent_by
+            order=order, key=uuid.uuid5(uuid.UUID(str(ticket.key)), f"station {station}"), course=ticket.course, is_priority=ticket.is_priority, sent_by=ticket.sent_by
         )  # fmt: skip
         one.day, one.number, one.waits_for, one.sent_at, one.station_id = day, next_number(f"ticket {day}"), "", now, station
         one.save()
@@ -201,12 +201,28 @@ def move_lines(lines, to):
         follow_meals(order)
 
 
+KEPT = [Wait.COURSE, Wait.HOLD]  # what the kitchen sees before its time, and may begin by itself
+
+
+@transaction.atomic
+def fire(ticket_id, to):
+    """The kitchen begins with a later course, or with what the waiter held back."""
+    order = Order.objects.select_for_update(of=("self",)).filter(tickets=ticket_id, status="open").first()
+    ticket = order and Ticket.objects.select_for_update(of=("self",)).filter(pk=ticket_id, waits_for__in=KEPT).first()
+    if not ticket:
+        return
+    ticket.order = order
+    lines = list(ticket.lines.filter(is_meal=False).values_list("id", flat=True))
+    let_through(ticket)
+    move_lines(OrderLine.objects.filter(id__in=lines), to)
+
+
 @transaction.atomic
 def mark(ticket_id, **marks):
     """The kitchen puts a ticket first, or sets it aside for a while."""
     lock_orders_of(OrderLine.objects.filter(ticket_id=ticket_id))
-    ticket = get_object_or_404(Ticket.objects.select_for_update(of=("self",)).exclude(number=None), pk=ticket_id)
-    if not ticket.lines.filter(status__in=STEPS).exists():
+    ticket = get_object_or_404(Ticket.objects.select_for_update(of=("self",)).filter(waits_for__in=["", *KEPT]), pk=ticket_id)
+    if not ticket.lines.filter(status__in=[S.WAITING, *STEPS]).exists():
         raise Problem(409, "already_done", "This ticket is already finished.")
     for name, value in marks.items():
         setattr(ticket, name, value)
@@ -278,7 +294,7 @@ def refuse(request, ticket_id, reason, sure=False):
     """The kitchen cannot make a ticket. The dishes come off the bill, and the ticket stays in the records."""
     from .orders import end_order, take_off
 
-    ticket = get_object_or_404(Ticket.objects.exclude(number=None), pk=ticket_id)
+    ticket = get_object_or_404(Ticket.objects.filter(waits_for__in=["", *KEPT]), pk=ticket_id)
     orders = lock_orders_of(ticket.lines.all())
     lines = list(ticket.lines.exclude(status__in=[S.CANCELLED, S.SERVED]))
     if not lines:
@@ -295,7 +311,7 @@ def refuse(request, ticket_id, reason, sure=False):
     whole = {line.id: line for line in OrderLine.objects.filter(id__in=wanted).exclude(status=S.CANCELLED)}
     take_off(whole, {i: line.quantity for i, line in whole.items()}, request.user, reason, refused=True)
     for order in orders:
-        record(request, "ticket_refused", subject=f"KOT {ticket.number}, {order.place}", reason=reason)
+        record(request, "ticket_refused", subject=f"KOT {ticket.number or 'on hold'}, {order.place}", reason=reason)
         if not order.lines.exclude(status=S.CANCELLED).exists():
             end_order(order, Order.Ended.STAFF, reason, actor=request.user)
     return ticket

@@ -13,7 +13,6 @@ async function guest(browser: Browser, path = "/", size: "phone" | "desktop" = "
 }
 
 test("guests: website, booking, takeaway, and ordering and paying at the table", async ({ browser }) => {
-  test.setTimeout(150_000);
   const manager = await visit(browser);
   const m = manager.page;
   const owner = await visit(browser);
@@ -25,7 +24,7 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
   const cashier = await visit(browser);
   const k = cashier.page;
   await Promise.all([signIn(m, "vikram"), signIn(o, "asha"), signIn(w, "ravi"), signIn(c, "farah"), signIn(k, "meera")]);
-  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
 
   await test.step("A menu with everything a guest asks about", async () => {
     const menu: Record<string, [string, number, string, string, string, string, object?][]> = {
@@ -45,204 +44,296 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
       const category_id = categories.find((one) => one.name === name)!.id;
       for (const [dish, price, food_type, description, , , more] of dishes) await ask(m, "POST", "menu/dishes", { category_id, name: dish, price: price * 100, food_type, description, ...more });
     }
-    await go(m, "Menu");
-    for (const [name, , , , food, second] of Object.values(menu).flat().slice(0, 4)) {
-      await m.goto("/staff/menu");
-      await m.getByRole("link", { name }).click();
-      await m.getByLabel("Choose a photo").setInputFiles(await plate(m, food, second));
-      await m.getByRole("button", { name: "Save" }).click();
-      await expect(m.getByRole("heading", { name: "Menu" })).toBeVisible();
-    }
     for (const [name, seats] of [["1", 4], ["2", 4], ["3", 2]]) await ask(m, "POST", "tables", { name, seats, section: "Hall" });
     const { waiters } = await ask<{ waiters: { id: number; name: string }[] }>(m, "GET", "waiters");
     await ask(m, "POST", "tables/assign", { table_ids: [1, 2, 3], waiter_id: waiters.find((one) => one.name === "Ravi Kumar")!.id });
 
-    await go(c, "Allergens");
-    await expect(c.getByText("A Manager chooses it.")).toBeVisible();
-    await go(m, "Allergens");
-    await m.getByRole("button", { name: "Choose the allergens" }).click();
-    await dialog(m).getByLabel("Lupin").uncheck();
-    await dialog(m).getByLabel("Another one (optional)").fill("Kiwi");
-    await dialog(m).getByRole("button", { name: "Add" }).click();
-    await dialog(m).getByLabel("Where does this list come from?").fill("Food labelling rules of FSSAI");
+    await go(m, "Allergen management");
+    await m.getByRole("button", { name: "Load common allergen list (template)" }).click();
+    await m.getByLabel("Allergen code").last().press("Tab");
+    await m.getByRole("button", { name: "Remove allergen" }).last().click();
+    await m.getByRole("button", { name: "Add allergen" }).click();
+    await m.getByLabel("Allergen code").last().fill("kiwi");
+    await m.getByLabel("Display name").last().fill("Kiwi");
+    await m.getByLabel("List source or local requirements").fill("Food labelling rules of FSSAI");
     await look(m, "allergens-list");
-    await dialog(m).getByRole("button", { name: "Save" }).click();
-    await c.getByRole("button", { name: /Paneer tikka/ }).click();
-    await dialog(c).getByRole("button", { name: "Say what is in it" }).click();
-    await dialog(c).getByRole("combobox", { name: "Milk" }).selectOption("Contains");
-    await dialog(c).getByRole("combobox", { name: "Mustard" }).selectOption("May contain");
-    await dialog(c).getByRole("combobox", { name: "Gluten" }).selectOption("Does not contain");
-    await dialog(c).getByLabel("Where can it be read? (optional)").fill("Label of lot 44");
+    await m.getByRole("button", { name: "Save settings" }).click();
+    await go(c, "Allergen management");
+    await c.getByRole("button", { name: /^Paneer tikka/ }).click();
+    await c.getByLabel("Whole-product and source coverage").fill("The whole dish, with its chutney");
+    await c.getByLabel("Source reference").fill("Label of lot 44");
+    await c.getByRole("combobox", { name: "Milk" }).selectOption("Contains");
+    await c.getByRole("combobox", { name: "Mustard" }).selectOption("May contain");
+    await c.getByRole("combobox", { name: /gluten/i }).selectOption("Declared absent");
     await look(c, "allergens-form");
-    await dialog(c).getByRole("button", { name: "Save" }).click();
-    await expect(dialog(c).getByText("To confirm")).toBeVisible();
-    await dialog(c).getByRole("button", { name: "Close" }).click();
-    await m.getByRole("button", { name: /Paneer tikka/ }).click();
-    await dialog(m).getByLabel(/^I looked at where this comes from/).check();
+    await c.getByRole("button", { name: "Save declaration revision" }).click();
+    await expect(c.getByRole("button", { name: /^Paneer tikka/ })).toContainText("Pending review");
+    await expect(c.getByRole("button", { name: "Record review of this version" })).toHaveCount(0); // only a Manager reviews
+    await m.getByRole("button", { name: /^Paneer tikka/ }).click();
+    await m.getByLabel(/^I inspected the recorded declaration/).check();
     await look(m, "allergens-confirm");
-    await dialog(m).getByRole("button", { name: "Confirm" }).click();
-    await expect(dialog(m).getByText("Confirmed", { exact: true })).toBeVisible();
-    await dialog(m).getByRole("button", { name: "Close" }).click();
-    await expect(c.getByRole("button", { name: /Paneer tikka/ })).toContainText("Contains Milk");
+    await m.getByRole("button", { name: "Record review of this version" }).click();
+    await expect(m.getByText("Review recorded as REVIEWED — VERIFICATION REQUIRED.")).toBeVisible();
+    await c.reload();
+    await expect(c.getByRole("button", { name: /^Paneer tikka/ })).toContainText("Contains: Milk");
     await look(c, "allergens");
   });
 
   await test.step("The Manager writes the website", async () => {
-    await go(m, "Website");
-    await m.getByLabel("One line about you").fill("Slow food from a clay oven, by the lake.");
-    await m.getByLabel("Your story").fill("Asha Rao opened Neem & Clay in 2019 with one oven and four tables.\n\nThe oven is still the first thing we light every morning.");
-    await m.getByLabel("How to find you").fill("Opposite the boat club. Parking behind the building.");
-    await m.getByRole("button", { name: "Add a link" }).click();
-    await m.getByLabel("Name of link 1").fill("Instagram");
-    await m.getByLabel("Address of link 1").fill("instagram.com/neem");
-    await m.getByRole("button", { name: "Save" }).click();
-    await expect(m.getByRole("alert")).toBeVisible();
-    await m.getByLabel("Address of link 1").fill("https://example.com/neem");
-    await m.getByRole("button", { name: "Save" }).click();
+    const part = (name: string) => m.getByRole("region", { name });
+    await go(m, "Restaurant website");
+    await expect(part("Restaurant identity")).toContainText("Only the Owner can change these details.");
+    await part("Story and notes").getByLabel("Tagline").fill("Slow food from a clay oven, by the lake.");
+    await part("Story and notes").getByLabel("Our story (About us)").fill("Asha Rao opened Neem & Clay in 2019 with one oven and four tables.\n\nThe oven is still the first thing we light every morning.");
+    await part("Story and notes").getByLabel("Takeaway note").fill("Collect at the side door.");
+    await part("Story and notes").getByRole("button", { name: "Save story and notes" }).click();
     await expect(m.getByText("Saved", { exact: true })).toBeVisible();
-    await look(m, "website-words");
-    await m.getByRole("button", { name: "Opening hours" }).click();
-    await m.getByRole("button", { name: "Add closed days" }).click();
     const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
-    await dialog(m).getByLabel("First day").fill(day(20));
-    await dialog(m).getByLabel("Last day").fill(day(22));
-    await dialog(m).getByLabel("What guests read").fill("New kitchen floor.");
-    await dialog(m).getByRole("button", { name: "Save" }).click();
-    await expect(m.getByText("New kitchen floor.")).toBeVisible();
-    await look(m, "website-hours");
-    await m.getByRole("button", { name: "Photos" }).click();
-    await m.getByRole("region", { name: "First photo" }).getByLabel("Choose a picture").setInputFiles(await plate(m, "#c96f2e", "#f0c27b", 1400));
-    await expect(m.getByRole("region", { name: "First photo" }).locator("img")).toBeVisible();
-    await m.getByRole("region", { name: "Food" }).getByLabel("Add photos").setInputFiles([await plate(m, "#6b3a24", "#e8c9a0"), await plate(m, "#4c7a34", "#83a95c")]);
-    await expect(m.getByRole("region", { name: "Food" }).locator("img")).toHaveCount(2);
-    await look(m, "website-photos");
+    await part("Temporary closures").getByLabel("First day").fill(day(20));
+    await part("Temporary closures").getByLabel("Last day").fill(day(18));
+    await part("Temporary closures").getByLabel("Note for guests").fill("New kitchen floor.");
+    await part("Temporary closures").getByRole("button", { name: "Add closure" }).click();
+    await expect(m.getByText("The last day must be on or after the first day.")).toBeVisible();
+    await part("Temporary closures").getByLabel("Last day").fill(day(22));
+    await part("Temporary closures").getByRole("button", { name: "Add closure" }).click();
+    await expect(part("Temporary closures").getByRole("listitem")).toContainText("New kitchen floor.");
+    for (const [food, second] of [["#6b3a24", "#e8c9a0"], ["#4c7a34", "#83a95c"]] as const) {
+      const n = await part("Food photographs").locator("img").count();
+      await part("Food photographs").getByLabel("Add photo").setInputFiles(await plate(m, food, second));
+      await expect(part("Food photographs").locator("img")).toHaveCount(n + 1);
+    }
+    await look(m, "website-editor");
   });
 
   await test.step("The Owner decides what guests can do", async () => {
-    await go(o, "Online ordering");
-    await o.getByLabel("Guests can order and pay on their phone at the table").check();
-    await o.getByLabel("A waiter accepts the first order of each table").check();
-    await o.getByLabel("Guests can order takeaway on the website").check();
-    await o.getByLabel("Someone here accepts each takeaway order first").check();
-    await o.getByLabel("Guests can book a table").check();
-    await o.getByRole("button", { name: "Save" }).click();
-    await expect(o.getByText("Saved", { exact: true })).toBeVisible();
+    await go(o, "Restaurant website");
+    await o.getByLabel("Upload hero photo").setInputFiles(await plate(o, "#c96f2e", "#f0c27b", 1400));
+    await expect(o.getByText("Saved", { exact: true }).first()).toBeVisible();
+    await o.getByLabel(/^Directions/).fill("Opposite the boat club. Parking behind the building.");
+    await o.getByRole("button", { name: "Save identity" }).click();
+    await go(o, "Settings");
+    await o.getByRole("link", { name: "Customer experience" }).click();
+    for (const name of ["Takeaway orders from the website", "Table booking on the website", "Waiter confirms table QR orders"]) {
+      await o.getByRole("switch", { name }).click();
+      await expect(o.getByRole("switch", { name })).toBeChecked();
+    }
+    await expect(o.getByRole("switch", { name: "Auto-confirm online orders" })).not.toBeChecked();
+    await o.getByRole("switch", { name: "Auto-confirm table bookings" }).click();
+    await expect(o.getByRole("switch", { name: "Auto-confirm table bookings" })).not.toBeChecked();
     await look(o, "guest-rules");
-    await go(o, "Payment provider");
-    await o.getByRole("region", { name: /Practice/ }).getByRole("button", { name: "Use it with test payments" }).click();
-    await expect(o.getByText("Test payments", { exact: true })).toBeVisible();
-    await look(o, "payment-provider");
+    await o.getByRole("link", { name: "Finance" }).click();
+    await o.getByRole("switch", { name: "Accept online payments" }).first().click();
+    await expect(o.getByText("On in Test mode: no real money moves")).toBeVisible();
+    await look(o, "payment-gateways");
   });
 
   const anna = await guest(browser);
   const a = anna.page;
   await test.step("A guest looks around and books a table", async () => {
-    await expect(a.getByRole("heading", { name: "Neem & Clay" })).toBeVisible();
-    await expect(a.getByText("Open now")).toBeVisible();
+    await expect(a.getByRole("heading", { name: "Neem & Clay" }).first()).toBeVisible();
+    await expect(a.getByText("Slow food from a clay oven, by the lake.").first()).toBeVisible();
     await look(a, "site-phone-home");
-    await a.getByRole("button", { name: "Pages" }).click();
-    await expect(a.getByRole("link", { name: "Sign in" })).toBeVisible();
-    await expect(a.getByRole("link", { name: "Staff login" })).toBeVisible();
+    await a.getByRole("button", { name: "Open menu" }).click();
     await a.screenshot({ path: "shots/site-phone-pages.png" });
-    await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Book a table" }).click();
-    await a.getByRole("button", { name: "One more, Guests" }).click();
-    await a.getByRole("group", { name: "The next days" }).getByRole("button").nth(1).click();
-    await a.getByRole("radio", { name: /8:00 pm/i }).check({ force: true });
-    await a.getByLabel("Your name").fill("Anna Thomas");
+    await a.goto("/book");
+    await a.getByLabel("Date", { exact: true }).fill(new Date(Date.now() + 2 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+    await a.getByLabel(/^Guests/).selectOption("3");
+    await a.getByText("20:00", { exact: true }).click();
+    await a.getByLabel("Name", { exact: true }).fill("Anna Thomas");
     await a.getByLabel("Phone number").fill("12");
-    await a.getByRole("button", { name: /^Book for 3 guests/ }).click();
-    await expect(a.getByRole("alert")).toBeVisible();
+    await expect(a.getByText("Please enter a valid phone number.")).toBeVisible();
+    await expect(a.getByRole("button", { name: "Book this table" })).toBeDisabled();
     await look(a, "site-phone-book");
     await a.getByLabel("Phone number").fill("98765 43210");
-    await a.getByLabel("Anything we should know").fill("High chair please");
-    await a.getByRole("button", { name: /^Book for 3 guests/ }).click();
-    await expect(a.getByRole("heading", { name: "Your table is booked" })).toBeVisible();
+    await a.getByLabel("Special requests (optional)").fill("High chair please");
+    await a.getByRole("button", { name: "Book this table" }).click();
+    await expect(a.getByRole("heading", { name: "Booking request received" })).toBeVisible(); // bookings wait for the staff
     await look(a, "site-phone-booking");
-
-    await go(m, "Bookings");
-    await m.getByLabel("Name, phone or table").fill("Anna");
-    await m.getByRole("button", { name: /Anna Thomas/ }).click();
-    await expect(dialog(m)).toContainText("High chair please");
-    await look(m, "booking-dialog");
-    await dialog(m).getByRole("button", { name: "Change" }).click();
-    await dialog(m).getByLabel("Guests").fill("4");
-    await look(m, "booking-form");
-    await dialog(m).getByRole("button", { name: "Save" }).click();
-    await expect(m.getByRole("button", { name: /Anna Thomas/ })).toContainText("4 guests");
-    await look(m, "bookings");
-    await m.getByLabel("Name, phone or table").fill("");
-    await m.getByRole("button", { name: "Month", exact: true }).click();
-    const month = m.getByRole("region", { name: "Bookings of the month" });
-    await expect(month).toBeVisible();
-    if (!(await month.getByRole("button", { name: /: 1 booking, 4 guests/ }).isVisible())) await month.getByRole("button", { name: "The month after" }).click(); // tomorrow may be the 1st
-    await look(m, "bookings-month");
-    await month.getByRole("button", { name: /: 1 booking, 4 guests/ }).click();
-    await expect(m.getByRole("button", { name: /Anna Thomas/ })).toBeVisible();
-    // The Owner sees that there is a booking, and never whose it is.
-    await expect(o.getByRole("navigation", { name: "Main" })).not.toContainText("Bookings");
+    await a.getByRole("link", { name: "View or cancel this booking" }).click();
+    await expect(a.getByText("Waiting for confirmation")).toBeVisible();
   });
 
-  await test.step("The same guest orders takeaway and pays on the phone", async () => {
-    await a.getByRole("button", { name: "Pages" }).click();
-    await a.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Menu", exact: true }).click();
+  await test.step("The Manager accepts it, and the Owner sees no contact details", async () => {
+    await go(m, "Reservations");
+    await m.getByRole("button", { name: "Accept reservation for Anna Thomas" }).click();
+    await m.getByRole("button", { name: /^Anna Thomas/ }).first().click();
+    await expect(dialog(m)).toContainText("High chair please");
+    await dialog(m).getByRole("button", { name: "Change booking" }).click();
+    await dialog(m).getByLabel("Guests").fill("4");
+    await look(m, "booking-form");
+    await dialog(m).getByRole("button", { name: "Save changes" }).click();
+    await expect(m.getByText("Booking changed")).toBeVisible();
+    await look(m, "bookings");
+    await a.reload();
+    await expect(a.getByText("Confirmed")).toBeVisible();
+    await expect(a.getByText("4 guests")).toBeVisible();
+    const inIndia = (days: number, wish: Intl.DateTimeFormatOptions) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { ...wish, timeZone: "Asia/Kolkata" });
+    for (const page of [m, o]) {
+      await go(page, "Reservation calendar", "Reservation Calendar");
+      if (inIndia(2, { month: "short" }) !== inIndia(0, { month: "short" })) await page.getByRole("button", { name: "Next month" }).click();
+      await page.getByRole("button", { name: `${inIndia(2, { day: "numeric", month: "short", year: "numeric" })}: 1 reservations` }).click();
+    }
+    await expect(m.getByText("Anna Thomas").first()).toBeVisible();
+    await expect(o.getByText("1 reservations · 4 active guests")).toBeVisible();
+    await expect(o.getByText(/^Read-only operational schedule/)).toBeVisible();
+    await expect(o.getByText(/98765/)).toHaveCount(0);
+    await look(m, "bookings-month");
+    await look(o, "bookings-month-owner");
+  });
+
+  await test.step("The same guest signs up, orders takeaway and pays on the phone", async () => {
+    await a.goto("/our-menu");
     await look(a, "site-phone-menu");
+    await a.getByRole("button", { name: "Open menu" }).click();
+    await a.locator("#site-menu").getByRole("link", { name: "Order online" }).click();
+    await a.getByRole("radio", { name: /^Takeaway/ }).click({ force: true });
+    await a.getByRole("link", { name: "Create an account" }).click();
+    await a.getByLabel("Full name").fill("Anna Thomas");
+    await a.getByLabel("Mobile number").fill("98765 43210");
+    await a.getByLabel("Email address").fill("anna@example.com");
+    await a.getByLabel("Password", { exact: true }).fill("mango-boat-lantern");
+    await a.getByRole("checkbox").last().check();
+    await look(a, "site-phone-sign-up");
+    await a.getByRole("button", { name: "Create account" }).click();
+    await expect(a).not.toHaveURL(/register/);
+    await a.goto("/takeaway");
     await a.getByRole("button", { name: "Add Paneer tikka" }).click();
     await expect(dialog(a)).toContainText("Milk");
-    await dialog(a).getByLabel("Full").check();
+    await dialog(a).getByRole("radio", { name: /Full/ }).click();
     await a.screenshot({ path: "shots/site-phone-dish.png" });
-    await dialog(a).getByRole("button", { name: "Add, ₹460" }).click();
+    await dialog(a).getByRole("button", { name: /^Add to order/ }).click();
     await a.getByRole("button", { name: "Add Fresh lime soda" }).click();
-    await a.getByRole("button", { name: /2 dishes, ₹550/ }).click();
-    await a.getByRole("link", { name: "Go on with takeaway" }).click();
-    await a.getByLabel("Your name").fill("Anna");
-    await a.getByLabel("Phone number").fill("98765 43210");
+    await a.getByRole("button", { name: /Review order/ }).click();
+    await expect(a.getByLabel("Name", { exact: true })).toHaveValue("Anna Thomas");
+    await expect(a.getByText("₹578.00")).toBeVisible(); // 460 + 90 and 5% GST, rounded
     await look(a, "site-phone-takeaway");
-    await a.getByRole("button", { name: "Order for ₹578" }).click();
-    await expect(a.getByRole("heading", { name: "Waiting for the restaurant to accept" })).toBeVisible();
+    await a.getByRole("button", { name: "Pay by UPI" }).click();
+    await expect(a.getByRole("status").filter({ hasText: "Waiting for the restaurant to confirm" })).toBeVisible();
 
-    await go(k, "Guest orders");
-    await expect(k.getByRole("listitem").filter({ hasText: "Paneer tikka" }).first()).toContainText("Accept or decline");
-    await look(k, "guest-orders");
-    await k.getByRole("button", { name: "Accept" }).click();
-    await expect(a.getByRole("heading", { name: "Pay now, then the kitchen starts" })).toBeVisible(LIVE);
+    await go(c, "Kitchen Display");
+    await expect(c.getByRole("heading", { name: /^Incoming - needs a decision/ })).toBeVisible();
+    await look(c, "kitchen-incoming");
+    await c.getByRole("button", { name: /^Accept order/ }).click();
+    await expect(c.getByRole("article")).toHaveCount(0); // it is not paid yet
+    await expect(a.getByText("Pay ₹578.00 to send your order to the kitchen")).toBeVisible(LIVE);
     await look(a, "site-phone-pay");
     await a.getByRole("button", { name: "Pay by UPI" }).click();
-    await expect(a.getByRole("heading", { name: "Practice payment" })).toBeVisible();
     await a.getByRole("button", { name: "The payment fails" }).click();
-    await expect(a.getByText("The last payment did not go through")).toBeVisible();
-    await expect(c.getByRole("button", { name: "Accept" })).toHaveCount(0);
+    await expect(a.getByText("The payment did not go through. You have not been charged.")).toBeVisible();
+    await expect(c.getByRole("article")).toHaveCount(0);
     await a.getByRole("button", { name: "Pay by UPI" }).click();
     await expect(a.getByRole("heading", { name: "Practice payment" })).toBeVisible();
     await look(a, "site-phone-practice");
     await a.getByRole("button", { name: "The payment works" }).click();
-    await expect(a.getByRole("heading", { name: "The kitchen has your order" })).toBeVisible();
-
-    await go(c, "Kitchen");
-    await c.getByRole("button", { name: "Start cooking" }).click();
-    await expect(a.getByRole("heading", { name: "Your food is being cooked" })).toBeVisible(LIVE);
+    const stage = a.locator("h1");
+    await expect(stage).toHaveText("Confirmed and waiting for the kitchen");
+    const ticket = c.getByRole("article").first();
+    await ticket.getByRole("button", { name: "Accept", exact: true }).click(LIVE);
+    await ticket.getByRole("button", { name: "Start preparing" }).click();
+    await expect(stage).toHaveText("Being prepared", LIVE);
     await look(a, "site-phone-order");
-    await c.getByRole("button", { name: "All ready" }).click();
-    await expect(a.getByRole("heading", { name: "Ready. Come and collect it" })).toBeVisible(LIVE);
-    await k.getByRole("button", { name: "Handed over" }).click();
-    await expect(a.getByRole("heading", { name: "Collected. Enjoy your meal" })).toBeVisible(LIVE);
-    await a.getByRole("radio", { name: "5 stars" }).check({ force: true });
-    await a.getByLabel("Tell us more").fill("The best paneer in Pune");
-    await a.getByRole("button", { name: "Send" }).click();
-    await expect(a.getByText("You gave 5 of 5")).toBeVisible();
+    await ticket.getByRole("button", { name: "Mark ready" }).click();
+    await expect(stage).toHaveText("Ready for pickup", LIVE);
+    await ticket.getByRole("button", { name: "Mark served" }).click();
+    await expect(stage).toHaveText("Collected. Enjoy your meal!", LIVE);
+    await a.getByRole("radio", { name: "5 stars" }).click();
+    await a.getByLabel("Comment (optional)").fill("The best paneer in Pune");
+    await a.getByRole("button", { name: "Send rating" }).click();
+    await expect(a.getByText("Thank you for your feedback.")).toBeVisible();
     await look(a, "site-phone-order-done");
-    await go(k, "Online payments");
-    await expect(k.getByRole("listitem").filter({ hasText: "₹578Paid" })).toBeVisible();
-    await look(k, "online-payments");
   });
 
   await test.step("Friends order and pay at the table", async () => {
-    await go(m, "QR codes");
+    await go(m, "Tables");
+    await m.goto("/staff/tables/cards");
     await look(m, "table-cards");
     const link = (await ask<{ tables: { name: string; link: string }[] }>(m, "GET", "table-cards")).tables.find((one) => one.name === "2")!.link;
-    const ben = await guest(browser);
+    const ben = await guest(browser, new URL(link).pathname);
     const b = ben.page;
+    await b.getByLabel("What's your name?").fill("Ben");
+    await look(b, "site-phone-table-name");
+    await b.getByRole("button", { name: "Continue to menu" }).click();
+    await b.getByRole("button", { name: "Start ordering" }).click();
+    await expect(b.getByRole("alert")).toBeVisible(); // nobody opened the table yet
+    await look(b, "site-phone-table-closed");
+    await w.goto("/staff/tables");
+    await w.getByRole("button", { name: "Open table" }).nth(1).click();
+    await look(w, "phone-table-open");
+    const code = /[A-Z0-9]{6}/.exec(await dialog(w).getByText(/^Fallback if a phone cannot scan/).innerText())![0];
+    await w.getByRole("button", { name: "Done" }).click();
+    await b.getByRole("button", { name: "Start ordering" }).click();
+    await b.getByRole("button", { name: "Add Butter chicken" }).click();
+    await b.getByRole("button", { name: "Add Dal makhani" }).click();
+    await b.getByText("Pay at the register").click();
+    await b.getByText("Bill details").click();
+    await look(b, "site-phone-basket");
+    await b.getByRole("button", { name: "Place order — 2 items · ₹672.00" }).click();
+    await expect(b.getByRole("heading", { name: "Thank you, Ben!" })).toBeVisible();
+    await b.getByRole("button", { name: "Order more" }).click();
+    await expect(b.getByText(/waiting for the restaurant to confirm/)).toBeVisible();
+
+    await go(w, "Orders", "Billing");
+    await w.getByRole("button", { name: "Review" }).click();
+    await expect(dialog(w)).toContainText("Awaiting acceptance");
+    await expect(dialog(w)).toContainText("Ben");
+    await look(w, "phone-order-guests");
+    await dialog(w).getByRole("button", { name: "Accept order" }).click();
+    await expect(b.getByText(/The kitchen has your order\./)).toBeVisible(LIVE);
+    await w.keyboard.press("Escape");
+
+    // A friend types the code of the table; a wrong one is refused.
+    const chitra = await guest(browser, new URL(link).pathname);
+    const h = chitra.page;
+    await h.getByLabel("What's your name?").fill("Chitra");
+    await h.getByRole("button", { name: "Continue to menu" }).click();
+    await h.getByRole("button", { name: "Start ordering" }).click();
+    await expect(h.getByRole("alert")).toBeVisible(); // only the first phone gets in without the code
+    await h.getByRole("textbox", { name: "Table code" }).fill("ZZZZZZ");
+    await h.getByRole("button", { name: "Join table" }).click();
+    await expect(h.getByRole("alert")).toBeVisible();
+    await look(h, "site-phone-join-code");
+    await h.getByRole("textbox", { name: "Table code" }).fill(code.toLowerCase());
+    await h.getByRole("button", { name: "Join table" }).click();
+    await h.getByRole("button", { name: "Add Fresh lime soda" }).click();
+    await h.getByRole("button", { name: /^Place order — 1 item/ }).click();
+    await expect(h.getByRole("heading", { name: "Thank you, Chitra!" })).toBeVisible();
+    await expect(b.getByText("1 × Fresh lime soda")).toBeVisible(LIVE);
+
+    await b.getByRole("button", { name: "Call waiter" }).click();
+    await go(w, "Home", "Waiter workspace");
+    const calls = w.getByRole("region", { name: "Guest calls" });
+    await expect(calls).toContainText("Table 2");
+    await look(w, "phone-guest-calls");
+    await calls.getByRole("button", { name: "Done" }).click();
+    await expect(calls).toContainText("No guest is calling.");
+    await expect(b.getByRole("button", { name: "Call waiter" })).toBeVisible(LIVE);
+    await b.getByRole("button", { name: "Request bill" }).click();
+    await expect(b.getByRole("button", { name: "Bill requested" })).toBeVisible();
+    await look(b, "site-phone-table-order");
+
+    await go(k, "Orders", "Billing");
+    await k.getByRole("tab", { name: /^Unpaid Bills/ }).click();
+    await k.getByRole("button", { name: "Take and settle" }).click();
+    const sheet = k.getByRole("dialog", { name: /^Record a payment/ });
+    await sheet.getByRole("region", { name: /^Pay online with/ }).getByRole("button", { name: "Card", exact: true }).click();
+    await expect(sheet.getByAltText("QR code of the payment page")).toBeVisible();
+    await k.screenshot({ path: "shots/bill-online.png" });
+    await b.goto((await sheet.getByRole("link", { name: "Open", exact: true }).getAttribute("href"))!);
+    await b.getByRole("button", { name: "The payment works" }).click();
+    await expect(sheet.getByText(/was already paid$/)).toBeVisible(LIVE);
+    await k.screenshot({ path: "shots/bill-paid-online.png" });
+    await b.goto(new URL(link).pathname);
+    await expect(b.getByText(/^Paid\./)).toBeVisible();
+    expect([...ben.problems, ...chitra.problems]).toEqual([]);
+  });
+
+  await test.step("A guest with an account scans the code and pays before the kitchen starts", async () => {
+    await w.goto("/staff/tables");
+    await w.getByRole("button", { name: "Open table" }).last().click();
+    await dialog(w).getByRole("button", { name: "Done" }).click();
+    const link = (await ask<{ tables: { name: string; link: string }[] }>(m, "GET", "table-cards")).tables.find((one) => one.name === "3")!.link;
     // A browser that reads codes, with a picture in place of the camera. The first code is not one of a table.
-    await b.addInitScript((link) => {
+    await a.addInitScript((link) => {
       const codes = ["https://example.com/menu", link];
       const reads = class { detect = async () => [{ rawValue: codes.length > 1 ? codes.shift() : codes[0] }]; };
       Object.assign(window, { BarcodeDetector: reads });
@@ -250,137 +341,65 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
       setInterval(() => picture.getContext("2d")!.fillRect(0, 0, 9, 9), 50); // a camera never stands still
       Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: async () => picture.captureStream() } });
     }, link);
-    await b.reload();
-    await b.getByRole("link", { name: "Scan the code" }).click();
-    await look(b, "site-phone-scan");
-    await b.getByRole("button", { name: "Open the camera" }).click();
-    await expect(b.getByText("Your waiter opens the table for you")).toBeVisible();
-    await look(b, "site-phone-table-closed");
-    await w.goto("/staff/tables");
-    await w.getByRole("button", { name: /^2/ }).click();
-    await w.getByRole("button", { name: "Seat guests and order" }).click();
-    await w.goBack();
-    await b.getByLabel("Your first name").fill("Ben", LIVE);
-    await look(b, "site-phone-join");
-    await b.getByRole("button", { name: "Join the table" }).click();
-    await expect(b.getByRole("heading", { name: "Menu" })).toBeVisible();
-    await b.getByRole("button", { name: "Add Butter chicken" }).click();
-    await b.getByRole("button", { name: "Add Dal makhani" }).click();
-    await b.getByRole("button", { name: /2 dishes/ }).click();
-    await expect(dialog(b)).toContainText("₹672");
-    await b.screenshot({ path: "shots/site-phone-basket.png" });
-    await dialog(b).getByRole("button", { name: "Send 2 dishes to the kitchen" }).click();
-    await expect(b.getByRole("heading", { name: "Your waiter checks your order first" })).toBeVisible();
-
-
-    await w.goto("/staff/orders");
-    await w.getByRole("link", { name: /^Table 2/ }).click();
-    await expect(w.getByRole("heading", { name: "New from the guests" })).toBeVisible();
-    await look(w, "phone-order-guests");
-    await w.getByRole("button", { name: "Change the order" }).click();
-    await w.getByRole("button", { name: "Guests’ phones" }).click();
-    await expect(dialog(w)).toContainText("Ben");
-    const code = await dialog(w).locator("strong").innerText();
-    await w.screenshot({ path: "shots/phone-guests-phones.png" });
-    await dialog(w).getByRole("button", { name: "Close" }).click();
-    await w.getByRole("button", { name: "Accept" }).click();
-    await expect(b.getByRole("heading", { name: "The kitchen has your order" })).toBeVisible(LIVE);
-
-    // A friend types the code of the table; a wrong one is refused.
-    const chitra = await guest(browser, new URL(link).pathname);
-    const h = chitra.page;
-    await h.getByLabel("Your first name").fill("Chitra");
-    await h.getByLabel("Code of the table").fill("ZZZZZZ");
-    await h.getByRole("button", { name: "Join the table" }).click();
-    await expect(h.getByRole("alert")).toBeVisible();
-    await look(h, "site-phone-join-code");
-    await h.getByLabel("Code of the table").fill(code.toLowerCase());
-    await h.getByRole("button", { name: "Join the table" }).click();
-    await h.getByRole("button", { name: "Add Fresh lime soda" }).click();
-    await h.getByRole("button", { name: /1 dish/ }).click();
-    await dialog(h).getByRole("button", { name: "Send 1 dish to the kitchen" }).click();
-    await expect(h.getByText("Joined: Ben, Chitra")).toBeVisible();
-    await expect(b.getByText("Fresh lime soda")).toBeVisible(LIVE);
-
-    await b.getByRole("button", { name: "Call the waiter" }).click();
-    await expect(w.getByText("The guests ask for a waiter")).toBeVisible(LIVE);
-    await look(w, "phone-order-called");
-    await w.getByRole("button", { name: "I am on my way" }).click();
-    await expect(w.getByText("The guests ask for a waiter")).toHaveCount(0);
-
-    await b.getByRole("button", { name: "Ask for the bill" }).click();
-    await expect(b.getByRole("button", { name: "The bill is coming" })).toBeVisible();
-    await look(b, "site-phone-table-order");
-    await go(k, "Billing");
-    await k.getByRole("link", { name: /^Table 2 #/ }).click();
-    await k.getByRole("button", { name: "Make the bill" }).click();
-    await k.getByRole("button", { name: /^Issue/ }).click();
-    await k.getByRole("button", { name: "Show it on a phone" }).click();
-    await expect(dialog(k).getByAltText("Code to scan for this bill")).toBeVisible();
-    await k.screenshot({ path: "shots/bill-on-phone.png" });
-    await dialog(k).getByRole("button", { name: "Close" }).click();
-    await b.getByRole("button", { name: "Pay by card" }).click(LIVE);
-    await expect(k.getByText("The guest has a payment page open")).toBeVisible();
-    await b.getByRole("button", { name: "The payment works" }).click();
-    await expect(k.getByText("Paid", { exact: true }).first()).toBeVisible(LIVE);
-    await look(k, "bill-paid-online");
-    expect([...ben.problems, ...chitra.problems]).toEqual([]);
+    await a.goto("/order-online?type=dine-in");
+    await look(a, "site-phone-order-online");
+    await a.getByRole("button", { name: "Scan table code" }).click();
+    await a.getByRole("button", { name: "Start ordering" }).click();
+    await a.getByRole("button", { name: "Add Jackfruit curry" }).click();
+    await a.getByText("Pay by UPI").click();
+    await a.getByRole("button", { name: /^Place order — 1 item/ }).click();
+    await a.getByRole("button", { name: "Order more" }).click();
+    await expect(a.getByText(/waiting for the restaurant to confirm/)).toBeVisible();
+    await go(w, "Orders", "Billing");
+    await w.getByRole("button", { name: "Review" }).click();
+    await dialog(w).getByRole("button", { name: "Accept order" }).click();
+    await expect(a.getByText(/^Waiting for your payment\./)).toBeVisible(LIVE);
+    await a.getByRole("button", { name: "Pay by UPI" }).click();
+    await a.getByRole("button", { name: "The payment works" }).click();
+    await expect(a.getByText(/^Paid\./)).toBeVisible();
+    await expect(a.getByText("1 × Jackfruit curry")).toBeVisible();
+    await w.keyboard.press("Escape");
   });
 
-  await test.step("An account, a complaint, and both themes on a computer", async () => {
-    await a.goto("/account");
-    await a.getByRole("button", { name: "New here" }).click();
-    await a.getByLabel("Your name").fill("Anna Thomas");
-    await a.getByLabel("Phone number").fill("98765 43210");
-    await a.getByLabel("Email").fill("anna@example.com");
-    await a.getByLabel("Password").fill("mango-boat-lantern");
-    await a.getByRole("button", { name: "Make the account" }).click();
-    await expect(a.getByRole("alert")).toBeVisible();
-    await look(a, "site-phone-sign-up");
-    await a.getByLabel("I agree to the").check();
-    await a.getByRole("button", { name: "Make the account" }).click();
-    await expect(a.getByRole("heading", { name: "Hello Anna Thomas" })).toBeVisible();
-    await expect(a.getByRole("link", { name: /Collected/ })).toBeVisible();
-    await look(a, "site-phone-account");
-    await a.getByRole("link", { name: /Collected/ }).click();
-    await a.getByRole("link", { name: "Something went wrong?" }).first().click();
+  await test.step("A complaint is answered, and both themes on a computer", async () => {
+    await a.goto("/issue?order=1");
     await a.getByLabel("What is it about?").selectOption("bill");
     await a.getByLabel("What happened?").fill("The PDF does not open on my old phone.");
     await look(a, "site-phone-issue");
     await a.getByRole("button", { name: "Send" }).click();
-    await expect(a.getByText("Thank you for telling us")).toBeVisible();
-    await go(m, "Feedback");
-    await look(m, "feedback");
-    await m.getByRole("button", { name: "Solved" }).last().click();
-    await dialog(m).getByLabel("Answer").fill("We sent it by email instead.");
-    await dialog(m).getByRole("button", { name: "Solved" }).click();
-    await expect(m.getByText("No open complaints.")).toBeVisible();
-    await m.getByRole("button", { name: "Ratings" }).click();
+    await expect(a.getByText(/^Thank you for telling us/)).toBeVisible();
+    await m.goto("/staff/customers/ratings");
     await expect(m.getByText("The best paneer in Pune")).toBeVisible();
     await look(m, "ratings");
+    await m.getByRole("link", { name: "1 open complaint" }).click();
+    await m.getByRole("listitem").filter({ hasText: "The PDF does not open" }).getByRole("button", { name: "Solved" }).click();
+    await dialog(m).getByLabel("Answer").fill("We sent it by email instead.");
+    await look(m, "complaints");
+    await dialog(m).getByRole("button", { name: "Solved" }).click();
+    await expect(m.getByText("No open complaints.")).toBeVisible();
+    await a.reload();
+    await expect(a.getByText("Our answer: We sent it by email instead.")).toBeVisible();
 
     const desk = await guest(browser, "/", "desktop");
     const d = desk.page;
     await look(d, "site-home");
-    for (const path of ["menu", "book", "about", "contact", "terms", "account", "takeaway", "no-such-page"]) {
+    for (const path of ["our-menu", "book", "about", "contact", "terms", "account/login", "order-online", "takeaway", "no-such-page"]) {
       await d.goto(`/${path}`);
-      await look(d, `site-${path}`);
+      await look(d, `site-${path.replace("/", "-")}`);
     }
     await d.goto("/");
-    await d.getByRole("button", { name: "Light colours" }).click();
-    for (const path of ["", "menu", "book"]) {
+    await d.getByRole("button", { name: "Dark theme" }).click();
+    for (const path of ["", "our-menu", "book"]) {
       await d.goto(`/${path}`);
+      await expect(d.getByRole("button", { name: "Dark theme" })).toHaveAttribute("aria-pressed", "false");
       await look(d, `site-light-${path || "home"}`);
     }
-    // The staff side keeps its own colours.
-    await d.goto("/staff/");
-    await expect(d.locator("html")).not.toHaveAttribute("data-theme", "light");
     expect(desk.problems).toEqual([]);
   });
 
-  await test.step("The new staff screens on a phone", async () => {
+  await test.step("The staff screens for guests on a phone", async () => {
     await m.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["today", "bookings", "guest-orders", "website", "feedback", "online-payments", "qr", "menu/dish/1"]) {
+    for (const path of ["workspace", "reservations", "reservations/calendar", "orders", "tables/live", "tables/cards", "website", "customers/ratings", "allergens"]) {
       await m.goto(`/staff/${path}`);
       await expect(m.getByRole("heading", { level: 1 })).toBeVisible();
       await look(m, `phone-manager-${path.replaceAll("/", "-")}`);

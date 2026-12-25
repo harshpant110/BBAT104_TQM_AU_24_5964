@@ -1,4 +1,3 @@
-from datetime import timedelta
 from typing import Annotated, Literal
 
 from django.conf import settings
@@ -7,16 +6,17 @@ from django.shortcuts import get_object_or_404
 from ninja import Router, Schema
 from pydantic import Field
 
-from books.reports import spent
-from money.api import period
-from people.access import Problem, needs
+from money import bills, checkout
+from money.models import Bill
+from people.access import Problem, SignedIn, needs
 from people.audit import record
 from people.fields import Day, Email, Paise, Percent
 from people.limits import count, too_many
 from restaurant.api import read, save
 from restaurant.models import Restaurant
+from service.models import Order
 
-from . import home
+from . import desk, home, sections
 from .catalog import REPORTS, may_see, named
 from .mail import file_of, last_period, send
 from .models import ReportMail, SeenAlert
@@ -24,15 +24,28 @@ from .tables import for_screen
 from .watch import news
 
 router = Router()
-READS = needs("see_sales", "see_profit", "edit_money_rules")
+READS = needs("see_sales")
 TAKES = needs("export_reports")
+
+
+YEARS = 5  # so that every old bill can be found
+
+
+def period(since, until, years=YEARS):
+    today = Restaurant.current().day_of()
+    since, until = since or today, until or today
+    if since > until:
+        raise Problem(422, "bad_dates", "The first day is after the last day.", {"since": "After the last day."})
+    if (until - since).days > 366 * years:
+        raise Problem(422, "bad_dates", f"Choose at most {years} years.", {"since": "Too long ago."})
+    return since, until
 
 
 @router.get("/reports", auth=READS)
 def list_reports(request):
     user = request.user
     return {
-        "reports": [{"code": r.code, "group": r.group, "name": r.name, "help": r.help} for r in REPORTS.values() if may_see(user, r)],
+        "reports": [{"code": r.code, "group": r.group, "name": r.name} for r in REPORTS.values() if may_see(user, r)],
         "can_take": user.can("export_reports"),
     }
 
@@ -42,6 +55,29 @@ def read_report(request, code: str, since: Day | None = None, until: Day | None 
     found = named(code, request.user)
     since, until = period(since, until)
     return {"code": found.code, "name": found.name, "since": since, "until": until, **for_screen(found.make(since, until))}
+
+
+@router.get("/reports/summary/{section}", auth=READS)
+def read_section(request, section: Literal[tuple(sections.SECTIONS)], since: Day | None = None, until: Day | None = None):
+    return sections.SECTIONS[section](request.user, *period(since, until))
+
+
+@router.get("/reports/orders/{int:order_id}", auth=READS)
+def read_order(request, order_id: int):
+    """What stands behind a line of a report, for people who only read."""
+    order = get_object_or_404(Order.objects.select_related("table", "opened_by", "customer"), pk=order_id)
+    bill = order.bills.exclude(status="cancelled").first() or Bill(order=order)
+    figures = checkout.figures(bill if bill.number else bills.work_out_draft(bill)[1])
+    payments, refunds = (getattr(bill, rows).order_by("id") if bill.pk else [] for rows in ("payments", "refunds"))
+    return {
+        "number": bill.number or order.number, "status": "voided" if bill.cancelled_at else "paid" if order.is_paid else order.status, "kind": order.get_kind_display(), "place": order.table.name if order.table else "",
+        "at": bill.issued_at, "guest": bill.customer_name or order.guest_name or (order.customer.name if order.customer else ""), "by": order.opened_by.full_name if order.opened_by else "",
+        "lines": [{"id": line.id, "name": line.name, "quantity": line.quantity, "amount": line.unit_price * line.quantity, "off": line.status == "cancelled"} for line in order.lines.filter(part_of=None).order_by("id")],
+        "items_total": figures["items_total"], "discount": figures["discount"], "tax": figures["cgst"] + figures["sgst"] + figures["igst"], "service_charge": figures["service_charge"], "total": figures["total"],
+        "tip": sum(one.tip for one in payments),
+        "payments": [{"method": one.method, "amount": one.amount, "reference": one.reference} for one in payments],
+        "refunds": [{"method": one.method, "amount": one.amount, "reason": one.reason} for one in refunds],
+    }  # fmt: skip
 
 
 @router.get("/reports/files/{code}.{kind}", auth=TAKES)
@@ -142,37 +178,40 @@ def send_now(request, mail_id: int):
 
 # ---------------------------------------------------------------- the first page
 
-HOME = needs("see_sales", "approve_requests", "take_payments", "take_orders")
-
-
-@router.get("/home", auth=HOME)
+@router.get("/home", auth=needs("see_sales"))
 def read_home(request):
-    user, restaurant = request.user, Restaurant.current()
-    mine = home.arranged(user)
-    today = restaurant.day_of()
-    found = {"mine": mine, "today": today, "unusual": news() if user.can("edit_money_rules") else None}
-    if user.can("see_sales"):
-        found |= {
-            "trends": home.trends(), "chart": home.chart(mine["span"]), "target": restaurant.sales_target,
-            "expenses": {"today": spent(today, today)["total"], "month": spent(today.replace(day=1), today), "yesterday": spent(today - timedelta(days=1), today - timedelta(days=1))["total"]},
-        }  # fmt: skip
-    return found
-
-
-Card = Literal[tuple(home.CARDS)]
+    user = request.user
+    return {"mine": home.arranged(user), "unusual": news() if user.can("edit_money_rules") else None}
 
 
 class HomeIn(Schema):
-    cards: Annotated[list[Card], Field(max_length=len(home.CARDS))]
-    hidden: Annotated[list[Card], Field(max_length=len(home.CARDS))]
-    span: Literal[tuple(home.SPANS)]
+    top: Annotated[list[Literal[tuple(home.TOP)]], Field(max_length=len(home.TOP))]
+    cards: Annotated[list[Literal[tuple(home.CARDS)]], Field(max_length=len(home.CARDS))]
+    hidden: Annotated[list[Literal[tuple(home.TOP + home.CARDS)]], Field(max_length=len(home.TOP + home.CARDS))]
+    days: Literal[tuple(home.DAYS)]
 
 
-@router.put("/home", auth=HOME)
+@router.put("/home", auth=needs("see_sales"))
 def arrange_home(request, data: HomeIn):
     request.user.home = data.dict()
     request.user.save(update_fields=["home"])
     return home.arranged(request.user)
+
+
+@router.get("/workspace", auth=SignedIn())
+def read_workspace(request):
+    """What the first page of every role needs beside the lists it already has."""
+    user, today = request.user, Restaurant.current().day_of()
+    return {
+        "today": today,
+        "limits": desk.limits() if user.can("take_payments") or user.can("approve_requests") else None,
+        "sales": desk.summary(user) if user.can("see_sales") else None,
+    }
+
+
+@router.get("/workspace/trends", auth=needs("see_sales"))
+def read_trends(request, days: Annotated[int, Field(ge=1, le=90)] = 14):
+    return {"days": desk.trends(days)}
 
 
 class WatchIn(Schema):

@@ -24,7 +24,7 @@ from .models import Machine, Paper, PaperFile, Upkeep
 
 router = Router()
 KEEPS, OWNER = needs("keep_papers"), needs("edit_restaurant")
-MOST_FILES, FILE_LIMIT, CERTIFICATE_LIMIT = 10, 10 * 1024 * 1024, 5 * 1024 * 1024
+MOST_FILES, FILE_LIMIT = 10, 5 * 1024 * 1024
 
 # ---------------------------------------------------------------- machines
 
@@ -40,11 +40,10 @@ MACHINES = Machine.objects.annotate(newest=Max("services__day"))
 
 def machine_dict(machine, today):
     last, due = next_service(machine)
-    never = machine.service_days and not last
     return {
         "id": machine.id, "name": machine.name, "place": machine.place, "service_days": machine.service_days, "notes": machine.notes,
         "is_active": machine.is_active, "typed_service": machine.last_service, "last_service": last, "next_service": due,
-        "state": "late" if never or (due and due < today) else "soon" if due and due <= today + timedelta(days=14) else "fine",
+        "state": "late" if due and due < today else "soon" if due and due <= today + timedelta(days=7) else "fine",
         "services": [{"id": s.id, "day": s.day, "cost": s.cost, "remark": s.remark, "by": s.by.full_name} for s in machine.services.all()],
     }  # fmt: skip
 
@@ -55,7 +54,7 @@ def office_alerts(user):
     today = Restaurant.current().day_of()
     due = [(machine, next_service(machine)[1]) for machine in MACHINES.filter(is_active=True, service_days__isnull=False)]
     return [
-        {"key": f"machine-{machine.id}-{day}", "kind": "machine", "text": f"{machine} needs a service since {day:%d %b}", "to": "/equipment"}
+        {"key": f"machine-{machine.id}-{day}", "kind": "machine", "text": f"{machine} needs a service since {day:%d %b}", "to": "/operations"}
         for machine, day in due if day and day < today
     ]  # fmt: skip
 
@@ -63,12 +62,12 @@ def office_alerts(user):
 @router.get("/equipment", auth=KEEPS)
 def list_machines(request):
     today = Restaurant.current().day_of()
-    rows = [machine_dict(machine, today) for machine in MACHINES.prefetch_related("services__by")]
-    return {"today": today, "machines": sorted(rows, key=lambda row: (not row["is_active"], row["state"] != "late", str(row["next_service"] or "9"), row["name"]))}
+    rows = [machine_dict(machine, today) for machine in MACHINES.filter(is_active=True).prefetch_related("services__by")]
+    return {"today": today, "machines": sorted(rows, key=lambda row: (str(row["next_service"] or "9"), row["name"]))}
 
 
 class MachineIn(Schema):
-    name: Limited(120, 2)
+    name: Limited(120, 1)
     place: Limited(80) = ""
     service_days: Annotated[int, Field(ge=1, le=3650)] | None = None
     last_service: Day | None = None
@@ -221,9 +220,9 @@ def read_paper(request, paper_id: int):
 
 
 class PaperIn(Schema):
-    title: Limited(160, 2)
+    title: Limited(160, 1)
     kind: Literal[tuple(Paper.Kind.values)]
-    text: Limited(20000) = ""
+    text: Limited(50000) = ""
 
 
 def save_paper(request, paper, data):
@@ -294,7 +293,7 @@ def read_certificate(request):
 def save_certificate(request, name: Limited(200, 1)):
     Restaurant.objects.select_for_update().get()
     PaperFile.objects.filter(paper=None).delete()
-    keep_file(request, None, name, CERTIFICATE_LIMIT, only=("pdf", *PICTURES.values()))
+    keep_file(request, None, name, FILE_LIMIT, only=("pdf", *PICTURES.values()))
     record(request, "gst_certificate_changed")
     return read_certificate(request)
 

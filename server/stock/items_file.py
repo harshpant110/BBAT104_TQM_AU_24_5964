@@ -36,7 +36,7 @@ def example():
 def rows():
     made = [[heading for heading, _ in COLUMNS.values()]]
     for i in Item.objects.filter(is_active=True).select_related("place", "supplier"):
-        packs = "; ".join(f"{pack['name']} = {shown(pack['amount'])}" for pack in i.packs)
+        packs = "; ".join(f"{pack['name']} = {shown(pack['amount']) if 'amount' in pack else '1/' + shown(pack['per'])}" for pack in i.packs)
         made.append(
             [i.name, i.code, i.unit, i.group, str(i.place or ""), str(i.supplier or ""), i.lowest, i.fill_to, packs, "Yes" if i.is_made else "No", i.on_hand,
              None if i.cost is None else round(i.cost / 100, 4)]
@@ -66,10 +66,11 @@ def understand(field, text):
         packs = []
         for part in text.split(";"):
             name, _, amount = part.partition("=")
-            size = number(amount.strip(), 1_000_000, 3)
+            turned = amount.strip().startswith("1/")  # "piece = 1/5": five make one of the item's own unit
+            size = number(amount.strip().removeprefix("1/"), 1_000_000, 3)
             if not name.strip() or not size:
                 raise ValueError("write packs like “bag = 25; box = 12”")
-            packs.append({"name": name.strip()[:30], "amount": str(size)})
+            packs.append({"name": name.strip()[:30], "per" if turned else "amount": str(size)})
         return packs
     return text
 

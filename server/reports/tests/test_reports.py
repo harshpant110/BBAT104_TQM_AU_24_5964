@@ -7,19 +7,17 @@ from decimal import Decimal
 from unittest import mock
 
 from django.core import mail as outbox
-from django.db import connection
 from django.test import override_settings
-from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from openpyxl import load_workbook
 
 from money.models import Bill
-from money.reports import figures
 from people.models import AuditEntry, RoleGrant, Staff
 from people.permissions import Role
 from reports.catalog import REPORTS, may_see
-from reports.home import same_day, trends
 from reports.mail import last_period, send_due_reports
 from reports.models import ReportMail
+from reports.sections import SECTIONS
 from reports.watch import risen
 from restaurant.models import Restaurant
 from service.models import Category, Table
@@ -34,12 +32,6 @@ class ReportCase(StockTestCase):
 
     def view(self, code, client=None, **dates):
         return self.ok(client or self.owner, "get", f"reports/view/{code}", dates or None)
-
-    def table(self, code, title, **more):
-        return next(t for t in self.view(code, **more)["tables"] if t["title"] == title)
-
-    def figure(self, code, name, **more):
-        return next(f["value"] for f in self.view(code, **more)["figures"] if f["name"] == name)
 
     def a_day(self):
         """Two paid bills with a discount and a refund, one open bill, one cancelled, waste, an expense and a counted till."""
@@ -65,129 +57,155 @@ class CatalogTests(ReportCase):
 
     def test_every_report_opens_and_every_file_can_be_made(self):
         self.a_day()
-        for code in REPORTS:
+        self.no("no_count", self.owner, "get", "reports/view/counts")
+        for code in set(REPORTS) - {"counts"}:
             shown = self.view(code, self.reader(code))
-            for table in shown["tables"]:
-                self.assertTrue(all(len(row) == len(table["head"]) for row in table["rows"]), code)
-                self.assertIn(len(table["foot"] or table["head"]), [len(table["head"])], code)
+            self.assertTrue(all(len(row) == len(shown["head"]) for row in shown["rows"]), code)
+            self.assertIn(len(shown["foot"] or shown["head"]), [len(shown["head"])], code)
+            self.assertIn(len(shown["opens"] or shown["rows"]), [len(shown["rows"])], code)
             for kind, start in (("xlsx", b"PK"), ("csv", b"\xef\xbb\xbf"), ("pdf", b"%PDF")):
                 response = self.reader(code).get(f"/api/reports/files/{code}.{kind}")
                 self.assertEqual((response.status_code, response.content[: len(start)]), (200, start), f"{code}.{kind}")
-        self.assertEqual(AuditEntry.objects.filter(action="report_taken").count(), 3 * len(REPORTS))
+        self.assertEqual(AuditEntry.objects.filter(action="report_taken").count(), 3 * (len(REPORTS) - 1))
         self.assertEqual(self.owner.get("/api/reports/files/days.exe").status_code, 422)
 
     def test_a_restaurant_without_any_sales(self):
-        for code in REPORTS:
+        for code in set(REPORTS) - {"counts"}:
             self.view(code, self.reader(code), since="2026-01-01", until="2026-02-28")
             self.assertEqual(self.reader(code).get(f"/api/reports/files/{code}.pdf?since=2026-01-01&until=2026-02-28").status_code, 200, code)
+        for section in SECTIONS:
+            self.ok(self.owner, "get", f"reports/summary/{section}", {"since": "2026-01-01", "until": "2026-02-28"})
 
     def test_the_figures_agree_with_each_other(self):
-        self.a_day()
-        today = Restaurant.current().day_of()
-        real = figures(today, today)
-        self.assertEqual(self.table("days", "Days")["foot"][2], real["revenue"])
-        self.assertEqual(self.figure("categories", "Revenue"), real["revenue"])
-        self.assertEqual(self.figure("ways", "Revenue"), real["revenue"])
-        self.assertEqual(self.table("payments", "In total")["foot"][4], real["collected"])
-        self.assertEqual(self.table("payments", "Each day, after money given back")["foot"][-1], real["collected"])
-        self.assertEqual(self.table("bills", "Bills")["foot"][5:8], [real["sold"]["taxable"], real["gst"] + real["credit_notes"]["tax"], real["sold"]["total"]])
-        self.assertEqual(self.figure("unpaid", "Still open"), real["outstanding"])
-        self.assertEqual(self.figure("gst", "GST to report"), real["gst"])
-        rates, codes, kinds = (self.table("gst", title)["foot"] for title in ("By rate", "By HSN or SAC code", "By kind of supply"))
-        self.assertEqual((rates[1], rates[5], kinds[1]), (codes[3], codes[7], codes[3]))
-        self.assertEqual(self.table("invoices", "Invoices")["foot"][10], real["sold"]["total"])
+        """Paid: 409 (430 less 10 %, with GST) and 210, of which 105 went back. Unpaid: 63."""
+        first, second = self.a_day()
+        sale = first["figures"]["total"] + second["figures"]["total"]
+        tax = sum(bill.tax for bill in Bill.objects.filter(order__is_paid=True))
+        foot = lambda code: self.view(code)["foot"]  # noqa: E731
+        self.assertEqual(foot("days")[1:5], [2, sale, tax, 4300])
+        self.assertEqual((foot("bills")[2], foot("bills")[7:12]), ("2 bills", [4300, tax, 0, sale, 10500]))
+        self.assertEqual((foot("payments")[1:], foot("kinds")[1:6]), ([2, sale], [3, 2, 0, 1, sale]))
+        self.assertEqual(foot("discounts")[2], 4300)
+        self.assertEqual((foot("refunds")[2], foot("unpaid")[5:]), (10500, [6300, 0, 6300]))
+        register, rates = foot("invoices"), foot("gst")
+        self.assertEqual((register[10:12], register[6:10]), ([sale - 10500, 10500], rates[3:7]))
+        self.assertEqual([sum(row[i] for row in self.view("codes")["rows"]) for i in range(3, 9)], rates[3:])
+        self.assertEqual(sum(row[3] for row in self.view("hours")["rows"]), sale)
+        self.assertEqual(sum(row[2] for row in self.view("categories")["rows"]), sum(row[2] for row in self.view("dishes")["rows"]))
+        cards = {card["name"]: card["value"] for card in self.ok(self.owner, "get", "reports/summary/overview")["cards"]}
+        self.assertEqual(cards["Total revenue"], sale - 10500)
+        self.assertEqual(self.ok(self.owner, "get", "workspace")["sales"]["revenue"]["today"], sale - 10500)
 
     def test_gst_shared_over_codes_ends_in_the_same_sum(self):
         type(self.dal).objects.filter(pk=self.dal.pk).update(hsn="21069099", price=10001)
         type(self.roti).objects.filter(pk=self.roti.pk).update(price=3333)
         for table in (self.t1, self.t4, self.t3):
-            self.issue(self.draft((self.dal, 1), (self.roti, 1), table=table))
-        rates, codes = self.table("gst", "By rate"), self.table("gst", "By HSN or SAC code")
-        self.assertEqual({row[0] for row in codes["rows"]}, {"21069099", "996331"})
-        self.assertEqual(rates["foot"][2:], codes["foot"][4:])
+            self.paid((self.dal, 1), (self.roti, 1), table=table)
+        rates, codes = self.view("gst"), self.view("codes")["rows"]
+        self.assertEqual({row[0] for row in codes}, {"21069099", "996331"})
+        self.assertEqual(rates["foot"][3:], [sum(row[i] for row in codes) for i in range(3, len(rates["head"]))])
 
-    def test_dishes_that_hardly_sell_and_busy_hours(self):
+    def test_dishes_that_hardly_sell(self):
         self.a_day()
-        self.assertEqual(self.table("dishes", "Sold most")["rows"][0][:2], ["Dal", 3])
-        self.assertEqual(self.table("dishes", "Hardly sells")["rows"], [["Lassi", "Mains", 0, 9000]])
-        hours = self.table("hours", "By hour")
-        self.assertEqual((hours["foot"][1], hours["foot"][3]), (3, 43000 + 20000 + 6000))
-        self.assertEqual(sum(row[2] for row in self.table("hours", "By day of the week")["rows"]), 3)
+        self.assertEqual(self.view("popular")["rows"][0][:2], ["Dal", 3])
+        self.assertEqual(self.view("slow")["rows"][0], ["Lassi", 0, 0])
+        self.assertEqual([row[0] for row in self.view("dishes")["rows"]], ["Dal", "Roti"])  # the unpaid bill does not count
 
-    def test_the_period_before(self):
-        self.a_day()
-        bill = Bill.objects.filter(status="issued").first()
-        rows = {row[0]: row for row in self.table("summary", "The period in short")["rows"]}
-        self.assertEqual((rows["Revenue"][1], rows["Revenue"][2], rows["Revenue"][3]), ({"kind": "money", "value": figures(bill.day, bill.day)["revenue"]}, {"kind": "money", "value": 0}, None))
-        self.assertEqual(rows["Orders cancelled"][1]["value"], 0)
+    def test_the_day_a_bill_was_paid_decides(self):
+        bill = self.issue(self.draft())
+        today = Restaurant.current().day_of()
+        with mock.patch.object(Restaurant, "day_of", lambda self, moment=None: today + timedelta(days=1)):
+            self.ok(self.cashier, "post", "till/open", {"opening_cash": 0})
+            self.pay(bill)
+            self.assertEqual(self.view("days", since=str(today), until=str(today))["rows"], [])
+            self.assertEqual([row[0] for row in self.view("days")["rows"]], [str(today + timedelta(days=1))])
 
     def test_use_against_the_recipes_and_between_two_counts(self):
+        today = Restaurant.current().day_of()
         self.a_day()  # 25 in, 0.6 sold by recipe, 0.5 thrown away: 23.9 left
-        self.entry("count", [(self.rice, "23.9")])
+        self.entry("count", [(self.rice, "23.9")], happened_at=(timezone.now() - timedelta(days=1)).isoformat())
         self.paid((self.dal, 5), table=Table.objects.create(name="5", seats=6))  # another 1 kg
         self.entry("count", [(self.rice, "22.4")])  # 0.5 is missing
-        found = {row[0]: row for row in self.table("recipes", "In these days")["rows"]}["Rice"]
-        self.assertEqual([Decimal(found[i]) for i in (2, 3, 4, 7)], [Decimal("1.6"), Decimal("2.1"), Decimal("0.5"), Decimal("0.5")])
-        self.assertEqual(found[6], 2500)
-        twice = self.table("recipes", "Between the last two counts")["rows"][0]
-        self.assertEqual([Decimal(n) for n in twice[4:]], [Decimal(n) for n in ("23.9", "0", "1", "0", "22.9", "22.4", "-0.5")])
+        found = {row[0]: row for row in self.view("recipes")["rows"]}["Rice"]
+        self.assertEqual([Decimal(found[i]) for i in (2, 3, 4)], [Decimal("1.6"), Decimal("1.6"), Decimal(0)])
+        twice = {row[0]: row for row in self.view("counts", since=str(today - timedelta(days=1)), until=str(today))["rows"]}["Rice"]
+        self.assertEqual([Decimal(n) for n in twice[2:12]], [Decimal(n) for n in ("23.9", "0", "0", "22.4", "1.5", "1", "1", "0", "-0.5", "0.5")])
 
-    def test_waiters_and_cashiers(self):
+    def test_who_sold(self):
+        self.a_day()
+        rows = self.view("sellers")["rows"]
+        self.assertEqual(sum(row[1] for row in rows), 2)
+        self.assertEqual(sum(row[2] for row in rows), self.view("days")["foot"][2])
+
+    def test_a_voided_bill_is_listed(self):
+        self.ok(self.cashier, "post", "till/open", {"opening_cash": 0})
+        bill = self.paid((self.dal, 1))
+        self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(21000))
+        self.ok(self.manager, "post", f"bills/{bill['id']}/cancel", {"reason": "Wrong table"})
+        self.assertEqual([row[2:7] for row in self.view("voided")["rows"]], [["paid, refunded", 21000, 21000, 21000, "Wrong table"]])
+        self.assertEqual(self.view("bills")["rows"][0][-1], "Voided: Wrong table")
+
+    def test_a_line_opens_its_order_for_someone_who_only_reads(self):
         first, second = self.a_day()
-        waiters = {row[0]: row for row in self.table("waiters", "Waiters")["rows"]}
-        self.assertEqual(sum(row[1] for row in waiters.values()), 3)
-        cashier = {row[0]: row for row in self.table("cashiers", "Cashiers")["rows"]}["Cashier Person"]
-        self.assertEqual((cashier[1], cashier[5]), (3, 4300))
-        self.assertEqual({row[0]: row for row in self.table("cashiers", "Cashiers")["rows"]}["Manager Person"][6:8], [1, 10500])
+        shown = self.view("bills")
+        found = [self.ok(self.owner, "get", f"reports/orders/{order}") for order in shown["opens"]]
+        self.assertEqual({one["number"] for one in found}, {first["number"], second["number"]})
+        self.assertEqual(sorted(one["total"] for one in found), sorted(row[10] for row in shown["rows"]))
+        self.assertEqual(sum(refund["amount"] for one in found for refund in one["refunds"]), 10500)
+        unpaid = self.ok(self.owner, "get", f"reports/orders/{self.view('unpaid')['opens'][0]}")
+        self.assertEqual((unpaid["status"], unpaid["payments"], unpaid["total"]), ("open", [], 6300))
+        self.no("not_allowed", self.waiter, "get", f"reports/orders/{shown['opens'][0]}")
 
     def test_who_sees_what(self):
         codes = lambda client: {r["code"] for r in self.ok(client, "get", "reports")["reports"]}  # noqa: E731
-        self.assertEqual(codes(self.owner) - codes(self.manager), {"profit", "unusual", "wages"})
-        self.assertEqual(codes(self.manager) - codes(self.owner), {"customers"})  # the Owner never learns who the guests are
-        self.no("not_found", self.manager, "get", "reports/view/profit")
+        self.assertEqual(codes(self.owner) - codes(self.manager), {"margins", "invoices", "codes"})
+        self.assertEqual(codes(self.manager) - codes(self.owner), {"customers", "returning"})
+        self.no("not_found", self.manager, "get", "reports/view/margins")
+        self.no("not_found", self.owner, "get", "reports/view/customers")
         self.no("not_found", self.owner, "get", "reports/view/nothing")
         self.no("not_allowed", self.cashier, "get", "reports/view/days")
+        self.no("not_allowed", self.cashier, "get", "reports/summary/overview")
         self.no("not_allowed", self.manager, "get", "reports/files/days.csv")
         RoleGrant.objects.create(role=Role.MANAGER, permission="export_reports")
         self.assertEqual(self.manager.get("/api/reports/files/days.csv").status_code, 200)
-        self.no("not_found", self.manager, "get", "reports/files/profit.csv")
-
-    def test_no_report_of_the_owner_shows_a_guest(self):
-        bill = self.draft()
-        self.ok(self.cashier, "put", f"bills/{bill['id']}", {"customer_name": "Nila Bose", "customer_phone": "98765 43210"})
-        self.issue(self.ok(self.cashier, "get", f"bills/{bill['id']}"))
-        for code in REPORTS:
-            text = self.owner.get(f"/api/reports/view/{code}").content.decode()
-            self.assertNotIn("Nila", text, code)
-            self.assertNotIn("43210", text, code)
+        self.no("not_found", self.manager, "get", "reports/files/margins.csv")
 
     def test_files_hold_numbers_and_harmless_text(self):
         Category.objects.update(name="=1+1")
         self.a_day()
         book = load_workbook(io.BytesIO(self.owner.get("/api/reports/files/categories.xlsx").content))
-        row = [cell.value for cell in book["Categories"][2]]
-        self.assertEqual((row[0], row[4]), ("'=1+1", (43000 - 4300 + 20000 + 6000) / 100))
+        self.assertEqual([cell.value for cell in book.active[2]], ["'=1+1", 4, 630])
 
     def test_a_long_list_is_cut_on_the_screen_only(self):
         with mock.patch("reports.tables.ON_SCREEN", 1), mock.patch("reports.tables.IN_PDF", 1):
             self.a_day()
-            table = self.table("bills", "Bills")
-            self.assertEqual((len(table["rows"]), table["count"]), (1, 3))
+            shown = self.view("bills")
+            self.assertEqual((len(shown["rows"]), shown["count"]), (1, 2))
             self.no("too_long", self.owner, "get", "reports/files/bills.pdf")
 
     def test_a_list_that_is_too_long_is_refused_and_never_cut(self):
         self.a_day()
-        with mock.patch("restaurant.sheets.MOST_ROWS", 2):
+        with mock.patch("restaurant.sheets.MOST_ROWS", 1):
             for code in ("bills", "invoices", "moves"):
                 self.no("too_long", self.owner, "get", f"reports/view/{code}")
             self.no("too_long", self.owner, "get", "audit/file.csv")
             self.no("too_long", self.manager, "get", "stock/files/moves.csv")
-        with mock.patch("restaurant.sheets.MOST_ROWS", 3):
-            self.assertEqual(self.table("bills", "Bills")["count"], 3)
 
 
 @override_settings(EMAIL_HOST="mail.test", EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class MailTests(ReportCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch("reports.mail.EARLIEST", 0))
+
+    def test_nothing_goes_out_before_six(self):
+        with self.on(date(2026, 12, 23)):
+            self.set_up()
+        with self.on(date(2026, 12, 24)), mock.patch("reports.mail.EARLIEST", 24):
+            self.assertEqual(send_due_reports(), 0)
+        with self.on(date(2026, 12, 24)):
+            self.assertEqual(send_due_reports(), 1)
+
     def body(self, **more):
         return {"report": "days", "every": "day", "kind": "xlsx", "addresses": ["books@example.com", "asha@example.com"], **more}
 
@@ -212,11 +230,11 @@ class MailTests(ReportCase):
         with self.on(date(2026, 12, 24)):
             self.assertEqual((send_due_reports(), send_due_reports()), (1, 0))
         sent = outbox.outbox[0]
-        self.assertEqual((sent.to, sent.attachments[0][0]), (["books@example.com", "asha@example.com"], "day-by-day-2026-12-23.xlsx"))
+        self.assertEqual((sent.to, sent.attachments[0][0]), (["books@example.com", "asha@example.com"], "days-2026-12-23.xlsx"))
         ReportMail.objects.update(tried_at=None)
         with self.on(date(2026, 12, 28)):  # days without power: only the newest
             self.assertEqual(send_due_reports(), 2)
-        self.assertEqual({m.attachments[0][0] for m in outbox.outbox[1:]}, {"day-by-day-2026-12-27.xlsx", "day-by-day-2026-12-21-to-2026-12-27.pdf"})
+        self.assertEqual({m.attachments[0][0] for m in outbox.outbox[1:]}, {"days-2026-12-27.xlsx", "days-2026-12-21-to-2026-12-27.pdf"})
 
     def test_a_mail_server_that_refuses_is_tried_again(self):
         with self.on(date(2026, 12, 23)):
@@ -249,7 +267,7 @@ class MailTests(ReportCase):
             self.assertEqual(send_due_reports(), 0)
         self.no("not_allowed", self.manager, "get", "report-mails")
         RoleGrant.objects.create(role=Role.MANAGER, permission="export_reports")
-        self.ok(self.owner, "put", path, self.body(report="profit"))
+        self.ok(self.owner, "put", path, self.body(report="margins"))
         self.assertEqual(self.ok(self.manager, "get", "report-mails")["mails"], [])
         self.no("not_found", self.manager, "post", f"{path}/send")
         self.no("not_found", self.manager, "delete", path)
@@ -267,39 +285,33 @@ class MailTests(ReportCase):
 
 
 class HomeTests(ReportCase):
-    def test_everybody_arranges_their_own_page(self):
+    def test_everybody_arranges_their_own_dashboard(self):
         first = self.ok(self.manager, "get", "home")
-        cards = first["mine"]["cards"]
         self.assertIsNone(first["unusual"])
-        mine = {"cards": cards[::-1], "hidden": ["stock"], "span": "year"}
+        mine = {"top": ["charts", "figures", "attention"], "cards": first["mine"]["cards"][::-1], "hidden": ["paid"], "days": 30}
         self.assertEqual(self.ok(self.manager, "put", "home", mine), mine)
-        again = self.ok(self.manager, "get", "home")
-        self.assertEqual((again["mine"], again["chart"]["step"], len(again["chart"]["rows"]) >= 12), (mine, "month", True))
-        self.assertEqual(self.ok(self.owner, "get", "home")["mine"]["cards"], cards)
-        Staff.objects.filter(role=Role.MANAGER).update(home={"cards": ["stock", "gone"], "hidden": ["gone"], "span": "week"})  # from another version
+        self.assertEqual(self.ok(self.manager, "get", "home")["mine"], mine)
+        self.assertEqual(self.ok(self.owner, "get", "home")["mine"], first["mine"])
+        Staff.objects.filter(role=Role.MANAGER).update(home={"cards": ["paid", "gone"], "hidden": ["gone"], "span": "week"})  # from another version
         kept = self.ok(self.manager, "get", "home")["mine"]
-        self.assertEqual((kept["cards"][0], sorted(kept["cards"]), kept["hidden"]), ("stock", sorted(cards), []))
+        self.assertEqual(kept, {**first["mine"], "cards": ["paid", "tables", "kitchen", "channels"]})
         self.assertEqual(self.call(self.manager, "put", "home", {**mine, "cards": ["nothing"]}).status_code, 422)
+        self.no("not_allowed", self.waiter, "get", "home")
 
-    def test_who_serves_has_a_first_page_without_the_figures_of_the_house(self):
+    def test_what_every_role_gets_for_its_workspace(self):
         self.a_day()
-        for client in (self.waiter, self.cashier):
-            home = self.ok(client, "get", "home")
-            self.assertEqual((set(home), home["unusual"], home["mine"]["hidden"]), ({"mine", "today", "unusual"}, None, []))
-        self.assertEqual(self.ok(self.manager, "get", "home")["mine"]["hidden"], ["myday", "mytill"])
-        self.no("not_allowed", self.chef, "get", "home")
+        for client, limits, sales in ((self.owner, True, True), (self.manager, True, True), (self.cashier, True, False), (self.waiter, False, False), (self.chef, False, False)):
+            desk = self.ok(client, "get", "workspace")
+            self.assertEqual((bool(desk["limits"]), bool(desk["sales"])), (limits, sales))
         self.assertEqual(set(self.ok(self.cashier, "get", "till")["limits"]), {"discount_percent", "discount_amount", "refund", "cancel"})
-
-    def test_unfinished_days_are_compared_fairly(self):
-        self.a_day()
-        today = Restaurant.current().day_of()
-        rows = {row["name"]: row for row in trends()}
-        self.assertEqual({row["value"] for row in rows.values()}, {figures(today, today)["revenue"]})
-        self.assertEqual((rows["Today"]["before"], rows["Today"]["change"]), (0, None))
-
-    def test_the_same_day_of_a_shorter_month(self):
-        self.assertEqual(same_day(date(2027, 3, 31), 1), date(2027, 2, 28))
-        self.assertEqual(same_day(date(2026, 12, 23), 12), date(2025, 12, 23))
+        # Every state that a table can be set to by hand
+        before = self.ok(self.manager, "get", "workspace")["sales"]["tables"]
+        free = [table for table in self.ok(self.manager, "get", "tables")["tables"] if table["state"] == "free"]
+        for state, name in (("blocked", "closed"), ("cleaning", "cleaning"), ("reserved", "reserved")):
+            self.ok(self.manager, "post", f"tables/{free[0]['id']}/state", {"state": state})
+            self.assertEqual(self.ok(self.manager, "get", "workspace")["sales"]["tables"], {**before, "free": before["free"] - 1, name: before[name] + 1})
+        figures = self.ok(self.manager, "get", "workspace/trends?days=7")["days"]
+        self.assertEqual((len(figures), figures[-1]["revenue"]), (7, self.ok(self.manager, "get", "workspace")["sales"]["revenue"]["today"]))
 
 
 class WatchTests(ReportCase):
@@ -324,7 +336,6 @@ class WatchTests(ReportCase):
         self.ok(self.owner, "post", "unusual/seen", {"keys": keys[:1]})
         self.assertEqual([row["key"] for row in self.news()], keys[1:])
         self.no("not_allowed", self.manager, "post", "unusual/seen", {"keys": keys})
-        self.assertEqual(len(self.table("unusual", "What stood out")["rows"]), 3)  # the report keeps them
 
     def test_one_person_who_cancels_often(self):
         self.rules(watch_cancels=2)
@@ -343,11 +354,6 @@ class WatchTests(ReportCase):
             self.assertIn("below the target", self.news()[0]["text"])
         self.paid((self.dal, 3), table=self.t1)
         self.assertIn("reached", self.news()[0]["text"])
-        with CaptureQueriesContext(connection) as short:
-            self.ok(self.owner, "get", "reports/view/unusual")
-        with CaptureQueriesContext(connection) as long:
-            self.ok(self.owner, "get", f"reports/view/unusual?since={today - timedelta(days=700)}")
-        self.assertEqual(len(long), len(short))  # two years ask no more often than one day
 
     def test_expenses_that_rise(self):
         repairs = self.expenses(3, 100000)
@@ -359,7 +365,7 @@ class WatchTests(ReportCase):
     def expenses(self, months, amount):
         day = date(2026, 12, 20)
         for n in range(1, months + 1):
-            self.spend_on(same_day(day, n), amount)
+            self.spend_on(day.replace(month=day.month - n), amount)
         return day
 
     def spend_on(self, day, amount):

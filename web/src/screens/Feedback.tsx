@@ -1,13 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useAct, useLive } from "../live";
-import { useMe } from "../session";
-import { Actions, Button, Choice, Dialog, Field, Form, Loading, PageHead, post, Problem, Segments, when } from "../ui";
-import { Pages } from "./Orders";
-import { said, t } from "../words";
+import { Actions, Button, Card, Choice, Dialog, Field, Form, Loading, PageHead, post, Problem, Segments, when } from "../ui";
+import { many, said, t, workingDay } from "../words";
 
-type Average = { count: number; average: number | null };
-type Ratings = { all: Average; recent: Average; spread: { stars: number; count: number }[]; ratings: { id: number; order_id: number; place: string; stars: number; text: string; at: string }[]; more: boolean };
+type Ratings = { count: number; average: number | null; spread: { stars: number; count: number }[]; ratings: { id: number; number: string; guest: string; stars: number; text: string; at: string }[] };
 type Issue = {
   id: number;
   kind_name: string;
@@ -22,28 +19,87 @@ type Issue = {
   answer: string;
 };
 
-/** What guests think: complaints that need someone, and stars. */
-export function FeedbackScreen() {
-  const [which, setWhich] = useState<"open" | "solved" | "ratings">("open");
+/** The stars guests gave after they paid. */
+export function RatingsScreen() {
+  const [days, setDays] = useState({ since: workingDay(-29), until: workingDay() });
+  const { data, error } = useLive<Ratings>(`ratings?${new URLSearchParams(Object.entries(days).filter(([, value]) => value))}`, { keep: true });
+  const { data: told } = useLive<{ issues: Issue[] }>("issues");
+  const most = Math.max(1, ...(data?.spread.map((row) => row.count) ?? []));
+  return (
+    <div className="flex flex-col gap-6">
+      <header>
+        <h1 className="text-[32px] leading-normal">{t("Customer ratings")}</h1>
+        <p className="text-sm text-muted-foreground">{t("Left by guests after a paid table order. One rating per order.")}</p>
+        {told && told.issues.length > 0 && <Link to="/customers/complaints" className="text-sm underline underline-offset-4">{many(told.issues.length, "{n} open complaint", "{n} open complaints")}</Link>}
+      </header>
+      <Card className="grid! grid-cols-2 sm:max-w-md">
+        <Field label={t("From")} name="since" type="date" value={days.since} onChange={(event) => setDays({ ...days, since: event.target.value })} />
+        <Field label={t("To")} name="until" type="date" value={days.until} onChange={(event) => setDays({ ...days, until: event.target.value })} />
+      </Card>
+      {!data ? (
+        <Loading error={error} />
+      ) : data.count === 0 ? (
+        <Card className="py-14! text-center text-muted-foreground">{t("No ratings in this period yet.")}</Card>
+      ) : (
+        <>
+          <Card className="grid! gap-4! sm:grid-cols-[auto_1fr] sm:items-center">
+            <p className="text-center text-muted-foreground sm:px-6">
+              <span className="block text-4xl font-semibold text-foreground tabular-nums">{data.average?.toFixed(1)}</span>
+              {many(data.count, "average of {n} rating", "average of {n} ratings")}
+            </p>
+            <ul className="flex flex-col gap-1.5">
+              {data.spread.map((row) => (
+                <li key={row.stars} className="grid grid-cols-[3rem_1fr_2rem] items-center gap-2">
+                  <span>{row.stars} ★</span>
+                  <span className="h-2 rounded-full" style={{ background: `linear-gradient(to right, var(--color-primary) ${(row.count / most) * 100}%, var(--color-muted) 0)` }} />
+                  <span className="text-right tabular-nums">{row.count}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+          <ul className="flex flex-col gap-2">
+            {data.ratings.map((one) => (
+              <li key={one.id}>
+                <Card className="gap-1! px-3!">
+                  <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                    <span role="img" aria-label={many(one.stars, "{n} star", "{n} stars")} className="font-semibold">
+                      <span className="text-primary">{"★".repeat(one.stars)}</span>
+                      {"★".repeat(5 - one.stars)}
+                    </span>
+                    {[t("Order #{number}", { number: one.number }), one.guest, when(one.at)].filter(Boolean).join(" · ")}
+                  </div>
+                  {one.text && <p>{one.text}</p>}
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Complaints that need someone. */
+export function ComplaintsScreen() {
+  const [which, setWhich] = useState<"open" | "solved">("open");
   const [noting, setNoting] = useState(false);
   return (
     <>
-      <PageHead title={t("Feedback")}>
+      <PageHead title={t("Complaints")}>
         <Button onClick={() => setNoting(true)}>{t("Note a complaint")}</Button>
       </PageHead>
       <div className="mb-6 max-w-md">
         <Segments
-          label={t("Which feedback")}
+          label={t("Which complaints")}
           value={which}
           onChange={setWhich}
           options={[
-            { value: "open", name: t("Complaints") },
+            { value: "open", name: t("Open") },
             { value: "solved", name: t("Solved") },
-            { value: "ratings", name: t("Ratings") },
           ]}
         />
       </div>
-      {which === "ratings" ? <RatingList /> : <Issues key={which} solved={which === "solved"} />}
+      <Issues key={which} solved={which === "solved"} />
       {noting && <NoteIssue onClose={() => setNoting(false)} />}
     </>
   );
@@ -58,25 +114,25 @@ function Issues({ solved }: { solved: boolean }) {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      {data.issues.length === 0 && <p className="text-quiet">{solved ? t("Nothing was solved yet.") : t("No open complaints.")}</p>}
+      {data.issues.length === 0 && <p className="text-muted-foreground">{solved ? t("Nothing was solved yet.") : t("No open complaints.")}</p>}
       <ul className="grid gap-4">
         {data.issues.map((issue) => (
-          <li key={issue.id} className="rounded-lg border border-line bg-panel p-4">
-            <p className="text-quiet">
+          <li key={issue.id} className="rounded-lg border border-border bg-card p-4">
+            <p className="text-muted-foreground">
               {t("{kind_name}, {at}, from {from}", { kind_name: said(issue.kind_name), at: when(issue.at), from: [issue.name, issue.contact].filter(Boolean).join(", ") || issue.from })}
               {issue.order_id && (
                 <>
                   ,{" "}
-                  <Link to={`/orders/${issue.order_id}`} className="text-accent underline">
+                  <Link to={`/orders/${issue.order_id}`} className="text-primary underline">
                     {t("order #{order_id}", { order_id: issue.order_id })}
                   </Link>
                 </>
               )}
             </p>
-            <p className="mt-1 text-lg whitespace-pre-line">{issue.text}</p>
+            <p className="mt-1 text-base whitespace-pre-line">{issue.text}</p>
             {issue.solved_at ? (
               <p className="mt-3">
-                {issue.answer} <span className="text-quiet">{issue.solved_by}, {when(issue.solved_at)}</span>
+                {issue.answer} <span className="text-muted-foreground">{issue.solved_by}, {when(issue.solved_at)}</span>
               </p>
             ) : (
               <Button className="mt-3" onClick={() => setSolving(issue)}>
@@ -123,81 +179,17 @@ export function NoteIssue({ orderId, onClose }: { orderId?: number; onClose: () 
   );
 }
 
-function RatingList() {
-  const [stars, setStars] = useState(0);
-  const [page, setPage] = useState(1);
-  const [days, setDays] = useState({ since: "", until: "" });
-  const asked = new URLSearchParams(Object.entries({ page: String(page), stars: stars ? String(stars) : "", ...days }).filter(([, value]) => value));
-  const { data, error } = useLive<Ratings>(`ratings?${asked}`, { keep: true });
-  const choose = (part: Partial<typeof days>) => {
-    setDays({ ...days, ...part });
-    setPage(1);
-  };
-  if (!data) return <Loading error={error} />;
-  const most = Math.max(1, ...data.spread.map((row) => row.count));
+
+function Pages({ page, more, onChange }: { page: number; more: boolean; onChange: (page: number) => void }) {
   return (
-    <>
-      <div className="mb-6 grid max-w-md grid-cols-2 gap-4">
-        <Field label={t("From")} name="since" type="date" value={days.since} onChange={(event) => choose({ since: event.target.value })} />
-        <Field label={t("Until")} name="until" type="date" value={days.until} onChange={(event) => choose({ until: event.target.value })} />
-      </div>
-      <div className="mb-8 grid items-center gap-8 md:grid-cols-[auto_1fr]">
-        <p>
-          <span className="block text-5xl font-semibold tabular-nums">{data.all.average ?? "–"}</span>
-          <span className="block text-quiet">
-            {t("of 5, from {count} {ratings}", { count: data.all.count, ratings: data.all.count === 1 ? t("rating") : t("ratings") })}
-          </span>
-          {!days.since && !days.until && data.recent.average !== null && <span className="block text-quiet">{t("{average} in the last 30 days", { average: data.recent.average })}</span>}
-        </p>
-        <ul className="grid max-w-md gap-1">
-          {data.spread.map((row) => (
-            <li key={row.stars}>
-              <button
-                type="button"
-                aria-pressed={stars === row.stars}
-                onClick={() => {
-                  setStars(stars === row.stars ? 0 : row.stars);
-                  setPage(1);
-                }}
-                className="grid min-h-9 w-full grid-cols-[4.5rem_1fr_3rem] items-center gap-3 rounded px-2 text-left hover:bg-raised aria-pressed:text-accent"
-              >
-                <span>
-                  {row.stars} {row.stars === 1 ? t("star") : t("stars")}
-                </span>
-                <span className="h-2 rounded-full bg-raised">
-                  <span className="block h-2 rounded-full bg-accent" style={{ width: `${(row.count / most) * 100}%` }} />
-                </span>
-                <span className="text-right tabular-nums">{row.count}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-      {data.ratings.length === 0 && <p className="text-quiet">{days.since || days.until || stars ? t("No ratings on these days.") : t("No ratings yet. Guests can give one after they paid.")}</p>}
-      <ul className="divide-y divide-line">
-        {data.ratings.map((rating) => (
-          <li key={rating.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-3">
-            <span>
-              <strong>{t("{stars} of 5", { stars: rating.stars })}</strong> {rating.text && <span className="ml-1">“{rating.text}”</span>}
-            </span>
-            <Rated rating={rating} />
-          </li>
-        ))}
-      </ul>
-      {(page > 1 || data.more) && <Pages page={page} more={data.more} onChange={setPage} />}
-    </>
+    <div className="mt-4 flex items-center justify-center gap-4">
+      <Button disabled={page === 1} onClick={() => onChange(page - 1)}>
+        {t("Newer")}
+      </Button>
+      <span className="text-muted-foreground">{t("Page {page}", { page })}</span>
+      <Button disabled={!more} onClick={() => onChange(page + 1)}>
+        {t("Older")}
+      </Button>
+    </div>
   );
 }
-
-function Rated({ rating }: { rating: Ratings["ratings"][number] }) {
-  const me = useMe();
-  const text = `${said(rating.place)}, ${when(rating.at)}`;
-  return me.permissions.includes("watch_service") ? (
-    <Link to={`/orders/${rating.order_id}`} className="text-quiet underline">
-      {text}
-    </Link>
-  ) : (
-    <span className="text-quiet">{text}</span>
-  );
-}
-

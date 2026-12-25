@@ -49,22 +49,34 @@ def spent(customer):
 
 
 def reachable(phone, email):
+    """For an account on the website, where they sign in with one of the two."""
     if not phone and not email:
         raise Problem(422, "no_contact", "Enter a mobile number or an email address.", {"phone": "Fill in one of the two.", "email": "Fill in one of the two."})
 
 
-@transaction.atomic
-def save_customer(request, customer, data, friend_code=""):
-    """Writes someone down, or changes what is written. One number stands on one record."""
+NAMELESS = "Unnamed customer"
+
+
+def check_person(customer, data):
+    """Tidies what was typed in place."""
     data["phone"], data["email"] = tidy_phone(data["phone"]), data["email"].lower()
-    reachable(data["phone"], data["email"])
-    before = {field: getattr(customer, field) for field in data} if customer else {}
+    if not any(data[field] for field in ("name", "phone", "email")):
+        raise Problem(422, "no_contact", "Enter a name, a mobile number or an email address.", {"name": "Fill in one of the three."})
+    data["name"] = data["name"] or NAMELESS
     if customer and customer.password and (data["phone"], data["email"]) != (customer.phone, customer.email):
         raise Problem(409, "own_account", "This guest signs in on our website with that number or address, so only they can change it.")
-    if data["phone"] and data["phone"] != before.get("phone"):
+    if data["phone"] and data["phone"] != (customer and customer.phone):
         there = known().filter(phone=data["phone"]).exclude(pk=customer and customer.pk).first()
         if there:
             raise Problem(409, "known_already", f"{there} already has this number.", {"phone": f"This is the number of {there}."})
+
+
+@transaction.atomic
+def save_customer(request, customer, data, friend_code="", whole=True):
+    """Writes someone down, or changes what is written. One number stands on one record. `whole`: who they are, not only their addresses."""
+    if whole:
+        check_person(customer, data)
+    before = {field: getattr(customer, field) for field in data} if customer else {}
     if not customer:
         customer = Customer.objects.create(**data)
         record(request, "customer_added", subject=f"Customer {customer.id}")
@@ -185,7 +197,7 @@ def join(request, keep_id, other_id):
 
     # The website account moves too, with the number and address its owner signs in with. Of two accounts the first one stays.
     account = {f: getattr(other, f) for f in ("password", "phone", "email", "agreed_at")} if other.password and not keep.password else {}
-    filled = {f: getattr(keep, f) or getattr(other, f) for f in ("phone", "email", "birthday", "anniversary", "friend_code")}
+    filled = {f: getattr(keep, f) or getattr(other, f) for f in ("phone", "email", "birthday", "anniversary", "friend_code", "address", "pincode")}
     if account:
         filled |= {f: value for f, value in account.items() if value}
         other.sign_ins.update(customer=keep)
@@ -227,7 +239,7 @@ def erase(customer):
         one.letters.filter(sent_at=None).delete()
         one.name, one.phone, one.email, one.password, one.friend_code = "Deleted", "", "", "", ""
         one.birthday = one.anniversary = None
-        one.allergies, one.note, one.addresses, one.is_active, one.erased_at = "", "", [], False, timezone.now()
+        one.allergies, one.note, one.address, one.pincode, one.addresses, one.is_active, one.erased_at = "", "", "", "", [], False, timezone.now()
         one.save()
 
 

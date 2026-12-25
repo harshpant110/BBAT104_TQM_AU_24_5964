@@ -8,33 +8,20 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
-  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
 
-  await test.step("Courses, stations and shared questions", async () => {
+  await test.step("Courses, and a menu from a file that is looked at first", async () => {
     for (const name of ["Starters", "Mains", "Meals"]) await ask(m, "POST", "menu/categories", { name });
     await go(m, "Menu");
-    await m.getByRole("link", { name: "Courses and stations" }).click();
-    const courses = m.getByRole("region", { name: "Courses" });
-    for (const [i, name] of ["Starters", "Mains"].entries()) {
-      await courses.getByRole("button", { name: "Add a course" }).click();
-      await courses.getByLabel(`Name of course ${i + 1}`).fill(name);
+    await m.getByRole("button", { name: "Courses" }).click();
+    for (const name of ["Starters", "Mains"]) {
+      await dialog(m).getByLabel("Course name").fill(name);
+      await dialog(m).getByRole("button", { name: "Add course" }).click();
+      await expect(dialog(m).getByText(new RegExp(`^\\d\\. ${name}$`))).toBeVisible();
     }
-    await courses.getByRole("button", { name: "Save" }).click();
-    await expect(courses.getByRole("button", { name: "Save" })).toHaveCount(0);
-    const stations = m.getByRole("region", { name: "Kitchen stations" });
-    for (const [i, name] of ["Tandoor", "Curry"].entries()) {
-      await stations.getByRole("button", { name: "Add a station" }).click();
-      await stations.getByLabel(`Name of station ${i + 1}`).fill(name);
-    }
-    await stations.getByLabel("Minutes until late, station 1").fill("10");
-    await stations.getByRole("button", { name: "Save" }).click();
-    await expect(stations.getByRole("button", { name: "Save" })).toHaveCount(0);
     await look(m, "menu-courses");
-  });
-
-  await test.step("A menu from a file, looked at first", async () => {
-    await m.getByRole("link", { name: "Back to the menu" }).click();
-    await m.getByRole("link", { name: "Excel or CSV file" }).click();
+    await m.keyboard.press("Escape");
+    await m.getByRole("button", { name: "Import CSV" }).click();
     const file = [
       "Name,Category,Price,Half price,Food type,Code,Course,Station",
       "Paneer tikka,Starters,280,160,Veg,ST1,Starters,Tandoor",
@@ -43,96 +30,85 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
       "Gulab jamun,Desserts,120,,Veg,DE1,,",
       "Mystery stew,Mains,cheap,,Veg,,,",
     ].join("\n");
-    await m.getByLabel("File").setInputFiles({ name: "menu.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
-    await expect(m.getByText("4 new, 0 changed, 0 as they are, 1 with a problem")).toBeVisible();
-    await expect(m.getByText("New categories: Desserts")).toBeVisible();
-    await expect(m.getByRole("button", { name: "Save to the menu" })).toBeDisabled();
-    await m.getByLabel("Leave out the lines with a problem").check();
+    await dialog(m).getByLabel("CSV file").setInputFiles({ name: "menu.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
+    const plan = dialog(m).getByRole("region", { name: "What will happen" });
+    await expect(plan).toContainText("New categories will be created: Desserts");
+    await expect(plan).toContainText("New kitchen stations will be created: Tandoor, Curry");
+    await expect(plan).toContainText("Line 6 · Mystery stew: “cheap” is not a number");
+    await expect(dialog(m).getByRole("button", { name: "Import 4 menu items" })).toBeDisabled();
+    await dialog(m).getByLabel(/^Import the 4 good rows/).check();
     await look(m, "menu-file");
-    await m.getByRole("button", { name: "Save to the menu" }).click();
-    await expect(m.getByText("Done: 4 new, 0 changed.")).toBeVisible();
+    await dialog(m).getByRole("button", { name: "Import 4 menu items" }).click();
+    await expect(dialog(m).getByText("Import finished.")).toBeVisible();
+    await dialog(m).getByRole("button", { name: "Done" }).click();
   });
 
-  await test.step("A set meal, a dish by weight and a shared question", async () => {
-    await m.getByRole("link", { name: "Back to the menu" }).click();
-    await m.getByRole("link", { name: "Add a dish" }).click();
-    await m.getByLabel("Name").fill("Veg thali");
-    await m.getByLabel("Price in rupees").fill("350");
-    await m.getByLabel("Category").selectOption("Meals");
-    await m.getByLabel("This is a set meal").check();
-    for (const name of ["Dal makhani", "Tandoori roti", "Gulab jamun"]) await m.getByLabel("Add a dish").selectOption(name);
-    await m.getByRole("button", { name: /^One more, portions/ }).nth(1).click();
+  await test.step("A set meal, a dish by weight, and many prices at once", async () => {
+    const add = async (name: string, category: string, price: [string, string]) => {
+      await m.getByRole("button", { name: "+ Add item" }).click();
+      await dialog(m).getByLabel("Name", { exact: true }).fill(name);
+      await dialog(m).getByLabel("Category").selectOption(category);
+      if (price[0] === "Price per kg") await dialog(m).getByRole("switch", { name: "Sold by weight" }).click();
+      await dialog(m).getByLabel(price[0]).fill(price[1]);
+      await dialog(m).getByRole("switch", { name: "Vegetarian" }).click();
+      await dialog(m).getByRole("button", { name: "Add item" }).click();
+      await expect(dialog(m)).toHaveCount(0);
+    };
+    await add("Veg thali", "Meals", ["Price (excl. tax)", "350"]);
+    await add("Kaju katli", "Desserts", ["Price per kg", "900"]);
+    await m.getByRole("button", { name: "Combo components for Veg thali" }).click();
+    for (const [i, option] of ["Dal makhani (₹260.00)", "Tandoori roti (₹30.00)", "Gulab jamun (₹120.00)"].entries()) {
+      await dialog(m).getByRole("button", { name: "Add component" }).click();
+      await dialog(m).getByLabel(`Component ${i + 1}`).selectOption(option);
+    }
+    await dialog(m).getByRole("button", { name: "More" }).nth(1).click();
     await look(m, "menu-set-meal");
-    await m.getByRole("button", { name: "Add to the menu" }).click();
-    await expect(m.getByRole("link", { name: "Veg thali" })).toContainText("set meal of 3");
+    await dialog(m).getByRole("button", { name: "Save combo" }).click();
+    await expect(m.getByText("Combo components saved for Veg thali")).toBeVisible();
 
-    await m.getByRole("link", { name: "Add a dish" }).click();
-    await m.getByLabel("Name").fill("Kaju katli");
-    await m.getByRole("button", { name: "By weight" }).click();
-    await m.getByLabel("Price of a kilo").fill("900");
-    await m.getByLabel("Category").selectOption("Desserts");
-    await m.getByRole("button", { name: "Add to the menu" }).click();
-    await expect(m.getByRole("link", { name: "Kaju katli" })).toContainText("₹900 a kilo");
-
-    await m.getByRole("link", { name: "Shared choices" }).click();
-    await m.getByRole("button", { name: "Add a shared question" }).click();
-    await dialog(m).getByLabel("Question", { exact: true }).fill("How spicy");
-    await dialog(m).getByLabel("Answer 1", { exact: true }).fill("Mild");
-    await dialog(m).getByLabel("Answer 2", { exact: true }).fill("Hot");
-    await dialog(m).getByText("Starters", { exact: false }).first().click();
-    await dialog(m).getByLabel("Paneer tikka").check();
-    await look(m, "menu-shared");
-    await dialog(m).getByRole("button", { name: "Save" }).click();
-    await expect(m.getByText("On 1 dish")).toBeVisible();
-  });
-
-  await test.step("Many prices at once, first only shown", async () => {
-    await m.getByRole("link", { name: "Back to the menu" }).click();
-    await m.getByRole("link", { name: "Change many prices" }).click();
-    await m.getByLabel("Which dishes").selectOption("Desserts");
-    await m.getByLabel("By how many percent").fill("10");
-    await m.getByRole("button", { name: "Show the new prices" }).click();
-    await expect(m.getByRole("row", { name: /Gulab jamun/ })).toContainText("₹132");
+    await m.getByRole("button", { name: "Change all prices" }).click();
+    await dialog(m).getByLabel("Percentage change").fill("10");
+    await dialog(m).getByLabel("Which dishes").selectOption("Desserts only");
+    await dialog(m).getByRole("button", { name: "Preview" }).click();
+    await expect(dialog(m)).toContainText("2 of 2 dishes will change.");
     await look(m, "menu-prices");
-    await m.getByRole("button", { name: "Change 2 prices" }).click();
-    await expect(m.getByText("The prices of 2 dishes are changed.")).toBeVisible();
+    await dialog(m).getByRole("button", { name: "Apply to 2 dishes" }).click();
+    await expect(m.getByRole("row", { name: /Gulab jamun/ })).toContainText("₹132.00");
   });
 
   await test.step("Many tables, and a plan of the floor", async () => {
     await go(m, "Tables");
-    await m.getByRole("link", { name: "Set up tables" }).click();
-    await m.getByRole("button", { name: "Add many" }).click();
-    await m.getByLabel("How many").fill("6");
-    await m.getByLabel("Letters before it").fill("T");
-    await dialog(m).getByLabel("Section").fill("Hall");
-    await dialog(m).getByRole("button", { name: "Add tables" }).click();
-    await expect(m.getByText("Table T6")).toBeVisible();
-    await m.getByRole("checkbox", { name: "Table T6" }).check();
-    await m.getByRole("button", { name: "Change section or seats" }).click();
-    await m.getByLabel("Seats at each").fill("8");
-    await dialog(m).getByRole("button", { name: "Save" }).click();
-    await expect(m.getByText("8 seats, Hall")).toBeVisible();
-    await m.getByRole("link", { name: "Floor plan" }).click();
-    for (let i = 1; i <= 6; i++) await m.getByRole("button", { name: `Place T${i}` }).click();
-    await m.getByLabel("Shape").selectOption("Long");
-    await m.getByLabel("Width").fill("28");
-    for (let i = 0; i < 4; i++) await m.getByRole("button", { name: "Table T6" }).press("Shift+ArrowDown");
-    const first = m.getByRole("button", { name: "Table T1" });
+    await m.getByRole("button", { name: "Add floor" }).click();
+    await dialog(m).getByLabel("Name").fill("Hall");
+    await dialog(m).getByRole("button", { name: "Add floor" }).click();
+    await expect(dialog(m)).toHaveCount(0);
+    await m.getByRole("button", { name: "Edit floor plan" }).click();
+    await m.getByRole("button", { name: "Create several tables" }).click();
+    await dialog(m).getByLabel("Digits (01 = 2)").fill("1");
+    await expect(dialog(m).getByText("Preview (6)")).toBeVisible();
+    await look(m, "tables-many");
+    await dialog(m).getByRole("button", { name: "Create 6 tables" }).click();
+    await m.getByRole("button", { name: "Edit several tables" }).click();
+    await dialog(m).getByRole("checkbox", { name: /^T6/ }).check();
+    await dialog(m).getByLabel("Seats", { exact: true }).fill("8");
+    await dialog(m).getByLabel("Shape").selectOption("Rectangle");
+    await dialog(m).getByRole("button", { name: "Apply changes" }).click();
+    await expect(dialog(m).getByRole("checkbox", { name: "T6 8 seats · Rectangle" })).toBeVisible();
+    await m.keyboard.press("Escape");
+    await m.getByLabel("New layout name").fill("Every day");
+    await m.getByRole("button", { name: "Save layout" }).click();
+    await expect(m.getByText("Every day (in use)")).toBeVisible();
+    const first = m.getByRole("button", { name: "Edit Table T1" }).locator("xpath=../..");
     const from = (await first.boundingBox())!;
-    await m.mouse.move(from.x + 20, from.y + 20);
+    await m.mouse.move(from.x + 20, from.y + 30);
     await m.mouse.down();
-    await m.mouse.move(from.x + 20, from.y + 260, { steps: 5 });
+    await m.mouse.move(from.x + 60, from.y + 230, { steps: 5 });
     await m.mouse.up();
-    expect((await first.boundingBox())!.y).toBeGreaterThan(from.y + 200);
-    await m.getByLabel("Shape").selectOption("Round");
-    await first.press("Shift+ArrowRight");
-    expect((await first.boundingBox())!.x).toBeGreaterThan(from.x + 20);
+    await m.reload(); // it is saved by itself
+    await m.getByRole("button", { name: "Edit floor plan" }).click();
+    await expect.poll(async () => (await first.boundingBox())!.y).toBeGreaterThan(from.y + 150);
     await look(m, "floor-plan-editor");
-    await m.getByRole("button", { name: "Save this plan" }).click();
-    await dialog(m).getByLabel("Name").fill("Every day");
-    await dialog(m).getByRole("button", { name: "Save" }).click();
-    await expect(m.getByText("Every day, in use")).toBeAttached();
-    await expect(m.getByText("Not saved yet")).toHaveCount(0);
+    await m.getByRole("button", { name: "Done editing" }).click();
   });
 
   const waiter = await visit(browser, "phone");
@@ -141,145 +117,130 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
   const chef = await visit(browser, "tablet");
   const c = chef.page;
   await signIn(c, "farah");
+  await expect(c.getByRole("heading", { level: 1, name: /workspace/ })).toBeVisible();
+  await go(c, "Kitchen Display");
+  const sheet = dialog(w).last();
 
   await test.step("Tables set by hand, and guests who wait", async () => {
-    await go(m, "Tables");
-    await m.getByRole("button", { name: "Floor plan" }).click();
-    await m.getByRole("button", { name: /^T5/ }).click();
-    await dialog(m).getByRole("button", { name: "Keep" }).click();
-    await m.getByLabel("Note").fill("Mrs Nair, 8 pm");
-    await m.getByRole("button", { name: "Keep the table" }).click();
-    await expect(m.getByText("Kept: Mrs Nair, 8 pm")).toBeVisible();
-    await w.goto("/staff/tables");
-    await w.getByRole("button", { name: /^T4/ }).click();
-    await dialog(w).getByRole("button", { name: "Needs cleaning" }).click();
-    await expect(m.getByText("Needs cleaning")).toBeVisible(LIVE);
+    await m.getByRole("button", { name: /^Table T5/ }).click();
+    await m.getByRole("menuitem", { name: "Out of service" }).click();
+    await go(w, "Tables");
+    await expect(w.getByRole("button", { name: "Table T5, Out of service" })).toBeVisible();
+    await w.getByRole("button", { name: /^Table T4/ }).click();
+    await w.getByRole("menuitem", { name: "Cleaning" }).click();
+    await expect(m.getByRole("button", { name: "Table T4, Cleaning" })).toBeVisible(LIVE);
 
-    await m.getByRole("link", { name: "Waiting list" }).click();
-    await m.getByRole("button", { name: "Add guests" }).click();
-    await m.getByLabel("Name").fill("Sen family");
-    await m.getByLabel("Guests", { exact: true }).fill("7");
-    await m.getByLabel("Promised minutes").fill("15");
-    await dialog(m).getByRole("button", { name: "Add" }).click();
-    await expect(m.getByText("1 waiting, 7 guests together.")).toBeVisible();
+    await m.getByRole("button", { name: "Add to waitlist" }).click();
+    await dialog(m).getByLabel("Name").fill("Sen family");
+    await dialog(m).getByLabel("Party size").fill("7");
+    await dialog(m).getByLabel("Quoted wait (min)").fill("15");
+    await dialog(m).getByLabel("Phone").fill("98765 43210");
     await look(m, "waiting-list");
-    await w.getByRole("link", { name: "Waiting list (1)" }).click();
-    await w.getByRole("button", { name: "Seat them" }).click();
-    await expect(dialog(w).getByRole("option").first()).toHaveText("T6, 8 seats"); // the only one that fits comes first
-    await dialog(w).getByRole("button", { name: "Seat and order" }).click();
-    await expect(w.getByRole("heading", { name: "Add to Table T6" })).toBeVisible();
+    await dialog(m).getByRole("button", { name: "Add", exact: true }).click();
+    await w.getByRole("button", { name: "Seat", exact: true }).click(LIVE);
+    await expect(w.getByRole("menuitem", { name: "Table T5" })).toHaveCount(0);
+    await w.getByRole("menuitem", { name: "Table T6" }).click();
+    await expect(w.getByText("No one waiting.")).toBeVisible();
+    await w.getByRole("button", { name: "Table T6, Occupied" }).click();
+    await look(w, "phone-table-menu");
+    await w.getByRole("menuitem", { name: "Add another round" }).click();
   });
 
   await test.step("An order in courses, with a set meal and an allergy", async () => {
-    await expect(w.getByText("₹280, half ₹160")).toBeVisible();
-    await w.getByLabel("Search the menu").fill("ST1");
-    await w.getByLabel("Search the menu").press("Enter"); // like a scanner
-    await dialog(w).getByRole("button", { name: "Half, ₹160" }).click();
-    await dialog(w).getByLabel("Hot").check();
-    await dialog(w).getByLabel("Seat").fill("2");
+    await expect(w.getByRole("button", { name: /^Paneer tikka/ })).toBeVisible();
+    await w.getByRole("searchbox", { name: "Search menu" }).fill("ST1");
+    await w.getByRole("searchbox", { name: "Search menu" }).press("Enter"); // like a scanner
+    await expect(sheet.getByRole("button", { name: "Half ₹160.00" })).toHaveAttribute("aria-pressed", "true");
+    await sheet.getByLabel("Seat (optional)").fill("2");
+    await sheet.getByLabel("Allergy note (optional)").fill("Peanuts");
     await look(w, "phone-dish-half");
-    await dialog(w).getByRole("button", { name: "Add, ₹160" }).click();
-    await w.getByRole("button", { name: "Add Veg thali" }).click();
-    await w.getByRole("button", { name: "Add Kaju katli" }).click();
-    await expect(dialog(w).getByRole("button", { name: "Enter the weight" })).toBeDisabled();
-    await dialog(w).getByLabel("Weight in grams").fill("300");
-    await dialog(w).getByLabel("Container in grams").fill("50");
-    await dialog(w).getByRole("button", { name: "Add, ₹247.50" }).click(); // 0.250 kg at ₹990
-    await w.getByRole("button", { name: /^3 dishes/ }).click();
-    await dialog(w).getByText("Allergies, or send it later").click();
-    await dialog(w).getByLabel("Allergies at seat 2").fill("Peanuts");
-    await look(w, "phone-check-allergy");
-    await w.getByRole("button", { name: "Send 3 to the kitchen" }).click();
-    await expect(w.getByRole("heading", { name: "Mains, not sent yet" })).toBeVisible();
-    await look(w, "phone-order-courses");
+    await sheet.getByRole("button", { name: "Add to cart" }).click();
+    await w.getByRole("searchbox", { name: "Search menu" }).fill("");
+    await w.getByRole("button", { name: /^Veg thali/ }).click();
+    await w.getByRole("button", { name: /^Kaju katli/ }).click();
+    await sheet.getByLabel("Gross (grams)").fill("300");
+    await sheet.getByLabel("Tare (grams)").fill("50");
+    await expect(sheet.getByText("0.250 kg × ₹990.00/kg = ₹247.50")).toBeVisible();
+    await sheet.getByRole("button", { name: "Add to cart" }).click();
+    await w.getByRole("button", { name: /^View cart/ }).click();
+    await expect(w.getByText("ALLERGY, seat 2: Peanuts. Please confirm with the server")).toBeVisible();
+    await look(w, "phone-cart-allergy");
+    await w.getByRole("button", { name: "Add to order & send to kitchen" }).click();
+    await expect(w.getByText(/sent to kitchen · Table T6/)).toBeVisible();
   });
 
-  await test.step("Each station sees its own, and talks to the waiter", async () => {
-    await expect(c.getByRole("article")).toHaveCount(2, LIVE); // the tandoor and the things without a station
-    await expect(c.getByText("Allergy: Peanuts")).toBeVisible();
-    await w.getByRole("button", { name: "Send to the kitchen now" }).click();
-    await expect(c.getByRole("article")).toHaveCount(4, LIVE);
+  await test.step("Each station sees its own, and a later course waits", async () => {
+    const column = (name: string) => c.getByRole("region", { name, exact: true }).getByRole("article");
+    await expect(column("New")).toHaveCount(2, LIVE); // the tandoor, and the things without a station
+    await expect(column("Held")).toHaveCount(1);
+    await expect(c.getByText("ALLERGY — Seat 2: Peanuts — please confirm with server")).toBeVisible();
+    await expect(c.getByRole("article").filter({ hasText: "Dal makhani" })).toContainText("for Veg thali");
     await look(c, "kitchen-stations");
-    await c.getByRole("button", { name: "Curry" }).click();
-    await expect(c.getByRole("article")).toHaveCount(2);
-    const dal = c.getByRole("article").filter({ hasText: "Dal makhani" });
-    await expect(dal).toContainText("for Veg thali");
-    await dal.getByRole("button", { name: "Ask the waiter" }).click();
-    await c.getByLabel("Your question").fill("Is less cream fine?");
-    await c.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(w.getByRole("status").getByText("Is less cream fine?")).toBeVisible(LIVE);
-    await w.getByRole("button", { name: "Answer" }).click();
-    await w.getByLabel("Your answer").fill("Yes, please");
-    await dialog(w).getByRole("button", { name: "Answer" }).or(w.getByRole("button", { name: "Answer", exact: true })).click();
-    await expect(dal.getByText("Yes, please")).toBeVisible(LIVE);
+    await column("Held").getByRole("button", { name: "Fire", exact: true }).click();
+    await expect(column("Accepted")).toHaveCount(2);
+    for (const card of [0, 1]) await expect(column("Accepted").nth(card)).toContainText("Mains");
+    await c.getByRole("button", { name: "Curry", exact: true }).click();
+    await expect(c.getByRole("article").filter({ hasText: "Paneer tikka" })).toHaveCount(0);
+    await expect(c.getByRole("article").filter({ hasText: "Dal makhani" })).toHaveCount(1);
     await c.getByRole("button", { name: "All stations" }).click();
-    const roti = c.getByRole("article").filter({ hasText: "Tandoori roti" });
-    await roti.getByRole("button", { name: "Cannot make it" }).click();
-    await look(c, "kitchen-refuse");
-    await dialog(c).getByRole("button", { name: "Close" }).click();
   });
 
-  await test.step("Two bills for one table", async () => {
-    await w.getByRole("button", { name: "Change the order" }).click();
-    await w.getByRole("button", { name: "Split or join bills" }).click();
-    await w.getByRole("button", { name: /^One more, Kaju katli/ }).click();
+  await test.step("Two bills for one table, and dishes from one to the other", async () => {
+    await go(w, "Orders", "Billing");
+    await w.getByRole("button", { name: /^#\d+-0001/ }).first().click();
+    await sheet.getByRole("button", { name: "Split bill" }).click();
+    await sheet.getByRole("button", { name: /^Move one more Kaju katli/ }).click();
     await look(w, "phone-split");
-    await w.getByRole("button", { name: "Make a new bill" }).click();
-    await expect(w.getByText("Other bills of these guests:")).toBeVisible();
-    await expect(w.getByText("Paneer tikka")).toHaveCount(0);
+    await sheet.getByRole("button", { name: "Move 1 to a new bill" }).click();
+    await expect(sheet).toContainText("₹247.50");
+    await expect(sheet).not.toContainText("Paneer tikka");
+    await go(m, "Orders", "Billing");
+    await m.getByRole("button", { name: /^#\d+-0001/ }).first().click();
+    await dialog(m).getByRole("button", { name: "Transfer items" }).click();
+    await dialog(m).last().getByLabel("Destination bill").selectOption({ index: 1 });
+    await dialog(m).last().getByRole("button", { name: /^Move one more Paneer/ }).click();
+    await look(m, "order-transfer");
+    await dialog(m).last().getByRole("button", { name: /^Move 1 to bill #/ }).click();
+    await expect(sheet).toContainText("Paneer tikka", LIVE);
+  });
+
+  await test.step("A waiter moves guests to another table, and two bills become one", async () => {
+    await sheet.getByRole("button", { name: "Edit bill" }).click();
+    await sheet.getByLabel("Move to another table").selectOption("Table T1");
+    await expect(w.getByText("Bill moved. Both tables are updated.")).toBeVisible();
+    await w.keyboard.press("Escape");
+    await w.keyboard.press("Escape");
+    await m.keyboard.press("Escape");
     await go(m, "Tables");
-    await expect(m.getByText("2 bills")).toBeVisible();
-    await look(m, "tables-plan");
-    await m.getByRole("button", { name: /^T6/ }).click();
-    await dialog(m).getByRole("link").first().click();
-    await look(m, "order-split");
-    await m.getByRole("button", { name: "Change the order" }).click();
-    await m.getByRole("button", { name: "Split or join bills" }).click();
-    await dialog(m).getByRole("button", { name: "Join orders" }).click();
-    await dialog(m).getByLabel("Join with").selectOption({ index: 1 });
-    await dialog(m).getByRole("button", { name: "Join orders" }).last().click();
-    await expect(m.getByText("Kaju katli")).toBeVisible();
+    await m.getByRole("button", { name: "Table T6, Occupied" }).click();
+    await m.getByRole("menuitem", { name: "Merge another table’s bill here" }).click();
+    await look(m, "tables-merge");
+    await dialog(m).getByRole("button", { name: /^Table T1 ₹/ }).click();
+    await expect(m.getByText(/^Merged into Table T6/)).toBeVisible();
+    await expect(m.getByRole("button", { name: "Table T1, Available" })).toBeVisible();
+    await expect(w.getByRole("tab", { name: "Unpaid Bills 1" })).toBeVisible(LIVE);
   });
 
-  await test.step("A waiter asks to change the table", async () => {
-    await w.getByRole("link", { name: "Tables" }).click();
-    await w.getByRole("link", { name: /^T6/ }).click();
-    await w.getByRole("button", { name: "Change the order" }).click();
-    await w.getByRole("button", { name: "Move table" }).click();
-    await w.getByLabel("To table").selectOption("T1 (4 seats)");
-    await w.getByLabel("Reason").fill("Too close to the door");
-    await w.getByRole("button", { name: "Ask to move" }).click();
-    await m.getByRole("status").getByText(/Move .* to/).click(LIVE);
-    await m.getByRole("button", { name: /^Approve: Move/ }).click();
-    await expect(w.getByRole("heading", { name: "Table T1" })).toBeVisible(LIVE);
-    await w.getByRole("button", { name: /^Hide: Approved/ }).click();
-  });
-
-  await test.step("A planned order by phone", async () => {
-    await w.getByRole("link", { name: "Tables" }).click();
-    await w.getByRole("button", { name: "New takeaway" }).click();
-    await w.getByRole("button", { name: "By phone" }).click();
-    await w.getByRole("button", { name: "Choose dishes" }).click();
-    await expect(dialog(w).getByText(/phone/i).last()).toBeVisible(); // a call needs a number
-    await w.getByLabel("Phone", { exact: true }).fill("98765 43210");
-    await w.getByRole("button", { name: "Choose dishes" }).click();
-    await w.getByRole("button", { name: "Add Gulab jamun" }).click();
-    await w.getByRole("button", { name: /^1 dish/ }).click();
-    await dialog(w).getByText("Allergies, or send it later").click();
-    await dialog(w).getByRole("button", { name: "At a time" }).click();
-    const later = new Date(Date.now() + 3 * 3600_000 + 5.5 * 3600_000).toISOString().slice(0, 16);
-    await dialog(w).getByLabel("Goes to the kitchen at").fill(later);
-    await w.getByRole("button", { name: "Order 1 for later" }).click();
-    await expect(w.getByRole("heading", { name: /^Planned for/ })).toBeVisible();
+  await test.step("A takeaway for later", async () => {
+    await go(w, "Point of Sale", "Choose order type");
+    await w.getByRole("button", { name: /^Takeaway/ }).click();
+    await w.getByRole("button", { name: /^Gulab jamun/ }).click();
+    await w.getByRole("button", { name: /^View cart/ }).click();
+    await w.getByLabel("Customer name").fill("Omar");
+    await w.getByRole("switch", { name: "Schedule for later" }).click();
+    const later = new Date(Date.now() + (3 + 5.5) * 3600_000).toISOString().slice(0, 16);
+    await w.locator("input[type=datetime-local]").fill(later);
     await look(w, "phone-planned");
+    await w.getByRole("button", { name: /^(Send to kitchen|Schedule)/ }).click();
+    await expect(w.getByText(/^Order #\d+-0003/).first()).toBeVisible();
+    await expect(c.getByText("Gulab jamun")).toHaveCount(1); // only the one in the set meal: this one comes in three hours
   });
 
   await test.step("The new screens fit a phone", async () => {
     await m.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["tables", "tables/waiting", "tables/setup", "tables/plan", "menu/choices", "menu/kitchen", "menu/prices", "menu/file", "menu/dish/5", "orders"]) {
+    for (const path of ["tables", "tables/live", "tables/cards", "tables/nfc", "menu", "orders", "orders?tab=unpaid", "kds"]) {
       await m.goto(`/staff/${path}`);
-      await expect(m.getByRole("heading", { level: 1 })).toBeVisible();
-      await look(m, `phone-new-${path.replaceAll("/", "-")}`);
+      await look(m, `phone-new-${path.replaceAll(/\W/g, "-")}`);
     }
   });
 

@@ -47,10 +47,18 @@ if (process.argv.includes("--list")) {
 
 const problems = [];
 // The server's sentences to guests have to be on the list too. Those with something filled in are checked by the walkthrough.
-const forStaff = ["This message is not from the provider.", "Someone has already answered this order.", "Say why. The guest reads it.", "This order is paid. Give the money back first."];
+const forStaff = ["The bill for these dishes is issued. Void it first.", "This message is not from the provider.", "Someone has already answered this order.", "Say why. The guest reads it.", "This order is paid. Give the money back first."];
 for (const name of ["api", "orders", "kiosk", "visitors"]) {
   for (const [, text] of readFileSync(`../server/guests/${name}.py`, "utf8").matchAll(/Problem\(\d+, "\w+", "([^"]+)"/g)) {
     if (!wanted.includes(text) && !forStaff.includes(text)) problems.push(`The server says “${text}”, which is not in scripts/guest-texts.json`);
+  }
+}
+// Sentences that stand in a table and reach t() through a variable have to be on that list as well.
+for (const file of files.filter((name) => name.startsWith("src/site/") && !name.endsWith("/language.ts"))) {
+  for (const [, sentence, word] of readFileSync(file, "utf8").matchAll(/(?<!className=)"([A-Z][^"\\\n]* [^"\\\n]*)|(?<!className=)"([A-Z][a-z]+)"/g)) {
+    const text = sentence ?? word;
+    const isOurs = /^M\d|^(Google Pay|Paytm|Practice payment|Harsh Pant|Escape)$/.test(text); // drawings, names, and what only a test restaurant shows
+    if (!isOurs && !known.has(text) && !screens.includes(text)) problems.push(`“${text}” in ${file} is not in scripts/guest-texts.json`);
   }
 }
 function compare(name, words, needed) {

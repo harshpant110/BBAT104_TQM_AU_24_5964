@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { ApiError, call, lastCall, type Me, type Session } from "./api";
 import { lookFirst } from "./kept";
 import { speakAs } from "./language";
+import { ownAllergens } from "./dishes";
 import { setZone } from "./words";
 
 export const queries = new QueryClient({
@@ -19,6 +20,7 @@ export function useSession() {
     queryFn: async () => {
       const session = await call<Session>("GET", "session");
       setZone(session.zone, session.day_starts_at);
+      ownAllergens(session.allergen_names);
       if (session.me) speakAs(session.me.language);
       return session;
     },
@@ -32,8 +34,12 @@ export function useMe(): Me {
   return me;
 }
 
+/** The sign-in page says why it is there. */
+export let endedByItself = false;
+
 /** After sign-in, sign-out or a profile change: keep the new session, drop everything the last person loaded. */
 export function setSession(session: Session) {
+  if (session.me) endedByItself = false;
   if (queries.getQueryData<Session>(["session"])?.me?.id !== session.me?.id) {
     if (session.me) lookFirst();
     queries.removeQueries({ predicate: (query) => query.queryKey[0] !== "session" });
@@ -43,7 +49,10 @@ export function setSession(session: Session) {
 }
 
 async function checkSession(background: boolean) {
-  setSession(await call<Session>("GET", "session", undefined, background));
+  const before = queries.getQueryData<Session>(["session"])?.me;
+  const session = await call<Session>("GET", "session", undefined, background);
+  setSession(session);
+  if (before && !session.me) endedByItself = true;
 }
 
 export const keepSignedIn = () => checkSession(false).catch(() => {});

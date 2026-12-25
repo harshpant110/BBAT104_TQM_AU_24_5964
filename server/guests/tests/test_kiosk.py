@@ -40,8 +40,8 @@ class KioskTests(GuestTestCase):
         made = self.order((self.dal, 2))
         self.assertEqual((made["total"], made["waits"]), (42000, False))
         order = Order.objects.get()
-        self.assertEqual((made["number"], str(order), order.source, order.guest_name), (order.id, f"Order {order.id}, Eat here", "kiosk", ""))
-        self.assertEqual(self.ok(self.chef, "get", "kitchen")["tickets"][0]["place"], f"Eat here {order.id}")
+        self.assertEqual((made["number"], str(order), order.source, order.guest_name), (order.number, f"Order {order.number}, Eat here", "kiosk", ""))
+        self.assertEqual(self.ok(self.chef, "get", "kitchen")["tickets"][0]["place"], f"Eat here {order.number}")
         row = self.ok(self.cashier, "get", "guest-orders")["orders"][0]
         self.assertEqual((row["id"], row["place"], row["source"], row["is_paid"]), (order.id, "Eat here", "kiosk", False))
         self.pay(self.bill(order.id), 42000)
@@ -115,7 +115,7 @@ class KioskTests(GuestTestCase):
         HappyHour.objects.create(name="Lunch", percent=50, days=[0, 1, 2, 3, 4, 5, 6], starts="00:00", ends="23:59:59.999999", made_by=Staff.objects.get(role="manager"))
         made = self.order((self.dal, 1))
         self.assertEqual(made["total"], 10500)  # half of 200, with 5% GST
-        self.assertEqual(self.bill(made["number"])["figures"]["total"], 10500)
+        self.assertEqual(self.bill(made["id"])["figures"]["total"], 10500)
         self.assertEqual(self.basket((self.dal, 1))[1], 23100)  # website takeaway: 10% more, and no happy hour
 
     def test_what_changed_meanwhile(self):
@@ -130,7 +130,7 @@ class KioskTests(GuestTestCase):
 
     def test_an_order_can_go_to_a_table(self):
         made = self.order()
-        self.ok(self.manager, "post", f"orders/{made['number']}/table", {"table_id": self.t3.id})
+        self.ok(self.manager, "post", f"orders/{made['id']}/table", {"table_id": self.t3.id})
         self.assertEqual(Order.objects.get().place, "Table 3")
 
     def test_the_number_is_printed(self):
@@ -144,7 +144,7 @@ class KioskTests(GuestTestCase):
 
     def test_many_orders_at_once_warn_the_owner_once_in_half_an_hour(self):
         now, day = timezone.now().replace(minute=0, second=0, microsecond=0), Restaurant.current().day_of()
-        made = [self.order()["number"] for _ in range(20)]
+        made = [self.order()["id"] for _ in range(20)]
 
         def at(*minutes):
             Order.objects.update(day=day - timedelta(days=5))
@@ -163,14 +163,11 @@ class KioskTests(GuestTestCase):
 
     def test_reports_know_the_kiosk(self):
         for kind in ("dine_in", "takeaway"):
-            self.pay(self.bill(self.order(kind=kind)["number"]))
+            self.pay(self.bill(self.order(kind=kind)["id"]))
         today = Restaurant.current().day_of().isoformat()
-        for code in ("ways", "tables"):
-            found = self.ok(self.owner, "get", f"reports/view/{code}?since={today}&until={today}")
-            if code == "ways":
-                self.assertEqual({row[0] for row in found["tables"][0]["rows"]}, {"Eat here from the kiosk", "Takeaway from the kiosk"})
-            else:
-                self.assertEqual(found["tables"][0]["rows"], [])
+        view = lambda code: self.ok(self.owner, "get", f"reports/view/{code}?since={today}&until={today}")["rows"]  # noqa: E731
+        self.assertEqual({row[0]: row[1] for row in view("kinds")}, {"Dine-in": 1, "Takeaway": 1})
+        self.assertEqual(view("tables"), [])
 
 
 class AtTheTableTests(GuestTestCase):

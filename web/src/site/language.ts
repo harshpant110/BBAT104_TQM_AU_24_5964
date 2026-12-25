@@ -3,8 +3,8 @@ import { language, speak } from "../words";
 
 /** Each by its own name, so everybody finds theirs. */
 export const LANGUAGES: Record<string, string> = {
-  en: "English", hi: "हिन्दी", mr: "मराठी", bn: "বাংলা", te: "తెలుగు", ta: "தமிழ்", ur: "اردو", ar: "العربية", zh: "中文", id: "Bahasa Indonesia",
-  ja: "日本語", ko: "한국어", vi: "Tiếng Việt", tr: "Türkçe", ru: "Русский", de: "Deutsch", fr: "Français", es: "Español", it: "Italiano", pt: "Português",
+  en: "English", zh: "中文（简体）", hi: "हिन्दी", es: "Español", fr: "Français", ar: "العربية", bn: "বাংলা", pt: "Português (Brasil)", ru: "Русский", ur: "اردو",
+  id: "Bahasa Indonesia", de: "Deutsch", ja: "日本語", mr: "मराठी", te: "తెలుగు", tr: "Türkçe", ta: "தமிழ்", vi: "Tiếng Việt", ko: "한국어", it: "Italiano",
 }; // prettier-ignore
 const files = import.meta.glob<{ default: Record<string, string> }>("./words/*.json");
 const KEPT = "guest-language";

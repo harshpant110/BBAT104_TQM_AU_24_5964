@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
-import { go, look, PASSWORD, signIn, visit } from "./people";
+import { ask, go, look, mine, PASSWORD, signIn, visit } from "./people";
 
 const setupCode = execFileSync(
   process.env.PYTHON ?? "python",
@@ -10,22 +10,26 @@ const setupCode = execFileSync(
 ).trim();
 
 async function chooseOwnPassword(page: Page, given: string) {
-  await page.getByLabel("Password you were given").fill(given);
-  await page.getByLabel("New password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Save and continue" }).click();
+  await expect(page.getByRole("heading", { name: "Change password" })).toBeVisible();
+  await page.getByLabel("Current password").fill(given);
+  await page.getByLabel("New password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Repeat the new password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: / workspace$/ })).toBeVisible();
 }
 
-async function addPerson(page: Page, name: string, username: string, role?: string) {
-  await page.getByRole("button", { name: /^Add a/ }).click();
-  await page.getByLabel("Full name").fill(name);
-  await page.getByLabel("Username").fill(username);
-  if (role) await page.getByLabel("Role").selectOption({ label: role });
-  await page.getByRole("button", { name: "Add and show password" }).click();
-  const slip = page.getByRole("dialog", { name: `Give this to ${name}` });
-  const password = await slip.locator("dd").last().innerText();
-  await page.screenshot({ path: `shots/slip-${username}.png` });
-  await slip.getByRole("button", { name: "Done" }).click();
-  return password;
+const GIVEN = "Given-for-today-1";
+async function addPerson(page: Page, name: string, email: string, role: string) {
+  await page.getByRole("button", { name: "Add staff" }).click();
+  const slip = page.getByRole("dialog", { name: "New staff account" });
+  await slip.getByLabel("Name").fill(name);
+  await slip.getByLabel("Email").fill(email);
+  await slip.getByLabel("Password", { exact: true }).fill(GIVEN);
+  await slip.getByLabel("Role").selectOption({ label: role });
+  await slip.getByLabel("Main Branch").check();
+  await slip.getByRole("button", { name: "Add staff" }).click();
+  await expect(slip).toHaveCount(0);
+  await expect(page.getByRole("row", { name })).toContainText(role);
 }
 
 /** A mail server for one message: answers just enough SMTP, then hands back the link in the mail. */
@@ -61,136 +65,132 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   const owner = await visit(browser);
   const o = owner.page;
 
-  await expect(o.getByRole("heading", { name: "Set up your restaurant" })).toBeVisible();
-  await o.getByLabel("Setup code").fill("wrong-code");
+  await expect(o.getByText("Set up your restaurant")).toBeVisible();
   await o.getByLabel("Restaurant name").fill("Neem & Clay");
-  await o.getByLabel("Your full name").fill("Asha Rao");
-  await o.getByLabel("Username").fill("asha");
-  await o.getByLabel("Password").fill(PASSWORD);
-  await o.getByRole("button", { name: "Create the Owner account" }).click();
-  await expect(o.getByRole("alert")).toHaveText("That setup code is not right.");
+  await o.getByLabel("Your name").fill("Asha Rao");
+  await o.getByLabel("Email").fill("asha@example.com");
+  await o.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await o.getByLabel("Setup token").fill("wrong-code");
+  await o.getByRole("button", { name: "Create account" }).click();
+  await expect(o.getByText("Check the token on the server.")).toBeVisible();
   await look(o, "setup");
-  await o.getByLabel("Setup code").fill(setupCode);
-  await o.getByRole("button", { name: "Create the Owner account" }).click();
-  await expect(o.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
+  await o.getByLabel("Setup token").fill(setupCode);
+  await o.getByRole("button", { name: "Create account" }).click();
+  await expect(o.getByRole("heading", { level: 1, name: "Owner workspace" })).toBeVisible();
   await look(o, "home-owner");
 
   // Restaurant details, with a mistake first
-  await go(o, "Restaurant");
-  await o.getByLabel("GST registration").selectOption("regular");
+  await go(o, "Settings");
   await o.getByLabel("GSTIN").fill("27AAPFU0939F1ZX");
-  await o.getByRole("button", { name: "Save details" }).click();
-  await expect(o.getByText("This is not a valid GSTIN")).toBeVisible();
+  await o.getByRole("button", { name: "Save branch" }).click();
+  await expect(o.getByText("This is not a valid GSTIN").first()).toBeVisible();
   await o.getByLabel("GSTIN").fill("27AAPFU0939F1ZV");
   await o.getByLabel("Address").fill("12 Lake Road, Pune");
-  await o.getByRole("button", { name: "Save details" }).click();
-  await expect(o.getByText("Saved", { exact: true })).toBeVisible();
+  await o.getByRole("button", { name: "Save branch" }).click();
+  await expect(o.getByText("Saved")).toBeVisible();
   await look(o, "restaurant");
 
-  // The Owner adds a Manager, and can add nobody else
-  await go(o, "Team");
-  await o.getByRole("button", { name: "Add a Manager" }).click();
-  await expect(o.getByLabel("Role").locator("option")).toHaveText(["Manager"]);
-  await o.getByRole("button", { name: "Close" }).click();
-  const managerPassword = await addPerson(o, "Vikram Shah", "vikram");
+  // The Owner adds the whole team
+  await o.getByRole("link", { name: "People" }).click();
+  await expect(o.getByRole("heading", { name: "Staff accounts" })).toBeVisible();
+  await addPerson(o, "Vikram Shah", "vikram@example.com", "Manager");
+  await addPerson(o, "Meera Iyer", "meera@example.com", "Cashier");
+  await addPerson(o, "Farah Khan", "farah@example.com", "Chef");
+  await addPerson(o, "Joseph D'Souza", "joseph@example.com", "Kitchen staff");
+  // Without a password the server makes one that lasts for one sign-in
+  const { temporary_password: temporary } = await ask<{ temporary_password: string }>(o, "POST", "team", { full_name: "Ravi Kumar", email: "ravi@example.com", role: "waiter" });
+  await o.reload();
+  await expect(o.getByRole("row", { name: "Ravi Kumar" })).toContainText("Waiter");
+  await look(o, "staff-accounts");
 
-  // The Manager signs in with it, must choose their own password, then adds the rest of the team
+  // The Manager signs in and finds no settings
   const manager = await visit(browser);
   const m = manager.page;
-  await signIn(m, "vikram", "not the password");
+  await signIn(m, "vikram@example.com", "not the password");
   await expect(m.getByRole("alert")).toHaveText("That username and password do not match.");
-  await signIn(m, "Vikram", managerPassword);
-  await expect(m.getByRole("heading", { name: "Choose your own password" })).toBeVisible();
-  await look(m, "choose-password");
-  await chooseOwnPassword(m, managerPassword);
-  await expect(m.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
-  await expect(m.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Audit log" })).toHaveCount(0);
-  await m.goto("/staff/roles");
-  await expect(m.getByRole("heading", { name: "Nothing here" })).toBeVisible();
-
+  await signIn(m, "Vikram@example.com", GIVEN);
+  await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
+  await expect(m.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
+  await m.goto("/staff/settings/roles");
+  await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
   await go(m, "Team");
-  await addPerson(m, "Meera Iyer", "meera", "Cashier");
-  const waiterPassword = await addPerson(m, "Ravi Kumar", "ravi", "Waiter");
-  await addPerson(m, "Farah Khan", "farah", "Chef");
-  await addPerson(m, "Joseph D'Souza", "joseph", "Kitchen staff");
-  await expect(m.getByRole("button", { name: "Edit Asha Rao" })).toHaveCount(0);
-  await expect(m.getByRole("button", { name: "Edit Ravi Kumar" })).toBeVisible();
+  await expect(m.getByRole("row", { name: "Ravi Kumar" })).toContainText("Waiter");
+  await expect(m.getByRole("button", { name: "Add staff" })).toHaveCount(0);
   await look(m, "team-manager");
 
   // A waiter on a phone
   const waiter = await visit(browser, "phone");
   const w = waiter.page;
-  await expect(w.getByRole("heading", { name: "Staff sign-in" })).toBeVisible();
+  await expect(w.getByText("Sign in to manage your restaurant")).toBeVisible();
   await look(w, "phone-sign-in");
-  await signIn(w, "ravi", waiterPassword);
-  await chooseOwnPassword(w, waiterPassword);
-  await expect(w.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
-  await w.getByRole("button", { name: "More" }).click();
-  await expect(w.getByRole("navigation", { name: "Main" }).getByRole("link")).toHaveText(["Today", "Tables", "Orders", "Dine-in Ordering", "Bookings", "Menu card", "My requests", "My work"]);
+  await signIn(w, "ravi@example.com", temporary);
+  await expect(w.getByRole("heading", { name: "Change password" })).toBeVisible();
+  await look(w, "choose-password");
+  await chooseOwnPassword(w, temporary);
+  await expect(w.getByRole("heading", { level: 1, name: "Waiter workspace" })).toBeVisible();
+  await w.getByRole("button", { name: "More", exact: true }).click();
+  await expect(w.getByRole("dialog").getByRole("link")).toHaveText(["Home", "Point of Sale", "Dine-in Ordering", "Orders", "Tables", "Reservation calendar", "Menu", "Attendance"]);
   await look(w, "phone-menu-waiter");
-  await w.getByRole("link", { name: "Ravi Kumar" }).click();
-  await w.getByLabel("Phone (optional)").fill("+91 98765 43210");
-  await w.getByRole("button", { name: "Save details" }).click();
-  await expect(w.getByText("Saved", { exact: true })).toBeVisible();
-  await w.getByLabel("Light").check();
-  await look(w, "phone-account-light");
+  await w.keyboard.press("Escape");
+  await mine(w, "Ravi Kumar", "My profile");
+  await w.getByLabel("Phone").fill("+91 98765 43210");
+  await w.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(w.getByRole("dialog")).toHaveCount(0);
+  await w.getByRole("button", { name: "Toggle theme" }).click();
+  await look(w, "phone-workspace-light");
   await w.reload();
-  await expect(w.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(w.locator("html")).toHaveAttribute("data-theme", /light/);
 
   // Switching the waiter off signs them out at once
-  await m.getByRole("button", { name: "Switch off Ravi Kumar" }).click();
-  await m.getByRole("dialog").getByRole("button", { name: "Switch off" }).click();
-  await expect(m.getByRole("dialog").getByRole("alert")).toBeVisible();
-  await m.getByLabel("Reason").fill("Left the restaurant");
-  await m.getByRole("dialog").getByRole("button", { name: "Switch off" }).click();
-  await expect(m.getByText("Switched off")).toBeVisible();
-  await w.getByRole("button", { name: "Save details" }).click();
-  await expect(w.getByRole("heading", { name: "Staff sign-in" })).toBeVisible();
-  await signIn(w, "ravi", PASSWORD);
+  await o.getByRole("switch", { name: "Ravi Kumar active" }).click();
+  await expect(o.getByRole("switch", { name: "Ravi Kumar active" })).not.toBeChecked();
+  await w.reload();
+  await expect(w.getByText("Sign in to manage your restaurant")).toBeVisible();
+  await signIn(w, "ravi@example.com", PASSWORD);
   await expect(w.getByRole("alert")).toHaveText("That username and password do not match.");
 
-  // The Owner gives Managers the audit log, which works without signing in again
-  await go(o, "Roles");
-  const managerCard = o.getByRole("region", { name: "Manager" });
-  await managerCard.getByLabel("Read the audit log").click();
-  await expect(managerCard.getByLabel("Read the audit log")).toBeChecked();
-  await expect(o.getByRole("region", { name: "Owner" }).getByLabel("Manage staff accounts")).toBeDisabled();
+  // The Owner gives waiters one right more, which works without signing in again
+  await o.getByRole("switch", { name: "Ravi Kumar active" }).click();
+  await signIn(w, "ravi@example.com");
+  await expect(w.getByRole("heading", { level: 1, name: "Waiter workspace" })).toBeVisible();
+  await o.getByRole("link", { name: "Roles & permissions" }).click();
+  await expect(o.getByRole("button", { name: /^Edit permissions of Owner/ })).toHaveCount(0);
+  await o.getByRole("button", { name: "Edit permissions of Waiter" }).click();
+  await o.getByRole("dialog").getByLabel("Take and change bookings").check();
+  await o.getByRole("dialog").getByRole("button", { name: "Save changes" }).click();
+  await expect(o.getByRole("dialog")).toHaveCount(0);
   await look(o, "roles");
-  await m.reload();
-  await go(m, "Audit log");
-  await expect(m.getByText("Reason: Left the restaurant")).toBeVisible();
+  await w.reload();
+  await go(w, "Reservations");
 
   // The Owner reads and filters the log
-  await go(o, "Audit log");
+  await o.getByRole("link", { name: "Administration" }).click();
+  await expect(o.getByRole("heading", { name: "Audit log" })).toBeVisible();
   await look(o, "audit");
-  await o.getByLabel("Action").selectOption({ label: "Added a staff account" });
-  await expect(o.getByRole("listitem").filter({ hasText: "Added a staff account" })).toHaveCount(5);
-  await o.getByLabel("Person").selectOption({ label: "Asha Rao" });
-  await expect(o.getByRole("listitem").filter({ hasText: "Added a staff account" })).toHaveCount(1);
+  await o.getByRole("button", { name: "Staff", exact: true }).click();
+  await expect(o.getByRole("row", { name: /Added a staff account/ })).toHaveCount(5);
+  await o.getByRole("row", { name: /Added a staff account.*Farah Khan/ }).getByRole("button", { name: "View" }).click();
+  await expect(o.getByRole("table")).toContainText("role: chef");
 
   // Every Owner screen on a phone, in both themes
   await o.setViewportSize({ width: 390, height: 844 });
-  for (const path of ["today", "team", "roles", "restaurant", "audit", "me"]) {
+  for (const path of ["workspace", "dashboard", "team", "settings", "settings/staff", "settings/roles", "settings/audit-log", "me"]) {
     await o.goto(`/staff/${path}`);
     await expect(o.getByRole("heading", { level: 1 })).toBeVisible();
-    await look(o, `phone-owner-${path}`);
+    await look(o, `phone-owner-${path.replace("/", "-")}`);
   }
   await o.setViewportSize({ width: 1280, height: 800 });
-  await o.getByLabel("Light").check();
+  await o.getByRole("button", { name: "Toggle theme" }).click();
   await o.goto("/staff/team");
   await expect(o.getByRole("heading", { level: 1 })).toBeVisible();
   await look(o, "team-owner-light");
 
   // Forgetting the password: the emailed link sets a new one, once
-  await o.getByRole("link", { name: "Asha Rao" }).click();
-  await o.getByLabel("Email").fill("asha@example.com");
-  await o.getByRole("button", { name: "Save details" }).click();
-  await expect(o.getByText("Saved", { exact: true })).toBeVisible();
-  await o.getByRole("button", { name: "Sign out" }).click();
+  await mine(o, "Asha Rao", "Sign out");
   await o.getByRole("link", { name: "Forgot your password?" }).click();
-  await expect(o.getByRole("heading", { name: "Reset your password" })).toBeVisible(); // the page before has a "Username" too
+  await expect(o.getByText("Reset your password")).toBeVisible();
   const link = nextEmailedLink();
-  await o.getByLabel("Username").fill("asha");
+  await o.getByLabel("Email or phone number").fill("asha@example.com");
   await o.getByRole("button", { name: "Email me a link" }).click();
   await expect(o.getByRole("status")).toContainText("a link is on its way");
   const resetLink = await link;
@@ -198,14 +198,14 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
     await o.goto(resetLink);
     await o.getByLabel("New password").fill("Cardamom-harbour-52");
     await o.getByRole("button", { name: "Save and go to sign-in" }).click();
-    if (works) await expect(o.getByRole("heading", { name: "Staff sign-in" })).toBeVisible();
+    if (works) await expect(o.getByText("Sign in to manage your restaurant")).toBeVisible();
     else await expect(o.getByRole("alert")).toContainText("link");
   }
   await o.goto("/staff/");
-  await signIn(o, "asha", "Cardamom-harbour-52");
-  await expect(o.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
-  await o.getByRole("button", { name: "Sign out" }).click();
-  await expect(o.getByRole("heading", { name: "Staff sign-in" })).toBeVisible();
+  await signIn(o, "asha@example.com", "Cardamom-harbour-52");
+  await expect(o.getByRole("heading", { level: 1, name: "Owner workspace" })).toBeVisible();
+  await mine(o, "Asha Rao", "Sign out");
+  await expect(o.getByText("Sign in to manage your restaurant")).toBeVisible();
   await o.goto("/");
   await expect(o.getByRole("heading", { name: "Neem & Clay" })).toBeVisible();
   await look(o, "public-home");

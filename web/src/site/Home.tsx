@@ -1,109 +1,157 @@
+/* The pages of the website that are there to read. A part the restaurant has not filled in is left out. */
+import { type ReactNode, useId } from "react";
 import { Link } from "react-router";
-import { DishPhoto, priceTag } from "../dishes";
-import { clock, dayName, FoodMark } from "../ui";
-import { locale, t } from "../words";
-import { type GuestMenu, type Hours, type Site, useGet } from "./data";
+import { type Category, type Dish } from "../api";
+import { DishPicture } from "../catalogue";
+import { priceTag } from "../dishes";
+import { FoodMark } from "../ui";
+import { t } from "../words";
+import { type GuestMenu, type Site, useGet } from "./data";
+import { FindUs, glow, Grey, Heading, HoursTitle, mainLink, More, NotYet, Onward, OpeningHours, OpenNow, PageHead, Photos, plainLink, priceNote, todaysHours, WIDE } from "./parts";
 import { Page } from "./SiteApp";
 
-const main = "inline-flex min-h-12 items-center rounded-md px-5 text-lg font-medium";
-export const mainLink = `${main} bg-accent text-on-accent hover:brightness-110`;
-export const plainLink = `${main} border border-line hover:bg-raised`;
-
-/** 18:30 as people say it. */
-export const spoken = (time: string) => new Date(`2000-01-01T${time}`).toLocaleTimeString(locale, { timeStyle: "short" });
-export const hoursText = (hours: Hours) => (hours.length ? hours.map(([from, to]) => t("{from} to {to}", { from: spoken(from), to: spoken(to) })).join(", ") : t("Closed"));
-
-/** One line that answers "can I come now?" */
-export function OpenNow({ site }: { site: Site }) {
-  if (!site.has_hours) return null;
-  const later = site.today.hours.find(([opens]) => opens > nowAt(site.zone));
-  return (
-    <p className="text-lg">
-      {site.open_until ? (
-        <>
-          <span className="font-semibold text-good">{t("Open now")}</span> {t("until {time}", { time: clock(site.open_until) })}
-        </>
-      ) : (
-        <>
-          <span className="font-semibold">{t("Closed now")}</span>
-          {later && <> {t("opens at {time}", { time: spoken(later[0]) })}</>}
-        </>
-      )}
-      {site.today.note && <span className="text-quiet"> <bdi>{site.today.note}</bdi></span>}
-    </p>
-  );
-}
-const nowAt = (zone: string) => new Date().toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" });
+const paragraphs = (text: string) => text.split(/\n\s*\n/).map((one) => one.trim()).filter(Boolean);
+const photosOf = (site: Site, place: "food" | "place") => site.photos.filter((photo) => photo.place === place);
 
 export function HomePage({ site, name }: { site: Site; name: string }) {
   document.title = name;
-  const food = site.photos.filter((photo) => photo.place === "food").slice(0, 6);
-  const place = site.photos.filter((photo) => photo.place === "place").slice(0, 4);
+  const food = photosOf(site, "food");
   return (
     <>
-      <section className="mx-auto grid max-w-6xl gap-8 px-4 pt-10 md:pt-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-end">
-        <div className="grid justify-items-start gap-5 lg:pb-6">
-          <h1 className="text-6xl leading-[0.95] font-bold tracking-tight md:text-8xl">{name}</h1>
-          {site.tagline && <p className="max-w-[32ch] text-2xl leading-snug text-quiet"><bdi>{site.tagline}</bdi></p>}
-          <OpenNow site={site} />
-          <div className="flex flex-wrap gap-3">
-            <Link to="/menu" className={mainLink}>
-              {t("See the menu")}
-            </Link>
-            {site.bookings && (
-              <Link to="/book" className={plainLink}>
-                {t("Book a table")}
-              </Link>
-            )}
-            {site.takeaway === "open" && (
-              <Link to="/menu" className={plainLink}>
-                {t("Order takeaway")}
-              </Link>
-            )}
-          </div>
-        </div>
-        {site.opening && <img src={site.opening} alt="" className="aspect-[4/3] w-full rounded-lg object-cover" />}
-      </section>
-
-      <Ways site={site} />
-      <Favourites />
-      {food.length > 0 && <Photos title={t("From our kitchen")} photos={food} />}
-      {site.story && (
-        <section className="mx-auto mt-16 max-w-6xl px-4 [&>*]:max-w-2xl">
-          <h2 className="mb-3 text-3xl">{t("About us")}</h2>
-          <p className="line-clamp-6 whitespace-pre-line"><bdi>{site.story}</bdi></p>
-          <Link to="/about" className="mt-3 inline-block text-accent underline">
-            {t("Read more")}
-          </Link>
-        </section>
+      <Welcome site={site} name={name} />
+      <FromTheMenu site={site} />
+      <OurStory site={site} />
+      <WaysToEat site={site} />
+      {food.length > 0 && (
+        <Part title={t("From our kitchen")} className={`${WIDE} pb-20 md:pb-28`}>
+          <Photos label={t("From our kitchen")} photos={food.slice(0, 3)} />
+        </Part>
       )}
-      {place.length > 0 && <Photos title={t("The restaurant")} photos={place} />}
-      <section className="mx-auto mt-16 grid max-w-6xl gap-10 px-4 md:grid-cols-2">
-        <Where site={site} />
-        <Week site={site} />
-      </section>
+      <Visit site={site} />
     </>
   );
 }
 
-/** The ways to eat here, each with its first step. */
-function Ways({ site }: { site: Site }) {
-  const ways = [
-    site.table_ordering && { name: t("At your table"), text: t("Scan the code on your table, order from your phone, and everything comes to you."), to: "/table", go: t("Scan the code") },
-    site.takeaway !== "off" && { name: t("Takeaway"), text: t("Choose from the menu, and collect it when it is ready."), to: "/menu", go: t("Order takeaway") },
-    site.bookings && { name: t("Book a table"), text: t("Choose the day, the time and how many you are."), to: "/book", go: t("Book a table") },
-  ].filter((way) => way !== false);
-  if (ways.length < 2) return null;
+function Part({ title, className, children }: { title: string; className: string; children: ReactNode }) {
+  const id = useId();
   return (
-    <section aria-label={t("Eat with us")} className="mx-auto mt-16 max-w-6xl px-4">
-      <h2 className="mb-4 text-3xl">{t("Eat with us")}</h2>
-      <ul className="grid gap-4 md:grid-cols-3">
-        {ways.map((way) => (
-          <li key={way.to} className="flex flex-col items-start gap-2 rounded-lg border border-line bg-panel p-5">
-            <h3 className="text-xl font-semibold">{way.name}</h3>
-            <p className="flex-1 text-quiet">{way.text}</p>
-            <Link to={way.to} className="mt-2 inline-flex min-h-11 items-center font-medium text-accent underline">
-              {way.go}
+    <section aria-labelledby={id} className={className}>
+      <Heading id={id} className="mb-8 text-primary md:mb-12">{title}</Heading>
+      {children}
+    </section>
+  );
+}
+
+/** The doorway with its cusps around the first photo, drawn in a square of one by one. */
+const DOORWAY = "M0 1V.37Q0 .2 .23 .13Q.44 .08 .5 0Q.56 .08 .77 .13Q1 .2 1 .37V1Z";
+function Welcome({ site, name }: { site: Site; name: string }) {
+  const today = todaysHours(site);
+  return (
+    <section className="overflow-hidden">
+      <div className={`${WIDE} grid items-center gap-x-14 gap-y-12 py-12 sm:py-16 lg:min-h-[min(46rem,calc(100svh-4.5rem))] ${site.opening ? "lg:grid-cols-[1.15fr_1fr]" : ""}`}>
+        <div className="motion-safe:animate-[fade-in_0.7s]">
+          <h1 className="max-w-2xl font-display text-[clamp(3.25rem,8.5vw,6.5rem)] leading-[0.95] tracking-[-0.02em] text-balance text-primary">{name}</h1>
+          <hr className="mt-8 w-24 border-saffron" />
+          {site.tagline && <p className="mt-8 max-w-md text-xl leading-relaxed text-pretty text-muted-foreground"><bdi>{site.tagline}</bdi></p>}
+          <div className="mt-10 flex flex-wrap gap-3">
+            <Link to="/order-online" className={mainLink}>{t("Order online")}</Link>
+            <Link to="/our-menu" className={plainLink}>{t("View menu")}</Link>
+          </div>
+          {site.has_hours && (
+            <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground tabular-nums">
+              <OpenNow site={site} /> {today}
+            </div>
+          )}
+        </div>
+        {site.opening && (
+          <div className="relative mx-auto w-full max-w-[27rem] p-3 lg:max-w-none">
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none" className="absolute inset-0 size-full text-saffron" aria-hidden>
+              <clipPath id="doorway" clipPathUnits="objectBoundingBox"><path d={DOORWAY} /></clipPath>
+              <path d={DOORWAY} fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" />
+            </svg>
+            <img src={site.opening} alt="" fetchPriority="high" className="aspect-[4/5] w-full object-cover [clip-path:url(#doorway)]" />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Dishes with a photo: the first of every category, then the second of every one, until there are enough. */
+function some(categories: Category[], most: number): Dish[] {
+  const pictured = categories.flatMap(({ dishes }) => dishes.filter((dish) => dish.photo).map((dish, round) => ({ dish, round })));
+  return pictured.toSorted((a, b) => a.round - b.round).slice(0, most).map(({ dish }) => dish);
+}
+
+function FromTheMenu({ site }: { site: Site }) {
+  const { data } = useGet<GuestMenu>("/menu?at_table=true&later=true");
+  const dishes = some(data?.categories ?? [], 6);
+  const note = priceNote(site);
+  if (data && !dishes.length) return null;
+  return (
+    <section aria-labelledby="from-the-menu" className="border-t border-border">
+      <div className={`${WIDE} py-20 md:py-28`}>
+        <div className="mb-10 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 md:mb-14">
+          <Heading id="from-the-menu">{t("From the menu")}</Heading>
+          <More to="/our-menu">{t("See the full menu")}</More>
+        </div>
+        {!data && <Grey className="h-96" />}
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 md:grid-cols-3 md:gap-x-8 md:gap-y-14">
+          {dishes.map((dish) => (
+            <li key={dish.id} className="group min-w-0">
+              <div className="overflow-hidden rounded-md">
+                <DishPicture src={dish.photo} icon="size-10" className="aspect-square w-full transition-transform duration-700 group-hover:scale-[1.03] motion-reduce:transform-none" />
+              </div>
+              <div className="mt-4 flex items-start gap-2.5">
+                <FoodMark type={dish.food_type} className="mt-1" />
+                <div className="min-w-0 flex-1 gap-4 sm:flex sm:items-baseline sm:justify-between">
+                  <h3 className="font-display text-lg leading-snug font-normal wrap-anywhere sm:text-xl"><bdi>{dish.name}</bdi></h3>
+                  <p className="shrink-0 text-muted-foreground tabular-nums">{priceTag(dish)}</p>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+        {note && <p className="mt-10 text-sm text-muted-foreground">{note}</p>}
+      </div>
+    </section>
+  );
+}
+
+function OurStory({ site }: { site: Site }) {
+  const [start] = paragraphs(site.story);
+  const [photo] = photosOf(site, "place");
+  if (!start) return null;
+  return (
+    <section aria-labelledby="our-story" className={`grid bg-wine text-wine-foreground ${photo ? "md:grid-cols-2" : ""}`}>
+      {photo && <img src={photo.url} alt={photo.description || photo.caption} loading="lazy" className="aspect-[5/4] size-full object-cover md:aspect-auto md:max-h-[44rem] md:min-h-[36rem]" />}
+      <div className="flex flex-col items-start justify-center px-5 py-16 sm:px-8 md:px-14 md:py-24 lg:px-20">
+        <Heading id="our-story" className="text-saffron">{t("Our story")}</Heading>
+        <p className="mt-7 max-w-[34rem] text-lg leading-[1.75] text-pretty"><bdi>{start}</bdi></p>
+        <Link to="/about" className="group mt-8 inline-flex min-h-11 items-center gap-2 font-medium underline decoration-saffron underline-offset-8 focus-visible:ring-3 focus-visible:ring-saffron focus-visible:outline-none">
+          {t("More about us")} <Onward />
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function WaysToEat({ site }: { site: Site }) {
+  const ways: [to: string, name: string, text: string][] = [["/order-online?type=dine-in", t("Dine-in"), t("At the table already? Order from your phone and pay by UPI or card.")]];
+  if (site.takeaway !== "off") ways.push(["/order-online?type=takeaway", t("Takeaway"), site.takeaway_note || takeawayText(site)]);
+  if (site.bookings) ways.push(["/book", t("Table booking"), site.booking_note || t("online, any time")]);
+  return (
+    <section aria-labelledby="ways-to-eat" className={`${WIDE} grid gap-10 py-20 md:grid-cols-[1fr_1.7fr] md:gap-16 md:py-28`}>
+      <Heading id="ways-to-eat">{t("How would you like to eat?")}</Heading>
+      <ul className="divide-y divide-border border-y border-border">
+        {ways.map(([to, title, text]) => (
+          <li key={to}>
+            <Link to={to} className={`group flex items-center justify-between gap-6 py-7 text-primary ${glow}`}>
+              <span className="min-w-0">
+                <span className="block font-display text-2xl sm:text-3xl">{title}</span>
+                <span className="mt-1.5 block max-w-lg text-pretty text-muted-foreground"><bdi>{text}</bdi></span>
+              </span>
+              <Onward className="size-5 shrink-0" />
             </Link>
           </li>
         ))}
@@ -111,149 +159,91 @@ function Ways({ site }: { site: Site }) {
     </section>
   );
 }
+const takeawayText = (site: Site) => (site.pay_online ? t("Order ahead, pay online and collect it from us.") : t("Order ahead and collect it from us."));
 
-/** Six dishes from the menu: those with a photo first, and not all from one category. */
-function Favourites() {
-  const { data } = useGet<GuestMenu>("/menu");
-  const all = (data?.categories ?? []).flatMap((category) => category.dishes.filter((dish) => dish.is_available).map((dish, place) => ({ dish, place })));
-  const six = all.toSorted((a, b) => Number(!a.dish.photo) - Number(!b.dish.photo) || a.place - b.place).slice(0, 6);
-  if (six.length < 3) return null;
+function Visit({ site }: { site: Site }) {
+  const findable = site.address_lines.length > 0 || Boolean(site.phone || site.email);
+  if (!findable && !site.has_hours) return null;
   return (
-    <section className="mx-auto mt-16 max-w-6xl px-4">
-      <h2 className="mb-4 text-3xl">{t("From the menu")}</h2>
-      <ul className="grid gap-x-10 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
-        {six.map(({ dish }) => (
-          <li key={dish.id} className="flex gap-4 border-t border-line pt-4">
-            <DishPhoto dish={dish} className="size-24" />
-            <span className="min-w-0">
-              <span className="flex items-center gap-2 font-semibold">
-                <FoodMark type={dish.food_type} />
-                <bdi>{dish.name}</bdi>
-              </span>
-              {dish.description && <span className="line-clamp-2 text-quiet"><bdi>{dish.description}</bdi></span>}
-              <span className="tabular-nums">{priceTag(dish)}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <Link to="/menu" className="mt-5 inline-block text-accent underline">
-        {t("See the whole menu")}
-      </Link>
-    </section>
-  );
-}
-
-function Photos({ title, photos }: { title: string; photos: Site["photos"] }) {
-  return (
-    <section className="mx-auto mt-16 max-w-6xl px-4">
-      <h2 className="mb-4 text-3xl">{title}</h2>
-      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        {photos.map((photo) => (
-          <li key={photo.id}>
-            <figure>
-              <img src={photo.url} alt={photo.description || photo.caption} loading="lazy" className="aspect-[4/3] w-full rounded-md object-cover" />
-              {photo.caption && <figcaption className="mt-1 text-quiet"><bdi>{photo.caption}</bdi></figcaption>}
-            </figure>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function Where({ site }: { site: Site }) {
-  return (
-    <div className="grid content-start gap-3">
-      <h2 className="text-3xl">{t("Find us")}</h2>
-      <p>{site.address ? <bdi>{site.address}</bdi> : t("The address will follow.")}</p>
-      {site.directions && <p className="whitespace-pre-line text-quiet"><bdi>{site.directions}</bdi></p>}
-      <p className="flex flex-wrap gap-x-5 gap-y-2">
-        {site.map_link && (
-          <a href={site.map_link} rel="noreferrer" className="text-accent underline">
-            {t("Open the map")}
-          </a>
+    <section aria-label={t("Find us")} className="bg-secondary">
+      <div className={`${WIDE} grid gap-14 py-20 md:py-24 ${findable ? "md:grid-cols-2" : ""}`}>
+        {site.has_hours && (
+          <div className={findable ? "" : "grid gap-6 md:grid-cols-[1fr_1.7fr] md:gap-16"}>
+            <Heading className="mb-6 text-primary"><HoursTitle /></Heading>
+            <OpeningHours site={site} />
+          </div>
         )}
-        {site.phone && (
-          <a href={`tel:${site.phone.replace(/[^+\d]/g, "")}`} className="text-accent underline">
-            {t("Call {phone}", { phone: site.phone })}
-          </a>
+        {findable && (
+          <div>
+            <Heading className="mb-6 text-primary">{t("Find us")}</Heading>
+            <FindUs site={site} />
+          </div>
         )}
-        {site.email && (
-          <a href={`mailto:${site.email}`} className="text-accent underline">
-            {site.email}
-          </a>
-        )}
-      </p>
-    </div>
-  );
-}
-
-const DAYS = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-06", "2024-01-07"]; // a Monday to a Sunday
-function Week({ site }: { site: Site }) {
-  const today = (new Date(`${site.today.day}T12:00:00`).getDay() + 6) % 7;
-  return (
-    <div className="grid content-start gap-3">
-      <h2 className="text-3xl">{t("Opening hours")}</h2>
-      {site.has_hours ? (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5">
-          {site.week.map((hours, i) => (
-            <div key={i} className={`contents ${i === today ? "font-semibold" : ""}`}>
-              <dt>{dayName(DAYS[i]!, { weekday: "long" })}</dt>
-              <dd className={i === today ? "" : "text-quiet"}>{hoursText(hours)}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p className="text-quiet">{t("The opening hours will follow.")}</p>
-      )}
-      {(site.special_days.length > 0 || site.closures.length > 0) && (
-        <ul className="mt-2 grid gap-1.5 border-s-2 border-accent ps-3">
-          {site.closures.map((closure) => (
-            <li key={closure.first}>
-              <strong>{closure.first === closure.last ? dayName(closure.first) : t("{from} to {to}", { from: dayName(closure.first), to: dayName(closure.last) })}</strong>: {t("Closed")}
-              {closure.note && <span className="text-quiet"> <bdi>{closure.note}</bdi></span>}
-            </li>
-          ))}
-          {site.special_days.map((day) => (
-            <li key={day.day}>
-              <strong>{dayName(day.day)}</strong>: {hoursText(day.hours)}
-              {day.note && <span className="text-quiet"> <bdi>{day.note}</bdi></span>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-export function AboutPage({ site, name }: { site: Site; name: string }) {
-  const photos = site.photos;
-  return (
-    <Page title={t("About us")} wide>
-      <div className="max-w-2xl">
-        <p className="whitespace-pre-line text-lg">{site.story || t("{name} has not written its story yet.", { name })}</p>
       </div>
-      <div className="-mx-4 -mt-6">{photos.length > 0 && <Photos title={t("Photos")} photos={photos} />}</div>
-    </Page>
+    </section>
+  );
+}
+
+export function AboutPage({ site }: { site: Site }) {
+  document.title = t("Our story");
+  const photos = [[t("Gallery"), photosOf(site, "place")], [t("From our kitchen"), photosOf(site, "food")]] as const;
+  return (
+    <>
+      <PageHead title={t("Our story")}>{site.tagline && <bdi>{site.tagline}</bdi>}</PageHead>
+      <div className={`${WIDE} pb-16`}>
+        {site.story ? (
+          <div className="max-w-[42rem] space-y-6 text-lg leading-[1.8]">
+            {paragraphs(site.story).map((text, n) => <p key={n} className="text-pretty whitespace-pre-line"><bdi>{text}</bdi></p>)}
+          </div>
+        ) : (
+          <NotYet>{t("Our story will be shared here soon.")}</NotYet>
+        )}
+        <div className="mt-8 flex flex-wrap gap-x-8">
+          <More to="/our-menu">{t("See the full menu")}</More>
+          <More to="/contact">{t("Find us")}</More>
+        </div>
+      </div>
+      {photos.map(([title, some]) => (
+        <section key={title} className={`${WIDE} pb-20`}>
+          <Heading className="mb-8 text-primary">{title}</Heading>
+          {some.length > 0 ? <Photos label={title} photos={some} /> : <NotYet>{t("Photos will be added soon.")}</NotYet>}
+        </section>
+      ))}
+    </>
   );
 }
 
 export function ContactPage({ site }: { site: Site }) {
+  document.title = t("Contact");
+  const below: [title: string, text: string, to: string | false, link: string][] = [
+    [t("Reservations"), site.booking_note || (site.phone ? t("Call us to book a table.") : t("Contact details will be published soon.")), site.bookings && "/book", t("Book a table online")],
+    [t("Takeaway"), site.takeaway_note || (site.takeaway === "off" && site.phone ? t("Call us to order food to take away.") : takeawayText(site)), site.takeaway !== "off" && "/order-online?type=takeaway", t("Order takeaway online")],
+  ];
   return (
-    <Page title={t("Contact")} wide>
-      <div className="mb-8">
-        <OpenNow site={site} />
+    <>
+      <PageHead title={t("Contact")}>{site.has_hours && <OpenNow site={site} />}</PageHead>
+      <div className={`${WIDE} grid gap-14 pb-20 md:grid-cols-2`}>
+        <section>
+          <Heading className="mb-6 text-primary">{t("Find us")}</Heading>
+          <FindUs site={site} />
+        </section>
+        <section>
+          <Heading className="mb-6 text-primary"><HoursTitle /></Heading>
+          <OpeningHours site={site} />
+        </section>
       </div>
-      <div className="grid gap-10 md:grid-cols-2">
-        <Where site={site} />
-        <Week site={site} />
+      <div className="bg-secondary">
+        <div className={`${WIDE} grid gap-10 py-14 md:grid-cols-2`}>
+          {below.map(([title, text, to, link]) => (
+            <section key={title}>
+              <h2 className="font-display text-2xl font-normal text-primary">{title}</h2>
+              <p className="mt-2 whitespace-pre-line text-muted-foreground"><bdi>{text}</bdi></p>
+              {to && <More to={to}>{link}</More>}
+            </section>
+          ))}
+        </div>
       </div>
-      <p className="mt-10">
-        <Link to="/issue" className="text-accent underline">
-          {t("Something went wrong? Tell us")}
-        </Link>
-      </p>
-    </Page>
+    </>
   );
 }
 

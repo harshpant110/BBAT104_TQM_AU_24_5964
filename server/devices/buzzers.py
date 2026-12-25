@@ -9,6 +9,7 @@ import hmac
 import http.client
 import ipaddress
 import json
+import re
 import time
 from datetime import timedelta
 from typing import Literal
@@ -33,6 +34,10 @@ RINGS, TEST = timedelta(minutes=10), timedelta(seconds=10)
 SAME_CALL, LOST = timedelta(seconds=20), timedelta(seconds=45)
 ASK_AGAIN = 3  # seconds
 PORTS = [80, *range(8080, 8090)]  # where a base station listens
+
+
+def name_of_table(buzzer):
+    return buzzer.table.name if buzzer.table_id else ""
 
 
 def is_ringing(buzzer):
@@ -62,17 +67,21 @@ def on_tables():
 # ---------------------------------------------------------------- calling
 
 
+ADDRESS = re.compile(r"(?:http://)?([\d.]+)(?::(\d+))?(/[\w./~-]*)?", re.ASCII)
+
+
 def tell_station(buzzer, ring):
     """The base station gets a message that only this server can have signed. Returns whether it answered."""
     now = str(int(time.time()))
     body = json.dumps(
-        {"buzzer": buzzer.id, "table": buzzer.table.name, "ring": ring, "call": buzzer.calls, "seconds": max(0, round((buzzer.ring_until - timezone.now()).total_seconds())) if ring else 0}
+        {"buzzer": buzzer.id, "table": name_of_table(buzzer), "ring": ring, "call": buzzer.calls, "seconds": max(0, round((buzzer.ring_until - timezone.now()).total_seconds())) if ring else 0}
     )
     signature = hmac.new(buzzer.code.encode(), f"{now}.{body}".encode(), hashlib.sha256).hexdigest()
-    host, port = buzzer.address.split(":")
+    place, _, path = buzzer.address.partition("/")
+    host, port = place.split(":")
     line = http.client.HTTPConnection(host, int(port), timeout=3)
     try:
-        line.request("POST", "/ring", body, {"Content-Type": "application/json", "X-Time": now, "X-Signature": signature})
+        line.request("POST", f"/{path or 'ring'}", body, {"Content-Type": "application/json", "X-Time": now, "X-Signature": signature})
         return 200 <= line.getresponse().status < 300
     except (OSError, http.client.HTTPException):
         return False
@@ -84,7 +93,7 @@ def ring(buzzer, long, ticket=None):
     buzzer.called_at, buzzer.ticket, buzzer.calls = timezone.now(), ticket, buzzer.calls + 1
     buzzer.ring_until = buzzer.called_at + long
     if is_lost(buzzer) or (buzzer.way == Buzzer.Way.STATION and not tell_station(buzzer, True)):
-        raise Problem(409, "buzzer_lost", f"The buzzer of table {buzzer.table.name} does not answer. Call the guests yourself.")
+        raise Problem(409, "buzzer_lost", f"The buzzer of table {buzzer.table.name} does not answer. Call the guests yourself." if buzzer.table_id else "The buzzer does not answer.")
     if buzzer.way == Buzzer.Way.STATION:
         buzzer.seen_at = buzzer.called_at
     buzzer.save(update_fields=["called_at", "ticket", "calls", "ring_until", "seen_at"])
@@ -132,7 +141,7 @@ def by_code(request, lock=False):
 def told(buzzer):
     rings = is_ringing(buzzer)
     return {
-        "table": buzzer.table.name, "ring": rings, "call": buzzer.calls, "ask_again": ASK_AGAIN,
+        "table": name_of_table(buzzer), "ring": rings, "call": buzzer.calls, "ask_again": ASK_AGAIN,
         "seconds": max(0, round((buzzer.ring_until - timezone.now()).total_seconds())) if rings else 0,
     }  # fmt: skip
 
@@ -158,16 +167,16 @@ def pressed(request):
 
 def check_address(address):
     """Only inside the building, like the printers."""
-    host, _, port = address.partition(":")
+    parts = ADDRESS.fullmatch(address)
     try:
-        ip = ipaddress.IPv4Address(host)
+        ip = ipaddress.IPv4Address(parts and parts[1])
     except ValueError:
-        return "", "Write its address as numbers, such as 192.168.1.60."
+        return "", "Give the address in numbers, such as http://192.168.1.60/page."
     if not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
         return "", "This is not an address inside your own network."
-    if port and (not port.isdecimal() or int(port) not in PORTS):
+    if parts[2] and int(parts[2]) not in PORTS:
         return "", "The number after the colon is 80, or from 8080 to 8089."
-    return f"{ip}:{port or 80}", ""
+    return f"{ip}:{parts[2] or 80}{parts[3] or '/ring'}", ""
 
 
 def everything():
@@ -176,21 +185,22 @@ def everything():
     return {
         "buzzers": [
             {
-                "id": b.id, "table_id": b.table_id, "table": b.table.name, "name": b.name, "number": b.number, "way": b.way, "address": b.address, "code": b.code, "is_on": b.is_on, "state": state(b),
+                "id": b.id, "table_id": b.table_id, "table": name_of_table(b), "name": b.name, "number": b.number, "way": b.way, "address": b.address, "code": b.code, "is_on": b.is_on, "state": state(b),
                 "seen_at": b.seen_at, "link": links[b.id], "qr": qr_code(links[b.id]),
             }
             for b in buzzers
         ],
-        "tables": [{"id": t.id, "name": t.name} for t in Table.objects.filter(is_active=True)],
+        "tables": [{"id": t.id, "name": " · ".join(filter(None, (t.section, t.name)))} for t in Table.objects.filter(is_active=True)],
     }  # fmt: skip
 
 
 class BuzzerIn(Schema):
-    table_id: int
-    name: Limited(40) = ""
-    number: Limited(10) = ""
+    table_id: int | None = None  # chosen later
+    name: Limited(60, 1)
+    number: Limited(20) = ""
     way: Literal["asks", "station"]
-    address: Limited(30) = ""
+    address: Limited(130) = ""
+    secret: Limited(32) = ""  # a base station may have its own; messages to it are signed with it
     is_on: bool = True
 
 
@@ -198,14 +208,17 @@ def keep(request, buzzer, data):
     address, wrong = check_address(data.address) if data.way == "station" else ("", "")
     if wrong:
         raise Problem(422, "check_fields", "Check the marked fields.", {"address": wrong})
-    buzzer.table = get_object_or_404(Table, pk=data.table_id, is_active=True)
+    if data.secret and len(data.secret) < 8:
+        raise Problem(422, "check_fields", "Check the marked fields.", {"secret": "Write at least 8 characters."})
+    buzzer.table = data.table_id and get_object_or_404(Table, pk=data.table_id, is_active=True)
     buzzer.way, buzzer.address, buzzer.is_on, buzzer.ring_until = data.way, address, data.is_on, None
-    buzzer.name, buzzer.number = data.name, data.number
+    buzzer.name, buzzer.number, buzzer.code = data.name, data.number, data.secret or buzzer.code
     try:
         with transaction.atomic():
             buzzer.save()
-    except IntegrityError:
-        raise Problem(422, "check_fields", "Check the marked fields.", {"table_id": "This table has a buzzer already."}) from None
+    except IntegrityError as error:
+        wrong = {"secret": "Choose another secret."} if "code" in str(error) else {"table_id": "This table has a buzzer already."}
+        raise Problem(422, "check_fields", "Check the marked fields.", wrong) from None
     record(request, "buzzers_changed", subject=buzzer, way=buzzer.get_way_display(), is_on=buzzer.is_on)
     return everything()
 

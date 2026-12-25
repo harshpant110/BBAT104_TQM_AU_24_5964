@@ -55,8 +55,8 @@ class KitchenTests(GuestTestCase):
         self.rules(first_table_order_waits=True)
         self.more(self.at_table(), (self.dal, 2))
         waiting = self.ok(self.chef, "get", "kitchen")["to_answer"][0]
-        self.assertEqual((waiting["place"], waiting["dishes"][0]["quantity"]), ("Table 1", 2))
-        self.assertNotIn("Asha", str(waiting))
+        self.assertEqual((waiting["where"], waiting["dishes"][0]["quantity"]), ("Table 1", 2))
+        self.assertEqual(waiting["guest"], "Asha")  # the name typed on the phone
         self.assertIn("New order from Table 1", [row["text"] for row in self.ok(self.chef, "get", "alerts")["alerts"]])
         path = f"kitchen/tickets/{waiting['id']}/answer"
         self.no("no_reason", self.chef, "post", path, {"accept": False})
@@ -72,8 +72,8 @@ class KitchenTests(GuestTestCase):
         order = self.ok(self.cashier, "post", "orders", body)
         self.send(order, (self.dal, 1), client=self.cashier)
         ticket = self.ticket()
-        self.assertTrue(ticket["has_phone"])
-        self.assertNotIn("Asha", str(self.ok(self.chef, "get", "kitchen")))
+        self.assertEqual((ticket["guest"], ticket["is_online"]), ("Asha", False))
+        self.assertNotIn("43210", str(self.ok(self.chef, "get", "kitchen")))  # the number only when somebody asks for it
         found = self.ok(self.chef, "get", f"kitchen/tickets/{ticket['id']}/guest")
         self.assertEqual(found["name"], "Asha")
         self.assertIn(f"Hello%20Asha%2C%20this%20is%20Test%20Kitchen%20about%20your%20order%20{order['id']}.", found["whatsapp"])
@@ -93,12 +93,8 @@ class KitchenTests(GuestTestCase):
     def test_the_kitchen_sees_how_many_come_but_not_who(self):
         Restaurant.objects.update(online_bookings=True)
         self.assertEqual(self.book(note="Asha's birthday").status_code, 200)
-        path = f"bookings?since={self.day}"
-        [seen] = self.ok(self.chef, "get", path)["bookings"]
-        self.assertEqual((seen["guests"], seen["name"], seen["phone"], seen["note"], seen["whatsapp"], seen["deposit"]), (2, "", "", "", "", None))
-        self.assertEqual(len(self.ok(self.chef, "get", f"{path}&text=Nobody")["bookings"]), 1)  # a search would tell who comes
+        self.no("not_allowed", self.chef, "get", f"bookings?since={self.day}")
         self.assertEqual(self.ok(self.chef, "get", f"bookings/month?month={self.day}")["days"][0]["count"], 1)
+        path = f"bookings?since={self.day}"
         [full] = self.ok(self.manager, "get", path)["bookings"]
         self.assertTrue(full["by_guest"] and "Hello%20Asha" in full["whatsapp"])
-        self.assertEqual(self.ok(self.manager, "get", f"{path}&of=staff")["bookings"], [])
-        self.assertEqual(len(self.ok(self.manager, "get", f"{path}&of=online")["bookings"]), 1)

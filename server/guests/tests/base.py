@@ -5,6 +5,7 @@ from django.test import Client
 from django.utils import timezone
 
 from money.tests.base import MoneyTestCase
+from people.models import RoleGrant
 from restaurant.hours import at
 from restaurant.models import Restaurant
 
@@ -21,6 +22,7 @@ class GuestTestCase(MoneyTestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
+        RoleGrant.objects.create(role="cashier", permission="manage_bookings")
         Restaurant.objects.update(
             opening_hours=ALWAYS, online_bookings=True, table_ordering=True, online_takeaway=True, takeaway_waits=False, phone="020 5550 0142"
         )
@@ -42,9 +44,13 @@ class GuestTestCase(MoneyTestCase):
     def join(self, table=None, client=None, name="Asha", **more):
         return self.call(client or self.guest, "post", f"site/tables/{(table or self.t1).code}/join", {"name": name, **more})
 
+    def let_guests_in(self, table=None):
+        """Staff open a table for its guests: the code for their phones."""
+        return self.ok(self.waiter, "post", f"tables/{(table or self.t1).id}/guests/open")["code"]
+
     def at_table(self):
         order = self.open()
-        self.assertEqual(self.join().json()["order_id"], order["id"])
+        self.assertEqual(self.join(code=self.let_guests_in()).json()["order_id"], order["id"])
         return order
 
     def more(self, order, *wanted, client=None, **extra):
