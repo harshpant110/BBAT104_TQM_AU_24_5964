@@ -3,6 +3,9 @@ from getpass import getpass
 from django.core.management.base import BaseCommand, CommandError
 
 from demo.fill import fill, load
+from demo.reviews import review_allergens
+from demo.today import fill_today
+from money.models import Shift
 from people.access import Problem
 from people.api import check_password_strength
 from people.models import Staff
@@ -40,5 +43,8 @@ class Command(BaseCommand):
         except Problem as problem:
             raise CommandError(problem.fields["password"]) from None
         fill(password, owner.lower(), say=self.stdout.write)
+        if not Shift.objects.filter(day=Restaurant.current().day_of()).exists():  # until half past ten in the evening, the data ends yesterday
+            fill_today(say=self.stdout.write)
+        review_allergens(say=self.stdout.write)
         self.stdout.write(self.style.SUCCESS("The Saffron Table is ready."))
         self.stdout.write(f"Sign in as {', '.join(people)}{'' if Staff.objects.filter(role='owner', last_login__isnull=False).exists() else f' or {owner.lower()}'}, all with the password you chose.")

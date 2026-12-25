@@ -29,7 +29,7 @@ export function TeamScreen() {
     <>
       <PageHead title={t("Team")} about={t("Staff directory, schedules, leave, payroll and performance")} />
       <div className="flex flex-col gap-6">
-        {tab && <Tabs label={t("Team")} small value={tab} options={tabs} onChange={(next) => setQuery({ tab: next }, { replace: true })} />}
+        {tab && <Tabs label={t("Team")} small value={tab} options={tabs} onChange={(next) => setQuery({ tab: next })} />}
         {tab === "staff" && <Directory />}
         {tab === "schedule" && <Schedule />}
         {tab === "leave" && <LeaveRequests />}

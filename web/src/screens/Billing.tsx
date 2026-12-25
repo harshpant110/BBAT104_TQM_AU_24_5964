@@ -13,20 +13,22 @@ import { TodayAtTheTill } from "./TillPanels";
 
 type Part = "billing" | "unpaid" | "history";
 type Of = "" | "online" | "staff" | "takeaway" | "dine_in";
-const OF: { value: Of; name: string }[] = [
-  { value: "", name: t("All") },
-  { value: "online", name: t("Online") },
-  { value: "staff", name: t("Offline") },
-  { value: "takeaway", name: t("Takeaway") },
-  { value: "dine_in", name: t("Dine-in") },
+/* `asked` is how the address calls it. */
+const OF: { value: Of; name: string; asked: string }[] = [
+  { value: "", name: t("All"), asked: "all" },
+  { value: "online", name: t("Online"), asked: "online" },
+  { value: "staff", name: t("Offline"), asked: "offline" },
+  { value: "takeaway", name: t("Takeaway"), asked: "takeaway" },
+  { value: "dine_in", name: t("Dine-in"), asked: "dinein" },
 ];
 
 /** Everything around bills: starting one, those still to be paid, and what is finished. */
 export function OrdersScreen() {
   useTick(30_000);
   const me = useMe();
-  const [asked] = useSearchParams(); // other pages lead to a part of this one
-  const [part, setPart] = useState<Part>(() => ({ history: "history", unpaid: "unpaid", active: "unpaid" } as const)[asked.get("tab") ?? ""] ?? "billing");
+  const [asked, setAsked] = useSearchParams(); // other pages lead to a part of this one
+  const part: Part = ({ history: "history", unpaid: "unpaid", active: "unpaid" } as const)[asked.get("tab") ?? ""] ?? "billing";
+  const setPart = (tab: Part) => setAsked({ tab });
   const [paying, setPaying] = useState<OrderRow | null>(null);
   const seeOrder = useOrderWindow();
   const open = useLive<{ orders: OpenBill[] }>("billing", { every: 10 });
@@ -98,7 +100,7 @@ export function OrdersScreen() {
             {table}
           </>
         )}
-        {part === "history" && <History first={({ online: "online", offline: "staff", takeaway: "takeaway", dinein: "dine_in" } as const)[asked.get("filter") ?? ""] ?? ""} />}
+        {part === "history" && <History />}
       </div>
       {paying && <PayDialog orderId={paying.id} number={paying.number} onClose={() => setPaying(null)} />}
     </>
@@ -187,8 +189,9 @@ function Unpaid({ orders, asked, onPay }: { orders: OpenBill[]; asked: { data?: 
 }
 
 type Past = OrderRow & { bill: { id: number; number: string; is_void: boolean; subtotal: number; discount: number; gst: number; total: number } | null };
-function History({ first }: { first: Of }) {
-  const [of, setOf] = useState<Of>(first);
+function History() {
+  const [asked, setAsked] = useSearchParams();
+  const of = OF.find((one) => one.asked === asked.get("filter"))?.value ?? "";
   const [days, setDays] = useState({ since: "", until: "", text: "" });
   const seeOrder = useOrderWindow();
   const query = new URLSearchParams(Object.entries({ of, ...days, text: days.text.trim() }).filter(([, value]) => value));
@@ -196,7 +199,7 @@ function History({ first }: { first: Of }) {
   const chosen = Boolean(days.since || days.until || days.text);
   return (
     <div className="flex flex-col gap-4">
-      <Tabs small label={t("Which orders")} value={of} options={OF} onChange={setOf} />
+      <Tabs small label={t("Which orders")} value={of} options={OF} onChange={(value) => setAsked({ tab: "history", filter: OF.find((one) => one.value === value)!.asked })} />
       <div className="flex flex-wrap items-center gap-2">
         <input type="date" aria-label={t("History from date")} className="control w-40" value={days.since} onChange={({ target }) => setDays({ ...days, since: target.value, until: days.until || target.value })} />
         <input type="date" aria-label={t("History to date")} className="control w-40" value={days.until} onChange={({ target }) => setDays({ ...days, until: target.value, since: days.since || target.value })} />

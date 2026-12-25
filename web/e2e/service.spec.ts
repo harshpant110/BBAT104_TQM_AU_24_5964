@@ -475,6 +475,47 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await expect(kitchen).toHaveCount(0);
   });
 
+  await test.step("Every page a role sees has its own address and opens by itself, in a second tab and after Back", async () => {
+    const pages: [Page, string][] = [ // what docs/parity.md promises each role
+      [o, "Home, Dashboard, Tables, Reservation calendar, Allergen management, Menu, Recipes, Team, Accounting, Reports, Attendance, Restaurant website, Settings"],
+      [m, "Home, Dashboard, Point of Sale, Dine-in Ordering, Orders, Tables, Reservations, Reservation calendar, Allergen management, Menu, Kitchen Display, Customers, Inventory, Recipes, Team, Accounting, Reports, Marketing, Operations, Attendance, Restaurant website"],
+      [k, "Home, Point of Sale, Dine-in Ordering, Orders, Tables, Reservation calendar, Menu, Customers, Accounting, Attendance"],
+      [w, "Home, Point of Sale, Dine-in Ordering, Orders, Tables, Reservation calendar, Menu, Attendance"],
+      [c, "Home, Reservation calendar, Allergen management, Kitchen Display, Recipes, Attendance"],
+    ];
+    await Promise.all(pages.map(async ([page, wanted]) => {
+      const tab = await page.context().newPage();
+      await tab.setViewportSize({ width: 1280, height: 800 });
+      await tab.goto("/staff/workspace");
+      const links = tab.locator("aside nav a");
+      await expect(links.first()).toBeVisible();
+      expect((await links.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label") ?? (one as HTMLElement).innerText.trim()))).join(", ")).toBe(wanted); // only icons while it is folded
+      const paths = await links.evaluateAll((all) => all.map((one) => (one as HTMLAnchorElement).pathname.replace("/staff/", "")));
+      expect(new Set(paths).size).toBe(paths.length);
+      const titles: string[] = [];
+      for (const [i, path] of paths.entries()) {
+        await links.nth(i).click();
+        await expect(tab).toHaveURL(new RegExp(`/staff/${path}$`));
+        await tab.reload(); // the address alone is enough
+        await expect(tab).toHaveURL(new RegExp(`/staff/${path}$`));
+        await expect(tab.locator("h1").first()).toBeVisible();
+        titles.push(await tab.locator("h1").first().innerText());
+      }
+      expect(new Set(titles).size, titles.join()).toBe(titles.length);
+      if (paths.length > 1) {
+        await tab.goBack();
+        await expect(tab).toHaveURL(new RegExp(`/staff/${paths.at(-2)}$`));
+        await tab.goForward();
+        await expect(tab).toHaveURL(new RegExp(`/staff/${paths.at(-1)}$`));
+      }
+      for (const path of ["dashboard", "settings", "team", "inventory", "accounting", "marketing", "kds"].filter((one) => !paths.includes(one))) {
+        await tab.goto(`/staff/${path}`);
+        await expect(tab, path).toHaveURL(/\/staff\/workspace$/);
+      }
+      await tab.close();
+    }));
+  });
+
   await test.step("A guest reads the menu, and everyone’s screens fit a phone", async () => {
     const guest = await visit(browser, "phone", "/menu");
     await expect(guest.page.getByText("Paneer tikka").first()).toBeVisible();

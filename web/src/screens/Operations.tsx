@@ -26,7 +26,7 @@ export function OperationsScreen() {
     <>
       <PageHead title={t("Operations")} about={t("Equipment servicing and your digital documents")} />
       <div className="flex flex-col gap-6">
-        <Tabs small label={t("Operations")} value={part} options={[{ value: "equipment", name: t("Equipment") }, { value: "documents", name: t("Documents") }]} onChange={(tab) => setAsked({ tab }, { replace: true })} />
+        <Tabs small label={t("Operations")} value={part} options={[{ value: "equipment", name: t("Equipment") }, { value: "documents", name: t("Documents") }]} onChange={(tab) => setAsked({ tab })} />
         {part === "equipment" ? <Equipment /> : <Documents />}
       </div>
     </>

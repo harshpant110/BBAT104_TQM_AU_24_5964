@@ -82,7 +82,7 @@ export function ReportsScreen() {
   const code = (reports.find((one) => one === wanted) ?? reports[0])?.code ?? "";
   const go = (to: { part?: string; show?: string }) => {
     setFind("");
-    setAsked({ part: to.part ?? part.code, ...(to.show && { show: to.show }) }, { replace: true });
+    setAsked({ part: to.part ?? part.code, ...(to.show && { show: to.show }) });
   };
   const query = `since=${days.since}&until=${days.until}`;
   const report = useLive<Found>(`reports/view/${code}?${query}`, { on: Boolean(code) && days.since <= days.until });

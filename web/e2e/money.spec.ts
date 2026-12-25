@@ -245,6 +245,42 @@ test("money: part payments and dues, expenses, the till, the books and every rep
     await expect(o.getByRole("button", { name: "Resume" })).toHaveCount(0);
   });
 
+  await test.step("Every part of a page has its own address: reload, Back, Forward and old links lead to it", async () => {
+    const at = (name: string) => expect(o.getByRole("tab", { name, exact: true })).toHaveAttribute("aria-selected", "true");
+    await go(o, "Accounting");
+    await tab(o, "Budgets");
+    await tab(o, "Bank");
+    await expect(o).toHaveURL(/\/accounting\?tab=bank$/);
+    await o.reload();
+    await at("Bank");
+    await o.goBack();
+    await at("Budgets");
+    await o.goBack();
+    await at("Expenses");
+    await o.goForward();
+    await at("Budgets");
+    for (const [old, now, name] of [
+      ["petty-cash", "accounting?tab=box", "Petty Cash"], ["days", "accounting?tab=close", "Cash Close"], ["staff-times", "team?tab=leave", "Leave"], ["shifts", "team?tab=schedule", "Schedule"],
+      ["wages", "team?tab=payroll", "Payroll"], ["letters", "marketing?tab=campaigns", "Campaigns"], ["documents", "operations?tab=documents", "Documents"],
+    ] as const) {
+      const page = old === "wages" ? o : m; // only the Owner pays wages
+      await page.goto(`/staff/${old}`);
+      await expect(page).toHaveURL(new RegExp(`/staff/${now.replace("?", "\\?")}$`));
+      await expect(page.getByRole("tab", { name, exact: true })).toHaveAttribute("aria-selected", "true");
+    }
+    await go(c, "Orders", "Billing");
+    await tab(c, "Order History");
+    await tab(c, "Takeaway");
+    await expect(c).toHaveURL(/\/orders\?tab=history&filter=takeaway$/);
+    await c.reload();
+    await expect(c.getByRole("tab", { name: "Takeaway", exact: true })).toHaveAttribute("aria-selected", "true");
+    await c.goBack();
+    await expect(c.getByRole("tab", { name: "Takeaway", exact: true })).toHaveAttribute("aria-selected", "false");
+    await c.goto("/staff/accounting?tab=profit"); // not hers: she lands on the first part she may see
+    await expect(c.getByRole("tab", { name: "Expenses", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(c.getByRole("tab", { name: "Profit & Loss" })).toHaveCount(0);
+  });
+
   await test.step("The Owner arranges the dashboard, and it stays like that", async () => {
     await go(o, "Dashboard", /Asha/);
     await expect(o.getByRole("link", { name: /^Today's Revenue ₹630\.00/ })).toBeVisible();

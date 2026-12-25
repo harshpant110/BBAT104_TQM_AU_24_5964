@@ -8,6 +8,26 @@ docker compose exec app python manage.py fill_demo
 
 It asks for a password, and everybody in the example gets it: `owner`, and the usernames under **Settings, Staff**. They choose their own at the first sign-in. An Owner who was set up before stays as they are. It refuses when there is a menu, a table, an order or a stock item already, and it cannot be taken out again: start real work with a new database.
 
+### Today's sales
+
+The three weeks end with yesterday, unless it is past 22:30. `fill_demo` therefore adds today up to now, and you can do the same on any later day before you show the system:
+
+```sh
+docker compose exec app python manage.py fill_demo_today
+```
+
+It plays the orders of one working day whose time has come, from noon to the evening: tables and takeaway, paid by UPI, card and cash, one with a discount, one refunded, one cancelled, and some that are still in the kitchen or wait for their bill. Each order has a key made of the day and its place in the plan, so running it again adds nothing twice, only what has happened since. Nothing lies in the future, nothing old is changed, and a day whose cash is counted stays as it is. Orders that this command left running on an earlier day are served and paid first. In a restaurant that is not the example it refuses.
+
+### Allergens
+
+Every ingredient, dish and option in the example has a declaration by the Chef and a review by the Manager. An example that was filled before that gets them with this command, which also adds nothing the second time:
+
+```sh
+docker compose exec app python manage.py review_demo_allergens
+```
+
+No version is deleted and no warning is taken back. These reviews are as invented as the restaurant, and their source says so. **Nobody has looked at real food**: for a dish you sell, record your own declaration and review it.
+
 ## Where it comes from
 
 The older system in this repository has an example restaurant. Somebody else read its data and handed it over as plain lists, without code (see [how it was made](how-it-was-made.md)). The lists are in `server/demo/data`. The days in them count back from today, so the example is never old.

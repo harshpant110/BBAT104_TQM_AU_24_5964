@@ -38,7 +38,7 @@ export const useMay = () => {
 
 const under = (path: string, to: string) => path === to || path.startsWith(`${to}/`);
 /** The most exact entry a page is under: the calendar does not light up the reservations as well. */
-export const placeIn = (path: string, items: NavItem[]) => items.filter((item) => under(path, item.to)).sort((a, b) => b.to.length - a.to.length)[0];
+export const placeIn = (path: string, items: NavItem[]) => items.filter((item) => under(path.split(/[?#]/)[0]!, item.to)).sort((a, b) => b.to.length - a.to.length)[0];
 
 /** Where things were before: old links, messages on phones and codes on paper still lead to the right page. */
 const MOVED: [string, string][] = [
@@ -47,10 +47,10 @@ const MOVED: [string, string][] = [
   ["/kitchen-today", "/workspace"], ["/kitchen-report", "/reports"], ["/kitchen", "/kds"], ["/sold-out", "/kds"],
   ["/bookings", "/reservations"], ["/menu-card", "/menu"], ["/owed", "/customers/dues"], ["/feedback", "/customers/ratings"],
   ["/stock-log", "/inventory/journal"], ["/stock-reports", "/inventory/stock-report"], ["/stock", "/inventory"], ["/wanted", "/inventory/procurement"], ["/buying", "/inventory/purchase-orders"],
-  ["/expenses", "/accounting"], ["/petty-cash", "/accounting"], ["/profit", "/accounting"], ["/budgets", "/accounting"], ["/bank", "/accounting"], ["/days", "/accounting"],
-  ["/shifts", "/team"], ["/staff-times", "/team"], ["/wages", "/team"], ["/my-work", "/attendance"],
-  ["/gift-cards", "/marketing"], ["/vouchers", "/marketing"], ["/letters", "/marketing"], ["/points", "/marketing"],
-  ["/equipment", "/operations"], ["/documents", "/operations"], ["/qr", "/tables/cards"], ["/table-tags", "/tables/nfc"],
+  ["/expenses", "/accounting"], ["/petty-cash", "/accounting?tab=box"], ["/profit", "/accounting?tab=profit"], ["/budgets", "/accounting?tab=budgets"], ["/bank", "/accounting?tab=bank"], ["/days", "/accounting?tab=close"],
+  ["/shifts", "/team?tab=schedule"], ["/staff-times", "/team?tab=leave"], ["/wages", "/team?tab=payroll"], ["/my-work", "/attendance"],
+  ["/gift-cards", "/marketing"], ["/vouchers", "/marketing"], ["/letters", "/marketing?tab=campaigns"], ["/points", "/marketing"],
+  ["/equipment", "/operations"], ["/documents", "/operations?tab=documents"], ["/qr", "/tables/cards"], ["/table-tags", "/tables/nfc"],
   ["/phones", "/settings/devices"], ["/printers", "/settings/printing"], ["/customer-screens", "/settings/customer-screen"], ["/kiosk", "/settings/customer-experience"], ["/online", "/settings/customer-experience"],
   ["/buzzers", "/settings/buzzers"], ["/service", "/settings/finance"], ["/money-rules", "/settings/finance"], ["/payment-provider", "/settings/payment-gateways"], ["/connections", "/settings/integrations"],
   ["/roles", "/settings/roles"], ["/restaurant", "/settings"], ["/backups", "/settings/backup"], ["/emergency", "/workspace"], ["/audit", "/settings/audit-log"],
@@ -58,5 +58,7 @@ const MOVED: [string, string][] = [
 /** The new address of an old one; anything else stays as it is. */
 export function movedTo(path: string): string {
   const [from, to] = MOVED.find(([old]) => under(path, old)) ?? [];
-  return from && to ? to + path.slice(from.length) : path;
+  if (!from || !to) return path;
+  const [page, tab] = to.split("?");
+  return page + path.slice(from.length) + (tab ? `?${tab}` : "");
 }

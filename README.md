@@ -32,7 +32,7 @@ Open <http://localhost:8000/staff/>, enter the setup token and create the Owner.
 docker compose exec app python manage.py fill_demo
 ```
 
-It asks for a password for `owner` and all the staff. It cannot be taken out again, so real work starts with a new database. What is in it: [docs/demo.md](docs/demo.md).
+It asks for a password for `owner` and all the staff. It cannot be taken out again, so real work starts with a new database. On a later day, `fill_demo_today` adds the sales of that day, so the dashboard is not empty. What is in it: [docs/demo.md](docs/demo.md).
 
 Guests see the website at <http://localhost:8000/>. The codes to print for the tables are under **Tables, Table cards (QR + NFC)**. The containers and database have their own name (`restroflow-scratch`), so the older system can keep running beside it.
 
@@ -135,7 +135,7 @@ Never run `docker compose down --volumes`: it deletes the database.
 | `server/connections` | Keys for other software, messages to other systems, orders from delivery apps |
 | `server/phones` | Phones of the staff: the app, messages on them, blocking a lost one |
 | `server/offline` | What a device takes along for working without a connection, and what it brings back |
-| `server/demo` | The example restaurant for `fill_demo` |
+| `server/demo` | The example restaurant for `fill_demo`, `fill_demo_today` and `review_demo_allergens` |
 | `web/src` | The staff app (React), and the website in `web/src/site` |
 | `deploy` | Backup and restore, and a printer by USB |
 | `docs` | Rules, stages, how it was made |

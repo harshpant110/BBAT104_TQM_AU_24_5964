@@ -205,7 +205,7 @@ test("customers: points, a friend, coupons, happy hours, gift cards, store credi
     await m.getByRole("button", { name: "Delete" }).click();
     await expect(m.getByText("No coupons yet.")).toBeVisible();
     await m.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["customers", "customers/1", "customers/dues", "marketing", "marketing?tab=happy", "marketing?tab=campaigns"]) {
+    for (const path of ["customers", "customers/1", "customers/dues", "marketing", "marketing?tab=hours", "marketing?tab=campaigns"]) {
       await m.goto(`/staff/${path}`);
       await look(m, `phone-${path.replaceAll(/\W+/g, "-")}`);
     }

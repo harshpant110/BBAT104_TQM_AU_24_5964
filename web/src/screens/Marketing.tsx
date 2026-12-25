@@ -26,7 +26,7 @@ export function MarketingScreen() {
     <>
       <PageHead title={t("Marketing")} about={t("Coupons, happy hours and customer campaigns")} />
       <div className="flex flex-col gap-6">
-        <Tabs small label={t("Marketing")} value={part} options={[...PARTS]} onChange={(tab) => setAsked({ tab }, { replace: true })} />
+        <Tabs small label={t("Marketing")} value={part} options={[...PARTS]} onChange={(tab) => setAsked({ tab })} />
         <div className="flex flex-col gap-4">{part === "coupons" ? <Coupons /> : part === "hours" ? <HappyHours /> : <Campaigns />}</div>
       </div>
     </>

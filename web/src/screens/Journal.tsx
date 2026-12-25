@@ -57,7 +57,7 @@ export function JournalScreen() {
   const view = VIEWS.find(([id]) => id === params.get("view"))?.[0] ?? "journal";
   const kinds = (Object.keys(WRITE) as Written[]).filter((kind) => manages || !WRITE[kind].manage);
   const kind = draft ? (draft.kind as Written) : kinds.find((one) => WRITE[one].url === params.get("type")?.toUpperCase());
-  const go = (view: string, type = "") => (setDraft(null), setParams({ ...(view !== "journal" && { view }), ...(type && { type }) }, { replace: true }));
+  const go = (view: string, type = "") => (setDraft(null), setParams({ ...(view !== "journal" && { view }), ...(type && { type }) }));
   const edit = (entry: Entry) => (setParams({ view: "new" }, { replace: true }), setTold(""), setDraft(entry));
   const done = (entry: Entry) => (go("journal"), setTold(entry.status === "posted" ? t("{code} posted. Stock is updated.", { code: entry.code }) : t("{code} saved as a draft. Stock has not changed; post it from the journal when ready.", { code: entry.code })));
   const start = kind && WRITE[kind];

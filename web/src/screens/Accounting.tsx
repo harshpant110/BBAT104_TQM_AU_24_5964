@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { call, newKey } from "../api";
 import { useAct, useLive } from "../live";
 import { iso } from "../period";
@@ -40,13 +41,13 @@ const TABS = [
 
 export function AccountingScreen() {
   const may = useMay();
-  const [tab, setTab] = useState("expenses");
+  const [asked, setAsked] = useSearchParams();
   const parts = TABS.filter((one) => !one.needs || may(one.needs));
-  const Part = parts.find((one) => one.value === tab)!.show;
+  const { value: tab, show: Part } = parts.find((one) => one.value === asked.get("tab")) ?? parts[0]!;
   return (
     <>
       <PageHead title={t("Accounting")} about={t("Expenses, cash close, profit & loss, balance sheet, budgets, bank reconciliation, tax and branches")} />
-      <Tabs small label={t("Accounting")} value={tab} onChange={setTab} options={parts} />
+      <Tabs small label={t("Accounting")} value={tab} onChange={(tab) => setAsked({ tab })} options={parts} />
       <div className="mt-6 flex flex-col gap-4">
         <Part />
       </div>

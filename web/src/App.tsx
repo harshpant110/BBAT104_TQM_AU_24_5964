@@ -218,7 +218,7 @@ function Rooms() {
     return opens;
   });
   const moved = movedTo(pathname);
-  if (moved !== pathname) return <Navigate to={moved + search} replace />;
+  if (moved !== pathname) return <Navigate to={moved + (moved.includes("?") ? search.replace("?", "&") : search)} replace />;
   return (
     <Shell>
       <KeptHere me={me.id} />
