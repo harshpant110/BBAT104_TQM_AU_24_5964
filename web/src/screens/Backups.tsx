@@ -1,6 +1,6 @@
 import { CalendarClock, Clock3, Eye, Globe2, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
-import { call } from "../api";
+import { api, call } from "../api";
 import { useAct, useLive } from "../live";
 import { say, sayWhy } from "../toast";
 import { Actions, Button, Card, Check, Choice, Dialog, exactly, Field, Form, Mark, Note, PasswordField, post, Problem, Rows, Skeleton } from "../ui";
@@ -358,7 +358,7 @@ function TakeForm({ copy, onClose }: { copy: Copy; onClose: () => void }) {
   const take = useAct(
     (values: Record<string, string>) => post<{ link: string }>("backups/link", { file: copy.file, ...values }),
     ({ link }) => {
-      location.assign(link);
+      location.assign(link.replace("/api/", api)); // the session of this tab is valid only there
       onClose();
     },
   );

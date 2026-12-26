@@ -203,7 +203,7 @@ test("languages: each of the staff reads the screens in their own", async ({ bro
       await page.setViewportSize(wide);
       paths.push("/staff/offline", "/staff/me", ...(MORE[username] ?? []));
       if (username === "meera") await ask(page, "PUT", "me", { full_name: "Meera Iyer", language: "hi" }); // she had chosen English
-      await page.evaluate(() => localStorage.setItem("staff-language", "hi"));
+      await page.evaluate(() => sessionStorage.setItem("staff-language", "hi"));
       for (const path of paths) {
         await page.goto(path);
         await expect(page.locator("h1").first()).toHaveText(/[\u0900-\u097f]/);

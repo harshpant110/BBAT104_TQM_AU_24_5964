@@ -142,11 +142,16 @@ export const Paused = ({ text }: { text: string }) =>
   ) : null;
 
 /** The photo of a dish, or a fork and knife. */
-export function DishPicture({ src, className = "", icon = "size-6" }: { src: string | null; className?: string; icon?: string }) {
+export function DishPicture({ src, thumb, sizes, className = "", icon = "size-6" }: { src: string | null; thumb?: string | null; sizes?: string; className?: string; icon?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
+  const srcSet = thumb && src && thumb !== src ? `${thumb} 320w, ${src} 800w` : undefined;
   return (
     <span className={`flex shrink-0 items-center justify-center overflow-hidden bg-muted/60 text-muted-foreground/60 ${className}`}>
-      {src && src !== broken ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} className="size-full object-contain" /> : <UtensilsCrossed className={icon} aria-hidden />}
+      {src && src !== broken ? (
+        <img src={src} srcSet={srcSet} sizes={srcSet ? sizes : undefined} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} className="size-full object-cover" />
+      ) : (
+        <UtensilsCrossed className={icon} aria-hidden />
+      )}
     </span>
   );
 }
@@ -165,7 +170,7 @@ export function DishTile({ dish, price, note, children, onPick }: { dish: Dish; 
       className={`${CARD} shadow-xs transition enabled:hover:-translate-y-0.5 enabled:hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:active:scale-[0.99] disabled:cursor-not-allowed`}
     >
       <span className="relative block aspect-square w-full">
-        <DishPicture src={dish.photo} icon="size-8" className={`absolute inset-0 ${paused ? "opacity-50 grayscale" : ""}`} />
+        <DishPicture src={dish.photo} thumb={dish.photo_thumb} sizes="(max-width: 640px) 45vw, 220px" icon="size-8" className={`absolute inset-0 ${paused ? "opacity-50 grayscale" : ""}`} />
         <FoodMark type={dish.food_type} className="absolute start-2 top-2" />
         {paused && (
           <span className="absolute inset-x-2 bottom-2 flex rounded-md bg-card">

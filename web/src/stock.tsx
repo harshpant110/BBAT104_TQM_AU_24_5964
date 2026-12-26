@@ -5,6 +5,7 @@ import { useLive } from "./live";
 import { useMe } from "./session";
 import { asFile, Card, PageHead } from "./ui";
 import { locale, t } from "./words";
+import { api } from "./api";
 
 /* What every stock screen shares: amounts, items, units, and the head of the page with its parts. Amounts travel as text, so no digit is lost. */
 
@@ -115,7 +116,7 @@ export function PickAsk({ label, value, options, all = t("All"), onChange }: { l
     </Slot>
   );
 }
-export const CsvAsk = ({ path }: { path: string }) => <div className="flex items-end"><a href={`/api/${path}`} download className={asFile}>{t("Export CSV")}</a></div>;
+export const CsvAsk = ({ path }: { path: string }) => <div className="flex items-end"><a href={`${api}${path}`} download className={asFile}>{t("Export CSV")}</a></div>;
 export const query = (values: Record<string, string | number | boolean | null | undefined>) => new URLSearchParams(Object.entries(values).flatMap(([key, value]) => (value === "" || value == null ? [] : [[key, String(value)]]))).toString();
 
 /** The day so many days before today, as the browser knows it. */

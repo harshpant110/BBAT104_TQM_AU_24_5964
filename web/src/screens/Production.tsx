@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { call } from "../api";
+import { api, call } from "../api";
 import { Finder } from "../Finder";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
@@ -27,7 +27,7 @@ const QUALITY: Record<string, string> = { passed: t("Pass"), failed: t("Fail"), 
 const STATUS = { draft: t("Draft"), posted: t("Posted"), undone: t("Reversed") };
 
 const Empty = ({ children }: { children: ReactNode }) => <Card className="py-8! text-center text-muted-foreground">{children}</Card>;
-const Csv = ({ path, children = t("Export CSV") }: { path: string; children?: ReactNode }) => <a className="text-xs underline" href={`/api/${path}`} download>{children}</a>;
+const Csv = ({ path, children = t("Export CSV") }: { path: string; children?: ReactNode }) => <a className="text-xs underline" href={`${api}${path}`} download>{children}</a>;
 const Part = ({ title, csv, empty, children }: { title: string; csv: string; empty?: string | false; children: ReactNode }) => (
   <section aria-label={title} className="flex flex-col gap-2">
     <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{title}</h2><Csv path={csv} /></div>

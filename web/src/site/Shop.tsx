@@ -124,7 +124,7 @@ export function DishCard({ dish, large, children }: { dish: Dish; large?: boolea
   return (
     <article className="flex size-full min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-2.5 shadow-sm sm:flex-col sm:p-0">
       <div className="relative aspect-square w-28 shrink-0 self-start overflow-hidden rounded-xl sm:w-full sm:rounded-none">
-        <DishPicture src={dish.photo} icon="size-8" className={`size-full ${paused ? "opacity-50 grayscale" : ""}`} />
+        <DishPicture src={dish.photo} thumb={dish.photo_thumb} sizes="(max-width: 640px) 112px, 260px" icon="size-8" className={`size-full ${paused ? "opacity-50 grayscale" : ""}`} />
         <FoodMark type={dish.food_type} className="absolute start-2 top-2" />
       </div>
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 ps-3 sm:p-3">

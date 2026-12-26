@@ -1,6 +1,6 @@
 import { Banknote, ClipboardCheck, Download, History, Wallet } from "lucide-react";
 import { useState } from "react";
-import type { Figures, Shift } from "../api";
+import { api, type Figures, type Shift } from "../api";
 import { useAct, useLive } from "../live";
 import { Button, BY_HAND, Card, Form, Line, Lines, Mark, MoneyField, paise, Panel, post, Problem, rupees, Stat, Stats, TextArea, when } from "../ui";
 import { t } from "../words";
@@ -20,7 +20,7 @@ type Count = Shift["counts"][number];
 const STATES: Record<Shift["status"], string> = { open: t("Open"), counted: t("Waiting for approval"), recount: t("Rejected, recount needed"), closed: t("Approved") };
 const Gap = ({ of }: { of: number }) => <Mark tone={of ? "bad" : "quiet"}>{rupees(of)}</Mark>;
 const Settlement = ({ till }: { till: Shift }) => (
-  <a href={`/api/tills/${till.id}/settlement.xlsx`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+  <a href={`${api}tills/${till.id}/settlement.xlsx`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
     <Download className="size-3" aria-hidden /> {t("Download settlement")}
   </a>
 );

@@ -165,6 +165,7 @@ def sign_out(request):
 def sign_in_as(request, user):
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     start_session_clock(request)
+    request.session["began"] = request.session["seen"]
 
 
 def too_many_tries():

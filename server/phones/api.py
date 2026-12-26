@@ -90,8 +90,14 @@ def tell_what_is_kept(request, data: KeptIn):
     return {}
 
 
+def has_messages(request):
+    """A browser gets the messages of one person, also when several are signed in, each in a tab."""
+    phone = this_phone(request)
+    return bool(phone.endpoint) and phone.person_id == request.user.pk
+
+
 def messages_state(request):
-    return {"key": push.text(push.point(push.sender_key())), "is_on": bool(this_phone(request).endpoint)}
+    return {"key": push.text(push.point(push.sender_key())), "is_on": has_messages(request), "is_mine": this_phone(request).person_id == request.user.pk}
 
 
 @router.get("/me/messages", auth=SignedIn())
@@ -116,25 +122,25 @@ def start_messages(request, data: MessagesIn):
     except (NotThere, ValueError, AssertionError):
         raise Problem(422, "check_fields", "This browser gave an address that we cannot use.") from None
     phone = this_phone(request)
-    if phone.endpoint != data.endpoint:
+    if phone.endpoint != data.endpoint or phone.person_id != request.user.pk:
         # What is on the screen now is no news. Only what comes next makes the phone ring.
         note_down(request.user, alerts_for(request.user), tickets=True)
         Note.objects.filter(person=request.user, is_sent=False).update(is_sent=True)
     Phone.objects.filter(endpoint=data.endpoint).exclude(pk=phone.pk).update(endpoint="")
-    Phone.objects.filter(pk=phone.pk).update(**data.dict(), proof=request.user.get_session_auth_hash())
+    Phone.objects.filter(pk=phone.pk).update(**data.dict(), person=request.user, proof=request.user.get_session_auth_hash())
     return messages_state(request)
 
 
 @router.post("/me/messages/off", auth=SignedIn())
 def stop_messages(request):
-    Phone.objects.filter(pk=this_phone(request).pk).update(endpoint="")
+    Phone.objects.filter(pk=this_phone(request).pk, person=request.user).update(endpoint="")
     return messages_state(request)
 
 
 @router.post("/me/messages/test", auth=SignedIn())
 def try_messages(request):
     phone, key = this_phone(request), f"phone-test:{request.user.pk}"
-    if not phone.endpoint:
+    if not has_messages(request):
         raise Problem(409, "messages_off", "Messages are off on this device.")
     if limits.too_many(key, 10):
         raise too_many_tries()

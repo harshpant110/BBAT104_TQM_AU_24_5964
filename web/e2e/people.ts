@@ -52,12 +52,16 @@ export async function go(page: Page, name: string, title: string | RegExp = name
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
+/** Where the tab of this page asks the server, see src/tab.ts. */
+export const apiOf = async (page: Page) => `/api/t/${await page.evaluate(() => sessionStorage.getItem("tab"))}/`;
+
 /** For filling the menu quickly. Everything a person would do by hand is done by hand at least once below. */
 export async function ask<T>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
   return page.evaluate(
     async ([method, path, body]) => {
-      const { csrf } = await (await fetch("/api/session")).json();
-      const response = await fetch(`/api/${path}`, { method: method as string, headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(body) });
+      const api = `/api/t/${sessionStorage.getItem("tab") ?? localStorage.getItem("tab")}/`; // an installed app keeps it longer
+      const { csrf } = await (await fetch(`${api}session`)).json();
+      const response = await fetch(`${api}${path}`, { method: method as string, headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(body) });
       if (!response.ok) throw new Error(`${path}: ${await response.text()}`);
       return response.json();
     },

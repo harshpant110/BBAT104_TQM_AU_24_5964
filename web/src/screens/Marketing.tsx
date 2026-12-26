@@ -1,7 +1,7 @@
 import { Download } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router";
-import { call } from "../api";
+import { api, call } from "../api";
 import { useAct, useLive } from "../live";
 import { say, sayWhy } from "../toast";
 import { Actions, Button, Card, Dialog, exactly, Field, Form, inRupees, MoneyField, PageHead, paise, post, Problem, rupees, Skeleton, Tabs } from "../ui";
@@ -306,7 +306,7 @@ function Campaigns() {
           ),
           buttons: (
             <>
-              <a href={`/api/campaigns/${one.id}/audience.csv`} download className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-3 hover:bg-secondary">
+              <a href={`${api}campaigns/${one.id}/audience.csv`} download className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-3 hover:bg-secondary">
                 <Download aria-hidden className="size-4" /> {t("Audience CSV")}
               </a>
               <Button kind="main" size="small" disabled={send.isPending} onClick={() => confirm(t("Send “{name}” now to everyone in this audience?", { name: one.name })) && send.mutate(one.id, wrong)}>{t("Send now")}</Button>

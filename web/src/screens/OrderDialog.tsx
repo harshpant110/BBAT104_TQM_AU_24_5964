@@ -2,8 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Ban, Check as Tick, ChefHat, Download, HandCoins, Minus, Pencil, Phone, Plus, RotateCcw, Send, ShieldCheck, ShoppingBag, Trash2, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { type Approval, type ApiError, type Bill, type Order, type OrderLine, type OrderRow, type Table, type Waiters, call, type Method, newKey } from "../api";
+import { api, type Approval, type ApiError, type Bill, type Order, type OrderLine, type OrderRow, type Table, type Waiters, call, type Method, newKey } from "../api";
 import { BrandMark } from "../brand";
+import { DishPicture } from "../catalogue";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { asButton, Button, Check, Choice, Dialog, Field, Foot, Form, inRupees, Labelled, Loading, Mark, MoneyField, Note, paise, PasswordField, post, Problem, rupees } from "../ui";
@@ -173,10 +174,13 @@ export function EditBill({ orderId, onClose, onAdd }: { orderId: number; onClose
               return (
                 <li key={line.id} className="flex flex-col gap-2 px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{line.quantity}× {line.name}</p>
-                      {line.options.length > 0 && <p className="truncate text-xs text-muted-foreground">{line.options.map((one) => one.name).join(", ")}</p>}
-                      {STARTED.includes(line.status) && <p className="text-xs text-warning">{locked ? t("Kitchen has started this and can't change it") : t("The kitchen has started this")}</p>}
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <DishPicture src={line.photo ?? null} icon="size-4" className="size-9 rounded-lg border border-border/40" />
+                      <div className="min-w-0">
+                        <p className="truncate font-medium">{line.quantity}× {line.name}</p>
+                        {line.options.length > 0 && <p className="truncate text-xs text-muted-foreground">{line.options.map((one) => one.name).join(", ")}</p>}
+                        {STARTED.includes(line.status) && <p className="text-xs text-warning">{locked ? t("Kitchen has started this and can't change it") : t("The kitchen has started this")}</p>}
+                      </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <span className="mr-2 tabular-nums">{rupees(line.amount)}</span>
@@ -489,11 +493,14 @@ export function OrderDialog({ orderId, onClose, onOpen }: { orderId: number; onC
               <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
                 {lines.map((line) => (
                   <li key={line.id} className="flex items-center justify-between gap-2 px-3 py-2">
-                    <span className="flex flex-col">
-                      <span className="font-medium">{line.quantity}× {line.name}</span>
-                      {line.options.length > 0 && <span className="text-xs text-muted-foreground">{line.options.map((one) => one.name).join(", ")}</span>}
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <DishPicture src={line.photo ?? null} icon="size-4" className="size-10 rounded-lg border border-border/40" />
+                      <span className="flex min-w-0 flex-col">
+                        <span className="font-medium">{line.quantity}× {line.name}</span>
+                        {line.options.length > 0 && <span className="text-xs text-muted-foreground">{line.options.map((one) => one.name).join(", ")}</span>}
+                      </span>
                     </span>
-                    <span className="tabular-nums">{rupees(line.amount)}</span>
+                    <span className="shrink-0 tabular-nums">{rupees(line.amount)}</span>
                   </li>
                 ))}
               </ul>
@@ -526,7 +533,7 @@ export function OrderDialog({ orderId, onClose, onOpen }: { orderId: number; onC
             {order.status === "cancelled" && <p className={grey}>{order.cancel_reason ? t("Cancelled: {reason}", { reason: said(order.cancel_reason) }) : t("Cancelled")}</p>}
             {bill?.is_void && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{t("Voided: {reason}", { reason: said(bill.cancel_reason) })}</p>}
             {order.is_paid && !bill?.is_void && <p className={grey}>{t("A paid bill is never edited or deleted. Correct it with a refund (each refund is recorded with its reason); a fully refunded bill can then be voided.")}</p>}
-            {bill && <a className={`${asButton("plain", "large")} w-full`} href={`/api/bills/${bill.id}/invoice.pdf`} target="_blank" rel="noreferrer"><Download aria-hidden /> {t("Download PDF")}</a>}
+            {bill && <a className={`${asButton("plain", "large")} w-full`} href={`${api}bills/${bill.id}/invoice.pdf`} target="_blank" rel="noreferrer"><Download aria-hidden /> {t("Download PDF")}</a>}
             {isOpen && !pending && (
               <section className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/30 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">

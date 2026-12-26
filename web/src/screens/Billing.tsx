@@ -1,7 +1,7 @@
 import { Clock, Download, HandCoins, Plus, ReceiptText, ScanLine } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { type ApiError, call, type OrderRow } from "../api";
+import { api, type ApiError, call, type OrderRow } from "../api";
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
 import { asButton, Button, Card, dayTime, Loading, Mark, PageHead, rupees, Rows, shortAgo, Tabs } from "../ui";
@@ -235,7 +235,7 @@ function History() {
               <span className="font-semibold">{rupees(bill?.total ?? order.total)}</span>,
               bill?.is_void ? <Mark tone="bad">{t("Voided")}</Mark> : order.status === "cancelled" ? <Mark>{t("Cancelled")}</Mark> : <Mark tone="good">{t("Paid")}</Mark>,
               bill && order.is_paid ? (
-                <a href={`/api/bills/${bill.id}/invoice.pdf?download=true`} aria-label={t("Download PDF for order #{number}", { number: order.number })} className={asButton("plain", "small")}>
+                <a href={`${api}bills/${bill.id}/invoice.pdf?download=true`} aria-label={t("Download PDF for order #{number}", { number: order.number })} className={asButton("plain", "small")}>
                   <Download aria-hidden /> PDF
                 </a>
               ) : quiet("—"),

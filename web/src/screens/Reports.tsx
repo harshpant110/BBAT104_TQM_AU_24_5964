@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, Info, Printer } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 import { useSearchParams } from "react-router";
-import { type ApiError, call, type Method } from "../api";
+import { api, type ApiError, call, type Method } from "../api";
 import { DayLine, LyingBars } from "../chart";
 import { useAct, useLive } from "../live";
 import { iso } from "../period";
@@ -121,7 +121,7 @@ export function ReportsScreen() {
           </Button>
           {listed?.can_take &&
             [["xlsx", t("Excel")], ["pdf", "PDF"], ["csv", "CSV"]].map(([kind, name]) => (
-              <a key={kind} href={`/api/reports/files/${code}.${kind}?${query}`} download className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
+              <a key={kind} href={`${api}reports/files/${code}.${kind}?${query}`} download className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
                 <Download aria-hidden className="size-4" /> {name}
               </a>
             ))}

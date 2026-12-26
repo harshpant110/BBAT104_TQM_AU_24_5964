@@ -1,6 +1,6 @@
 import { Mail, Phone } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
-import { call } from "../api";
+import { api, call } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
 import { amount, AREAS, Asks, byRank, CsvAsk, DayAsk, dayBefore, GROUPS, inOwn, type Named, num, PickAsk, query, SHIFTS, signed, Slot, type Stock, type StockItem, StockPage, UnitPick, unitName, useStock, WASTE_WHYS, whyName } from "../stock";
@@ -33,7 +33,7 @@ export function ShoppingListScreen() {
     <StockPage
       side={
         <div className="flex gap-2 print:hidden">
-          <a className={asFile} href="/api/stock/files/shopping.csv">{t("Download CSV")}</a>
+          <a className={asFile} href={`${api}stock/files/shopping.csv`}>{t("Download CSV")}</a>
           <button type="button" className={asFile} onClick={() => print()}>{t("Print")}</button>
         </div>
       }

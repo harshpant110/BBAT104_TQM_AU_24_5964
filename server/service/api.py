@@ -22,6 +22,7 @@ from . import kitchen, moving
 from . import orders as rules
 from .bookings import booked_today
 from .floor import add_totals, person, progress, total
+from .menu import dish_photo_url
 from .models import Order, OrderLine, Station, Table, Ticket, TicketTalk
 
 router = Router()
@@ -31,6 +32,7 @@ S = OrderLine.Status
 def line_dict(line):
     return {
         "id": line.id, "ticket_id": line.ticket_id, "dish_id": line.dish_id, "name": line.name, "food_type": line.food_type,
+        "photo": dish_photo_url(line.dish, thumb=True),
         "options": line.options, "unit_price": line.unit_price, "quantity": line.quantity, "amount": line.amount,
         "note": line.note, "status": line.status, "cancel_reason": line.cancel_reason, "refused": line.refused,
         "seat": line.seat, "allergy": line.allergy, "grams": line.grams, "part_of": line.part_of_id,
@@ -71,7 +73,7 @@ def order_row(order, user):
 
 
 def order_dict(order, user):
-    order = Order.objects.select_related("table", "waiter", "customer").prefetch_related("lines__ticket").get(pk=order.pk)
+    order = Order.objects.select_related("table", "waiter", "customer").prefetch_related("lines__ticket", "lines__dish").get(pk=order.pk)
     lines, talks = list(order.lines.all()), defaultdict(list)
     # Dishes that were moved here from another bill bring their ticket along.
     tickets = Ticket.objects.filter(Q(order=order) | Q(id__in={line.ticket_id for line in lines})).select_related("course", "station")

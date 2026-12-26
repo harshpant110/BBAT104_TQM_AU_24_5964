@@ -24,6 +24,7 @@ from office.notes import router as notes_router
 from office.papers import router as papers_router
 from people.api import router as people_router
 from people.doors import router as doors_router
+from people.tabs import router as tabs_router
 from offline.api import router as offline_router
 from phones.api import router as phones_router
 from regulars.api import router as regulars_router
@@ -47,6 +48,7 @@ log = logging.getLogger(__name__)
 api = NinjaAPI(title="RestroFlow", auth=SignedIn(), docs_url=None, openapi_url=None)
 api.add_router("", people_router)
 api.add_router("", doors_router)
+api.add_router("", tabs_router)
 api.add_router("", restaurant_router)
 api.add_router("", backups_router)
 api.add_router("", service_router)

@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { type ApiError, call, type Session } from "../api";
 import { chooseForDevice } from "../language";
-import { forgetPack } from "../kept";
+import { forgetPacks } from "../kept";
 import { endedByItself, setSession, useSession } from "../session";
 import { LanguagePicker } from "../Shell";
 import { Actions, Button, Field, Form, PasswordField, Skeleton } from "../ui";
@@ -69,7 +69,7 @@ export function SignIn() {
   // The password was right: the second step asks for the code, and keeps what was typed.
   const [needsCode, setNeedsCode] = useState(false);
   useEffect(() => {
-    if (session?.blocked) forgetPack();
+    if (session?.blocked) forgetPacks();
   }, [session?.blocked]);
   if (session?.blocked) {
     return (

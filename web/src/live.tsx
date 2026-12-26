@@ -28,11 +28,13 @@ export function refresh() {
 /** Something the person does. The button stays busy until the screen shows the result. */
 export function useAct<V = void, T = unknown>(run: (values: V) => Promise<T>, done?: (result: T, values: V) => void) {
   const act = useMutation<T, ApiError, V>({
-    mutationFn: run,
-    onSuccess: (result, values) => {
+    // `done` as it was at the click. Its later self may already see the screen after the change: a bill with nothing left to pay opened no drawer.
+    mutationFn: async (values) => {
+      const result = await run(values);
       done?.(result, values);
-      return refresh();
+      return result;
     },
+    onSuccess: refresh,
   });
   type Then = { onSuccess?: (result: T) => void; onError?: (error: ApiError) => void; onSettled?: () => void };
   // What comes after one call also comes when its window is closed by then: a message that something worked, or did not.

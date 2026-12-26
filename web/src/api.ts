@@ -131,6 +131,7 @@ export type Dish = {
   /** When a dish that is sold out comes back by itself. */
   returns_at: string | null;
   photo: string | null;
+  photo_thumb?: string | null;
   is_vegan: boolean;
   is_halal: boolean;
   is_gluten_free: boolean;
@@ -232,6 +233,7 @@ export type OrderLine = {
   id: number;
   name: string;
   food_type: FoodType;
+  photo?: string | null;
   options: { name: string; price: number }[];
   unit_price: number;
   quantity: number;
@@ -517,6 +519,9 @@ export const newKey = () =>
   "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) => (Number(digit) ^ (crypto.getRandomValues(new Uint8Array(1))[0]! & (15 >> (Number(digit) / 4)))).toString(16));
 
 let csrf = "";
+/** Where this page asks the server. The website uses it as it is; every tab of the staff app has an address of its own, see tab.ts. */
+export let api = "/api/";
+export const setApi = (next: string) => void (api = next);
 export let lastCall = Date.now();
 
 export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, background = false, more: Record<string, string> = {}): Promise<T> {
@@ -530,7 +535,7 @@ export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: s
   try {
     // Out of reach of the Wi-Fi a request can hang for minutes. The one that finds out whether there is a connection must not.
     const signal = path === "pulse" ? AbortSignal.timeout(4000) : undefined;
-    response = await fetch(`/api/${path}`, { method, headers, signal, body: method === "GET" ? undefined : file ? body : JSON.stringify(body ?? {}) });
+    response = await fetch(`${api}${path}`, { method, headers, signal, body: method === "GET" ? undefined : file ? body : JSON.stringify(body ?? {}) });
   } catch {
     throw new ApiError("offline", said("Cannot reach the server. Check the connection and try again."));
   }

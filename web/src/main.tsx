@@ -5,9 +5,11 @@ import { BrowserRouter } from "react-router";
 import { loadWords } from "./language";
 import { startPhone } from "./phone";
 import { queries } from "./session";
+import { startTab } from "./tab";
 import "./style.css";
 
 async function start() {
+  await startTab();
   await loadWords().catch(() => {}); // in English when the words do not arrive
   const { App } = await import("./App"); // its texts are looked up while it loads
   createRoot(document.getElementById("root")!).render(

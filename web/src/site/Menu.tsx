@@ -62,7 +62,7 @@ function DishRow({ dish, onOpen }: { dish: Dish; onOpen: () => void }) {
   const notes = [servedText(dish), dish.option_groups.length > 0 && t("Options available")].filter(Boolean);
   return (
     <button type="button" onClick={onOpen} className={`group flex w-full items-start gap-4 border-b border-border py-4 text-start ${glow}`}>
-      <DishPicture src={dish.photo} icon="size-7" className="size-24 rounded-md sm:size-28" />
+      <DishPicture src={dish.photo_thumb ?? dish.photo} icon="size-7" className="size-24 rounded-md sm:size-28" />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-start gap-2 text-lg">
           <FoodMark type={dish.food_type} className="mt-0.5" />
@@ -81,7 +81,7 @@ function AboutDish({ dish, onClose }: { dish: Dish; onClose: () => void }) {
   const kind = { veg: t("Vegetarian"), egg: t("Contains egg"), non_veg: t("Non-vegetarian") }[dish.food_type];
   return (
     <Dialog title={dish.name} bare onClose={onClose}>
-      <DishPicture src={dish.photo} icon="size-12" className="aspect-square w-full" />
+      <DishPicture src={dish.photo} thumb={dish.photo_thumb} sizes="(max-width: 640px) 100vw, 520px" icon="size-12" className="aspect-square w-full" />
       <div className="flex flex-col gap-3 p-5 text-base">
         <div className="flex items-start gap-2.5">
           <FoodMark type={dish.food_type} className="mt-1.5" />

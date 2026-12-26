@@ -100,7 +100,7 @@ function FromTheMenu({ site }: { site: Site }) {
           {dishes.map((dish) => (
             <li key={dish.id} className="group min-w-0">
               <div className="overflow-hidden rounded-md">
-                <DishPicture src={dish.photo} icon="size-10" className="aspect-square w-full transition-transform duration-700 group-hover:scale-[1.03] motion-reduce:transform-none" />
+                <DishPicture src={dish.photo} thumb={dish.photo_thumb} sizes="(max-width: 768px) 46vw, 360px" icon="size-10" className="aspect-square w-full transition-transform duration-700 group-hover:scale-[1.03] motion-reduce:transform-none" />
               </div>
               <div className="mt-4 flex items-start gap-2.5">
                 <FoodMark type={dish.food_type} className="mt-1" />

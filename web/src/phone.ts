@@ -40,7 +40,7 @@ async function keepApp() {
 const bytes = (text: string) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (letter) => letter.charCodeAt(0));
 const text = (raw: ArrayBuffer | null) => btoa(String.fromCharCode(...new Uint8Array(raw!))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
-export type Messages = { key: string; is_on: boolean };
+export type Messages = { key: string; is_on: boolean; is_mine: boolean };
 
 async function subscribe() {
   const { key } = await call<Messages>("GET", "me/messages");
@@ -66,7 +66,8 @@ export function stopMessages() {
   return call<Messages>("POST", "me/messages/off");
 }
 
-/** After each sign-in: the messages of this phone go to whoever is signed in now. */
+/** After each sign-in: the messages of this phone go to whoever signed in last. Opening a tab of somebody else again does not change that. */
 export async function keepMessages() {
-  if (canGetMessages && localStorage.getItem(WANTED) === "on" && Notification.permission === "granted") await subscribe().catch(() => {});
+  if (!canGetMessages || localStorage.getItem(WANTED) !== "on" || Notification.permission !== "granted") return;
+  await call<Messages>("GET", "me/messages", undefined, true).then(({ is_mine }) => (is_mine ? subscribe() : null)).catch(() => {});
 }

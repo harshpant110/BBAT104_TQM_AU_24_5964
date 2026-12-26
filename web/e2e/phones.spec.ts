@@ -54,12 +54,12 @@ test("phones: the app, messages while it is closed, and a lost phone", async ({ 
     await devtools.send("ServiceWorker.deliverPushMessage", { origin: new URL(w.url()).origin, registrationId: await registration, data: JSON.stringify({ title: "Neem & Clay", body, to, tag: to }) });
     await devtools.detach();
     const shown = () => w.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(({ title, body, data }) => ({ title, body, data })));
-    await expect.poll(async () => (await shown()).some(({ data }) => data === to)).toBe(true);
-    return (await shown()).find(({ data }) => data === to)!;
+    await expect.poll(async () => (await shown()).some(({ data }) => data.to === to)).toBe(true);
+    return (await shown()).find(({ data }) => data.to === to)!;
   };
 
   await test.step("The message is in the language of the screens", async () => {
-    expect(await told("Table 4 asks for you", "/orders")).toEqual({ title: "Neem & Clay", body: "Table 4 asks for you", data: "/orders" });
+    expect(await told("Table 4 asks for you", "/orders")).toEqual({ title: "Neem & Clay", body: "Table 4 asks for you", data: { to: "/orders" } });
     await w.getByLabel("Language", { exact: true }).selectOption("hi");
     await w.getByRole("button", { name: "Save details" }).click();
     await expect(w.getByRole("button", { name: "मैसेज बंद करें" })).toBeVisible();

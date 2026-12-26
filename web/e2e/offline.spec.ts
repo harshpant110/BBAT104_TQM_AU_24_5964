@@ -6,10 +6,11 @@ type Named = { id: number; name: string };
 type Sent = { id: number; tickets: { id: number }[]; lines: { id: number; name: string }[] };
 
 /** The device has everything it needs: what its person may do, and the files of the app. */
+const packOf = (page: Page) => page.evaluate(() => localStorage.getItem(`offline-pack:${sessionStorage.getItem("offline-person")}`));
 async function ready(page: Page) {
-  await page.evaluate(() => localStorage.removeItem("offline-pack")); // an older one would do for the wait below, and misses what was just done
+  await page.evaluate(() => localStorage.removeItem(`offline-pack:${sessionStorage.getItem("offline-person")}`)); // an older one would do for the wait below, and misses what was just done
   await page.reload();
-  await expect.poll(() => page.evaluate(async () => Boolean(localStorage.getItem("offline-pack")) && Boolean(await caches.match("/staff/", { cacheName: "app" }))), { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => page.evaluate(async () => Boolean(localStorage.getItem(`offline-pack:${sessionStorage.getItem("offline-person")}`)) && Boolean(await caches.match("/staff/", { cacheName: "app" }))), { timeout: 15_000 }).toBe(true);
 }
 async function cut(context: BrowserContext, page: Page) {
   await context.setOffline(true);
@@ -200,7 +201,7 @@ test("offline: selling, collecting, giving back, spending, counting and cooking 
     await c.getByRole("button", { name: "Meera Iyer" }).click();
     await c.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(c.getByLabel("Email or phone number")).toBeVisible();
-    expect(await c.evaluate(() => localStorage.getItem("offline-pack"))).toBeNull();
+    expect(await packOf(c)).toBeNull();
   });
   expect(cashier.problems).toEqual([]);
 });

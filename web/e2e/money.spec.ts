@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { ask, go, look, signIn, visit } from "./people";
+import { apiOf, ask, go, look, signIn, visit } from "./people";
 
 const dialog = (page: Page): Locator => page.getByRole("dialog");
 const tab = (page: Page, name: string): Promise<void> => page.getByRole("tab", { name, exact: true }).click();
@@ -207,7 +207,8 @@ test("money: part payments and dues, expenses, the till, the books and every rep
 
   await test.step("Every report opens and downloads, and one goes out by email", async () => {
     await go(o, "Reports");
-    const { reports } = await o.evaluate(async () => (await fetch("/api/reports")).json() as Promise<{ reports: { code: string; name: string }[] }>);
+    const { reports } = await o.evaluate(async () => (await fetch(`/api/t/${sessionStorage.getItem("tab")}/reports`)).json() as Promise<{ reports: { code: string; name: string }[] }>);
+    const api = await apiOf(o);
     expect(reports.length).toBeGreaterThan(24);
     const met = new Set<string>();
     for (const section of ["Overview", "Sales", "Payments", "Orders", "Inventory", "Staff", "GST"]) {
@@ -226,7 +227,7 @@ test("money: part payments and dues, expenses, the till, the books and every rep
     }
     expect(reports.filter((one) => !met.has(one.name))).toEqual([]);
     for (const { code } of reports)
-      for (const kind of ["csv", "xlsx", "pdf"]) expect((await o.request.get(`/api/reports/files/${code}.${kind}`)).status(), `${code}.${kind}`).toBe(code === "counts" ? 422 : 200); // usage between counts needs a count first
+      for (const kind of ["csv", "xlsx", "pdf"]) expect((await o.request.get(`${api}reports/files/${code}.${kind}`)).status(), `${code}.${kind}`).toBe(code === "counts" ? 422 : 200); // usage between counts needs a count first
     const [file] = await Promise.all([o.waitForEvent("download"), o.getByRole("link", { name: "Excel" }).click()]);
     expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
 

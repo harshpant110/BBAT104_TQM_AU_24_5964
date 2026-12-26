@@ -5,7 +5,9 @@ export const LANGUAGES: Record<string, string> = { en: "English", hi: "हिन
 const own = import.meta.glob<{ default: Record<"screens" | "server", Record<string, string>> }>("./words/*.json");
 const shared = import.meta.glob<{ default: Record<string, string> }>("./site/words/*.json");
 const KEPT = "staff-language";
-const kept = () => localStorage.getItem(KEPT) ?? "en";
+/** The people in other tabs may read another language. A new tab starts with the last one chosen. */
+const kept = () => sessionStorage.getItem(KEPT) ?? localStorage.getItem(KEPT) ?? "en";
+const keep = (next: string) => (sessionStorage.setItem(KEPT, next), localStorage.setItem(KEPT, next));
 
 /** Before anything is drawn. Without the words, the screens stay English. */
 export async function loadWords() {
@@ -27,13 +29,13 @@ async function remember(what?: { language: string; words: Record<string, string>
 
 /** For the page where people sign in. */
 export function chooseForDevice(next: string) {
-  localStorage.setItem(KEPT, next);
+  keep(next);
   location.reload();
 }
 
 /** Everybody sees their own language, also on a device that somebody else used before. */
 export function speakAs(chosen: string) {
   if (!chosen || chosen === kept()) return;
-  localStorage.setItem(KEPT, chosen);
+  keep(chosen);
   if (chosen !== language) location.reload();
 }

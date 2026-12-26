@@ -49,7 +49,7 @@ KEYS = {
     ("GET", "/connect/menu"): "menu", ("GET", "/connect/orders"): "read_orders", ("GET", "/connect/orders/{int:order_id}"): "read_orders",
     ("POST", "/connect/orders"): "make_orders", ("GET", "/connect/booking-times"): "book", ("POST", "/connect/bookings"): "book",
 }  # fmt: skip
-ANY_STAFF = {("POST", "/sign-out"), ("POST", "/me/password"), ("PUT", "/me"), ("PUT", "/me/theme"), ("GET", "/pulse"), ("GET", "/workspace"), ("GET", "/bookings/month"), ("GET", "/alerts"), ("GET", "/notes"), ("POST", "/notes/read"), ("GET", "/me/messages"), ("POST", "/offline/set-aside")} | {
+ANY_STAFF = {("POST", "/sign-out"), ("POST", "/session/tab"), ("POST", "/me/password"), ("PUT", "/me"), ("PUT", "/me/theme"), ("GET", "/pulse"), ("GET", "/workspace"), ("GET", "/bookings/month"), ("GET", "/alerts"), ("GET", "/notes"), ("POST", "/notes/read"), ("GET", "/me/messages"), ("POST", "/offline/set-aside")} | {
     ("POST", f"/me/{path}") for path in ("pin", "delete", "two-step/start", "two-step", "two-step/off", "messages", "messages/off", "messages/test", "phone/kept")
 }
 # Every other call, by the permission that opens it. Where several are named, any one is enough.

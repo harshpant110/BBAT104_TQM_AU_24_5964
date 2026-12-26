@@ -93,7 +93,7 @@ def signed_for(service, until, number):
 
 def push(phone, key, title, body, to, tag):
     """What the service of its browser answered, or 0 when nobody did."""
-    message = json.dumps({"title": title, "body": body[:400], "to": to, "tag": tag}, ensure_ascii=False).encode()
+    message = json.dumps({"title": title, "body": body[:400], "to": to, "tag": tag, "who": phone.person_id}, ensure_ascii=False).encode()
     headers = {"TTL": "600", "Urgency": "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "Authorization": signed(phone.endpoint, key)}
     try:
         return send(phone.endpoint, headers, encrypted(message, phone.p256dh, phone.auth))

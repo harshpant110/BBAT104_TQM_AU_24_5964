@@ -109,6 +109,7 @@ class Dish(models.Model):
     is_active = models.BooleanField(default=True)  # removed dishes stay for old orders
     position = models.PositiveIntegerField(default=0)
     photo = models.ForeignKey(Photo, null=True, on_delete=models.SET_NULL)
+    photo_asset = models.CharField(max_length=120, blank=True)  # slug of an optimized static photo in service/static/menu/
     is_vegan = models.BooleanField(default=False)
     spice = models.PositiveSmallIntegerField(default=0)  # 0 says nothing, 3 is very hot
     allergens = models.JSONField(default=list)  # what it contains and may contain, written by stock/allergens.py; empty says nothing

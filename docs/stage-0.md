@@ -16,7 +16,7 @@
 | ALL-001 sign in and out | Staff sign-in | `SignInTests`, walkthrough |
 | ALL-002 change own password | My account; signs out other devices | `test_changing_it_ends_every_other_session` |
 | ALL-003 forgotten password | Emailed link when a mail server is set, otherwise from the Manager or Owner | `test_reset_by_email`, walkthrough |
-| ALL-004 session timeout | 30 minutes without use (adjustable), 12 hours at most | `test_the_session_ends_after_a_quiet_period` |
+| ALL-004 session timeout | 30 minutes without use (adjustable), 12 hours after signing in at most, for each tab apart | `test_the_session_ends_after_a_quiet_period`, `test_each_ends_by_itself_and_a_copy_never_lasts_longer`, walkthrough `tabs` |
 | ALL-005 home screen by role | Each role sees only its own screens | Walkthrough |
 | ALL-006 own profile | My account | `test_own_profile_cannot_change_role_or_username`, walkthrough |
 | ALL-007 permissions as data | Which role holds what is stored in the database | `RoleTests` |

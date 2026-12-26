@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, ChefHat, ClipboardCheck, type LucideIcon, Minus, Plus, Search, Trash2, X } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { call } from "../api";
+import { api, call } from "../api";
 import { Finder } from "../Finder";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
@@ -167,7 +167,7 @@ function EntryList({ told, onHide, onNew, onEdit, manages }: { told: string; onH
             <input type="search" aria-label={t("Search by reference or item")} placeholder={t("Search reference (SJ-…, PR-…) or item")} className="control h-10! pl-9!" value={typed} onChange={(event) => setTyped(event.target.value)} />
           </div>
           {isAsked && <Button kind="ghost" size="small" onClick={clear}><X aria-hidden /> {t("Clear filters")}</Button>}
-          {manages && <a href={`/api/stock/entries/file.csv?${questions}`} download className={asButton()}>{t("Export CSV")}</a>}
+          {manages && <a href={`${api}stock/entries/file.csv?${questions}`} download className={asButton()}>{t("Export CSV")}</a>}
         </div>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
           {(["since", "until"] as const).map((name) => <Slot key={name} small label={name === "since" ? t("From") : t("To")}><input type="date" className="control h-9!" min={name === "until" ? ask.since : undefined} max={name === "since" ? ask.until : undefined} value={ask[name]} onChange={(event) => set(name)(event.target.value)} /></Slot>)}

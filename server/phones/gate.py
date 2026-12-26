@@ -46,7 +46,7 @@ class PhoneMiddleware:
         path, now, phone = request.path, timezone.now(), None
         if not path.startswith("/api/"):
             return self.get_response(request)
-        request.is_blocked = False
+        request.is_blocked, who = False, request.user.pk
         if request.user.is_authenticated:
             phone = Phone.objects.filter(pk=request.session.get("phone")).first()
             if phone and phone.blocked_at:
@@ -62,9 +62,9 @@ class PhoneMiddleware:
         response = self.get_response(request)
         if phone and response.status_code < 400 and path == "/api/sign-out":
             # By hand, somebody is done here. A session that ends by itself changes nothing, or a phone in a pocket would fall silent.
-            Phone.objects.filter(pk=phone.pk).update(endpoint="")
+            Phone.objects.filter(pk=phone.pk, person=who).update(endpoint="")  # another tab may have somebody else, who goes on
         elif phone and response.status_code < 400 and path == "/api/me/password":
-            Phone.objects.filter(pk=phone.pk).update(proof=request.user.get_session_auth_hash())
+            Phone.objects.filter(pk=phone.pk, person=who).update(proof=request.user.get_session_auth_hash())
         elif request.user.is_authenticated and (phone is None or "phone" not in request.session) and path.startswith(("/api/session", "/api/sign-in", "/api/setup")):
             self.remember(request, response, now)
         return response

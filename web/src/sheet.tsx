@@ -1,7 +1,7 @@
 import { Download, FileSpreadsheet } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { call } from "./api";
+import { api, call } from "./api";
 import { useAct } from "./live";
 import { asButton, Button, Check, Dialog, Foot, Mark, Problem } from "./ui";
 import { many, t } from "./words";
@@ -52,7 +52,7 @@ export function ImportDialog({ kind, onClose }: { kind: Kind; onClose: () => voi
   const good = seen ? seen.new + seen.changed : 0;
   const problems = seen?.rows.filter((row) => row.what === "problem") ?? [];
   const rows = seen?.rows.filter((row) => row.what !== "problem") ?? [];
-  const download = (more: string) => `/api/${kind === "menu" ? "menu/file.csv" : "stock/files/empty.csv"}?${more}`;
+  const download = (more: string) => `${api}${kind === "menu" ? "menu/file.csv" : "stock/files/empty.csv"}?${more}`;
   const Problems = ({ label }: { label: string }) => <Button size="small" className="self-start" onClick={() => saveProblems(seen!)}><Download aria-hidden /> {label}</Button>;
   if (seen?.saved)
     return (

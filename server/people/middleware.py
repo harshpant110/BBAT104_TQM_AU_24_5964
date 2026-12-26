@@ -22,7 +22,7 @@ class StrictCsrfMiddleware(CsrfViewMiddleware):
 
 
 class SessionLimitMiddleware:
-    """Ends a staff session after a quiet period.
+    """Ends a staff session after a quiet period, and after 12 hours whatever happens.
 
     Screens that refresh themselves send 'X-Background: 1', so an unattended tablet still signs out.
     """
@@ -35,7 +35,8 @@ class SessionLimitMiddleware:
             now = int(time.time())
             seen = request.session.get("seen", 0)
             device = request.session.get("device")
-            if now - seen > settings.SESSION_IDLE_SECONDS or (device and not SharedDevice.objects.filter(pk=device).exists()):
+            is_old = now - request.session.get("began", now) > settings.SESSION_COOKIE_AGE
+            if is_old or now - seen > settings.SESSION_IDLE_SECONDS or (device and not SharedDevice.objects.filter(pk=device).exists()):
                 logout(request)
             elif now - seen >= 30 and request.headers.get("X-Background") != "1":
                 request.session["seen"] = now

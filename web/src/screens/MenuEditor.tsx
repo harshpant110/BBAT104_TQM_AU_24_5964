@@ -164,7 +164,7 @@ export function MenuScreen() {
                 {shown.map(({ dish, category }) => (
                   <li key={dish.id} className="flex flex-col gap-2.5 py-3.5 first:pt-0 last:pb-0">
                     <div className="flex items-start gap-3">
-                      <DishPicture src={dish.photo} icon="size-5" className="size-12 rounded-xl border border-border/50" />
+                      <DishPicture src={dish.photo_thumb ?? dish.photo} icon="size-5" className="size-12 rounded-xl border border-border/50" />
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 text-sm font-semibold"><Veg dish={dish} /> <span className="min-w-0 leading-tight break-words">{dish.name}</span></p>
                         <p className="mt-1 text-xs text-muted-foreground">{[category.name, stationOf(dish), t("{rate}% tax", { rate: taxOf(dish, category) })].filter(Boolean).join(" · ")}</p>
@@ -195,7 +195,7 @@ export function MenuScreen() {
                       <tr key={dish.id} className="border-b border-border/50 transition-colors last:border-0 hover:bg-muted/40 *:px-2 *:py-2.5 *:whitespace-nowrap">
                         <td className="text-sm font-semibold">
                           <div className="flex items-center gap-3">
-                            <DishPicture src={dish.photo} icon="size-4" className="size-9 rounded-lg border border-border/40" />
+                            <DishPicture src={dish.photo_thumb ?? dish.photo} icon="size-4" className="size-9 rounded-lg border border-border/40" />
                             <Veg dish={dish} />
                             <span className="flex min-w-0 flex-col items-start gap-1">
                               <span className="max-w-[28ch] whitespace-normal [overflow-wrap:anywhere]" title={dish.name}>{dish.name}</span>

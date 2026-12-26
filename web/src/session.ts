@@ -41,7 +41,7 @@ export let endedByItself = false;
 export function setSession(session: Session) {
   if (session.me) endedByItself = false;
   if (queries.getQueryData<Session>(["session"])?.me?.id !== session.me?.id) {
-    if (session.me) lookFirst();
+    if (session.me) lookFirst(session.me.id);
     queries.removeQueries({ predicate: (query) => query.queryKey[0] !== "session" });
   }
   queries.setQueryData(["session"], session);

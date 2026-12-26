@@ -1,7 +1,7 @@
 import { Download, Lock } from "lucide-react";
 import { Fragment, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { AuditPage } from "../api";
+import { api, type AuditPage } from "../api";
 import { LANGUAGES } from "../language";
 import { useLive } from "../live";
 import { useMe } from "../session";
@@ -43,7 +43,7 @@ export function AuditLog() {
         {takes && (
           <div className="flex flex-wrap gap-2">
             {Object.entries({ xlsx: "Excel", pdf: "PDF", csv: "CSV" }).map(([kind, name]) => (
-              <a key={kind} href={`/api/audit/file.${kind}?${filters}`} className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-3 hover:bg-secondary">
+              <a key={kind} href={`${api}audit/file.${kind}?${filters}`} className="inline-flex h-8 items-center gap-2 rounded-lg border border-border px-3 hover:bg-secondary">
                 <Download className="size-4" aria-hidden /> {name}
               </a>
             ))}

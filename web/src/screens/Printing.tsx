@@ -1,6 +1,6 @@
 import { Bluetooth, CircleCheck, CircleX, RefreshCw, Smartphone } from "lucide-react";
 import { useState } from "react";
-import { call, type Restaurant } from "../api";
+import { api, call, type Restaurant } from "../api";
 import { hasBluetooth, holdPrinter, letGo, useHeld } from "../bluetooth";
 import { useAct, useLive } from "../live";
 import { isApp } from "../phone";
@@ -260,7 +260,7 @@ function OnePrinter({ printer, setup, onSaved }: { printer?: Full; setup: Setup;
           <div className="flex flex-col gap-2 text-xs">
             <p>{t("Download this program on the Windows computer, right-click it, and choose “Run with PowerShell”. It prints while its window is open.")}</p>
             <p className="flex flex-wrap gap-2">
-              <a href={`/api/printers/${printer.id}/program`} className={linkLook}>
+              <a href={`${api}printers/${printer.id}/program`} className={linkLook}>
                 {t("Download the program")}
               </a>
               <Button disabled={renew.isPending} onClick={() => renew.mutate(undefined, { onError: sayWhy })}>

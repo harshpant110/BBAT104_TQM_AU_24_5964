@@ -2,7 +2,7 @@
    Nothing here asks the server: it works from the pack in ../kept, also when the app is opened while there is no connection. */
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
-import type { KitchenTicket, Me } from "../api";
+import { api, type KitchenTicket, type Me } from "../api";
 import { priceOf, put } from "../dishes";
 import { isOver, keep, type Kept, type Pack, putAside, sendAgain, ticketsNow, useKept, usePack } from "../kept";
 import { billSum } from "../sums";
@@ -21,7 +21,7 @@ function useReachable() {
     let over = false;
     let timer = 0;
     async function ask() {
-      const answer = await fetch("/api/pulse", { headers: { "X-Background": "1" } }).catch(() => null);
+      const answer = await fetch(`${api}pulse`, { headers: { "X-Background": "1" } }).catch(() => null);
       if (over) return;
       setIs(answer !== null && answer.status < 500);
       timer = window.setTimeout(ask, 2000);

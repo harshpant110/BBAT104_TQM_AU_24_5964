@@ -1,6 +1,6 @@
 import { Printer as PrinterIcon } from "lucide-react";
 import { Fragment, useState } from "react";
-import { call, newKey, type Order } from "./api";
+import { api, call, newKey, type Order } from "./api";
 import { besideThis } from "./beside";
 import { useAct, useLive } from "./live";
 import { useMe } from "./session";
@@ -48,7 +48,7 @@ function PrintHere({ path, pdf }: { path: string; pdf: string }) {
   }, () => setKey(newKey()));
   return (
     <>
-      <a href={`/api/${pdf}`} target="_blank" rel="noreferrer" className={asButton("plain", "tall")}>
+      <a href={`${api}${pdf}`} target="_blank" rel="noreferrer" className={asButton("plain", "tall")}>
         <PrinterIcon aria-hidden /> {t("Print bill")}
       </a>
       <Button size="tall" disabled={print.isPending} onClick={() => print.mutate()}>
@@ -75,7 +75,7 @@ export function PrintTickets({ order }: { order: Pick<Order, "tickets"> }) {
     <div className="flex flex-wrap gap-2">
       {sent.map(({ id, number }) => (
         <Fragment key={id}>
-          <a href={`/api/kitchen/tickets/${id}/slip.pdf`} target="_blank" rel="noreferrer" className={asButton("plain", "small")}>
+          <a href={`${api}kitchen/tickets/${id}/slip.pdf`} target="_blank" rel="noreferrer" className={asButton("plain", "small")}>
             <PrinterIcon aria-hidden /> {t("KOT{which} (browser)", { which: which(number) })}
           </a>
           <Button size="small" disabled={print.isPending} onClick={() => print.mutate(id)}>

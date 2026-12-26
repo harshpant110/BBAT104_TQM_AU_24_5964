@@ -2,10 +2,13 @@
 
 import hashlib
 import io
+import json
 import warnings
 from contextlib import suppress
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 
 from django.db import IntegrityError, transaction
@@ -75,11 +78,37 @@ PARTS = ("option_groups__options", "shared_groups__options", "parts__dish")
 GUEST_PARTS = [f"dishes__{part}" for part in PARTS]
 
 
+MENU_PHOTOS_FILE = Path(__file__).resolve().parent / "menu_photos.json"
+
+
+@lru_cache(maxsize=1)
+def menu_photo_manifest():
+    """Maps static photo slugs to their versioned filenames in service/static/menu/."""
+    if not MENU_PHOTOS_FILE.exists():
+        return {}
+    entries = json.loads(MENU_PHOTOS_FILE.read_text(encoding="utf-8"))
+    return {entry["slug"]: entry for entry in entries.get("photos", [])}
+
+
+def dish_photo_url(dish, *, thumb=False):
+    """Returns a dish's uploaded photo URL, or its static optimized asset URL, or None."""
+    if dish.photo_id:
+        return f"/menu/photo/{dish.photo_id}.webp"
+    if not dish.photo_asset:
+        return None
+    entry = menu_photo_manifest().get(dish.photo_asset)
+    if not entry:
+        return None
+    filename = entry.get("thumb_file") if thumb else entry.get("file")
+    return f"/static/menu/{filename}" if filename else None
+
+
 def dish_dict(dish, *, staff=False, full=False):
     data = {field: getattr(dish, field) for field in SHOWN} | {
         "is_available": is_available(dish),
         "returns_at": None if dish.is_available else dish.returns_at,
-        "photo": f"/menu/photo/{dish.photo_id}.webp" if dish.photo_id else None,
+        "photo": dish_photo_url(dish),
+        "photo_thumb": dish_photo_url(dish, thumb=True),
         "option_groups": [group_dict(group) for group in dish.groups],
         "parts": [
             {
@@ -677,8 +706,8 @@ PHOTO_LIMIT = 12 * 1024 * 1024
 @transaction.atomic
 def change_photo(request, dish_id: int):
     dish = dish_to_change(dish_id)
-    old, dish.photo = dish.photo_id, keep_photo(read_upload(request))
-    dish.save(update_fields=["photo"])
+    old, dish.photo, dish.photo_asset = dish.photo_id, keep_photo(read_upload(request)), ""
+    dish.save(update_fields=["photo", "photo_asset"])
     drop_unused_photo(old)
     record(request, "dish_photo_changed", subject=dish)
     return dish_dict(dish, full=True)
@@ -688,8 +717,8 @@ def change_photo(request, dish_id: int):
 @transaction.atomic
 def remove_photo(request, dish_id: int):
     dish = dish_to_change(dish_id)
-    old, dish.photo = dish.photo_id, None
-    dish.save(update_fields=["photo"])
+    old, dish.photo, dish.photo_asset = dish.photo_id, None, ""
+    dish.save(update_fields=["photo", "photo_asset"])
     drop_unused_photo(old)
     record(request, "dish_photo_changed", subject=dish)
     return dish_dict(dish, full=True)

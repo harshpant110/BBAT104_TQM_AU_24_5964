@@ -1,6 +1,6 @@
 import { FileCheck2, ImagePlus, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { amend, call, type Restaurant } from "../api";
+import { api, amend, call, type Restaurant } from "../api";
 import { useAct, useLive } from "../live";
 import { say, sayWhy } from "../toast";
 import { keepSignedIn } from "../session";
@@ -285,7 +285,7 @@ function Certificate() {
     <Card className="px-6!">
       <h2 className="text-base font-medium">{t("Registration certificate")}</h2>
       {data?.file ? (
-        <a href="/api/gst-certificate/file" target="_blank" rel="noreferrer" className="flex items-center gap-2 text-primary underline-offset-4 hover:underline">
+        <a href={`${api}gst-certificate/file`} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-primary underline-offset-4 hover:underline">
           <FileCheck2 aria-hidden className="size-4" /> {data.file.name}
         </a>
       ) : (

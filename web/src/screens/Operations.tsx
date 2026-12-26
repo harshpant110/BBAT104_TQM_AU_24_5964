@@ -1,7 +1,7 @@
 import { Paperclip, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { call } from "../api";
+import { api, call } from "../api";
 import { useAct, useLive } from "../live";
 import { iso } from "../period";
 import { say, sayWhy } from "../toast";
@@ -247,7 +247,7 @@ function Files({ paper }: { paper: Paper }) {
         <ul className="flex flex-col gap-1">
           {paper.files.map((file) => (
             <li key={file.id} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-1.5">
-              <a href={`/api/documents/files/${file.id}`} download={file.name} className="truncate text-primary hover:underline">
+              <a href={`${api}documents/files/${file.id}`} download={file.name} className="truncate text-primary hover:underline">
                 {file.name}
               </a>
               <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">

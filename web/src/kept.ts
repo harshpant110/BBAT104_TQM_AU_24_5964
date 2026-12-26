@@ -44,7 +44,10 @@ export type Kept = {
 };
 
 /** Everything stands in the storage of the browser, each entry under a name of its own, so that two open windows never overwrite each other. */
-const PACK = "offline-pack";
+const PACK = "offline-pack:";
+/** Whose pack this tab uses. When nobody was signed in here yet, it is that of the last person on this device. */
+const WHOSE = "offline-person";
+const packName = () => PACK + (sessionStorage.getItem(WHOSE) ?? localStorage.getItem(WHOSE));
 const ENTRY = "offline:";
 const watching = new Set<() => void>();
 const changed = () => watching.forEach((look) => look());
@@ -59,13 +62,15 @@ function watch(look: () => void) {
 
 let pack: { raw: string | null; read: Pack | null } = { raw: null, read: null };
 export function readPack() {
-  const raw = localStorage.getItem(PACK);
+  const raw = localStorage.getItem(packName());
   if (raw !== pack.raw) pack = { raw, read: raw ? JSON.parse(raw) : null };
   return pack.read;
 }
 export const usePack = () => useSyncExternalStore(watch, readPack);
+/** A device that was blocked keeps those of nobody. */
+export const forgetPacks = () => (Object.keys(localStorage).filter((name) => name.startsWith("offline-pack")).forEach((name) => localStorage.removeItem(name)), changed());
 export function forgetPack() {
-  localStorage.removeItem(PACK);
+  localStorage.removeItem(packName());
   changed();
 }
 
@@ -93,8 +98,8 @@ export function keep(what: Omit<Kept, "key" | "person_id" | "person" | "made_at"
 
 /** The person looked at it: send it, also when it was refused before. */
 export const sendAgain = (found: Kept[]) => found.forEach((entry) => write({ ...entry, sure: true, refused: undefined }));
-/** Somebody signs in. What was kept before may be from another hand, so they look at it first. */
-export const lookFirst = () => readKept().forEach((entry) => entry.sure && write({ ...entry, sure: false }));
+/** Somebody signs in. What was kept in their name before may be from another hand, so they look at it first. Other tabs have other people. */
+export const lookFirst = (personId: number) => readKept().forEach((entry) => entry.person_id === personId && entry.sure && write({ ...entry, sure: false }));
 
 /** It leaves this device and never counts, but the Managers hear of it. */
 export async function putAside(entry: Kept, reason: string) {
@@ -155,8 +160,8 @@ let loadedVersion = 0;
 /** Keeps the pack up to date while there is a connection: soon after something changed, and now and then for the clock and the happy hours. */
 export async function keepPack({ me, zone, day_starts_at }: Session, version: number) {
   if (!me) return;
+  sessionStorage.setItem(WHOSE, String(me.id));
   if (!NEEDS.some((code) => me.permissions.includes(code))) return readPack() && forgetPack();
-  if (readPack() && readPack()!.person_id !== me.id) forgetPack(); // of whoever was here before
   const age = Date.now() - loadedAt;
   if (readPack() && age < (version === loadedVersion ? 600_000 : 60_000)) return;
   loadedAt = Date.now();
@@ -164,9 +169,12 @@ export async function keepPack({ me, zone, day_starts_at }: Session, version: nu
   const found = await call<Omit<Pack, "ahead">>("GET", "offline/pack", undefined, true).catch(() => null);
   if (!found) return;
   // The photos of the dishes stay on the server.
-  found.sell?.menu.categories.forEach((category) => category.dishes.forEach((dish) => (dish.photo = null)));
+  found.sell?.menu.categories.forEach((category) => category.dishes.forEach((dish) => ((dish.photo = null), (dish.photo_thumb = null))));
+  // Of whoever was here before. The pack of somebody in another tab is never this old: it is renewed every ten minutes.
+  for (const name of Object.keys(localStorage)) if (name.startsWith("offline-pack") && name !== packName() && Date.now() - (JSON.parse(localStorage.getItem(name)!).kept_at ?? 0) > 30 * 60_000) localStorage.removeItem(name);
   try {
-    localStorage.setItem(PACK, JSON.stringify({ ...found, zone, day_starts_at, ahead: Date.parse(found.now) - Date.now() }));
+    localStorage.setItem(WHOSE, String(me.id));
+    localStorage.setItem(packName(), JSON.stringify({ ...found, zone, day_starts_at, ahead: Date.parse(found.now) - Date.now(), kept_at: Date.now() }));
   } catch {
     forgetPack(); // no room on this device: then it cannot go on alone
   }

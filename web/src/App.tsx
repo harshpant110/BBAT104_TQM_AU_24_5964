@@ -193,10 +193,14 @@ function Workspace({ session }: { session: Session }) {
   }, [session.me?.id]);
   useEffect(() => {
     // Somebody tapped a message of this app, see worker.ts.
-    const open = ({ data }: MessageEvent) => typeof data?.open === "string" && go(data.open);
+    const open = ({ data, ports }: MessageEvent) => {
+      if (typeof data?.open !== "string" || (data.who && data.who !== session.me?.id)) return; // for the person of another tab
+      ports[0]?.postMessage("mine");
+      void go(data.open);
+    };
     navigator.serviceWorker?.addEventListener("message", open);
     return () => navigator.serviceWorker?.removeEventListener("message", open);
-  }, [go]);
+  }, [go, session.me?.id]);
   return (
     <Live>
       <Alerts />

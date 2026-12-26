@@ -213,7 +213,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await second.getByRole("button", { name: "Mark priority" }).click();
     await expect(second.getByRole("button", { name: "Unmark priority" })).toBeVisible();
     await look(c, "kitchen-busy");
-    await c.route("**/api/kitchen", async (route) => {
+    await c.route("**/api/t/*/kitchen", async (route) => {
       const response = await route.fetch(); // the same answer, twenty minutes later
       const data = await response.json();
       await route.fulfill({ response, json: { ...data, now: new Date(Date.parse(data.now) + 20 * 60_000).toISOString() } });
@@ -221,7 +221,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await c.reload();
     await expect(second).toContainText("20m");
     await look(c, "kitchen-late");
-    await c.unroute("**/api/kitchen");
+    await c.unroute("**/api/t/*/kitchen");
     await c.reload();
     await first.getByRole("button", { name: "Mark served" }).click();
     await expect(first).toHaveCount(0);
@@ -484,9 +484,9 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
       [c, "Home, Reservation calendar, Allergen management, Kitchen Display, Recipes, Attendance"],
     ];
     await Promise.all(pages.map(async ([page, wanted]) => {
-      const tab = await page.context().newPage();
+      // Opened out of the first one, so it goes on as the same person. The walkthrough "tabs" shows one that somebody opens anew.
+      const [tab] = await Promise.all([page.context().waitForEvent("page"), page.evaluate(() => void window.open("/staff/workspace"))]);
       await tab.setViewportSize({ width: 1280, height: 800 });
-      await tab.goto("/staff/workspace");
       const links = tab.locator("aside nav a");
       await expect(links.first()).toBeVisible();
       expect((await links.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label") ?? (one as HTMLElement).innerText.trim()))).join(", ")).toBe(wanted); // only icons while it is folded

@@ -64,6 +64,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "people.tabs.TabMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "people.middleware.StrictCsrfMiddleware",
@@ -155,8 +156,8 @@ STATICFILES_DIRS = [BASE_DIR / "webapp"] if (BASE_DIR / "webapp").exists() else 
 
 
 def WHITENOISE_IMMUTABLE_FILE_TEST(path, url):
-    """Vite puts a content hash in these names, so browsers may keep them for good."""
-    return bool(re.match(r"^/static/app/assets/.+-[\w-]{8}\.\w+$", url))
+    """Vite and curated menu photos put a content hash in these names, so browsers may keep them for good."""
+    return bool(re.match(r"^/static/(?:app/assets|menu)/.+-[\w-]{8}\.\w+$", url))
 
 
 LOGGING = {

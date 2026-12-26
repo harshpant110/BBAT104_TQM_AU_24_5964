@@ -327,6 +327,19 @@ class MessageTests(ServiceTestCase):
         self.with_messages(Role.CHEF)  # the same browser after its cookies were cleared
         self.assertEqual([p.person.role for p in Phone.objects.exclude(endpoint="")], ["chef"])
 
+    def test_two_people_in_the_tabs_of_one_browser(self):
+        waiter, _ = self.with_messages(Role.WAITER)
+        chef = self.client_for(Role.CHEF)
+        chef.cookies["rf_phone"] = waiter.cookies["rf_phone"].value
+        self.call(chef, "get", "session")
+        self.assertEqual(Phone.objects.count(), 1)
+        self.call(chef, "post", "me/messages", Browser().asks())
+        state = [{key: self.call(who, "get", "me/messages").json()[key] for key in ("is_on", "is_mine")} for who in (waiter, chef)]
+        self.assertEqual(state, [{"is_on": False, "is_mine": False}, {"is_on": True, "is_mine": True}])  # whoever signed in last
+        self.call(waiter, "post", "me/messages/off")
+        self.call(waiter, "post", "sign-out")
+        self.assertTrue(self.call(chef, "get", "me/messages").json()["is_on"])
+
     def test_our_key_stays_the_same_and_stands_locked(self):
         first = push.sender_key().private_numbers()
         self.assertEqual(push.sender_key().private_numbers(), first)

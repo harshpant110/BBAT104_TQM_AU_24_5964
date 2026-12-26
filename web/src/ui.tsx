@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check as CheckIcon, ChevronDown, CircleCheck, CircleX, Eye, EyeOff, Info, type LucideIcon, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { type ComponentProps, type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import { type ApiError, type FoodType, type Method, type Upi, call } from "./api";
+import { api, type ApiError, type FoodType, type Method, type Upi, call } from "./api";
 import { locale, ours, t, zone } from "./words";
 
 const KINDS = {
@@ -725,7 +725,7 @@ export const BY_HAND = ["cash", "upi", "card", "bank", "wallet", "other"] as con
 export function PdfLink({ path, children, download }: { path: string; children: ReactNode; download?: boolean }) {
   return (
     <a
-      href={`/api/${path}${download ? "?download=true" : ""}`}
+      href={`${api}${path}${download ? "?download=true" : ""}`}
       target={download ? undefined : "_blank"}
       rel="noreferrer"
       className={asButton()}

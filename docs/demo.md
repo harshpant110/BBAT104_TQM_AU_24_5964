@@ -51,5 +51,5 @@ The rules here are stricter in places, so a few things cannot be the same:
 - Three old orders that were paid in part are bills that are paid later.
 - Bookings that came have no order. Old ones that nobody answered end by themselves, as always here.
 - The guests are invented, and so are their phone numbers. Nobody in the example ever gets an email. Do not call or write to the numbers: they may belong to somebody.
-- There are no photos. Those of the older example belong to it. Your own go in under Menu, Many photos: any number at once, named after the dishes.
+- `fill_demo` itself loads no photos; none of the older example's photos are reused. Curated, commercially-licensed Wikimedia Commons menu photos can be assigned afterwards with `python manage.py assign_menu_photos` (see [menu-images.md](menu-images.md)), and your own can be uploaded under Menu, Many photos: any number at once, named after the dishes.
 - What the older example does not have is empty here too: the shift plan, leave, wages, invoices of suppliers, petty cash, ratings and vouchers.

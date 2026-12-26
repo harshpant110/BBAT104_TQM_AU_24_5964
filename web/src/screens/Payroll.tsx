@@ -1,6 +1,6 @@
 import { Printer } from "lucide-react";
 import { useState } from "react";
-import { call } from "../api";
+import { api, call } from "../api";
 import { useAct, useLive } from "../live";
 import { iso } from "../period";
 import { say, sayWhy } from "../toast";
@@ -154,7 +154,7 @@ function OpenRun({ id }: { id: number }) {
                 <td className="text-right font-medium">{rupees(line.total)}</td>
                 <td className="text-right whitespace-nowrap">
                   {draft && <Button size="small" kind="ghost" className="h-8! px-2!" aria-label={t("Adjust pay — {name}", { name: line.name })} onClick={() => setOpen(line)}>{t("Adjust")}</Button>}
-                  <a href={`/api/wages/runs/${id}/payslips/${line.person}.pdf`} target="_blank" rel="noreferrer" aria-label={t("Payslip of {name}", { name: line.name })} className={`${asButton("ghost", "small")} h-8! px-2!`}><Printer className="size-4" /></a>
+                  <a href={`${api}wages/runs/${id}/payslips/${line.person}.pdf`} target="_blank" rel="noreferrer" aria-label={t("Payslip of {name}", { name: line.name })} className={`${asButton("ghost", "small")} h-8! px-2!`}><Printer className="size-4" /></a>
                 </td>
               </tr>
             ))}
