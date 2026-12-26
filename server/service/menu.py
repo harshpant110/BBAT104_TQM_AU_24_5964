@@ -82,12 +82,25 @@ MENU_PHOTOS_FILE = Path(__file__).resolve().parent / "menu_photos.json"
 
 
 @lru_cache(maxsize=1)
-def menu_photo_manifest():
-    """Maps static photo slugs to their versioned filenames in service/static/menu/."""
+def _menu_photo_data():
     if not MENU_PHOTOS_FILE.exists():
         return {}
-    entries = json.loads(MENU_PHOTOS_FILE.read_text(encoding="utf-8"))
-    return {entry["slug"]: entry for entry in entries.get("photos", [])}
+    return json.loads(MENU_PHOTOS_FILE.read_text(encoding="utf-8"))
+
+
+def menu_photo_manifest():
+    """Maps static photo slugs to their versioned filenames in service/static/menu/."""
+    return {entry["slug"]: entry for entry in _menu_photo_data().get("photos", [])}
+
+
+menu_photo_manifest.cache_clear = _menu_photo_data.cache_clear
+
+
+def hero_photo_url():
+    """Returns the curated static homepage hero image URL, or None."""
+    hero = _menu_photo_data().get("hero")
+    filename = hero.get("file") if isinstance(hero, dict) else None
+    return f"/static/menu/{filename}" if filename else None
 
 
 def dish_photo_url(dish, *, thumb=False):

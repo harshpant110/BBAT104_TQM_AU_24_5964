@@ -35,7 +35,7 @@ from restaurant.models import Closure, GstStatus, Restaurant, SpecialDay
 from service.api import ItemIn
 from service.bookings import AHEAD, HOLDS, book_online, cancel_by_guest, largest_party, online_times
 from service.floor import add_totals, total
-from service.menu import GUEST_PARTS, dish_dict
+from service.menu import GUEST_PARTS, dish_dict, hero_photo_url
 from service.models import Booking, Category, Order, OrderLine
 
 from . import mail, orders, tags
@@ -69,7 +69,7 @@ def read_site(request):
     return {
         "csrf": csrf, "name": r.name, "tagline": r.tagline, "story": r.story, "address": r.address_for_guests, "address_lines": r.address_lines, "directions": r.directions,
         "map_link": r.map_address, "phone": r.phone, "email": r.email, "links": r.links, "booking_note": r.booking_note,
-        "takeaway_note": r.takeaway_note, "allergen_names": r.allergen_names, "logo": one.get("logo"), "opening": one.get("opening"),
+        "takeaway_note": r.takeaway_note, "allergen_names": r.allergen_names, "logo": one.get("logo"), "opening": one.get("opening") or hero_photo_url(),
         "photos": [
             {"id": p.id, "place": p.place, "url": photo_url(p), "caption": p.caption, "description": p.description}
             for p in photos if p.place not in one

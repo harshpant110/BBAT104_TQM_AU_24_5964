@@ -1,14 +1,7 @@
 {
   "schema_version": 1,
-  "count": 59,
-  "omitted": [
-    {
-      "dish_id": 17,
-      "dish_name": "Subz Miloni",
-      "category": "Vegetarian Mains",
-      "reason": "No verified, commercially-licensed photograph specifically depicting seasonal mixed vegetables in a spinach-and-cream gravy was found. Left without an image to avoid misleading diners; UI renders the fallback utensils icon."
-    }
-  ],
+  "count": 60,
+  "omitted": [],
   "photos": [
     {
       "dish_id": 1,
@@ -393,6 +386,31 @@
       "license_url": "https://creativecommons.org/licenses/by/2.0",
       "original_width": 3484,
       "original_height": 2319
+    },
+    {
+      "dish_id": 17,
+      "slug": "subz-miloni",
+      "dish_name": "Subz Miloni",
+      "category": "Vegetarian Mains",
+      "file": "subz-miloni-53348fb7.webp",
+      "thumb_file": "subz-miloni-320-27fc515b.webp",
+      "width": 800,
+      "height": 800,
+      "bytes": 145842,
+      "thumb_width": 320,
+      "thumb_height": 320,
+      "thumb_bytes": 29000,
+      "sha256": "53348fb729d6a0664acf3d33aa945a3e03b5b2d3f8cc1ecaf01e723eb305b3e7",
+      "thumb_sha256": "27fc515b0aea4b4d7f90937bd8afb6af5b651cc20ab5017093631a7adf42e313",
+      "source": "Wikimedia Commons",
+      "title": "Aloo Palak potato.jpg",
+      "source_url": "https://commons.wikimedia.org/wiki/File:Aloo_Palak_potato.jpg",
+      "creator": "CNEcija12345",
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "original_width": 3558,
+      "original_height": 2928,
+      "notes": "Depicts Aloo Palak (vegetables in spinach gravy), the closest verified CC-licensed match for Subz Miloni."
     },
     {
       "dish_id": 18,
@@ -1427,5 +1445,23 @@
       "original_width": 2368,
       "original_height": 3200
     }
-  ]
+  ],
+  "hero": {
+    "slug": "hero-opening",
+    "file": "hero-opening-5e28424a.webp",
+    "width": 1080,
+    "height": 1350,
+    "aspect": "4:5",
+    "bytes": 220066,
+    "sha256": "5e28424a298636433547c707c682b128aedb17cccbfc33b648c5cbaf2aec4def",
+    "source": "Wikimedia Commons",
+    "title": "Nawabi Chicken Dum Biryani.jpg",
+    "source_url": "https://commons.wikimedia.org/wiki/File:Nawabi_Chicken_Dum_Biryani.jpg",
+    "creator": "Ravichouhan208",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "original_width": 7360,
+    "original_height": 4912,
+    "notes": "Homepage hero image rendered inside the saffron-outlined arched doorway (site.opening fallback when no custom SitePhoto is uploaded)."
+  }
 }

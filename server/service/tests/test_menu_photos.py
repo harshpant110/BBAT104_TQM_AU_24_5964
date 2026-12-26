@@ -9,7 +9,7 @@ from django.core.management import call_command
 from django.test import Client
 from PIL import Image
 
-from service.menu import MENU_PHOTOS_FILE, dish_photo_url, menu_photo_manifest
+from service.menu import MENU_PHOTOS_FILE, dish_photo_url, hero_photo_url, menu_photo_manifest
 from service.models import Dish
 from service.tests.base import ServiceTestCase
 
@@ -46,6 +46,17 @@ class MenuPhotoTests(ServiceTestCase):
                 self.assertEqual(im.format, "WEBP")
                 self.assertEqual(im.size, (320, 320))
         self.assertEqual(len(manifest), len(raw["photos"]))
+        if "hero" in raw:
+            hero = raw["hero"]
+            self.assertTrue(hero["license"])
+            self.assertTrue(hero["source_url"])
+            self.assertNotRegex(hero["license"], r"(?i)\b(nc|nd|non-commercial|no-deriv)\b")
+            hero_path = STATIC_MENU_DIR / hero["file"]
+            self.assertTrue(hero_path.exists(), f"Missing hero image: {hero_path}")
+            with Image.open(hero_path) as im:
+                self.assertEqual(im.format, "WEBP")
+                self.assertEqual(im.size, (1080, 1350))
+            self.assertEqual(hero_photo_url(), f"/static/menu/{hero['file']}")
 
     def test_assign_command_sets_photo_asset_and_preserves_custom_uploads(self):
         fake_manifest = {

@@ -9,13 +9,13 @@ Curated, genuine food photographs for **The Saffron Table** demo menu in RestroF
 - **Database footprint:** **Zero image binaries added to PostgreSQL for the curated menu.** `Dish.photo_asset` stores only a short slug (e.g. `paneer-tikka`), resolved through `server/service/menu_photos.json`. Existing runtime upload storage (`service.Photo` used by `SitePhoto`, `stock.Entry`, and Manager-uploaded dish photo replacements) is preserved untouched for backwards compatibility and single-file backup/restore.
 - **Assignment command:** `python manage.py assign_menu_photos` (idempotent; skips dishes that already have a custom uploaded photo unless `--force` is passed).
 - **Fallback:** Missing or failed images gracefully render the `UtensilsCrossed` icon in `DishPicture` (`web/src/catalogue.tsx`).
-- **Bundle size:** 59 full-size images (4.66 MB) + 59 thumbnails (0.95 MB) = **5.61 MB total**.
+- **Bundle size:** 60 full-size images (4.80 MB) + 60 thumbnails (0.98 MB) = **5.77 MB total**.
 
 ## Coverage summary
 
 - **Menu items inspected:** 60 (across 10 categories, including all 6 newer dishes).
-- **Images added:** 59 unique, verified photographs (no duplicates, no watermarks, no assets copied from the older implementation).
-- **Omitted items:** 1 — **Subz Miloni** (no verified, commercially-licensed photo matching mixed vegetables in spinach-and-cream gravy was found; left without an image rather than showing a misleading dish).
+- **Images added:** 60 unique, verified photographs (no duplicates, no watermarks, no assets copied from the older implementation).
+- **Omitted items:** 0 — all 60 menu items have images.
 
 ## Attribution & licence register
 
@@ -39,6 +39,7 @@ All images below are sourced from Wikimedia Commons under commercial-use-compati
 | Chicken Kathi Roll | Non-Vegetarian Starters | [Kathi Roll.jpg](https://commons.wikimedia.org/wiki/File:Kathi_Roll.jpg) | Amanwiki308 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 52 KB | 2448×3264 |  |
 | Paneer Butter Masala | Vegetarian Mains | [Paneer butter masala 2.jpg](https://commons.wikimedia.org/wiki/File:Paneer_butter_masala_2.jpg) | Gannu03 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 70 KB | 12240×16320 |  |
 | Kadai Paneer | Vegetarian Mains | [Kadai Paneer (15913018051).jpg](https://commons.wikimedia.org/wiki/File:Kadai_Paneer_(15913018051).jpg) | Yummy O Yummy | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | 72 KB | 3484×2319 |  |
+| Subz Miloni | Vegetarian Mains | [Aloo Palak potato.jpg](https://commons.wikimedia.org/wiki/File:Aloo_Palak_potato.jpg) | CNEcija12345 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 142 KB | 3558×2928 | Depicts Aloo Palak (vegetables in spinach gravy), the closest verified CC-licensed match for Subz Miloni. |
 | Malai Kofta | Vegetarian Mains | [Malai Kofta Garnished and Ready to Eat India.jpg](https://commons.wikimedia.org/wiki/File:Malai_Kofta_Garnished_and_Ready_to_Eat_India.jpg) | Divya Kudua | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0) | 115 KB | 2346×3128 |  |
 | Dum Aloo Kashmiri | Vegetarian Mains | [Dum Aloo Kashmiri.jpg](https://commons.wikimedia.org/wiki/File:Dum_Aloo_Kashmiri.jpg) | Mrudit161187 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 98 KB | 3264×2448 |  |
 | Mushroom Matar Masala | Vegetarian Mains | [Mushroom Masala by Dr. Raju Kasambe IMG 20190701 (7).jpg](https://commons.wikimedia.org/wiki/File:Mushroom_Masala_by_Dr._Raju_Kasambe_IMG_20190701_(7).jpg) | Dr. Raju Kasambe | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 142 KB | 4000×2250 | Depicts Indian mushroom masala in onion-tomato gravy. |
@@ -83,11 +84,11 @@ All images below are sourced from Wikimedia Commons under commercial-use-compati
 | Mineral Water (1 L) | Beverages | [Acqua Panna mineral water in a glass bottle - 20140408.jpg](https://commons.wikimedia.org/wiki/File:Acqua_Panna_mineral_water_in_a_glass_bottle_-_20140408.jpg) | Smuconlaw. | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 103 KB | 1518×3264 |  |
 | Cold Coffee with Ice Cream | Beverages | [Cold coffee with chocolate stick.jpg](https://commons.wikimedia.org/wiki/File:Cold_coffee_with_chocolate_stick.jpg) | Shreya13jain | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | 29 KB | 2368×3200 |  |
 
-## Items intentionally without an image
+## Homepage hero image
 
-| Dish | Category | Reason |
-| --- | --- | --- |
-| Subz Miloni | Vegetarian Mains | No verified, commercially-licensed photograph depicting mixed seasonal vegetables in a spinach-and-cream gravy was found. Displays the graceful fallback icon until an authentic photo is uploaded. |
+| Slot | Asset | Aspect / Size | Source file | Creator | Licence | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Homepage arched doorway (`site.opening`) | `hero-opening-5e28424a.webp` (`214 KB`) | `4:5` (`1080×1350`) | [Nawabi Chicken Dum Biryani.jpg](https://commons.wikimedia.org/wiki/File:Nawabi_Chicken_Dum_Biryani.jpg) | Ravichouhan208 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) | Used automatically when no custom `SitePhoto` (`place="opening"`) is uploaded. Uploading a first photo under **Settings → Website** overrides it. |
 
 ## Updating or replacing a dish image
 
