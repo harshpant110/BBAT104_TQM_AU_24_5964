@@ -63,7 +63,9 @@ class TabTests(ApiTestCase):
         self.assertIsNone(self.who("c" * 32, cookies={name: one.value for name, one in self.browser.cookies.items()}))
         self.assertIsNone(self.who("c" * 32, cookies={"rf_session": cookie.value}))
         for wrong in ("A" * 32, "a" * 31, f"{A}/t/{B}"):
-            self.assertEqual(self.ask("get", wrong, "session", cookies=self.cookies(A)).status_code, 404, wrong)
+            answer = self.ask("get", wrong, "session", cookies=self.cookies(A))
+            self.assertIn(answer.status_code, (404, 503), wrong)  # 503 while the website is not built, as on GitHub
+            self.assertNotIn(self.people[Role.OWNER].username.encode(), answer.content)
 
     def test_signing_out_ends_that_tab_only_and_for_good(self):
         old = self.cookies(B)
