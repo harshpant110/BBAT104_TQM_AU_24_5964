@@ -23,7 +23,7 @@ RestroFlow is one server program with clear modules, one database, and small hel
 | Module | Responsibility | Tables |
 | --- | --- | ---: |
 | `people` | Accounts, roles, permissions, tabs, audit log | 8 |
-| `restaurant` | Details, settings, opening hours, backups | 7 |
+| `restaurant` | Details, settings, opening hours, backups | 8 |
 | `service` | Menu, tables, orders, kitchen, bookings | 17 |
 | `guests` | Website, table visits, accounts, tags, ratings | 11 |
 | `money` | Bills, payments, refunds, approvals, tills, online payment | 17 |
@@ -37,7 +37,7 @@ RestroFlow is one server program with clear modules, one database, and small hel
 | `connections` | Keys, webhooks, delivery apps, MCP | 6 |
 | `phones` | Installed app, messages, blocking | 2 |
 | `offline` | Work without a connection | 2 |
-| **Total** | | **125** |
+| **Total** | | **126** |
 
 ## How a call is handled
 
