@@ -2,7 +2,7 @@ name: RestroFlow checks
 
 on:
   push:
-    branches: [restroflow]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
