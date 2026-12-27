@@ -6,7 +6,7 @@ import { Matches } from "../customers";
 import { useAct, useLive } from "../live";
 import { say, sayWhy } from "../toast";
 import { Button, Card, Choice, Dialog, dayTime, Field, Foot, Form, Loading, Menu, MenuItem, Pills, Problem, post, rupees, Skeleton, TextArea } from "../ui";
-import { dateOf, t, timeOf } from "../words";
+import { dateOf, t, timeOf, workingDay } from "../words";
 import { BookingDialog } from "./BookingDialog";
 import type { Deposit } from "./Deposit";
 import { SourceMark } from "./OrderDialog";
@@ -83,6 +83,11 @@ export function BookingsScreen() {
   const [way, setWay] = useState<"all" | "online" | "staff">("all");
   const [adding, setAdding] = useState(false);
   const shown = data?.bookings.filter((one) => way === "all" || one.by_guest === (way === "online")) ?? [];
+  const isAhead = (one: Booking) => dateOf(one.starts_at) >= workingDay();
+  const parts = [
+    { name: "", rows: shown.filter(isAhead) },
+    { name: t("Earlier reservations"), rows: shown.filter((one) => !isAhead(one)).reverse() },
+  ].filter(({ rows }) => rows.length);
   return (
     <div className="flex flex-col gap-6">
       <header className="flex items-center justify-between">
@@ -117,7 +122,14 @@ export function BookingsScreen() {
             </div>
           )
         ) : shown.length ? (
-          shown.map((booking) => <BookingRow key={booking.id} booking={booking} />)
+          parts.map(({ name, rows }) => (
+            <section key={name} aria-label={name || t("Upcoming reservations")} className="divide-y divide-border">
+              {name && <h2 className="px-4 pt-3 pb-2 text-sm font-medium text-muted-foreground">{name}</h2>}
+              {rows.map((booking) => (
+                <BookingRow key={booking.id} booking={booking} />
+              ))}
+            </section>
+          ))
         ) : (
           <div className="flex flex-col items-center gap-2 py-16 text-center text-sm">
             <p className="font-medium">{t("No reservations yet")}</p>

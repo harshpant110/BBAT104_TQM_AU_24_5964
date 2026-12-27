@@ -107,7 +107,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </Sheet>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-16 shrink-0 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur sm:px-6 print:hidden">
+          <header className="flex h-16 low:h-12 shrink-0 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur sm:px-6 print:hidden">
             <button type="button" onClick={() => setDrawer(true)} aria-label={t("Open navigation")} className={`${round} size-9 lg:hidden`}>
               <Lines className="size-5" />
             </button>
@@ -134,7 +134,7 @@ export function Shell({ children }: { children: ReactNode }) {
             id="main"
             ref={main}
             tabIndex={-1}
-            className="min-h-0 flex-1 overflow-y-auto p-4 pb-24 outline-none sm:p-6 sm:pb-24 lg:pb-6 print:overflow-visible print:p-0"
+            className="min-h-0 flex-1 overflow-y-auto p-4 pb-24 low:pt-3! low:pb-16! outline-none sm:p-6 sm:pb-24 lg:pb-6 print:overflow-visible print:p-0"
           >
             <LostPaper />
             {children}
@@ -243,7 +243,8 @@ function ThumbNav({ here, waits, onMore }: { here?: NavItem; waits: Set<string |
   const first = FOR_THUMBS.map((to) => items.find((item) => item.to === to))
     .filter((item) => item !== undefined)
     .slice(0, 4);
-  const look = "relative flex h-16 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground transition-colors";
+  const look =
+    "relative flex h-16 flex-1 flex-col items-center justify-center gap-0.5 low:h-11 low:flex-row low:gap-2 text-[11px] font-medium text-muted-foreground transition-colors";
   return (
     <nav
       aria-label={t("Primary")}

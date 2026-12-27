@@ -90,10 +90,11 @@ export function TakeawayPage({ site }: { site: Site }) {
       <button
         type="button"
         aria-pressed={veg}
+        title={t("Veg only")}
         onClick={() => setVeg(!veg)}
         className={`me-1 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium whitespace-nowrap ${veg ? "border-success bg-success/15" : "border-border text-muted-foreground"}`}
       >
-        <Leaf className="size-4 text-success" aria-hidden /> {t("Veg only")}
+        <Leaf className="size-4 text-success" aria-hidden /> <span className="max-[26rem]:sr-only">{t("Veg only")}</span>
       </button>
     </Bar>
   );

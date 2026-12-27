@@ -127,7 +127,7 @@ export function PosScreen({ dineIn = false }: { dineIn?: boolean }) {
 
   if (error && !menu) return <Loading error={error} />;
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 [@media(max-height:30rem)]:h-auto">
+    <div className="flex h-full min-h-0 flex-col gap-4 low:h-auto">
       {note && (
         <Note kind="success" onHide={() => setNote("")}>
           {note}
@@ -335,7 +335,11 @@ function KindTabs({
   onChange: (kind: Kind) => void;
 }) {
   return (
-    <div role="group" aria-label={t("Order type")} className={`flex h-8 items-center rounded-lg bg-muted p-[3px] ${wide ? "w-full" : "w-fit"}`}>
+    <div
+      role="group"
+      aria-label={t("Order type")}
+      className={`flex h-8 items-center rounded-lg bg-muted p-[3px] pointer-coarse:h-11 ${wide ? "w-full" : "w-fit"}`}
+    >
       {order.map((one) => {
         const [name, Icon] = KINDS[one];
         return (

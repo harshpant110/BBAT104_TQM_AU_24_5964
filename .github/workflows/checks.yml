@@ -45,7 +45,7 @@ jobs:
           python manage.py test
       - name: Build the staff app
         working-directory: web
-        run: npm ci && npm run lint && node scripts/check-words.mjs && node scripts/check-sums.mjs && npm run build
+        run: npm ci && npm run lint && node scripts/check-words.mjs && npm test && npm run build
       - name: Browser walkthrough
         working-directory: web
         run: npx playwright install --with-deps chromium && npm run e2e

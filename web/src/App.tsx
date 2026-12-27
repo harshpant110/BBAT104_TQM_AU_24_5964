@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useEffect, useLayoutEffect } from "react";
+import { Component, type ComponentType, lazy, type ReactNode, Suspense, useEffect, useLayoutEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import type { Bill, Session } from "./api";
 import { useKept, usePack } from "./kept";
@@ -7,61 +7,80 @@ import { may, movedTo } from "./nav";
 import { keepMessages } from "./phone";
 import { Shell } from "./Shell";
 import { useScanner } from "./scanner";
-import { AccountingScreen } from "./screens/Accounting";
-import { AllergensScreen } from "./screens/Allergens";
-import { ApiDocs } from "./screens/ApiDocs";
-import { AttendanceScreen } from "./screens/Attendance";
-import { AuditLog } from "./screens/AuditLog";
-import { BackupsScreen } from "./screens/Backups";
 import { OrdersScreen } from "./screens/Billing";
-import { BookingCalendar } from "./screens/BookingCalendar";
 import { BookingsScreen, BookingWindow } from "./screens/Bookings";
-import { BuzzersScreen } from "./screens/Buzzers";
-import { ApiKeysScreen, IntegrationsScreen, WebhooksScreen } from "./screens/Connections";
-import { CustomerExperienceScreen } from "./screens/CustomerExperience";
-import { CustomerScreensScreen } from "./screens/CustomerScreens";
-import { CustomerScreen, CustomersScreen } from "./screens/Customers";
-import { DashboardScreen } from "./screens/Dashboard";
 import { ChoosePassword, ForgotPassword, ResetPassword, SetUp, SignIn } from "./screens/Entrance";
-import { ComplaintsScreen, RatingsScreen } from "./screens/Feedback";
-import { FinanceScreen } from "./screens/Finance";
-import { InventoryScreen } from "./screens/Inventory";
-import { JournalScreen } from "./screens/Journal";
 import { KitchenScreen } from "./screens/Kitchen";
-import { MarketingScreen } from "./screens/Marketing";
-import { MenuScreen } from "./screens/MenuEditor";
-import { PhotosScreen } from "./screens/MenuTools";
-import { MyAccount } from "./screens/MyAccount";
 import { needsALook, OfflineScreen } from "./screens/Offline";
-import { OnlinePaymentsScreen, PaymentProviderScreen } from "./screens/OnlinePayments";
-import { OperationsScreen } from "./screens/Operations";
 import { OrderWindow } from "./screens/OrderDialog";
-import { OwedScreen } from "./screens/Owed";
-import { PhonesScreen } from "./screens/Phones";
 import { PosScreen } from "./screens/Pos";
-import { PrintingScreen } from "./screens/Printing";
-import { BomsScreen, YieldScreen } from "./screens/Production";
-import { ProfileScreen, TaxScreen } from "./screens/Profile";
-import { ProcurementScreen, PurchaseScreen, PurchasesScreen, ReturnsScreen } from "./screens/Purchasing";
-import { QrScreen } from "./screens/Qr";
-import { RecipesScreen } from "./screens/Recipes";
-import { ReportsScreen } from "./screens/Reports";
-import { RolesScreen } from "./screens/Roles";
-import { TwoStep } from "./screens/Security";
 import { AdvancedScreen, SettingsFrame } from "./screens/Settings";
-import { StaffScreen } from "./screens/Staff";
-import { AreasScreen, ShoppingListScreen, StockReportScreen, StockTakeScreen, SuppliersScreen, TransfersScreen, WasteScreen } from "./screens/StockLists";
-import { TableBoardScreen } from "./screens/TableBoard";
 import { TablesScreen } from "./screens/Tables";
-import { TableTagsScreen } from "./screens/TableTags";
-import { TeamScreen } from "./screens/Team";
-import { WebsiteScreen } from "./screens/Website";
 import { WorkspaceScreen } from "./screens/Workspace";
 import { useMe, useSession, useSessionWatch } from "./session";
 import { showTheme } from "./theme";
 import { Toasts } from "./toast";
 import { Button, Loading, PageHead } from "./ui";
 import { many, t } from "./words";
+
+/** A page that not everybody opens every day comes when somebody opens it, so the app itself starts fast on a phone. */
+const later = <Name extends string>(load: () => Promise<Record<Name, ComponentType>>, name: Name) => lazy(async () => ({ default: (await load())[name] }));
+const AccountingScreen = later(() => import("./screens/Accounting"), "AccountingScreen");
+const AllergensScreen = later(() => import("./screens/Allergens"), "AllergensScreen");
+const ApiDocs = later(() => import("./screens/ApiDocs"), "ApiDocs");
+const AttendanceScreen = later(() => import("./screens/Attendance"), "AttendanceScreen");
+const AuditLog = later(() => import("./screens/AuditLog"), "AuditLog");
+const BackupsScreen = later(() => import("./screens/Backups"), "BackupsScreen");
+const BookingCalendar = later(() => import("./screens/BookingCalendar"), "BookingCalendar");
+const BuzzersScreen = later(() => import("./screens/Buzzers"), "BuzzersScreen");
+const ApiKeysScreen = later(() => import("./screens/Connections"), "ApiKeysScreen");
+const IntegrationsScreen = later(() => import("./screens/Connections"), "IntegrationsScreen");
+const WebhooksScreen = later(() => import("./screens/Connections"), "WebhooksScreen");
+const CustomerExperienceScreen = later(() => import("./screens/CustomerExperience"), "CustomerExperienceScreen");
+const CustomerScreensScreen = later(() => import("./screens/CustomerScreens"), "CustomerScreensScreen");
+const CustomerScreen = later(() => import("./screens/Customers"), "CustomerScreen");
+const CustomersScreen = later(() => import("./screens/Customers"), "CustomersScreen");
+const DashboardScreen = later(() => import("./screens/Dashboard"), "DashboardScreen");
+const ComplaintsScreen = later(() => import("./screens/Feedback"), "ComplaintsScreen");
+const RatingsScreen = later(() => import("./screens/Feedback"), "RatingsScreen");
+const FinanceScreen = later(() => import("./screens/Finance"), "FinanceScreen");
+const InventoryScreen = later(() => import("./screens/Inventory"), "InventoryScreen");
+const JournalScreen = later(() => import("./screens/Journal"), "JournalScreen");
+const MarketingScreen = later(() => import("./screens/Marketing"), "MarketingScreen");
+const MenuScreen = later(() => import("./screens/MenuEditor"), "MenuScreen");
+const PhotosScreen = later(() => import("./screens/MenuTools"), "PhotosScreen");
+const MyAccount = later(() => import("./screens/MyAccount"), "MyAccount");
+const OnlinePaymentsScreen = later(() => import("./screens/OnlinePayments"), "OnlinePaymentsScreen");
+const PaymentProviderScreen = later(() => import("./screens/OnlinePayments"), "PaymentProviderScreen");
+const OperationsScreen = later(() => import("./screens/Operations"), "OperationsScreen");
+const OwedScreen = later(() => import("./screens/Owed"), "OwedScreen");
+const PhonesScreen = later(() => import("./screens/Phones"), "PhonesScreen");
+const PrintingScreen = later(() => import("./screens/Printing"), "PrintingScreen");
+const BomsScreen = later(() => import("./screens/Production"), "BomsScreen");
+const YieldScreen = later(() => import("./screens/Production"), "YieldScreen");
+const ProfileScreen = later(() => import("./screens/Profile"), "ProfileScreen");
+const TaxScreen = later(() => import("./screens/Profile"), "TaxScreen");
+const ProcurementScreen = later(() => import("./screens/Purchasing"), "ProcurementScreen");
+const PurchaseScreen = later(() => import("./screens/Purchasing"), "PurchaseScreen");
+const PurchasesScreen = later(() => import("./screens/Purchasing"), "PurchasesScreen");
+const ReturnsScreen = later(() => import("./screens/Purchasing"), "ReturnsScreen");
+const QrScreen = later(() => import("./screens/Qr"), "QrScreen");
+const RecipesScreen = later(() => import("./screens/Recipes"), "RecipesScreen");
+const ReportsScreen = later(() => import("./screens/Reports"), "ReportsScreen");
+const RolesScreen = later(() => import("./screens/Roles"), "RolesScreen");
+const TwoStep = later(() => import("./screens/Security"), "TwoStep");
+const StaffScreen = later(() => import("./screens/Staff"), "StaffScreen");
+const AreasScreen = later(() => import("./screens/StockLists"), "AreasScreen");
+const ShoppingListScreen = later(() => import("./screens/StockLists"), "ShoppingListScreen");
+const StockReportScreen = later(() => import("./screens/StockLists"), "StockReportScreen");
+const StockTakeScreen = later(() => import("./screens/StockLists"), "StockTakeScreen");
+const SuppliersScreen = later(() => import("./screens/StockLists"), "SuppliersScreen");
+const TransfersScreen = later(() => import("./screens/StockLists"), "TransfersScreen");
+const WasteScreen = later(() => import("./screens/StockLists"), "WasteScreen");
+const TableBoardScreen = later(() => import("./screens/TableBoard"), "TableBoardScreen");
+const TableTagsScreen = later(() => import("./screens/TableTags"), "TableTagsScreen");
+const TeamScreen = later(() => import("./screens/Team"), "TeamScreen");
+const WebsiteScreen = later(() => import("./screens/Website"), "WebsiteScreen");
 
 type Page = { path: string; needs?: string; element: ReactNode };
 /* Any one of the permissions in `needs` opens a page, none means everybody. What a person may not open leads home. */
@@ -227,15 +246,21 @@ function Rooms() {
     <Shell>
       <KeptHere me={me.id} />
       <Catch key={pathname}>
-        <Routes>
-          <Route path="me" element={<MyAccount />} />
-          <Route path="offline" element={<OfflineScreen me={me} />} />
-          {mine.map((page) => (
-            <Route key={page.path} path={page.path} element={page.path.startsWith("settings") ? <SettingsFrame>{page.element}</SettingsFrame> : page.element} />
-          ))}
-          {/* Like the page of another role: everybody has a workspace. */}
-          <Route path="*" element={<Navigate to="/workspace" replace />} />
-        </Routes>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="me" element={<MyAccount />} />
+            <Route path="offline" element={<OfflineScreen me={me} />} />
+            {mine.map((page) => (
+              <Route
+                key={page.path}
+                path={page.path}
+                element={page.path.startsWith("settings") ? <SettingsFrame>{page.element}</SettingsFrame> : page.element}
+              />
+            ))}
+            {/* Like the page of another role: everybody has a workspace. */}
+            <Route path="*" element={<Navigate to="/workspace" replace />} />
+          </Routes>
+        </Suspense>
         <OrderWindow />
         <BookingWindow />
         <Toasts />

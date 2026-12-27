@@ -124,6 +124,7 @@ All eight looks meet WCAG AA for text and buttons. The figures of each look are 
 
 ```sh
 cd server && python manage.py test            # server tests
+cd web && npm test                            # what the screens decide and work out
 cd web && npm run build && npm run e2e        # browser walkthroughs
 python scripts/check_licences.py              # licences of all packages
 ```

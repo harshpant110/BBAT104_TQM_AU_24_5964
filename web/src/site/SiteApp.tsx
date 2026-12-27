@@ -296,7 +296,7 @@ function Foot({ site, name }: { site: Site; name: string }) {
             <p className="flex min-h-9 items-center font-semibold">{t("Follow us")}</p>
             <div className="mt-2 flex flex-wrap gap-2.5">
               {site.links.map(({ name: network, url }) => {
-                const mark = network.toLowerCase();
+                const mark = network.toLowerCase().split(" ")[0]!; // “Google Business” has the mark of Google
                 return (
                   <a
                     key={url}

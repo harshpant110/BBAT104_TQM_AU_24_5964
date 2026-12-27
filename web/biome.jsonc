@@ -1,7 +1,19 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "files": {
-    "includes": ["src/**", "e2e/**", "scripts/**", "*.ts", "*.json", "*.jsonc", "!src/words", "!src/site/words", "!scripts/*-texts.json", "!scripts/sums.json"]
+    "includes": [
+      "src/**",
+      "e2e/**",
+      "tests/**",
+      "scripts/**",
+      "*.ts",
+      "*.json",
+      "*.jsonc",
+      "!src/words",
+      "!src/site/words",
+      "!scripts/*-texts.json",
+      "!scripts/sums.json"
+    ]
   },
   "formatter": { "indentStyle": "space", "lineWidth": 160 },
   "css": { "parser": { "tailwindDirectives": true } },
