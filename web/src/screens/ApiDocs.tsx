@@ -93,7 +93,7 @@ export function ApiDocs() {
             <li>Every key is shown once. After that only its last four characters are known.</li>
             <li>Revoking a key works at once.</li>
           </ul>
-          <p>The file docs/connections.md of the project describes every field, the error codes and the signed messages.</p>
+          <p>The file docs/guides/integrations.md of the project describes every field, the error codes and the signed messages.</p>
         </Part>
       </div>
     </div>

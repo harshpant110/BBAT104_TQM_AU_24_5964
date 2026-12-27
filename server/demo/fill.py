@@ -1,7 +1,7 @@
 """Fills an empty system with The Saffron Table: its menu, stock, staff, guests, and three weeks of work.
 
 Everything goes through the same rules as on the screens, at the time it happened, so bills, tills, stock, points and the audit log agree.
-The data is in the folder `data`; what it means and where it is not like the original stands in docs/demo.md.
+The data is in the folder `data`; how to use it stands in docs/guides/demo-guide.md.
 """
 
 import json

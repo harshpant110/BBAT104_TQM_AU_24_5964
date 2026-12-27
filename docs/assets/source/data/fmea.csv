@@ -1,0 +1,55 @@
+id,voice,stakeholder,module,failure,effect,cause,s,o,d,rpn,control,s2,o2,d2,rpn2
+F01,V01,Restaurant owner,"M08 Dashboards, reports & themes",Sales figure on the dashboard is wrong,Owner takes wrong decisions,Refunds or void bills counted as sales,8,4,6,192,Reports read from the same bills; totals reconciled with the database,8,2,3,48
+F02,V02,Restaurant owner,"M10 Audit, backup & deployment",A paid bill is removed without a trace,Cash theft goes unnoticed,Delete option available to staff,9,4,8,288,Void with reason instead of delete; add-only audit log,9,1,3,27
+F03,V03,Restaurant owner,"M01 Staff, roles & access",Staff open data outside their role,"Prices, bills or phone numbers exposed",Screen hides data but the server still sends it,8,5,7,280,Server returns only permitted data; test covers every route,8,2,3,48
+F04,V04,Restaurant owner,"M07 Billing, payments & GST",Till shortage is not noticed,Money lost every day,Cash never compared with bills,8,5,6,240,"Shift closing with expected cash, approval and locked count",8,2,2,32
+F05,V05,Restaurant owner,"M10 Audit, backup & deployment",Database lost or corrupted,Sales history gone,No tested backup,9,2,9,162,"Daily copy, restored into a spare database and compared before it counts",9,2,2,36
+F06,V06,Restaurant owner,"M08 Dashboards, reports & themes",Custom themes missing,Screens do not match the restaurant style,Only light and dark available,5,6,6,180,Five colour themes chosen under Appearance,5,2,2,20
+F07,V07,Manager,"M08 Dashboards, reports & themes",Manager sees old status,Late reaction to delays,Page does not refresh,6,5,5,150,Live updates and periodic refresh,6,2,3,36
+F08,V08,Manager,"M07 Billing, payments & GST",Large discount given without approval,Loss of income,No limit for each cashier,7,5,6,210,"Personal limits, approval queue, approval works only once",7,2,2,28
+F09,V09,Manager,M04 Tables & reservations,No month calendar for bookings,Staff scan a list to find a day,Reservations shown only as a list,5,6,4,120,Month view added to reservations,5,2,2,20
+F10,V10,Manager,"M09 Inventory, suppliers & operations",Stock runs out during service,"Dishes refused, customers unhappy",No alert level set or checked,6,6,5,180,Reorder level for each item with low-stock alert,6,3,3,54
+F11,V11,Manager,M03 Menu & allergens,Old price stays on the menu or POS,Wrong bills and arguments,Price copied in several places,7,4,5,140,"One menu record used by POS, QR and website",7,2,2,28
+F12,V12,Cashier,"M07 Billing, payments & GST",Bill total is wrong,Customer overcharged or loss to restaurant,Totals calculated on the screen or by hand,9,4,5,180,Server recalculates each bill; billing tests,9,1,2,18
+F13,V13,Cashier,"M07 Billing, payments & GST",Same payment recorded twice,Customer charged twice,No duplicate check,7,4,7,196,Unique request number and locked saving step,7,2,3,42
+F14,V14,Cashier,"M07 Billing, payments & GST",Part payment recorded as full payment,Money is not collected,Only one payment allowed for a bill,7,4,4,112,Balance worked out after each payment,7,2,2,28
+F15,V15,Cashier,M05 Order management,Old bill cannot be found,Refund or query delayed,Long list without search,5,6,4,120,"Search by number, date and status",5,2,2,20
+F16,V16,Cashier,"M07 Billing, payments & GST",Shift closed with a wrong count,False shortage recorded,Totals copied by hand,6,5,5,150,Expected amounts filled in; count is locked after sending,6,2,3,36
+F17,V17,Waiter,M05 Order management,Order entry is slow,Queue and lost orders,Too many steps on the screen,6,6,4,144,"Categories, search and add-ons on one screen",6,3,3,54
+F18,V18,Waiter,M05 Order management,Customer's note does not reach the kitchen,Dish is made again,Note told by mouth,7,5,6,210,Note saved with the item and shown on the ticket,7,2,3,42
+F19,V19,Waiter,M06 Kitchen display (KDS),Food waits at the counter,Cold food,Waiter must keep asking,6,5,5,150,Live ready alert with sound,6,2,3,36
+F20,V20,Waiter,M04 Tables & reservations,Two groups given the same table,Customers upset,Table status not updated,6,4,4,96,Table opens and closes with its order,6,2,2,24
+F21,V21,Chef,M06 Kitchen display (KDS),Old ticket is missed,Long wait for one table,Paper tickets mixed up,7,5,5,175,"Time order, timer and priority mark",7,2,3,42
+F22,V22,Chef,M06 Kitchen display (KDS),Customer orders a finished dish,Order cancelled after waiting,Menu not updated by kitchen,6,6,4,144,"Unavailable mark works on POS, QR and website",6,2,2,24
+F23,V23,Chef,M03 Menu & allergens,Wrong or missing allergen record,Risk to a customer's health,Recipe changed but record not updated,10,3,7,210,Record goes back for review when a recipe changes,10,1,4,40
+F24,V24,Kitchen staff,M06 Kitchen display (KDS),Ticket cannot be read in the kitchen,Wrong item cooked,Small text and glare,6,5,4,120,"Large ticket cards, colour status, dark mode",6,2,3,36
+F25,V25,Kitchen staff,M06 Kitchen display (KDS),Ticket moves to the wrong status,Food served late or twice,Any status can be chosen,6,5,4,120,Fixed status steps checked on the server,6,2,2,24
+F26,V26,Kitchen staff,"M09 Inventory, suppliers & operations",Waste is not recorded,Stock and cost figures are wrong,No simple place to enter it,5,6,6,180,Waste screen lowers the stock,5,3,3,45
+F27,V27,New or trainee staff,"M01 Staff, roles & access",New staff press the wrong button,Mistakes in busy hours,Too many menus and unclear words,6,6,5,180,"Role screens, plain labels, question before risky actions",6,3,3,54
+F28,V28,New or trainee staff,"M01 Staff, roles & access",Shared or temporary password stays in use,Actions done in someone else's name,No forced change,8,5,6,240,Own account for everyone; reset passwords must be changed; optional code app as a second step,8,3,4,96
+F29,V29,Host at the front desk,M04 Tables & reservations,Booking is missed on arrival,Customer waits or leaves,Bookings kept in a notebook,6,5,4,120,Booking list by date with customer count and phone,6,2,2,24
+F30,V30,Host at the front desk,M04 Tables & reservations,Waiting customers are called in the wrong order,Arguments at the door,Names written on paper,4,5,4,80,Waiting list in time order,4,2,2,16
+F31,V31,Storekeeper,"M09 Inventory, suppliers & operations",Stock in the system differs from the store,Wrong purchase,Recipe or unit is wrong,6,6,6,216,"Recipe stock, stock count and difference report",6,4,3,72
+F32,V32,Storekeeper,"M09 Inventory, suppliers & operations",An item is left out of the purchase,Shortage the next day,List made from memory,5,5,5,125,Shopping list from low stock,5,2,3,30
+F33,V33,Takeaway packing staff,M06 Kitchen display (KDS),Wrong item packed,Customer finds out at home,Order type not visible,7,4,6,168,Order type and full item list on the ticket,7,2,4,56
+F34,V34,Cleaning and dishwashing staff,"M01 Staff, roles & access",Hours recorded wrongly,Wrong pay,Paper register,6,5,6,180,Clock-in and clock-out with Manager correction,6,3,3,54
+F35,V35,Security and parking staff,M04 Tables & reservations,Gate not told about a large group,Crowding outside,Staff outside do not see bookings,3,5,5,75,Manager shares the day's booking list,3,3,4,36
+F36,V36,Customer,"M02 Customer website, QR & takeaway",QR code does not open the table menu,Customer cannot order,Wrong or old code,6,4,4,96,Code linked to its table; waiter can take the order,6,2,2,24
+F37,V37,Customer,M05 Order management,Wrong dish reaches the table,"Customer unhappy, food wasted",Order copied by hand,7,5,5,175,One order record from table to kitchen,7,2,3,42
+F38,V38,Customer,"M07 Billing, payments & GST",GST charged though the restaurant is not registered,"Customer overcharged, legal risk",Tax added without checking registration,9,5,8,360,Registration status checked before any GST,9,1,3,27
+F39,V39,Customer,"M10 Audit, backup & deployment",Customer's phone number shown to all staff,Loss of privacy and trust,Full record sent to every screen,8,4,7,224,Phone number sent only to roles that need it,8,1,3,24
+F40,V40,Customer,"M02 Customer website, QR & takeaway",Customer comes too early or too late,"Crowd at the counter, cold food",No status shown,5,6,4,120,Status page follows the kitchen,5,2,2,20
+F41,V41,Customer,"M02 Customer website, QR & takeaway",Order cancelled after cooking has started,Food wasted,No time limit on cancelling,5,4,4,80,Cancel allowed only before acceptance,5,2,2,20
+F42,V42,Customer,M03 Menu & allergens,Website price is different from the bill,Argument at the counter,Two price lists,7,3,5,105,Server sets the price from the menu,7,1,2,14
+F43,V43,Customer,M04 Tables & reservations,Two bookings for the same table and time,Customer turned away,No clash check,8,4,5,160,Table and time checked before confirming,8,2,2,32
+F44,V44,Customer,"M02 Customer website, QR & takeaway",Table stays blocked after a change of plan,"Empty table, lost sale",Customer must phone,4,5,4,80,Cancel link given with the booking,4,2,2,16
+F45,V45,Customer,M03 Menu & allergens,Unknown allergen shown as safe,Serious health risk,Missing data treated as 'no',10,3,8,240,Unknown stays unknown until the Manager reviews it,10,1,4,40
+F46,V46,Customer,"M07 Billing, payments & GST",Split amounts do not add up,Someone pays too much,Division and rounding by hand,6,4,4,96,Server divides the bill and checks the balance,6,2,2,24
+F47,V47,Food and ingredient supplier,"M09 Inventory, suppliers & operations",Wrong quantity delivered,Shortage or extra cost,Order given by phone,6,5,5,150,Purchase order and goods receipt compared,6,2,3,36
+F48,V48,Food and ingredient supplier,"M09 Inventory, suppliers & operations",Supplier payment is missed,Supply stops,Bills kept in a file,6,4,6,144,Supplier dues list with payment record,6,2,3,36
+F49,V49,Packaging and beverage supplier,"M09 Inventory, suppliers & operations",Packaging finishes on a busy day,Takeaway stops,Packaging not counted as stock,5,5,6,150,Packaging added to stock with an alert level,5,3,3,45
+F50,V50,Equipment maintenance technician,"M09 Inventory, suppliers & operations",Fridge or oven service is missed,"Breakdown, spoiled food",No service record,7,4,6,168,Service log with the next due date,7,2,3,42
+F51,V51,Equipment maintenance technician,"M09 Inventory, suppliers & operations",Technician comes without the right part,Longer repair time,Fault told only by phone,4,5,5,100,Notes kept with the machine and in its service log,4,4,4,64
+F52,V52,Chartered accountant,"M08 Dashboards, reports & themes",Exported figures differ from the reports,"Wrong filing, extra work",Figures typed again by hand,7,4,5,140,Export uses the same query as the report,7,2,2,28
+F53,V53,Chartered accountant,M05 Order management,Wrong date in the order number after midnight,Confusion in daily records,Date taken in world time (UTC),4,3,8,96,Restaurant time zone used for the order number,4,1,3,12
+F54,V54,Landlord,"M08 Dashboards, reports & themes",Rent entry is missed,Profit shown too high,Expense paid but not entered,4,3,5,60,Expense record by category and month,4,2,3,24

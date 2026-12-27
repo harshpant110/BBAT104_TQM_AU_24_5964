@@ -1,158 +1,458 @@
-# RestroFlow
+<p align="center">
+  <img src="docs/assets/diagrams/banner.svg" alt="RestroFlow, restaurant billing and management from the first order to the last report" width="100%">
+</p>
 
-A system for running one restaurant: staff, menu, tables, orders, kitchen, billing and the restaurant's own website.
+<p align="center">
+  <img alt="Python 3.13" src="https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white">
+  <img alt="Django 6.1" src="https://img.shields.io/badge/Django-6.1-092E20?logo=django&logoColor=white">
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white">
+  <img alt="TypeScript 7" src="https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white">
+  <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white">
+  <img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white">
+</p>
 
-By Harsh Pant. The code on this branch is its own; its screens and functions follow the branch `feature/restroflow-development`. Its history was joined to this one on 27 December 2026, without its files. Never bring its files or code over. Read [how it was made](docs/how-it-was-made.md) before you work on it.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#quality-goal-q03-improve-usability">Quality goal Q03</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="#tests">Tests</a>
+</p>
 
-**Ready now:** staff accounts, roles and audit log ([stage 0](docs/stage-0.md)); menu, tables, orders, kitchen and the QR menu ([stage 1](docs/stage-1.md)); GST bills, payments, discounts, refunds, till, day closing, reports and backups ([stage 2](docs/stage-2.md)); the restaurant's website, bookings, takeaway, table ordering and online payment ([stage 3](docs/stage-3.md)); set meals, courses, kitchen stations, split bills, floor plans, a waiting list, stock, recipes, buying, expenses, reports, working times, wages, and customers with points, coupons and gift cards ([stage 4](docs/stage-4.md)). Backups to storage outside, a code app and PINs for sign-in, booking deposits, UPI codes, a customer screen, receipt printers, a kiosk, scanning, table buzzers, allergen versions, equipment, documents, notes, table tags, connections for other software and delivery apps, 20 languages for guests, English and Hindi for the staff, the app on phones, and selling without a connection ([stage 5](docs/stage-5.md)). Since 25 December 2026 all screens follow the branch `feature/restroflow-development`: what was compared for every module and role, and what still differs, is in [docs/parity.md](docs/parity.md). The stage pages tell how things were before that. The rules behind it all are in [docs/rules.md](docs/rules.md).
+RestroFlow runs one restaurant on one system. Guests order at the table, for takeaway or book online; waiters and the kitchen work on live screens; the cashier issues correct GST bills; and the Owner sees the whole business on one page.
 
-## Run it
+It was built for the course **BBAT104, Fundamentals of Total Quality Management**, with quality goal **Q03, Improve Usability**. Every improvement is measured.
 
-You need Docker. Use a new folder, so nothing mixes with the older system:
+![Dashboard](docs/assets/screenshots/dashboard.webp)
+
+## Results
+
+| | | |
+| :---: | :---: | :---: |
+| **4 taps**<br>to send an order | **0.6 s**<br>until the kitchen sees it | **0.5 s**<br>at most to open a main screen |
+| **864 of 864**<br>server tests passed | **34 of 34**<br>defects corrected | **-77.9 %**<br>risk in the FMEA |
+| **566 of 566**<br>calls with a permission | **8 looks**<br>all with WCAG AA contrast | **20 languages**<br>for guests |
+
+How they were measured: [test report](docs/testing/test-report.md#measured-quality) and [FMEA](docs/tqm/fmea.md).
+
+## What it does
+
+| Area | Functions |
+| --- | --- |
+| **Ordering** | Point of sale, dine-in ordering, takeaway, QR and NFC ordering at the table, kiosk |
+| **Kitchen** | Live tickets by station, priorities, holds, sold-out dishes, preparation times |
+| **Tables** | Floor plan, live board, waiting list, bookings, reservation calendar, deposits |
+| **Billing** | GST invoices, discounts, split bills, part payments, refunds with credit notes, UPI codes |
+| **Cash** | Till shifts, counts approved by a second person, day closing, petty cash |
+| **Stock** | Recipes, batches, waste, production, suppliers, purchasing, counts |
+| **Staff** | Six roles, 39 permissions, attendance, shift plan, leave, wages |
+| **Guests** | Website, accounts, points, gift cards, coupons, ratings |
+| **Business** | Dashboard, seven report groups as Excel, PDF and CSV, profit and loss, budgets |
+| **Safety** | Audit log, approvals, tested backups, two-step sign-in, work without a connection |
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/point-of-sale.webp" alt="Point of Sale with photos of the dishes"><br><b>Point of Sale</b></td>
+    <td width="50%"><img src="docs/assets/screenshots/kitchen-display.webp" alt="Kitchen Display with live tickets"><br><b>Kitchen Display</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/screenshots/live-tables.webp" alt="Live tables with their state"><br><b>Live tables</b></td>
+    <td><img src="docs/assets/screenshots/reports.webp" alt="Reports with key figures and charts"><br><b>Reports</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/screenshots/website-home.webp" alt="Website of the restaurant"><br><b>Website for guests</b></td>
+    <td><img src="docs/assets/screenshots/website-takeaway.webp" alt="Ordering takeaway on the website"><br><b>Online ordering</b></td>
+  </tr>
+</table>
+
+![RestroFlow on phones](docs/assets/screenshots/phones.webp)
+
+## Quality goal Q03: Improve Usability
+
+| Feature | In RestroFlow |
+| --- | --- |
+| **Dark mode** | Midnight Dark from the start, light with one tap |
+| **Custom themes** | Five colour themes in eight looks, kept with each account |
+| **Dashboard overview** | A dashboard for the business and a start page for each role |
+| **Search filters** | On orders, menu, guests, stock, recipes and reports |
+| **Calendar** | Bookings and guests by month, week and day |
+
+![The eight looks of RestroFlow](docs/assets/screenshots/themes.webp)
+
+## Quick start
+
+You need [Docker](https://docs.docker.com/get-docker/) and Git.
 
 ```sh
-git clone --single-branch --branch restroflow https://github.com/harshpant110/BBAT104_TQM_AU_24_5964.git restroflow-new
-cd restroflow-new
-cp .env.example .env        # then fill in SECRET_KEY and POSTGRES_PASSWORD
+git clone https://github.com/harshpant110/BBAT104_TQM_AU_24_5964.git restroflow
+cd restroflow
+cp .env.example .env                          # fill in SECRET_KEY and POSTGRES_PASSWORD
 docker compose up --build --detach --wait
-docker compose logs app     # shows the setup token
+docker compose logs app                       # shows the setup token
 ```
 
-Open <http://localhost:8000/staff/>, enter the setup token and create the Owner. Then, in this order:
+Open <http://localhost:8000/staff/>, type the setup token and create the Owner. The website for guests is at <http://localhost:8000/>.
 
-1. The Owner fills in **Settings** (address, tax and GST, opening hours) and adds a Manager under **Settings, Staff**.
-2. The Owner or the Manager adds the staff, and the Manager writes the **Menu** and sets up the **Tables**.
-3. The Owner sets the limits for discounts and refunds under **Settings, Limits and cash rules**. Until then a cashier may take off 20 percent, and every refund needs approval.
-4. The Manager and the Owner choose an approval PIN under **My account** (behind their name at the top right), so they can approve on a cashier's screen.
-5. For guests: the Manager writes the **Restaurant website** and its opening hours, and the Owner decides under **Settings, Customer experience** what guests can do. Ordering at the table is on at first, once staff open the table; bookings and takeaway are off.
-
-**To look around first**, fill the empty system with an example restaurant that has been working for three weeks, right after the start and before you type in anything of your own:
+**To look around first**, fill the empty system with an example restaurant:
 
 ```sh
 docker compose exec app python manage.py fill_demo
+docker compose exec app python manage.py assign_menu_photos
 ```
 
-It asks for a password for `owner` and all the staff. It cannot be taken out again, so real work starts with a new database. On a later day, `fill_demo_today` adds the sales of that day, so the dashboard is not empty. What is in it: [docs/demo.md](docs/demo.md).
+Never run `docker compose down --volumes`: it deletes the database. More in the [installation guide](docs/guides/installation.md).
 
-Guests see the website at <http://localhost:8000/>. The codes to print for the tables are under **Tables, Table cards (QR + NFC)**. The containers and database have their own name (`restroflow-scratch`), so the older system can keep running beside it.
+## How it is built
 
-To update: `git pull`, then the same `docker compose up` command. The database updates itself.
-
-If the Owner forgets their password and no mail server is set, choose a new one on the server:
-
-```sh
-docker compose exec app python manage.py changepassword THE_USERNAME
-```
-
-### On a real server
-
-Point your domain at the server, set `PUBLIC_URL=https://your-domain` in `.env` and uncomment the two lines below it. The certificate is fetched and renewed for you.
-
-### The clock
-
-The container `clock` does what has to happen by itself every minute: it asks the payment provider about open payments, sends booking emails, ends unpaid online orders and brings back dishes that were sold out for a while. If it stops, nothing is lost, but these things wait until it runs again. The kitchen, payments, messages, emails and copies each have a turn of their own, so a mail server that does not answer never holds up a ticket, and one item that goes wrong never stops the others. The reason is then in `docker compose logs clock`.
-
-### The app on phones
-
-The staff screens install as an app from your own address, without an app store. Open the address of the staff screens in the browser of the phone: on Android choose “Install app” in the menu of Chrome, on an iPhone tap Share in Safari and then “Add to Home Screen”. Whoever wants messages while the app is closed switches them on under **My account**.
-
-Both need an `https` address, see above. The container `phones` sends the messages through the services of Google, Apple, Mozilla and Microsoft, so the server needs the internet for them. They cannot read them: each message is locked for the one phone that gets it.
-
-The Owner blocks a lost phone under **Settings, Phones and devices**. It is signed out at once.
-
-### When the connection breaks
-
-The staff screens then say so, with a link to **Go on without a connection**. There a cashier sells from the menu, collects, gives money back, notes expenses and counts the till, and the kitchen moves its tickets. Everything is kept on that device and sent by itself once the server answers again. What the server refuses stays there with the reason.
-
-- A device can do this after its person was signed in and connected on it for a few seconds. Opening the app while there is no connection needs an `https` address; without one, an open page still goes on.
-- Do not clear the browser's data while something is waiting there. It exists only on that device. On an iPhone put the app on the home screen, because Safari deletes what a website stored after seven days without use.
-- If the server itself stands in the restaurant, only the devices that lose the Wi-Fi are concerned. When the internet breaks, everything inside goes on as usual.
-
-### Printers
-
-The Owner adds receipt printers under **Settings, Printing and alerts**: on the network, by USB on the server, on a Windows computer, or by Bluetooth from a phone. The container `printing` sends the paper. Without a printer everything opens as a PDF.
-
-- **On the network** is the simplest and the one to buy. The printer needs an address that stays the same.
-- **By USB on the server** works on Linux: add `COMPOSE_FILE=compose.yaml:deploy/usb-printer.yaml` to `.env`.
-- **On a Windows computer** needs a small program that is downloaded from that page and runs there. Set `PUBLIC_URL` to an address that computer can open.
-- **From a phone** needs Chrome on Android and an `https` address.
-
-### Kiosk, scanner and table buzzers
-
-- **Kiosk.** The Owner switches it on under **Settings, Customer experience** and opens the address shown there on a tablet or a touch screen.
-- **Scanner.** Any scanner that types like a keyboard and ends with Enter works as it is. Type the code of a dish into its form once.
-- **Buzzers.** The Owner adds one for each table under **Settings, Buzzers**. An old phone or tablet opens the address shown there.
-
-**Tags on tables.** A Manager adds one for a table under **Tables, Ordering mode & NFC tags** and writes the address and the keys shown there on an NTAG 424 DNA tag, with an app such as NXP TagWriter. Change all three keys, or anybody can rewrite the tag. A simple tag without keys can carry the link of the QR code instead, and is then worth as much as that code.
-
-A device of your own sends `POST /api/buzzer/ask` with the header `X-Buzzer: its code`, waits the seconds in `ask_again`, and asks again. It rings while `ring` is true. When its button is pressed it sends `POST /api/buzzer/pressed`.
-
-A base station inside the own network gets `POST /ring`, or the path typed behind its address, from the server with `{"buzzer", "table", "ring", "call", "seconds"}`. The header `X-Signature` is the HMAC-SHA256, in hexadecimal, of the header `X-Time`, a full stop and the body, with the code of that buzzer as the key. Any answer from 200 to 299 counts as received.
-
-### Backup
-
-Every day a copy of the database is put in the folder `backups`, restored into a spare database and compared with the original. Under **Settings, Backup** the Owner chooses when and how many, makes one now, downloads one, puts one back, and sends every new copy to storage outside this computer (Amazon S3, Cloudflare R2, Backblaze B2 and others that speak the S3 language). Do set that up, and keep `.env` somewhere safe too.
-
-A copy from elsewhere, for example after moving to a new computer, goes into the folder `backups` and then shows up on that screen. A copy from an older version is brought up to date within a minute; one from a newer version is refused.
-
-The same without the screens:
-
-```sh
-docker compose exec backup bash /backup.sh once      # make a copy now
-ls backups
-docker compose stop app clock printing phones backup
-docker compose run --rm --no-deps --entrypoint bash backup /backup.sh restore THE_FILE.dump
-docker compose up --detach --wait
-```
-
-The database that a copy replaces stays on the server as `restroflow_before_` with the date. To delete one that nobody needs any more: `docker compose exec db dropdb --username restroflow THE_NAME`.
-
-### When the Owner cannot get in
-
-```sh
-docker compose exec app python manage.py changepassword THE_USERNAME
-docker compose exec app python manage.py two_step_off THE_USERNAME     # the phone with the code app is lost
-```
-
-Never run `docker compose down --volumes`: it deletes the database.
-
-## Work on it
+![System architecture](docs/assets/diagrams/architecture.svg)
 
 | Folder | What is in it |
 | --- | --- |
-| `server/people` | Accounts, roles, permissions, audit log |
-| `server/restaurant` | Restaurant details, settings, public pages |
-| `server/service` | Menu, tables, orders, kitchen |
-| `server/money` | Bills, GST, payments, approvals, till, days, reports, PDFs |
-| `server/books` | Expenses, petty cash, profit and loss, budgets, bank statement, journal |
-| `server/staffing` | Working times, the shift plan, leave and wages |
-| `server/regulars` | Customers, points, vouchers, happy hours, gift cards, store credit, messages |
-| `server/reports` | Every report with its files and emails, the first page, and what the Owner is told about |
-| `server/stock` | Stock items, recipes, waste, production, suppliers and buying |
-| `server/guests` | Website, guest orders, bookings by guests, accounts, feedback, emails, and the clock |
-| `server/devices` | Customer screens, printers and table buzzers |
-| `server/office` | Equipment, documents and everybody's notes |
-| `server/connections` | Keys for other software, messages to other systems, orders from delivery apps |
-| `server/phones` | Phones of the staff: the app, messages on them, blocking a lost one |
-| `server/offline` | What a device takes along for working without a connection, and what it brings back |
-| `server/demo` | The example restaurant for `fill_demo`, `fill_demo_today` and `review_demo_allergens` |
-| `web/src` | The staff app (React), and the website in `web/src/site` |
-| `deploy` | Backup and restore, and a printer by USB |
-| `docs` | Rules, stages, how it was made |
+| [`server`](server) | The server: 15 modules in Python and Django |
+| [`web`](web) | The staff app and the website in React and TypeScript |
+| [`deploy`](deploy) | Backup, restore and printers by USB |
+| [`docs`](docs) | The documentation |
+| [`scripts`](scripts) | The licence check |
 
-You need Python 3.13, Node 22 and PostgreSQL 18. `SECRET_KEY` and `POSTGRES_PASSWORD` must be set in the environment.
+## Documentation
 
-```sh
-cd server && pip install -r requirements.txt && python manage.py migrate && python manage.py runserver
-cd web && npm ci && npm run dev               # http://localhost:5173/staff/
+Click a title to see what is inside. The complete list is in [docs](docs/README.md).
+
+### Project
+
+<details>
+<summary><b>Project report</b>: The whole project in one document</summary>
+<br>
+
+Abstract, introduction, review of TQM concepts, method, results, conclusion, references and abbreviations. The place to begin for a review.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Sum of all risk numbers | 8,577 | 1,896 |
+| Risks of 200 points or more | 11 | 0 |
+| Highest risk number | 360 | 96 |
+
+**[Open: Project report](docs/project/project-report.md)**
+
+</details>
+
+<details>
+<summary><b>Project scope</b>: Purpose, objectives and functions</summary>
+<br>
+
+Five objectives, all functions by area, the five features of Q03, and which document belongs to which course review.
+
+**[Open: Project scope](docs/project/scope.md)**
+
+</details>
+
+<details>
+<summary><b>Software Requirements Specification</b>: 51 functional and 10 non-functional requirements</summary>
+<br>
+
+Users, use cases, requirements with their priority, interfaces and acceptance. Each requirement names the test that proves it.
+
+| Example | Requirement | Verified by |
+| --- | --- | --- |
+| FR-13 | Send each dish to the ticket of its kitchen station, once, also after a double tap | `service` |
+| FR-28 | Issue GST invoices with numbers that have no gaps | `money` |
+| NFR-06 | Every call of the server is on the permission list | 566 of 566 |
+
+**[Open: Software Requirements Specification](docs/project/srs.md)**
+
+</details>
+
+### Design
+
+<details>
+<summary><b>System architecture</b>: Modules, technology, deployment, security</summary>
+<br>
+
+One server program with 15 modules, one PostgreSQL database and small helpers. With diagrams of a call and of the deployment, and the reasons for each decision.
+
+**[Open: System architecture](docs/design/system-architecture.md)**
+
+</details>
+
+<details>
+<summary><b>Process flowcharts</b>: Twelve processes from the order to the backup</summary>
+<br>
+
+Order at the table, kitchen, bill and payment, approvals, booking, takeaway, till and day closing, purchasing, sign-in, work without a connection, backup.
+
+```mermaid
+flowchart LR
+    a([Guests arrive]) --> b[Order] --> c[Kitchen cooks] --> d[Waiter serves] --> e[GST bill] --> f[Payment] --> g([Stock, points and reports are up to date])
 ```
 
-Every push runs these checks:
+**[Open: Process flowcharts](docs/design/process-flowcharts.md)**
 
-```sh
-cd server && python manage.py test            # rules, permissions, security
-cd web && npm run build && npm run e2e        # setup, a full service, and guests, in a real browser
-python scripts/check_licences.py              # refuses GPL, AGPL and unknown licences
+</details>
+
+<details>
+<summary><b>Data flow diagrams</b>: Levels 0, 1 and 2</summary>
+<br>
+
+The system in its surroundings, its six main processes, and billing in detail, with all data stores.
+
+**[Open: Data flow diagrams](docs/design/data-flow.md)**
+
+</details>
+
+<details>
+<summary><b>Database design</b>: ER diagrams and all 125 tables</summary>
+<br>
+
+Orders, bills, stock and people as ER diagrams, the principles behind them, and the 31 tables whose records the database itself protects.
+
+```mermaid
+erDiagram
+    TABLE ||--o{ ORDER : serves
+    ORDER ||--|{ ORDER_LINE : contains
+    DISH ||--o{ ORDER_LINE : "is ordered as"
+    ORDER ||--o{ TICKET : sends
+    ORDER ||--o{ BILL : "is billed by"
+    BILL ||--o{ PAYMENT : "is paid by"
 ```
 
-A new API call must be added to the lists in `server/people/tests/test_gates.py`. The tests fail until someone has written down who may use it.
+**[Open: Database design](docs/design/database-design.md)**
+
+</details>
+
+<details>
+<summary><b>User interface and Q03</b>: Dark mode, themes, dashboard, search, calendar</summary>
+<br>
+
+The five features of the quality goal with pictures, the principles of the screens, and the contrast of all eight looks.
+
+![Reservation calendar](docs/assets/screenshots/reservation-calendar.webp)
+
+**[Open: User interface and Q03](docs/design/user-interface.md)**
+
+</details>
+
+<details>
+<summary><b>Roles and permissions</b>: Six roles and 39 permissions</summary>
+<br>
+
+The menu of each role, the full table of permissions, and how the server checks a right.
+
+| Role | Main work |
+| --- | --- |
+| Owner | Finance, reports, limits, roles |
+| Manager | Floor, menu, stock, staff, approvals |
+| Cashier | Bills, payments, own till |
+| Waiter | Own tables and orders |
+| Chef and kitchen staff | Tickets, sold-out dishes, allergens |
+
+**[Open: Roles and permissions](docs/design/roles-and-permissions.md)**
+
+</details>
+
+<details>
+<summary><b>Business rules</b>: 108 rules, the specification of the code</summary>
+<br>
+
+What happens in every situation: orders, kitchen, tables, bills, GST, payments, guests, stock, allergens, accounting, staff and backups.
+
+**[Open: Business rules](docs/design/business-rules.md)**
+
+</details>
+
+### Quality management
+
+<details>
+<summary><b>Voice of the Customer</b>: 18 stakeholders, 54 statements, House of Quality</summary>
+<br>
+
+What each group of people needs, in their words, the 16 needs behind it, and how the House of Quality turns them into technical answers.
+
+| Who | What they say |
+| --- | --- |
+| Waiter | “I need to take an order in very few taps.” |
+| Cashier | “If I press Pay twice, the guest must not pay twice.” |
+| Customer | “I have a nut allergy. Tell me honestly what is in the dish.” |
+
+**[Open: Voice of the Customer](docs/tqm/voice-of-customer.md)**
+
+</details>
+
+<details>
+<summary><b>SIPOC</b>: The core process on one page</summary>
+<br>
+
+Suppliers, inputs, process, outputs and customers, from the order to the payment, and what must be right at each step.
+
+![SIPOC diagram](docs/assets/diagrams/sipoc.svg)
+
+**[Open: SIPOC](docs/tqm/sipoc.md)**
+
+</details>
+
+<details>
+<summary><b>CTQ tree</b>: From needs to figures that can be measured</summary>
+<br>
+
+Nine requirements with their targets and results. All targets are met.
+
+![Critical-to-Quality tree](docs/assets/diagrams/ctq-tree.svg)
+
+**[Open: CTQ tree](docs/tqm/ctq.md)**
+
+</details>
+
+<details>
+<summary><b>FMEA</b>: 54 risks before and after the controls</summary>
+<br>
+
+Every failure with its effect, cause, ratings and control. The sum of all risk numbers went down by 77.9 %.
+
+![FMEA before and after](docs/assets/diagrams/fmea-rpn.svg)
+
+**[Open: FMEA](docs/tqm/fmea.md)**
+
+</details>
+
+<details>
+<summary><b>Defect log and checksheets</b>: 34 defects found, 34 corrected</summary>
+<br>
+
+Each defect with its module, cause, severity and correction, and the test that keeps it closed. Two checksheets count them by cause and by module.
+
+**[Open: Defect log and checksheets](docs/tqm/defect-log.md)**
+
+</details>
+
+<details>
+<summary><b>Pareto analysis</b>: Three causes carry 80 % of the impact</summary>
+<br>
+
+The defects counted by frequency and weighted by severity, and what was done about the vital few.
+
+![Pareto chart](docs/assets/diagrams/pareto-impact.svg)
+
+**[Open: Pareto analysis](docs/tqm/pareto.md)**
+
+</details>
+
+<details>
+<summary><b>Fishbone diagrams</b>: Causes of billing errors and lost time</summary>
+<br>
+
+Two Ishikawa diagrams with the answer to each main cause, and the five whys of one defect.
+
+![Fishbone diagram](docs/assets/diagrams/fishbone-billing.svg)
+
+**[Open: Fishbone diagrams](docs/tqm/fishbone.md)**
+
+</details>
+
+<details>
+<summary><b>PDCA log and Poka-Yoke</b>: Five rounds of improvement</summary>
+<br>
+
+What was planned, done, checked and kept in each round, twelve mistakes that the design prevents, and the TQM principles in the project.
+
+![PDCA cycle](docs/assets/diagrams/pdca.svg)
+
+**[Open: PDCA log and Poka-Yoke](docs/tqm/pdca.md)**
+
+</details>
+
+### Testing
+
+<details>
+<summary><b>Test report</b>: 864 server tests and 18 browser walkthroughs</summary>
+<br>
+
+Strategy, results by module, what each walkthrough does, and the measured speed, steps, contrast and security.
+
+![Time to open each screen](docs/assets/diagrams/page-times.svg)
+
+**[Open: Test report](docs/testing/test-report.md)**
+
+</details>
+
+### Guides
+
+<details>
+<summary><b>Installation</b>: From an empty computer to the first order</summary>
+<br>
+
+Docker, settings, the first Owner, an own domain with HTTPS, updates, and how to work on the code.
+
+**[Open: Installation](docs/guides/installation.md)**
+
+</details>
+
+<details>
+<summary><b>User manual</b>: The daily work of each role, with pictures</summary>
+<br>
+
+Waiter, kitchen, cashier, Manager, Owner and guests, step by step.
+
+![Waiter workspace](docs/assets/screenshots/waiter-workspace.webp)
+
+**[Open: User manual](docs/guides/user-manual.md)**
+
+</details>
+
+<details>
+<summary><b>Operations</b>: Backups, printers, kiosk, phones</summary>
+<br>
+
+The services, backup and restore, receipt printers, scanner, table buzzers and tags, the app on phones, and work without a connection.
+
+**[Open: Operations](docs/guides/operations.md)**
+
+</details>
+
+<details>
+<summary><b>Demo guide</b>: A demonstration in ten minutes</summary>
+<br>
+
+The example restaurant, who is who, a plan in seven steps, and answers to questions that may come.
+
+**[Open: Demo guide](docs/guides/demo-guide.md)**
+
+</details>
+
+<details>
+<summary><b>Integrations</b>: Keys, webhooks, delivery apps, MCP</summary>
+<br>
+
+How other software reads the menu, sends orders, makes bookings and gets signed messages.
+
+**[Open: Integrations](docs/guides/integrations.md)**
+
+</details>
+
+<details>
+<summary><b>Credits and licences</b>: Software, typefaces and photos by others</summary>
+<br>
+
+Every part that was made by somebody else, with its licence.
+
+**[Open: Credits and licences](docs/credits.md)**
+
+</details>
+
+## Tests
+
+| Check | Result on 27 December 2026 |
+| --- | --- |
+| **Server tests** | 864 of 864 passed |
+| **Browser walkthroughs** | 18 of 18 passed |
+
+```sh
+cd server && python manage.py test            # rules, money, permissions, security
+cd web && npm run build && npm run e2e        # the finished app in a real browser
+```
+
+Every push to `restroflow` runs them on GitHub, together with the licence check, a start with Docker, and a backup that is put back. More in the [test report](docs/testing/test-report.md).
+
+## Credit
+
+**RestroFlow by Harsh Pant**, Amrapali Institute of Technology and Sciences, Haldwani, session 2026-27.
+
+Software, typefaces and photos made by others are named in [credits and licences](docs/credits.md).

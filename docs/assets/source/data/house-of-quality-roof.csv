@@ -1,0 +1,18 @@
+requirement,T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18
+T01  Steps to finish a common task,,+,,−,,,,−,,,+,+,++,,,+,,
+T02  Page response time,,,,,,,++,,−,,−,,+,−,,,−,
+T03  Role-based screens and permission checks,,,,,,,,++,,,+,,,,,−,,+
+T04  Input checks on the server,,,,,++,++,,,,+,,,,,,,,+
+T05  Automatic bill and GST calculation,,,,,,++,,,++,,,,,,,,,+
+T06  One-time payment saving,,,,,,,,+,,,,,,++,,,,
+T07  Live order and kitchen updates,,,,,,,,,,,+,,,,+,+,,
+T08  Approvals and audit log,,,,,,,,,+,,,,,+,,,,
+T09  Reports and export,,,,,,,,,,++,++,,+,,,,,
+"T10  Stock, purchase and service records",,,,,,,,,,,,,,,,,+,
+T11  Dashboards and month calendar,,,,,,,,,,,,+,++,,,,,
+T12  Themes and readable layout,,,,,,,,,,,,,+,,,++,,
+T13  Search and filters,,,,,,,,,,,,,,,,+,,
+"T14  Backup, restore and one-step saving",,,,,,,,,,,,,,,++,,,+
+T15  Health checks and local installation,,,,,,,,,,,,,,,,,,+
+"T16  Customer pages: QR, takeaway, booking",,,,,,,,,,,,,,,,,++,
+T17  Allergen and food information,,,,,,,,,,,,,,,,,,

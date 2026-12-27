@@ -1,0 +1,19 @@
+id,stakeholder,group,how,matters,influence,interest,approach
+S01,Restaurant owner,Internal: uses the system,Signs in: Owner,"Profit, control over money and staff",5,5,Manage closely
+S02,Manager,Internal: uses the system,Signs in: Manager,"Smooth daily running of the floor, staff and stock",5,5,Manage closely
+S03,Cashier,Internal: uses the system,Signs in: Cashier,"Fast, correct bills and a till that matches",4,5,Manage closely
+S04,Waiter,Internal: uses the system,Signs in: Waiter,Quick orders and clear table status,4,5,Manage closely
+S05,Chef,Internal: uses the system,Signs in: Chef,"Clear tickets, stock and allergen information",4,5,Manage closely
+S06,Kitchen staff,Internal: uses the system,Signs in: Kitchen staff,Knowing what to cook next,3,5,Keep informed
+S07,New or trainee staff,Internal: uses the system,Signs in with their job role,Learning the screens quickly,2,4,Keep informed
+S08,Host at the front desk,Internal: uses the system,Uses the bookings and tables screens,Seating customers without clashes,3,4,Keep informed
+S09,Storekeeper,Internal: works beside the system,Manager records the stock work,Right stock at the right time,3,4,Keep informed
+S10,Takeaway packing staff,Internal: works beside the system,Reads the kitchen display,Packing the right order,2,4,Keep informed
+S11,Cleaning and dishwashing staff,Internal: works beside the system,Told by floor staff; attendance recorded,"Knowing which tables are free, fair hours",2,2,Monitor
+S12,Security and parking staff,Internal: works beside the system,Told by floor staff,Knowing about expected customers,1,2,Monitor
+S13,Customer,External: customers,"QR menu, website, takeaway, booking and bill; no account","Easy ordering and booking, safe food, right bill",5,5,Manage closely
+S14,Food and ingredient supplier,External: supply and service,"Purchase orders, receipts, payments",Clear orders and payment on time,3,4,Keep informed
+S15,Packaging and beverage supplier,External: supply and service,Purchase orders,Early notice before stock ends,2,3,Monitor
+S16,Equipment maintenance technician,External: supply and service,Equipment and service log,Knowing what was serviced and when,2,3,Monitor
+S17,Chartered accountant,External: finance and property,Receives exported reports,Clean numbers for filing,3,4,Keep informed
+S18,Landlord,External: finance and property,Rent recorded as an expense,Rent on time,2,2,Monitor

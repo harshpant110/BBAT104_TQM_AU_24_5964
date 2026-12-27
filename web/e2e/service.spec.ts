@@ -476,7 +476,7 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
   });
 
   await test.step("Every page a role sees has its own address and opens by itself, in a second tab and after Back", async () => {
-    const pages: [Page, string][] = [ // what docs/parity.md promises each role
+    const pages: [Page, string][] = [ // what docs/design/roles-and-permissions.md promises each role
       [o, "Home, Dashboard, Tables, Reservation calendar, Allergen management, Menu, Recipes, Team, Accounting, Reports, Attendance, Restaurant website, Settings"],
       [m, "Home, Dashboard, Point of Sale, Dine-in Ordering, Orders, Tables, Reservations, Reservation calendar, Allergen management, Menu, Kitchen Display, Customers, Inventory, Recipes, Team, Accounting, Reports, Marketing, Operations, Attendance, Restaurant website"],
       [k, "Home, Point of Sale, Dine-in Ordering, Orders, Tables, Reservation calendar, Menu, Customers, Accounting, Attendance"],

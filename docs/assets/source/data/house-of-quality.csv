@@ -1,0 +1,17 @@
+need,customer_need,type,voices,importance,T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,paper,basic_software,goal,ratio,sales_point,weight,relative_weight,rank
+W01,Easy to learn and use,Usability,3,4.333,9,1,3,3,1,,1,,1,,3,3,3,,,1,,1,3,3,5,1.667,1.5,10.833,0.07654,2
+W02,Fast service with few steps,Usability,4,4.25,9,9,1,1,3,1,9,,,,1,1,3,,1,3,,,2,3,5,1.667,1.5,10.625,0.07507,3
+W03,Right order reaches the kitchen,Accuracy,5,4.6,3,1,,9,,,9,1,,1,,1,,1,1,3,3,1,2,4,5,1.25,1.5,8.625,0.06094,10
+W04,Correct bill and tax,Accuracy,4,4.25,1,,1,9,9,3,,3,3,,,,,1,,1,,3,3,4,5,1.25,1.5,7.969,0.0563,12
+W05,Safe and clear payments,Accuracy,3,4.333,1,1,3,9,9,9,1,3,3,,,,,3,,1,,3,3,4,5,1.25,1.2,6.5,0.04592,14
+W06,Each person sees only their own work,Security,3,4.333,1,,9,3,,,,9,1,,3,,,,1,1,,3,2,3,5,1.667,1.2,8.667,0.06123,9
+W07,Approvals and a record of sensitive actions,Security,3,5,,,9,3,3,3,1,9,3,1,1,,1,1,,,1,1,2,3,5,1.667,1.2,10,0.07065,4
+W08,Business overview and reports,Visibility,3,4.667,1,3,3,1,3,1,3,3,9,3,9,1,3,,,,,1,2,4,5,1.25,1.2,7,0.04946,13
+W09,"Stock, suppliers and equipment under control",Visibility,7,3.429,1,,1,3,1,,1,1,3,9,1,,3,1,,,3,,2,3,4,1.333,1,4.571,0.0323,15
+W10,Easy ordering and booking for customers,Usability,6,4,9,3,1,3,1,1,3,,,,1,3,1,,1,9,3,,2,3,5,1.667,1.5,10,0.07065,4
+W11,Clear food and allergen information,Safety,2,5,1,,1,3,,,1,3,,3,,1,1,,,3,9,1,2,2,5,2.5,1.2,15,0.10598,1
+W12,"Comfortable, readable screens and themes",Usability,2,4,3,1,,,,,,,,,3,9,1,,,3,1,,3,3,5,1.667,1.5,10,0.07065,4
+W13,"Find things quickly: search, filter, calendar",Usability,3,4,3,3,,,,,,,1,1,9,1,9,,,,,,2,3,5,1.667,1.5,10,0.07065,4
+W14,"Always available, no lost data",Reliability,1,5,,1,,1,,3,1,,,,,,,9,9,,,3,3,3,5,1.667,1.2,10,0.07065,4
+W15,Fair and clear work for staff,People,1,4,1,,3,1,,,,3,3,1,1,,,,,,,,3,2,4,2,1,8,0.05652,11
+W16,Good relations with suppliers and partners,People,4,2.5,1,,,,,,1,1,3,3,3,1,,,,3,,,3,2,3,1.5,1,3.75,0.02649,16
