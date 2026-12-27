@@ -119,7 +119,7 @@ export function TablePage({ site }: { site: Site }) {
   const picked = shelf.dishes.get(picking);
   return (
     <div className="relative min-h-dvh pb-24">
-      <header className="border-b border-border px-5 py-6 text-center">{settings}{title}</header>
+      <header className="border-b border-border px-5 py-6 text-center max-sm:pt-16">{settings}{title}</header>
       <main className="mx-auto max-w-6xl px-4 pb-6">
         {menu.data ? (
           <Catalogue categories={categories} empty={nothing} bar="-mx-4 bg-background px-4 pt-3" grid={CARDS}

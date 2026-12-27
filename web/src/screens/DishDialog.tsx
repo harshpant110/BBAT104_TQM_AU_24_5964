@@ -150,7 +150,7 @@ function PhotoPick({ photo, onChange }: { photo: { file?: File; url: string | nu
     return (
       <span className="relative size-28 overflow-hidden rounded-xl border border-border">
         <img src={photo.url} alt="" className="size-full object-cover" />
-        <button type="button" aria-label={t("Remove photo")} onClick={() => onChange({ url: null })} className="absolute top-1.5 right-1.5 flex size-6 min-h-0! items-center justify-center rounded-full bg-background/80 shadow-xs hover:bg-background">
+        <button type="button" aria-label={t("Remove photo")} onClick={() => onChange({ url: null })} className="absolute top-1.5 right-1.5 flex size-6 min-h-0! items-center pointer-coarse:size-9 justify-center rounded-full bg-background/80 shadow-xs hover:bg-background">
           <X aria-hidden className="size-3.5" />
         </button>
       </span>

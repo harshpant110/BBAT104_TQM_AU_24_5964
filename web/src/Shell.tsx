@@ -263,7 +263,7 @@ function NotesBell({ look }: { look: string }) {
   // Counting writes the new ones down, so the list is asked for again when the count has changed.
   const { data } = useLive<{ notes: Told[] }>(`notes?unread=${unread}`, { keep: true });
   const mark = useAct((body: { keys?: string[] }) => post("notes/read", body));
-  const small = "flex size-7 min-h-0! items-center justify-center rounded-md text-muted-foreground hover:bg-secondary";
+  const small = "flex size-7 min-h-0! items-center pointer-coarse:size-10 justify-center rounded-md text-muted-foreground hover:bg-secondary";
   return (
     <Menu
       look={look}
@@ -271,8 +271,10 @@ function NotesBell({ look }: { look: string }) {
       label={unread ? t("Notifications, {unread} unread", { unread }) : t("Notifications")}
       button={
         <>
-          <Bell className="size-[18px]" />
-          {unread > 0 && <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-primary-foreground">{unread > 9 ? "9+" : unread}</span>}
+          <span className="relative">
+            <Bell className="size-[18px]" />
+            {unread > 0 && <span className="absolute -top-2.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-primary-foreground">{unread > 9 ? "9+" : unread}</span>}
+          </span>
         </>
       }
     >

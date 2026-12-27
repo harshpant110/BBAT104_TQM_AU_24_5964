@@ -19,7 +19,7 @@ export function EditTools({ floor, tables, onFloor }: { floor: Floor; tables: Ta
   const elsewhere = "inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-[0.8rem] hover:bg-muted";
   return (
     <>
-      <Button kind="ghost" size="small-icon" className="size-6!" aria-label={t("Rename floor")} onClick={() => setOpen("rename")}><Pencil aria-hidden /></Button>
+      <Button kind="ghost" size="small-icon" className="size-6! min-w-0!" aria-label={t("Rename floor")} onClick={() => setOpen("rename")}><Pencil aria-hidden /></Button>
       <AddFloor onDone={onFloor} />
       <Button size="small" onClick={() => setOpen("add")}><Plus aria-hidden /> {t("Add table")}</Button>
       <Link to="/tables/cards" className={elsewhere}>{t("Table cards (QR + NFC)")}</Link>
@@ -135,7 +135,7 @@ export function EditTile({ table, onChange }: { table: Table; onChange: () => vo
     event.currentTarget.setPointerCapture(event.pointerId);
     from.current = { x: event.clientX, y: event.clientY };
   };
-  const corner = "size-6!";
+  const corner = "size-6! min-w-0!";
   return (
     <div
       onPointerDown={start}

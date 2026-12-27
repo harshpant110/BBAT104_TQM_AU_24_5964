@@ -73,7 +73,7 @@ export function AllergensScreen() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{t("Food safety")}</p>
-          <h1 className="text-[32px] leading-normal">{t("Allergen management")}</h1>
+          <h1 className="text-[32px] leading-tight">{t("Allergen management")}</h1>
           <p className="text-sm text-muted-foreground">{t("Source declarations, recipe dependencies and review history")}</p>
         </div>
         <Button disabled={isFetching} onClick={() => void refetch()}>
@@ -154,7 +154,7 @@ function Products({ rows, open, onOpen }: { rows: Row[]; open: Key | null; onOpe
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4" aria-label={t("Products to review")}>
       <span className="relative">
-        <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" aria-hidden />
+        <Search className="pointer-events-none absolute inset-y-0 left-3 my-auto size-4 text-muted-foreground" aria-hidden />
         <input type="search" className="control pl-9" aria-label={t("Search products")} placeholder={t("Search products")} value={text} onChange={(event) => setText(event.target.value)} />
       </span>
       {pick(t("Product type"), kind, KINDS, setKind)}
@@ -167,7 +167,7 @@ function Products({ rows, open, onOpen }: { rows: Row[]; open: Key | null; onOpe
             type="button"
             aria-pressed={open?.kind === row.kind && open.id === row.id}
             onClick={() => onOpen(row)}
-            className={`flex flex-col items-start gap-1 rounded-xl border p-3 text-left text-xs text-muted-foreground transition-colors aria-pressed:border-primary! aria-pressed:bg-primary/5! ${row.state === "pending" ? "border-transparent hover:bg-secondary" : "border-success/25 bg-success/5 hover:bg-success/10"}`}
+            className={`flex shrink-0 flex-col items-start gap-1 rounded-xl border p-3 text-left text-xs text-muted-foreground transition-colors aria-pressed:border-primary! aria-pressed:bg-primary/5! ${row.state === "pending" ? "border-transparent hover:bg-secondary" : "border-success/25 bg-success/5 hover:bg-success/10"}`}
           >
             <span className="text-sm font-medium text-foreground">{row.name}</span>
             <span>{declared(row).length ? t("Contains: {list}", { list: declared(row).map(allergenName).join(", ") }) : row.is_said ? t("No declared allergens") : t("No declaration yet")}</span>

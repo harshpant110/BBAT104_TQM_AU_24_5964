@@ -1,11 +1,11 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { amend } from "../api";
 import { useAct, useLive } from "../live";
 import { say, sayWhy } from "../toast";
 import { Link, useLocation } from "react-router";
 import { may } from "../nav";
 import { keepSignedIn, useMe } from "../session";
-import { Card, PageHead, Switch } from "../ui";
+import { Card, PageHead, Switch, useShown } from "../ui";
 import { t } from "../words";
 
 /** `also`: pages one gets to from this tab. */
@@ -46,25 +46,20 @@ const isOn = (path: string, { to, also = [] }: Tab) => [to, ...also].some((one) 
 export function SettingsFrame({ children }: { children: ReactNode }) {
   const me = useMe();
   const { pathname } = useLocation();
-  const chosen = useRef<HTMLAnchorElement>(null);
+  const rows = useShown<HTMLDivElement>(pathname);
   const groups = GROUPS.map((group) => ({ ...group, tabs: group.tabs.filter((tab) => may(me, tab.needs)) })).filter((group) => group.tabs.length);
   const now = groups.find((group) => group.tabs.some((tab) => isOn(pathname, tab))) ?? groups[0];
   const tab = now?.tabs.find((one) => isOn(pathname, one));
-  // On a phone the row is longer than the screen.
-  useEffect(() => {
-    void chosen.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); // braces: newer browsers return a promise here
-  }, [pathname]);
   return (
     <>
       {!tab?.ownHead && <PageHead title={t("Settings")} about={tab?.about ?? t("Restaurant, branch, and staff configuration")} />}
       <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
+        <div ref={rows} className="flex flex-col gap-2">
           <nav aria-label={t("Settings")} className="flex min-w-0 gap-1.5 overflow-x-auto pb-1">
             {groups.map((group) => (
               <Link
                 key={group.name}
                 to={group.tabs[0]!.to}
-                ref={group === now ? chosen : undefined}
                 aria-current={group === now ? "true" : undefined}
                 className="flex shrink-0 items-center rounded-full bg-secondary px-3.5 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-[current]:bg-primary aria-[current]:text-primary-foreground"
               >

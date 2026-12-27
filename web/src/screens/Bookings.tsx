@@ -118,7 +118,7 @@ function BookingRow({ booking }: { booking: Booking }) {
   const who = guestName(booking);
   const over = !next.length && (booking.deposit?.held ?? 0) > 0; // or nobody ever gives it back
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3">
+    <div className="flex items-center justify-between gap-4 px-4 py-3 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
       <button type="button" title={t("Manage booking")} onClick={() => open(booking.id)} className="flex flex-col text-left transition hover:opacity-80">
         <span className="flex items-center gap-2 text-sm font-medium">
           {who} <Way booking={booking} />
@@ -128,7 +128,7 @@ function BookingRow({ booking }: { booking: Booking }) {
           {[t("{guestCount} guests", { guestCount: booking.guests }), booking.table && tableOf(booking.table), booking.phone, over && t("{held} deposit still held", { held: rupees(booking.deposit!.held) })].filter(Boolean).join(" · ")}
         </span>
       </button>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 max-sm:justify-between">
         <time dateTime={booking.starts_at} className="text-sm text-muted-foreground tabular-nums">{dayTime(booking.starts_at)}</time>
         {booking.status === "asked" && (
           <div className="flex items-center gap-1">

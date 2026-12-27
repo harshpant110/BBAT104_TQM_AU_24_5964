@@ -176,7 +176,7 @@ function Correct({ stint, onClose }: { stint: Stint; onClose: () => void }) {
     <Dialog title={t("Correct the time of {name}", { name: stint.name })} about={t("They can read the reason. The old times stay in the audit log.")} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
         <Field label={t("Day")} name="day" type="date" defaultValue={dateOf(stint.started_at)} error={save.error} />
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Field label={t("From")} name="started_at" type="time" defaultValue={timeOf(stint.started_at)} error={save.error} />
           <Field label={t("Until")} name="ended_at" type="time" defaultValue={stint.ended_at ? timeOf(stint.ended_at) : ""} error={save.error} />
           <Field label={t("Break (min)")} name="pause" type="number" min={0} defaultValue={stint.pause} error={save.error} />

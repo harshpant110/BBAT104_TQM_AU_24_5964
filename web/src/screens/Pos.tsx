@@ -10,7 +10,7 @@ import { choicesOf, type Chosen, hasChoices, PickDish, priceOf, put } from "../d
 import { useAct, useLive, useTick } from "../live";
 import { useScanner } from "../scanner";
 import { useMe, useSession } from "../session";
-import { Button, Form, Loading, minutesAgo, Note, post, Problem, rupees, Segments, Skeleton, Switch } from "../ui";
+import { Button, Form, Loading, minutesAgo, minutesShort, Note, post, Problem, rupees, Segments, Skeleton, Switch } from "../ui";
 import { t } from "../words";
 import { Checkout, PayOnline } from "./Checkout";
 import { EditBill, orderLines } from "./OrderDialog";
@@ -103,7 +103,7 @@ export function PosScreen({ dineIn = false }: { dineIn?: boolean }) {
 
   if (error && !menu) return <Loading error={error} />;
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-4 [@media(max-height:30rem)]:h-auto">
       {note && <Note kind="success" onHide={() => setNote("")}>{note}</Note>}
       {dineIn ? (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
@@ -258,7 +258,7 @@ function KitchenNow() {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-border bg-secondary/30 px-3 py-2 text-xs">
       <span className="flex shrink-0 items-center gap-1.5 font-medium text-muted-foreground"><ChefHat className="size-3.5" aria-hidden /> {t("Kitchen")}</span>
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {steps.map(([name, n, colour]) =>
           n ? (
             <span key={name} className="flex items-center gap-1.5">
@@ -290,7 +290,7 @@ function CustomerDisplay() {
   return (
     <>
       <button type="button" onClick={show} title={t("Opens the customer-facing screen in a new window. Drag it to the second monitor.")} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground">
-        <MonitorSmartphone className="size-3.5" aria-hidden /> {t("Customer display")}
+        <MonitorSmartphone className="size-3.5" aria-hidden /> <span className="max-sm:sr-only">{t("Customer display")}</span>
       </button>
       {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
     </>
@@ -301,7 +301,7 @@ function ChooseKind({ onChoose }: { onChoose: (kind: Kind) => void }) {
   const steps = [t("1. Order type"), t("2. Table (dine-in)"), t("3. Menu & bill")];
   const about = { takeaway: t("Skip table selection and go straight to the menu"), dine_in: t("Pick an available table from the floor plan") };
   return (
-    <div className={`${box} flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-6 sm:p-10`}>
+    <div className={`${box} flex flex-1 flex-col items-center justify-center-safe gap-6 overflow-y-auto p-6 sm:p-10`}>
       <div className="flex max-w-xl flex-col items-center gap-2 text-center">
         <ol className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-muted-foreground">
           {steps.map((step, i) => (
@@ -318,8 +318,8 @@ function ChooseKind({ onChoose }: { onChoose: (kind: Kind) => void }) {
         {(["takeaway", "dine_in"] as const).map((kind) => {
           const [name, Icon] = KINDS[kind];
           return (
-            <button key={kind} type="button" onClick={() => onChoose(kind)} className="group flex flex-col items-center gap-3 rounded-2xl border-2 border-border bg-card p-6 text-center shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-              <span className="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"><Icon className="size-7" aria-hidden /></span>
+            <button key={kind} type="button" onClick={() => onChoose(kind)} className="group flex flex-col items-center gap-3 rounded-2xl border-2 border-border bg-card p-6 text-center max-sm:flex-row max-sm:p-4 max-sm:text-start shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary/5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground"><Icon className="size-7" aria-hidden /></span>
               <span className="flex flex-col gap-1">
                 <span className="text-lg font-semibold">{name}</span>
                 <span className="text-xs text-muted-foreground">{about[kind]}</span>
@@ -365,10 +365,7 @@ export function TableIcon({ seats, long, className = "" }: { seats: number; long
   );
 }
 
-const since = (at: string) => {
-  const m = minutesAgo(at);
-  return m < 60 ? t("{m}m", { m }) : t("{h}h {m}m", { h: Math.floor(m / 60), m: m % 60 });
-};
+const since = (at: string) => minutesShort(minutesAgo(at));
 
 function TablePicker({ tables, error, onPick }: { tables?: Table[]; error: ApiError | null; onPick: (table: Table) => void }) {
   useTick(30_000);
@@ -685,7 +682,7 @@ export function CartLine({ item, dish, courses = [], plain, onChange }: { item: 
         ) : (
           item.seat && <p className="text-xs text-muted-foreground">{t("Seat {seat}", { seat: item.seat })}</p>
         )}
-        {!plain && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-0.5 min-h-0! text-xs font-medium text-primary hover:underline">{t("Seat & allergy")}</button>}
+        {!plain && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-0.5 min-h-0! text-xs font-medium text-primary hover:underline pointer-coarse:py-2">{t("Seat & allergy")}</button>}
         {open && (
           <Form className="mt-1 flex flex-col gap-1" onSubmit={(values) => (onChange({ seat: Number(values.seat) || undefined, allergy: values.allergy?.trim() || undefined }), setOpen(false))}>
             <div className="flex gap-1">

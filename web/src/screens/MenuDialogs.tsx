@@ -34,7 +34,7 @@ export function CategoryForm({ category, onClose }: { category?: Category; onClo
         <SwitchLine label={t("Show on website")} hint={t("Off hides this category from your website and online/QR ordering. It stays on the POS.")} on={onSite} onChange={setOnSite} />
         <details open={Boolean(category?.gst_rate || category?.served_from) || undefined}>
           <summary className="text-xs font-medium text-muted-foreground">{t("More details")}</summary>
-          <div className="grid grid-cols-3 gap-3 pt-3">
+          <div className="grid grid-cols-2 gap-3 pt-3 sm:grid-cols-3">
             <Field label={t("Tax rate %")} name="gst_rate" inputMode="decimal" defaultValue={category?.gst_rate ? Number(category.gst_rate) : ""} error={error} />
             <Field label={t("Daily from")} name="served_from" type="time" defaultValue={category?.served_from?.slice(0, 5)} error={error} />
             <Field label={t("Daily until")} name="served_until" type="time" defaultValue={category?.served_until?.slice(0, 5)} error={error} />

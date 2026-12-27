@@ -19,7 +19,7 @@ const SIZES = {
   large: "h-9 gap-1.5 px-2.5 text-sm [&_svg:not([class*='size-'])]:size-4",
   tall: "h-11 gap-1.5 px-4 text-sm [&_svg:not([class*='size-'])]:size-4",
   icon: "size-8 [&_svg:not([class*='size-'])]:size-4",
-  "small-icon": "size-7 [&_svg:not([class*='size-'])]:size-4",
+  "small-icon": "size-7 pointer-coarse:min-w-11 [&_svg:not([class*='size-'])]:size-4",
 };
 export type Kind = keyof typeof KINDS;
 export type Size = keyof typeof SIZES;
@@ -438,8 +438,11 @@ export const clock = (value: string) => new Date(value).toLocaleTimeString(local
 export const minutesAgo = (value: string) => Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 60_000));
 export function ago(value: string) {
   const all = minutesAgo(value);
-  return all < 1 ? ours("just now") : all < 60 ? ours("{minutes} min ago", { minutes: all }) : ours("{hours} h {minutes} min ago", { hours: Math.floor(all / 60), minutes: all % 60 });
+  return all < 1 ? ours("just now") : all < 60 ? ours("{minutes} min ago", { minutes: all }) : all < 2880 ? ours("{hours} h {minutes} min ago", { hours: Math.floor(all / 60), minutes: all % 60 }) : shortAgo(value);
 }
+/** A length of time as short as it goes, for a tile or a kitchen slip. */
+export const minutesShort = (m: number) =>
+  m < 60 ? ours("{m}m", { m }) : m < 1440 ? ours("{h}h {m}m", { h: Math.floor(m / 60), m: m % 60 }) : ours("{d} d {h} h", { d: Math.floor(m / 1440), h: Math.floor(m / 60) % 24 });
 /** The same for narrow columns, in one unit: "12m ago", "5d ago". */
 export function shortAgo(value: string) {
   const all = minutesAgo(value);
@@ -488,7 +491,7 @@ export function MoneyField(props: ComponentProps<typeof Field>) {
 
 export function Check({ label, hint, ...props }: { label: ReactNode; hint?: ReactNode } & ComponentProps<"input">) {
   return (
-    <label className="flex items-start gap-2 py-1 text-sm">
+    <label className="flex items-start gap-2 py-1 text-sm pointer-coarse:py-2.5">
       <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" {...props} />
       <span>
         {label}
@@ -496,6 +499,15 @@ export function Check({ label, hint, ...props }: { label: ReactNode; hint?: Reac
       </span>
     </label>
   );
+}
+
+/** On a phone a row of tabs is longer than the screen: brings the chosen ones inside the box into sight. */
+export function useShown<T extends HTMLElement>(chosen: string) {
+  const box = useRef<T>(null);
+  useEffect(() => {
+    for (const tab of box.current?.querySelectorAll("[aria-current]") ?? []) void tab.scrollIntoView({ block: "nearest", inline: "center" }); // void: newer browsers return a promise here
+  }, [chosen]);
+  return box;
 }
 
 /** A row of choices where exactly one is on: tabs, filters, payment methods. */
@@ -596,7 +608,7 @@ export function Tabs<T extends string>({ label, value, options, onChange, small 
           className={`rounded-full border border-border text-muted-foreground transition-colors hover:bg-secondary aria-selected:border-primary aria-selected:bg-primary aria-selected:text-primary-foreground ${small ? "px-3.5 py-1 text-xs" : "px-3.5 py-1.5 text-sm"}`}
         >
           {option.name}{" "}
-          {Boolean(option.count) && <span className="ms-2 rounded-full bg-warning/20 px-1.5 text-xs font-medium text-warning">{option.count}</span>}
+          {Boolean(option.count) && <span className={`ms-2 rounded-full px-1.5 text-xs font-medium ${option.value === value ? "bg-primary-foreground/20" : "bg-warning/20 text-warning"}`}>{option.count}</span>}
         </button>
       ))}
     </div>

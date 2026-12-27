@@ -416,6 +416,9 @@
   .grid > * { min-width: 0; } /* so a wide table scrolls inside its own box */
 }
 
+/* Small letters to open more, with room for a finger. */
+@layer base { @media (pointer: coarse) { summary { padding-block: 0.625rem; } } }
+
 @layer components {
   .control {
     @apply h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80;

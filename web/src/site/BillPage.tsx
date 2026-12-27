@@ -42,7 +42,7 @@ export function BillPage({ site }: { site: Site }) {
   const box = "rounded-2xl border border-border";
   return (
     <div className="min-h-dvh pb-10 text-sm">
-      <header className="relative border-b border-border px-5 py-6 text-center print:border-none">
+      <header className="relative border-b border-border px-5 py-6 text-center max-sm:pt-16 print:border-none">
         <div className="absolute end-3 top-3 flex items-center gap-1 print:hidden"><ColourButton /><LanguageChoice short /></div>
         <h1 className="text-2xl font-semibold tracking-tight">{site.name}</h1>
         {site.address && <p className="mt-1 text-muted-foreground">{site.address}</p>}

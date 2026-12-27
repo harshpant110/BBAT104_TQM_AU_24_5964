@@ -263,7 +263,7 @@ export function Bar({ back = t("Back to the restaurant website"), icon, children
       <div className="flex max-w-[calc(100%-1.75rem)] shrink-0 flex-wrap items-center justify-end gap-1 print:hidden">
         {children}
         <ColourButton />
-        <LanguageChoice />
+        <LanguageChoice short={Boolean(children)} />
       </div>
     </header>
   );

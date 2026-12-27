@@ -193,7 +193,7 @@ function Summary({ part, query }: { part: string; query: string }) {
               {said(card.name)}
               <Info aria-hidden className="size-3" />
             </h3>
-            <p className="truncate text-xl font-semibold tabular-nums">{told(card.kind, card.value)}</p>
+            <p className="text-xl leading-tight font-semibold wrap-break-word tabular-nums">{told(card.kind, card.value)}</p>
             <p className="text-xs text-muted-foreground">{said(card.hint)}</p>
           </Card>
         ))}

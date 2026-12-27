@@ -68,7 +68,7 @@ export function RecipesScreen() {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="relative w-full max-w-xs">
-          <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" aria-hidden />
+          <Search className="pointer-events-none absolute inset-y-0 left-3 my-auto size-4 text-muted-foreground" aria-hidden />
           <input type="search" aria-label={t("Search recipes")} placeholder={t("Search dish or ingredient…")} className="control pl-9" value={text} onChange={(event) => setText(event.target.value)} />
         </span>
         {FILTERS.map(({ value, name }) => (

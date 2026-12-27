@@ -3,7 +3,7 @@ import { NavLink, useLocation } from "react-router";
 import { Finder, type Found } from "./Finder";
 import { useLive } from "./live";
 import { useMe } from "./session";
-import { asFile, Card, PageHead } from "./ui";
+import { asFile, Card, PageHead, useShown } from "./ui";
 import { locale, t } from "./words";
 import { api } from "./api";
 
@@ -80,11 +80,12 @@ const PARTS: [string, string, string?][] = [
 export function StockPage({ title = t("Inventory"), about = t("Stock, daily production, purchasing, and food waste"), side, oneLine, children }: { title?: string; about?: string; side?: ReactNode; oneLine?: boolean; children: ReactNode }) {
   const { permissions } = useMe();
   const { pathname } = useLocation();
+  const row = useShown<HTMLElement>(pathname);
   const parts = [...PARTS.filter(([, , needs = "manage_stock"]) => permissions.includes(needs)), ...(permissions.includes("declare_allergens") ? [[t("Allergen information"), "/allergens"]] : [])];
   return (
     <div className="flex flex-col gap-6">
       <div className="-mb-6"><PageHead title={title} about={about} oneLine={oneLine}>{side}</PageHead></div>
-      <nav aria-label={t("Inventory sections")} className="flex gap-1 overflow-x-auto border-b border-border print:hidden">
+      <nav ref={row} aria-label={t("Inventory sections")} className="flex gap-1 overflow-x-auto border-b border-border print:hidden">
         {parts.map(([name, to]) => (
           <NavLink key={to} to={to!} aria-current={pathname === to ? "page" : undefined} end={to === "/inventory"} className="-mb-px border-b-2 border-transparent px-3 pb-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:border-primary aria-[current=page]:text-foreground">
             {name}

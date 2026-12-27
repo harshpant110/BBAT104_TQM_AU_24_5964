@@ -173,7 +173,7 @@ export function MenuScreen() {
                       <p className="shrink-0 text-sm font-bold tabular-nums">{rupees(dish.price)}</p>
                     </div>
                     {manages && (
-                      <div className="flex flex-wrap justify-end gap-1.5 pt-1 [&_button]:h-8 [&_button]:text-xs [&_svg]:size-3.5">
+                      <div className="flex flex-wrap justify-end gap-1.5 pt-1 [&_button]:h-8 [&_button]:px-2 [&_button]:text-xs [&_svg]:size-3.5">
                         <PauseButton dish={dish} />
                         <Button className={dish.is_meal ? "border-primary/30 bg-primary/5 text-primary" : ""} onClick={() => setOpen({ what: "combo", dish })}><Layers aria-hidden /> {t("Combo")}</Button>
                         <Button onClick={() => setOpen({ what: "edit", dish })}><Pencil aria-hidden /> {t("Edit")}</Button>

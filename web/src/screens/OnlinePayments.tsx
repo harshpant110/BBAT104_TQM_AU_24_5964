@@ -259,7 +259,7 @@ function Gateway({ one, state, open, onToggle }: { one: Provider } & CardProps) 
           </h3>
           {status}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
           {saved && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               {t("Accept online payments")}

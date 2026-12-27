@@ -96,8 +96,8 @@ function BuyDialog({ what, onClose }: { what: keyof typeof WRITES; onClose: () =
           <div role="group" aria-label={words.items} className="flex flex-col gap-2">
             <span className="leading-none font-medium">{words.items}</span>
             {rows.map((row) => (
-              <div key={row.key} className="flex items-center gap-2">
-                <select className={`control min-w-0 flex-1 ${row.item ? "" : "text-muted-foreground"}`} aria-label={t("Ingredient")} value={row.item} onChange={(event) => change(row, { item: event.target.value })}>
+              <div key={row.key} className={`flex items-center gap-2 ${words.price ? "max-sm:flex-wrap" : ""}`}>
+                <select className={`control min-w-0 flex-1 ${words.price ? "max-sm:basis-full" : ""} ${row.item ? "" : "text-muted-foreground"}`} aria-label={t("Ingredient")} value={row.item} onChange={(event) => change(row, { item: event.target.value })}>
                   <option value="">{t("Ingredient")}</option>
                   {stock?.items.map((item) => <option key={item.id} value={item.id}>{item.name} ({unitName(item.unit)})</option>)}
                 </select>

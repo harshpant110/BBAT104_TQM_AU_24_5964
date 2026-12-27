@@ -178,7 +178,7 @@ function Performance() {
         {!data ? (
           error ? <Loading error={error} /> : <Skeleton className="h-16" />
         ) : (
-          <table className="w-full text-sm">
+          <table className="w-full text-sm whitespace-nowrap [&_:is(td,th):not(:last-child)]:pr-4">
             <thead className="text-left text-xs text-muted-foreground">
               <tr className="*:font-bold">
                 <th scope="col" className="py-1">{t("Staff")}</th>

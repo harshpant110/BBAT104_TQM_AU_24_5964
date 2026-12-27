@@ -90,7 +90,7 @@ export function SignIn() {
         <Wrong error={problem} />
         <Go busy={isPending}>{isPending ? t("Signing in…") : t("Sign in")}</Go>
       </Form>
-      <p className={`mt-6 [@media(min-height:36rem)]:absolute [@media(min-height:36rem)]:inset-x-4 [@media(min-height:36rem)]:bottom-6 ${small}`}>
+      <p className={`mt-6 [@media(min-height:44rem)]:absolute [@media(min-height:44rem)]:inset-x-4 [@media(min-height:44rem)]:bottom-6 ${small}`}>
         {needsCode ? (
           <button type="button" className={link} onClick={() => (setNeedsCode(false), reset())}>{t("Somebody else")}</button>
         ) : session?.email_reset ? (

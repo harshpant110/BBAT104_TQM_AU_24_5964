@@ -209,7 +209,7 @@ function NewAccount({ roles, departments, onClose }: { roles: Team["roles"]; dep
     <Dialog title={t("New staff account")} onClose={onClose}>
       <Form className="flex flex-col gap-4" onSubmit={submit}>
         <Field label={t("Name")} name="full_name" autoFocus autoComplete="off" error={add.error} />
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("Email")} name="email" type="email" autoComplete="off" error={add.error} />
           <Field label={t("Phone")} name="phone" type="tel" autoComplete="off" error={add.error} />
         </div>
@@ -255,7 +255,7 @@ function EditAccount({ member, roles, departments, onClose }: { member: Member; 
     <Dialog title={t("Edit {full_name}", { full_name: member.full_name })} about={member.username && t("Signs in as {username}", { username: member.username })} onClose={onClose}>
       <Form className="flex flex-col gap-4" onSubmit={(values) => save.mutate(values)}>
         <Field label={t("Name")} name="full_name" defaultValue={member.full_name} autoComplete="off" error={save.error} />
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("Email")} name="email" type="email" defaultValue={member.email ?? ""} autoComplete="off" error={save.error} />
           <Field label={t("Phone")} name="phone" type="tel" defaultValue={member.phone ?? ""} autoComplete="off" error={save.error} />
         </div>

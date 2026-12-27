@@ -6,7 +6,7 @@ import { Connected, useAct, useLive, useTick } from "../live";
 import { keepSignedIn, useMe } from "../session";
 import { isSoundOn, ring, switchSound } from "../sound";
 import { say, sayWhy } from "../toast";
-import { asButton, Button, Card, Dialog, Loading, Note, post, Skeleton } from "../ui";
+import { asButton, Button, Card, Dialog, Loading, minutesShort, Note, post, Skeleton } from "../ui";
 import { many, said, t } from "../words";
 import { ReasonDialog } from "./OrderDialog";
 
@@ -221,7 +221,7 @@ function Slip({ ticket, step, minutes, limit, fast, buzzer }: { ticket: KitchenT
           </span>
           <span className="block text-xs text-muted-foreground">{[said(ticket.where), ticket.station, ticket.course, ticket.guest].filter(Boolean).join(" · ")}</span>
         </span>
-        <span className={`${pill} ${late ? "bg-warning/15 text-warning" : "bg-secondary text-muted-foreground"}`}><Timer aria-hidden className="size-3" /> {t("{m}m", { m: minutes })}</span>
+        <span className={`${pill} ${late ? "bg-warning/15 text-warning" : "bg-secondary text-muted-foreground"}`}><Timer aria-hidden className="size-3 shrink-0" /> <span className="whitespace-nowrap">{minutesShort(minutes)}</span></span>
       </button>
       {ticket.note && <p className={warning}><Flame aria-hidden className="mt-0.5 size-3 shrink-0" /> {ticket.note}</p>}
       {ticket.allergy && <Allergy note={ticket.allergy} />}

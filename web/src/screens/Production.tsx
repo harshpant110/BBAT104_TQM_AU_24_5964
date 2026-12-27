@@ -365,7 +365,7 @@ function BomDialog({ recipe, items, onClose }: { recipe?: KeptRecipe; items: Sto
           </div>
           <p className="text-sm leading-none font-medium">{t("Ingredients for the base output")}</p>
           {rows.map((one) => (
-            <div key={one.key} className="grid grid-cols-[1fr_6rem_6rem_2rem] gap-2">
+            <div key={one.key} className="grid grid-cols-[1fr_6rem_6rem_2rem] gap-2 max-sm:grid-cols-[1fr_1fr_2.75rem] max-sm:*:first:col-span-full">
               <Finder label={t("Ingredient")} value={one.item} empty={t("Choose…")} none={t("No item matches")} options={itemsToFind(items.filter((item) => String(item.id) !== about.item))} onChange={(item) => change(one, { item, unit: itemOf(item)?.unit ?? "" })} />
               <input className="control" aria-label={t("Quantity")} inputMode="decimal" value={one.amount} onChange={(event) => change(one, { amount: event.target.value })} />
               <UnitPick item={itemOf(one.item)} value={one.unit} onChange={(unit) => change(one, { unit })} />

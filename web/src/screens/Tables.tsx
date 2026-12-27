@@ -5,7 +5,7 @@ import { call, newKey, type Shape, type Table, type TableOrder, type Tables } fr
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
 import { say, sayWhy } from "../toast";
-import { Button, Card, clock, Dialog, Field, Foot, Form, Loading, Menu, MenuItem, minutesAgo, Parts, post, Problem, rupees, Skeleton } from "../ui";
+import { Button, Card, clock, Dialog, Field, Foot, Form, Loading, Menu, MenuItem, minutesAgo, minutesShort, Parts, post, Problem, rupees, Skeleton } from "../ui";
 import { t } from "../words";
 import { Checkout } from "./Checkout";
 import { AddFloor, EditTile, EditTools, TableForm } from "./FloorEditor";
@@ -121,7 +121,7 @@ function GuestWishes({ tables }: { tables: Table[] }) {
 
 const EDGE = 40; // free space to the right of the last table and below it
 
-/** The floor as it was drawn. Where it does not fit it gets smaller, except while somebody drags tables. */
+/** The floor as it was drawn. Where it does not fit it gets smaller, and on a phone, where nobody could read it any more, the tables stand in rows. */
 function Plan({ tables, all, floor, editing }: { tables: Table[]; all: Table[]; floor: string; editing: boolean }) {
   const [change, setChange] = useState<Table | null>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -136,15 +136,20 @@ function Plan({ tables, all, floor, editing }: { tables: Table[]; all: Table[]; 
   const width = Math.max(600, right + EDGE);
   const height = Math.max(320, below + EDGE);
   const shrink = !editing && room > 0 ? Math.min(1, room / (right + 16)) : 1;
+  const inRows = shrink < 0.6;
   return (
     <Card className="block overflow-auto max-sm:p-3! sm:p-6!">
       <div ref={frame}>
-        <div className="relative min-w-full" style={shrink < 1 ? { height: (height - EDGE) * shrink + 24 } : { width, height }}>
-          <div className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: shrink < 1 ? `scale(${shrink})` : undefined }}>
-            {tables.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t("No tables on this floor yet.")}</p>}
-            {tables.map((table) => (editing ? <EditTile key={table.id} table={table} onChange={() => setChange(table)} /> : <Tile key={table.id} table={table} all={all} />))}
+        {inRows ? (
+          <div className="grid grid-cols-3 gap-6 p-3">{tables.map((table) => <Tile key={table.id} table={table} all={all} inRow />)}</div>
+        ) : (
+          <div className="relative min-w-full" style={shrink < 1 ? { height: (height - EDGE) * shrink + 24 } : { width, height }}>
+            <div className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: shrink < 1 ? `scale(${shrink})` : undefined }}>
+              {tables.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t("No tables on this floor yet.")}</p>}
+              {tables.map((table) => (editing ? <EditTile key={table.id} table={table} onChange={() => setChange(table)} /> : <Tile key={table.id} table={table} all={all} />))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
       {change && <TableForm floor={floor} table={change} onClose={() => setChange(null)} />}
     </Card>
@@ -167,7 +172,7 @@ export function TileFace({ table, children }: { table: Table; children?: ReactNo
   );
 }
 
-function Tile({ table, all }: { table: Table; all: Table[] }) {
+function Tile({ table, all, inRow }: { table: Table; all: Table[]; inRow?: boolean }) {
   const go = useNavigate();
   const serves = useMe().permissions.includes("take_orders");
   const [open, setOpen] = useState<"code" | "bill" | "merge" | "">("");
@@ -181,13 +186,13 @@ function Tile({ table, all }: { table: Table; all: Table[] }) {
       <Menu
         label={t("{table}, {state}", { table: nameOf(table), state: STATES[now].name })}
         className="min-w-32"
-        look={`${tileLook} ${STATES[now].look} transition-transform hover:scale-[1.03]`}
-        style={{ left: x, top: y, width, height }}
+        look={`${tileLook} ${inRow ? "relative! h-24" : ""} ${STATES[now].look} transition-transform hover:scale-[1.03]`}
+        style={inRow ? undefined : { left: x, top: y, width, height }}
         button={
           <TileFace table={table}>
             {minutes !== null && (
               <span className="flex items-center gap-1 text-[10px] opacity-70">
-                <Clock aria-hidden className="size-3" /> {minutes < 60 ? t("{m}m", { m: minutes }) : t("{h}h {m}m", { h: Math.floor(minutes / 60), m: minutes % 60 })}
+                <Clock aria-hidden className="size-3" /> {minutesShort(minutes)}
               </span>
             )}
           </TileFace>
