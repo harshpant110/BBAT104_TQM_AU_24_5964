@@ -4,7 +4,7 @@ from unittest import mock
 from django.utils import timezone
 
 from guests.management.commands.housekeeping import run_once
-from money.api import alerts_for
+from money.alerts import alerts_for
 from office.models import Note
 from office.notes import write_notes
 from people.permissions import Role

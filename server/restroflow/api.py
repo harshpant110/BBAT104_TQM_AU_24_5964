@@ -18,7 +18,11 @@ from guests.kiosk import router as kiosk_router
 from guests.staff import router as guest_work_router
 from guests.tags import router as tags_router
 from guests.visitors import remember_device
+from money.alerts import router as alerts_router
 from money.api import router as money_router
+from money.bills_api import router as bills_router
+from money.online_api import router as online_router
+from money.till_api import router as till_router
 from office.notes import router as notes_router
 from office.papers import router as papers_router
 from offline.api import router as offline_router
@@ -56,6 +60,10 @@ api.add_router("", menu_router)
 api.add_router("", menu_file_router)
 api.add_router("", floor_router)
 api.add_router("", money_router)
+api.add_router("", bills_router)
+api.add_router("", online_router)
+api.add_router("", till_router)
+api.add_router("", alerts_router)
 api.add_router("", books_router)
 api.add_router("", reports_router)
 api.add_router("", staffing_router)

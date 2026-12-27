@@ -10,7 +10,7 @@ from ninja import Router, Schema
 from pydantic import Field
 
 from connections.messages import NotThere, parts
-from money.api import alerts_for
+from money.alerts import alerts_for
 from office.models import Note
 from office.notes import note_down
 from people import limits

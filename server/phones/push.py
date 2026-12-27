@@ -22,7 +22,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from connections.messages import NotThere, send
-from money.api import alerts_for
+from money.alerts import alerts_for
 from office.models import Note
 from office.notes import note_down
 from people.models import Staff

@@ -14,8 +14,8 @@ from pydantic import AfterValidator, Field, model_validator
 
 from guests.models import Customer
 from money import pdf
-from money.api import VoucherCode
 from money.bills import uses, why_not, with_due
+from money.bills_api import VoucherCode
 from money.models import BY_HAND, Bill, HappyHour, Voucher
 from people.access import Problem, needs
 from people.audit import record

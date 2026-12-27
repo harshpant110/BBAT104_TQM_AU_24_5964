@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.utils import timezone
 from ninja import Router, Schema
 
-from money.api import alerts_for
+from money.alerts import alerts_for
 from people.access import SignedIn
 from people.fields import Limited
 from people.models import Staff
