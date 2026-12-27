@@ -63,7 +63,7 @@ GONE = Q(status=OrderLine.Status.CANCELLED) & ~Q(order__status="cancelled")
 
 def order_lines(order):
     # The dishes inside a set meal have no price of their own. An order that was cancelled as a whole still shows what it was.
-    return list(order.lines.filter(part_of=None).exclude(GONE).select_related("dish__category"))
+    return list(order.lines.filter(part_of=None).exclude(GONE).select_related("order", "dish__category"))
 
 
 def supply_of(line, restaurant):
@@ -136,7 +136,7 @@ def comes_to(orders):
     orders = list(orders)
     bills = {bill.order_id: bill for bill in Bill.objects.filter(order__in=orders).exclude(status=Status.CANCELLED).select_related("order")}
     lines = defaultdict(list)
-    for line in OrderLine.objects.filter(order__in=orders, part_of=None).exclude(GONE).select_related("dish__category"):
+    for line in OrderLine.objects.filter(order__in=orders, part_of=None).exclude(GONE).select_related("order", "dish__category"):
         lines[line.order_id].append(line)
     restaurant, happy = Restaurant.current(), None
     found = {}

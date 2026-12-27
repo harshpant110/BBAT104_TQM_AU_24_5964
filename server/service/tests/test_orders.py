@@ -3,7 +3,9 @@
 import json
 import uuid
 
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
 from people.models import AuditEntry, RoleGrant
 from people.permissions import Role
@@ -172,11 +174,39 @@ class OrderTests(ServiceTestCase):
         self.assertEqual((today["orders"]["open"], today["kitchen"]["new"], today["kitchen"]["plates"]), (1, 1, 2))
 
     def test_every_change_moves_the_pulse(self):
+        self.open(table=self.t3)
         before = self.ok(self.chef, "get", "pulse")["version"]
         order = self.open()
         self.send(order, (self.dal, 1))
         self.no("not_allowed", self.chef, "post", "orders", {})  # a refused change does not count
         self.assertEqual(self.ok(self.chef, "get", "pulse")["version"], before + 2)
+
+    def test_a_screen_learns_which_tables_a_change_touched(self):
+        """The screens load again only what was read from one of them, see web/src/live.tsx."""
+        reads = lambda path: set(self.call(self.manager, "get", path).headers["X-Reads"].split(","))  # noqa: E731
+        orders, dishes = reads("orders"), reads("menu/edit")
+        before = self.ok(self.chef, "get", "pulse")["version"]
+        self.assertEqual(self.ok(self.chef, "get", f"pulse?since={before}"), {"version": before, "changed": []})
+        self.send(self.open(), (self.dal, 1))
+        now = self.ok(self.chef, "get", f"pulse?since={before}")
+        self.assertIn("service_order", now["changed"])
+        self.assertIn("service_order", orders)
+        self.assertFalse(dishes & set(now["changed"]), "an order loads the menu again")
+        # What somebody may do shows on every screen.
+        self.ok(self.manager, "put", "me/theme", {"theme": "ocean-blue", "theme_mode": "dark"})
+        self.assertIn("*", self.ok(self.chef, "get", f"pulse?since={now['version']}")["changed"])
+
+    def test_a_longer_list_asks_the_database_no_more_often(self):
+        def questions():
+            with CaptureQueriesContext(connection) as asked:
+                self.ok(self.manager, "get", "orders")
+                self.ok(self.manager, "get", "tables")
+            return len(asked)
+
+        self.send(self.open(), (self.dal, 1), (self.roti, 1))
+        few = questions()
+        self.send(self.open(table=self.t3), (self.dal, 1), (self.roti, 2))
+        self.assertEqual(questions(), few)
 
 
 class RestrictionTests(ServiceTestCase):

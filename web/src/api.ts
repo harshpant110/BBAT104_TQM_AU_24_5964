@@ -585,6 +585,9 @@ export let api = "/api/";
 export const setApi = (next: string) => void (api = next);
 export let lastCall = Date.now();
 
+/** From which tables of the server's database the last answer to each question was read, see server/restroflow/pulse.py. */
+export const readFrom = new Map<string, string[]>();
+
 export async function call<T>(
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
@@ -598,10 +601,11 @@ export async function call<T>(
   if (background) headers["X-Background"] = "1";
   else lastCall = Date.now();
 
+  readFrom.delete(path); // while it is under way nobody knows what it reads
   let response: Response;
   try {
     // Out of reach of the Wi-Fi a request can hang for minutes. The one that finds out whether there is a connection must not.
-    const signal = path === "pulse" ? AbortSignal.timeout(4000) : undefined;
+    const signal = path.startsWith("pulse") ? AbortSignal.timeout(4000) : undefined;
     response = await fetch(`${api}${path}`, { method, headers, signal, body: method === "GET" ? undefined : file ? body : JSON.stringify(body ?? {}) });
   } catch {
     throw new ApiError("offline", said("Cannot reach the server. Check the connection and try again."));
@@ -612,6 +616,8 @@ export async function call<T>(
     throw new ApiError(data?.code ?? "server", said(data?.message ?? "Something went wrong on the server. Try again."), fields, data?.message);
   }
   if (data?.csrf) csrf = data.csrf;
+  const tables = method === "GET" && response.headers.get("X-Reads");
+  if (tables) readFrom.set(path, tables.split(","));
   return data as T;
 }
 

@@ -247,7 +247,7 @@ class Backup(models.Model):
 class BackupJob(models.Model):
     """What the Owner asks the backup service to do. It has no other way of talking to the app."""
 
-    what = models.CharField(max_length=10, choices=[("make", "Make a copy"), ("restore", "Put a copy back")])
+    what = models.CharField(max_length=10, choices=[("make", "Make a copy"), ("restore", "Put a copy back"), ("forget", "Delete data from before")])
     file = models.CharField(max_length=120, blank=True)
     asked_by = models.ForeignKey("people.Staff", null=True, on_delete=models.PROTECT, related_name="+")
     asked_at = models.DateTimeField(auto_now_add=True)
@@ -257,6 +257,13 @@ class BackupJob(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["what"], condition=Q(done_at=None), name="one_backup_job_of_a_kind")]
+
+
+class Moved(models.Model):
+    """When a table of the database changed last, for the screens that show it (see restroflow/pulse.py)."""
+
+    name = models.CharField(max_length=80, primary_key=True)
+    version = models.BigIntegerField()
 
 
 class Storage(models.Model):

@@ -1,10 +1,11 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { type Alert, ApiError, call, type Session } from "./api";
+import { type Alert, ApiError, call, readFrom, type Session } from "./api";
 import { keepPack, sendKept, tellKept, usePack } from "./kept";
 import { queries } from "./session";
 import { ring } from "./sound";
+import { isTouched } from "./touched";
 import { t } from "./words";
 
 /** Data that other people change too. It loads again as soon as anything changes on the server. */
@@ -19,10 +20,10 @@ export function useLive<T>(path: string, { keep = false, on = true, every = 0 } 
   });
 }
 
-/** What is on the screen loads again. Everything else is forgotten, so nobody ever sees an old figure first. */
-export function refresh() {
+/** What is on the screen loads again, or only what was read from the tables that changed. Everything else is forgotten, so nobody ever sees an old figure first. */
+export function refresh(changed = ["*"]) {
   queries.removeQueries({ queryKey: ["live"], type: "inactive" });
-  return queries.invalidateQueries({ queryKey: ["live"] });
+  return queries.invalidateQueries({ queryKey: ["live"], predicate: ({ queryKey: [, path] }) => isTouched(readFrom.get(String(path)), changed) });
 }
 
 /** Something the person does. The button stays busy until the screen shows the result. */
@@ -34,7 +35,7 @@ export function useAct<V = void, T = unknown>(run: (values: V) => Promise<T>, do
       done?.(result, values);
       return result;
     },
-    onSuccess: refresh,
+    onSuccess: () => refresh(),
   });
   type Then = { onSuccess?: (result: T) => void; onError?: (error: ApiError) => void; onSettled?: () => void };
   // What comes after one call also comes when its window is closed by then: a message that something worked, or did not.
@@ -61,9 +62,9 @@ export function Live({ children }: { children: ReactNode }) {
     let over = false;
     async function ask() {
       try {
-        const pulse = await call<{ version: number }>("GET", "pulse", undefined, true);
+        const pulse = await call<{ version: number; changed: string[] }>("GET", version === null ? "pulse" : `pulse?since=${version}`, undefined, true);
         if (over) return;
-        if (version !== null && pulse.version !== version) refresh();
+        if (version !== null && pulse.version !== version) void refresh(pulse.changed);
         version = pulse.version;
         failed = 0;
         setState("on");
