@@ -193,7 +193,18 @@ class SetupTests(BuzzerCase):
         self.assertEqual(AuditEntry.objects.filter(action="buzzers_changed").count(), 3)
 
     def test_only_base_stations_inside_the_building(self):
-        for wrong in ("", "example.com", "8.8.8.8", "127.0.0.1", "169.254.169.254", "192.168.1.60:5432", "192.168.1.60:²", "http://a@192.168.1.60/x", "http://192.168.1.60/x y", "https://192.168.1.60"):
+        for wrong in (
+            "",
+            "example.com",
+            "8.8.8.8",
+            "127.0.0.1",
+            "169.254.169.254",
+            "192.168.1.60:5432",
+            "192.168.1.60:²",
+            "http://a@192.168.1.60/x",
+            "http://192.168.1.60/x y",
+            "https://192.168.1.60",
+        ):
             self.no("check_fields", self.manager, "post", "buzzers", self.body(way="station", address=wrong))
         for table, typed, kept in ((self.t1, "192.168.1.60", "192.168.1.60:80/ring"), (self.t2, "http://192.168.1.50:8080/page", "192.168.1.50:8080/page")):
             self.ok(self.manager, "post", "buzzers", self.body(table_id=table.id, way="station", address=typed))

@@ -8,7 +8,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -87,9 +86,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 ("voided_at", models.DateTimeField(null=True)),
                 ("void_reason", models.CharField(blank=True, max_length=300)),
@@ -172,9 +169,7 @@ class Migration(migrations.Migration):
                 ("day", models.DateField()),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",
@@ -262,11 +257,7 @@ class Migration(migrations.Migration):
                 ),
             ],
             options={
-                "constraints": [
-                    models.UniqueConstraint(
-                        fields=("category", "month"), name="one_budget_per_month"
-                    )
-                ],
+                "constraints": [models.UniqueConstraint(fields=("category", "month"), name="one_budget_per_month")],
             },
         ),
         migrations.AddIndex(
@@ -275,22 +266,16 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="expense",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("amount__gt", 0)), name="expense_costs_something"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("amount__gt", 0)), name="expense_costs_something"),
         ),
         migrations.AddConstraint(
             model_name="bankline",
-            constraint=models.UniqueConstraint(
-                fields=("day", "text", "amount", "nth"), name="bank_line_once"
-            ),
+            constraint=models.UniqueConstraint(fields=("day", "text", "amount", "nth"), name="bank_line_once"),
         ),
         migrations.AddConstraint(
             model_name="bankline",
             constraint=models.CheckConstraint(
-                condition=models.Q(
-                    ("expense", None), ("payment", None), _connector="OR"
-                ),
+                condition=models.Q(("expense", None), ("payment", None), _connector="OR"),
                 name="bank_line_fits_one",
             ),
         ),

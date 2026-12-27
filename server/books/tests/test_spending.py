@@ -178,7 +178,12 @@ class ProfitTests(BooksCase):
 
     def test_balance(self):
         bill = self.day_of_trade()
-        self.ok(self.manager, "post", f"stock/invoices/{self.delivered['invoice_id']}/pay", {"key": str(uuid.uuid4()), "amount": 5000, "way": "bank", "day": self.day()})
+        self.ok(
+            self.manager,
+            "post",
+            f"stock/invoices/{self.delivered['invoice_id']}/pay",
+            {"key": str(uuid.uuid4()), "amount": 5000, "way": "bank", "day": self.day()},
+        )
         self.issue(self.draft(table=self.t1))  # 210 not paid yet
         found = self.ok(self.owner, "get", "balance")
         self.assertEqual(found["has"], {"money": 42000 - 70000 - 5000, "stock": 10 * 10000 - 10000 - 4000})
@@ -192,7 +197,12 @@ class ProfitTests(BooksCase):
         bill = self.day_of_trade()
         self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(10001))
         goods = self.delivered
-        self.ok(self.manager, "post", f"stock/deliveries/{goods['id']}/send-back", {"key": str(uuid.uuid4()), "reason": "Wet bags", "lines": [{"line_id": goods["lines"][0]["id"], "amount": "1"}]})
+        self.ok(
+            self.manager,
+            "post",
+            f"stock/deliveries/{goods['id']}/send-back",
+            {"key": str(uuid.uuid4()), "reason": "Wet bags", "lines": [{"line_id": goods["lines"][0]["id"], "amount": "1"}]},
+        )
         file = self.owner.get("/api/journal.xlsx")
         rows = list(load_workbook(io.BytesIO(file.content)).active.iter_rows(min_row=2, values_only=True))
         sums = {}
@@ -210,7 +220,9 @@ class ProfitTests(BooksCase):
         setting = lambda name, amount: self.ok(self.owner, "put", "budgets", {"month": self.day(), "category": name, "amount": amount})  # noqa: E731
         setting("repairs", 10000)
         found = setting("Repairs", 60000)
-        self.assertEqual(([(r["name"], r["budget"], r["used"]) for r in found["rows"]], found["others"]), ([("Repairs", 60000, 50000)], [{"name": "Rent", "used": 700}]))
+        self.assertEqual(
+            ([(r["name"], r["budget"], r["used"]) for r in found["rows"]], found["others"]), ([("Repairs", 60000, 50000)], [{"name": "Rent", "used": 700}])
+        )
         later = str(date.fromisoformat(self.day()[:8] + "01") + timedelta(days=40))
         self.assertEqual(self.ok(self.owner, "get", "budgets", {"month": later}), {"rows": [], "others": []})
         self.assertEqual(self.ok(self.owner, "delete", f"budgets/{found['rows'][0]['id']}")["rows"], [])

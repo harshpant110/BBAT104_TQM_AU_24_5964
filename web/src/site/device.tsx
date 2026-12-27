@@ -7,7 +7,11 @@ export function useAwake() {
   useEffect(() => {
     let lock: WakeLockSentinel | undefined;
     const hold = () => {
-      if (document.visibilityState === "visible") navigator.wakeLock?.request("screen").then((got) => (lock = got), () => {});
+      if (document.visibilityState === "visible")
+        navigator.wakeLock?.request("screen").then(
+          (got) => (lock = got),
+          () => {},
+        );
     };
     hold();
     document.addEventListener("visibilitychange", hold);

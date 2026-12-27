@@ -479,7 +479,9 @@ TICKETS = Ticket.objects.select_related("order__table", "station", "course").pre
 def read_kitchen(request):
     from devices.buzzers import on_tables
 
-    active = OrderLine.objects.filter(Q(status__in=kitchen.STEPS) | Q(status="waiting", ticket__waits_for__in=kitchen.KEPT, order__status="open")).values("ticket")
+    active = OrderLine.objects.filter(Q(status__in=kitchen.STEPS) | Q(status="waiting", ticket__waits_for__in=kitchen.KEPT, order__status="open")).values(
+        "ticket"
+    )
     return {
         "now": timezone.now(),
         "target_minutes": Restaurant.current().kitchen_target_minutes,

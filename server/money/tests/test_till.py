@@ -105,7 +105,9 @@ class DayTests(MoneyTestCase):
         bill = self.pay(self.issue(self.draft((self.dal, 2))), method="cash", tendered=43000, tip=1000)
         self.ok(self.manager, "post", "till/open", {"opening_cash": 5000})
         self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(2000, "cash"))
-        spend = lambda amount, paid_from: self.ok(self.manager, "post", "expenses", {"key": str(uuid.uuid4()), "day": day, "category": "Milk", "amount": amount, "paid_from": paid_from})  # noqa: E731
+        spend = lambda amount, paid_from: self.ok(
+            self.manager, "post", "expenses", {"key": str(uuid.uuid4()), "day": day, "category": "Milk", "amount": amount, "paid_from": paid_from}
+        )  # noqa: E731
         spend(1500, "till")
         spend(700, "bank")
         gone = spend(800, "till")
@@ -127,7 +129,9 @@ class DayTests(MoneyTestCase):
 
     def test_a_request_to_reopen_from_before_can_still_be_answered(self):
         self.close(0)
-        asked = Approval.objects.create(kind="reopen_day", summary="Reopen", reason="Forgot a refund", details={"day": self.day()}, needs_owner=True, asked_by=self.staff[Role.MANAGER])
+        asked = Approval.objects.create(
+            kind="reopen_day", summary="Reopen", reason="Forgot a refund", details={"day": self.day()}, needs_owner=True, asked_by=self.staff[Role.MANAGER]
+        )
         self.ok(self.owner, "post", f"approvals/{asked.id}/decide", {"approve": True})
         self.assertEqual(len(self.close(100)["closed"]), 1)
 
@@ -227,9 +231,7 @@ class AtTheSameTime(RaceCase):
         with self.subTest("counting a till waits for the payment in progress"):
             h.ok(h.cashier, "post", "till/open", {"opening_cash": 0})
             third = Bill.objects.order_by("id")[4]
-            self.together(
-                post(f"bills/{third.id}/payments", {"key": key(), "method": "cash", "amount": 23000}), post("till/count", {"counted": 0})
-            )
+            self.together(post(f"bills/{third.id}/payments", {"key": key(), "method": "cash", "amount": 23000}), post("till/count", {"counted": 0}))
             count = TillCount.objects.get()
             cash = sum(Payment.objects.filter(shift=Shift.objects.get()).values_list("amount", flat=True))
             self.assertEqual(count.expected, cash)  # either both saw the payment, or neither did

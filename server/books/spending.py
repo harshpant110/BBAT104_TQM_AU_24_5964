@@ -79,9 +79,7 @@ def write_expense(request, *, key, day, category, amount, paid_from, payee="", r
     needs_cash(shift, amount)
     if paid_from == Source.BOX and (left := in_the_box(lock=True)) < amount:
         raise Problem(409, "box_empty", f"There is only {rupees(left)} in the petty cash box.", {"amount": "More than the box holds."})
-    expense = Expense.objects.create(
-        key=key, day=day, category=category, amount=amount, paid_from=paid_from, payee=payee, receipt=receipt, note=note, by=user
-    )
+    expense = Expense.objects.create(key=key, day=day, category=category, amount=amount, paid_from=paid_from, payee=payee, receipt=receipt, note=note, by=user)
     if paid_from == Source.BOX:
         BoxEntry.objects.create(kind="expense", amount=-amount, expense=expense, note=str(expense)[:300], day=today, by=user)
     record(request, "expense_written", subject=category, reason=note, amount=rupees(amount), paid_from=Source(paid_from).label)

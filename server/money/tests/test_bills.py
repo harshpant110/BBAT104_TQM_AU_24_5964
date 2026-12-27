@@ -504,7 +504,9 @@ class RefundTests(MoneyTestCase):
     def test_a_paid_bill_is_voided_once_all_its_money_went_back(self):
         Restaurant.objects.update(refund_limit=1000000)
         bill = self.paid()
-        void = lambda code=None: (self.no if code else self.ok)(*filter(None, [code]), self.manager, "post", f"bills/{bill['id']}/cancel", {"reason": "Mistake"})  # noqa: E731
+        void = lambda code=None: (self.no if code else self.ok)(
+            *filter(None, [code]), self.manager, "post", f"bills/{bill['id']}/cancel", {"reason": "Mistake"}
+        )  # noqa: E731
         void("has_payments")
         self.refund(bill, self.refund_body(21000))
         after = void()["bill"]

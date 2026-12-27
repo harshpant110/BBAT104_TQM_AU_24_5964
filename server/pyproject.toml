@@ -1,0 +1,13 @@
+[tool.ruff]
+line-length = 160
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "E731", "E741"] # the formatter breaks what it can, what is left are texts; short functions and names are our style
+
+[tool.ruff.lint.isort]
+known-first-party = ["books", "connections", "demo", "devices", "guests", "money", "office", "offline", "people", "phones", "regulars", "reports", "restaurant", "restroflow", "service", "staffing", "stock"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/test*.py" = ["B008"]

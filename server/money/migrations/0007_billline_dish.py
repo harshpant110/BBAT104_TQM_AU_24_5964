@@ -5,7 +5,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("money", "0006_expense_requests"),
         ("service", "0004_courses_stations_meals_and_more"),

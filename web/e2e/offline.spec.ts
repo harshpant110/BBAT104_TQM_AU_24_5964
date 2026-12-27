@@ -10,7 +10,17 @@ const packOf = (page: Page) => page.evaluate(() => localStorage.getItem(`offline
 async function ready(page: Page) {
   await page.evaluate(() => localStorage.removeItem(`offline-pack:${sessionStorage.getItem("offline-person")}`)); // an older one would do for the wait below, and misses what was just done
   await page.reload();
-  await expect.poll(() => page.evaluate(async () => Boolean(localStorage.getItem(`offline-pack:${sessionStorage.getItem("offline-person")}`)) && Boolean(await caches.match("/staff/", { cacheName: "app" }))), { timeout: 15_000 }).toBe(true);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async () =>
+            Boolean(localStorage.getItem(`offline-pack:${sessionStorage.getItem("offline-person")}`)) &&
+            Boolean(await caches.match("/staff/", { cacheName: "app" })),
+        ),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
 }
 async function cut(context: BrowserContext, page: Page) {
   await context.setOffline(true);
@@ -30,9 +40,22 @@ test("offline: selling, collecting, giving back, spending, counting and cooking 
   const { rules } = await ask<{ rules: object }>(o, "GET", "money-rules");
   await ask(o, "PUT", "money-rules", { ...rules, refund_limit: 20000, expense_limit: 50000, upi_address: "neemclay@okbank", cash_needs_till: true });
   const { categories } = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
-  const dish = (name: string, price: number, more = {}) => ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name, price, food_type: "veg", ...more });
+  const dish = (name: string, price: number, more = {}) =>
+    ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name, price, food_type: "veg", ...more });
   const thali = await dish("Thali", 25000);
-  const lassi = await dish("Lassi", 9050, { option_groups: [{ name: "Size", pick_min: 1, pick_max: 1, options: [{ name: "Small", price: 0 }, { name: "Large", price: 4000 }] }] });
+  const lassi = await dish("Lassi", 9050, {
+    option_groups: [
+      {
+        name: "Size",
+        pick_min: 1,
+        pick_max: 1,
+        options: [
+          { name: "Small", price: 0 },
+          { name: "Large", price: 4000 },
+        ],
+      },
+    ],
+  });
   for (const name of ["1", "2"]) await ask(m, "POST", "tables", { name, seats: 4, section: "Hall" });
   const { tables } = await ask<{ tables: Named[] }>(m, "GET", "tables");
 
@@ -40,18 +63,31 @@ test("offline: selling, collecting, giving back, spending, counting and cooking 
   await signIn(waiter, "ravi");
   await expect(waiter.getByRole("heading", { level: 1, name: "Waiter workspace" })).toBeVisible();
   const order = async (table: string, items: object[]) => {
-    const { id } = await ask<Named>(waiter, "POST", "orders", { key: crypto.randomUUID(), kind: "dine_in", table_id: tables.find(({ name }) => name === table)!.id });
+    const { id } = await ask<Named>(waiter, "POST", "orders", {
+      key: crypto.randomUUID(),
+      kind: "dine_in",
+      table_id: tables.find(({ name }) => name === table)!.id,
+    });
     return ask<Sent>(waiter, "POST", `orders/${id}/send`, { key: crypto.randomUUID(), items });
   };
   const first = await order("1", [{ dish_id: thali.id, quantity: 2 }]);
-  const second = await order("2", [{ dish_id: thali.id, quantity: 1 }, { dish_id: lassi.id, quantity: 1, options: [await smallOf(m, lassi.id)] }]);
+  const second = await order("2", [
+    { dish_id: thali.id, quantity: 1 },
+    { dish_id: lassi.id, quantity: 1, options: [await smallOf(m, lassi.id)] },
+  ]);
 
   const cashier = await visit(browser, "phone");
   const c = cashier.page;
   await signIn(c, "meera");
   await expect(c.getByRole("heading", { level: 1, name: "Cashier workspace" })).toBeVisible();
   await ask(c, "POST", "till/open", { opening_cash: 100000 });
-  const paid = await ask<{ bill: { number: string } }>(c, "POST", "quick-orders", { key: crypto.randomUUID(), kind: "takeaway", items: [{ dish_id: thali.id, quantity: 1 }], method: "upi", total: 26300 });
+  const paid = await ask<{ bill: { number: string } }>(c, "POST", "quick-orders", {
+    key: crypto.randomUUID(),
+    kind: "takeaway",
+    items: [{ dish_id: thali.id, quantity: 1 }],
+    method: "upi",
+    total: 26300,
+  });
   await ready(c);
 
   await test.step("The connection breaks, and the cashier sells from the menu", async () => {
@@ -79,17 +115,25 @@ test("offline: selling, collecting, giving back, spending, counting and cooking 
   await test.step("She collects at two tables, gives money back and pays for milk", async () => {
     await task(c, "Collect").click();
     await look(c, "offline-collect");
-    await dialog(c).getByRole("button", { name: /Table 1/ }).click();
+    await dialog(c)
+      .getByRole("button", { name: /Table 1/ })
+      .click();
     await dialog(c).getByRole("button", { name: "UPI" }).click();
     await expect(dialog(c).getByRole("img", { name: /UPI code/ })).toBeVisible();
     await dialog(c).getByRole("button", { name: "₹525.00 received by UPI" }).click();
     await task(c, "Collect").click();
     await expect(dialog(c).getByRole("button", { name: /Table 1/ })).toHaveCount(0);
-    await dialog(c).getByRole("button", { name: /Table 2/ }).click();
-    await dialog(c).getByRole("button", { name: /received by Cash/ }).click();
+    await dialog(c)
+      .getByRole("button", { name: /Table 2/ })
+      .click();
+    await dialog(c)
+      .getByRole("button", { name: /received by Cash/ })
+      .click();
 
     await task(c, "Refund").click();
-    await dialog(c).getByRole("button", { name: new RegExp(paid.bill.number) }).click();
+    await dialog(c)
+      .getByRole("button", { name: new RegExp(paid.bill.number) })
+      .click();
     await dialog(c).getByLabel("Amount").fill("250");
     await expect(dialog(c).getByText("At most ₹200.00 without a connection.")).toBeVisible();
     await dialog(c).getByLabel("Amount").fill("50");
@@ -157,13 +201,21 @@ test("offline: selling, collecting, giving back, spending, counting and cooking 
 
   await test.step("The Manager finds it all: the bills at the old prices, the count, and what was set aside", async () => {
     const { bills } = await ask<{ bills: { number: string; total: number }[] }>(m, "GET", "bills");
-    expect(bills.map(({ total }) => total).sort((a, b) => a - b).slice(0, 4)).toEqual([26300, 26300, 40000, 52500]);
+    expect(
+      bills
+        .map(({ total }) => total)
+        .sort((a, b) => a - b)
+        .slice(0, 4),
+    ).toEqual([26300, 26300, 40000, 52500]);
     const tills = await ask<{ running: { counts: { difference: number }[] }[] }>(m, "GET", "tills");
     expect(tills.running[0]!.counts[0]!.difference).toBe(0);
     await m.getByRole("button", { name: /^Notifications/ }).click();
     await expect(m.getByText(/Meera .* set aside: Payment without a connection, Table 2/)).toBeVisible();
     await o.goto("/staff/settings/audit-log");
-    await o.getByRole("row", { name: /Counted a till/ }).getByRole("button", { name: "View" }).click();
+    await o
+      .getByRole("row", { name: /Counted a till/ })
+      .getByRole("button", { name: "View" })
+      .click();
     await expect(o.getByText("made without a connection").first()).toBeVisible();
     await look(o, "offline-audit");
   });
@@ -212,4 +264,8 @@ const smallOf = async (page: Page, dishId: number) => {
 };
 
 /** On a phone the usual screens are at the bottom. */
-const go2 = (page: Page, name: string) => page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: new RegExp(`^${name}`) }).click();
+const go2 = (page: Page, name: string) =>
+  page
+    .getByRole("navigation", { name: "Primary", exact: true })
+    .getByRole("link", { name: new RegExp(`^${name}`) })
+    .click();

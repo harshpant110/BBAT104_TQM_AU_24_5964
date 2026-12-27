@@ -86,7 +86,10 @@ class FillTodayTest(TodayCase):
         self.run_at("22:40")
         day, now = DAY.date(), at("22:40")
         mine = Order.objects.filter(key__in=[key(day, place) for place in PLACES])
-        self.assertEqual({row["status"]: row["n"] for row in mine.values("status").order_by("status").annotate(n=Count("id"))}, {"cancelled": 1, "closed": len(PAID), "open": len(RUNNING)})
+        self.assertEqual(
+            {row["status"]: row["n"] for row in mine.values("status").order_by("status").annotate(n=Count("id"))},
+            {"cancelled": 1, "closed": len(PAID), "open": len(RUNNING)},
+        )
         for order in mine.prefetch_related("lines__ticket", "bills__payments"):
             self.assertEqual({order.day, *(ticket.day for ticket in order.tickets.all())}, {day})
             self.assertTrue(order.lines.all() and all(order.opened_at <= line.ticket.sent_at <= now for line in order.lines.all()))
@@ -169,7 +172,14 @@ class DayBoundaryTest(TodayCase):
     def test_when_a_payment_counts(self):
         self.run_at("22:40")
         today = self.revenue("22:40")["today"]
-        for time, days, is_still_today in (("23:59", 0, True), ("00:00", 1, True), ("00:30", 1, True), ("03:59", 1, True), ("04:00", 1, False), ("05:30", 1, False)):
+        for time, days, is_still_today in (
+            ("23:59", 0, True),
+            ("00:00", 1, True),
+            ("00:30", 1, True),
+            ("03:59", 1, True),
+            ("04:00", 1, False),
+            ("05:30", 1, False),
+        ):
             with self.subTest(time):
                 self.assertEqual(self.revenue(time, days)["today"], today if is_still_today else 0)
         with self.clock("00:30", 1):

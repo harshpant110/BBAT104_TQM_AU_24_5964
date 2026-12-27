@@ -46,7 +46,9 @@ def row(known, kind, thing_id, name, is_active=True):
 
 def version_of(restaurant):
     """Changes with everything the settings hold, so two people never write over each other."""
-    return hashlib.sha256(repr((restaurant.allergens_on, restaurant.allergens, restaurant.allergen_names, restaurant.allergen_source)).encode()).hexdigest()[:16]
+    return hashlib.sha256(repr((restaurant.allergens_on, restaurant.allergens, restaurant.allergen_names, restaurant.allergen_source)).encode()).hexdigest()[
+        :16
+    ]
 
 
 def listed(restaurant):
@@ -83,7 +85,9 @@ def read_allergens(request, kind: Kind, thing_id: int):
     suppliers = dict(Supplier.objects.values_list("id", "name"))
     said, older = known.said.get((kind, thing_id)), known.older.get((kind, thing_id), [])
     # Only what `known` has seen: one written in between would stand here with a `seen` that does not fit it.
-    versions = Statement.objects.filter(pk__in=[one.id for one in (said, *older) if one]).order_by("-id").select_related("by").prefetch_related("confirmations__by")
+    versions = (
+        Statement.objects.filter(pk__in=[one.id for one in (said, *older) if one]).order_by("-id").select_related("by").prefetch_related("confirmations__by")
+    )
     return {
         **row(known, kind, thing_id, *known.names[kind, thing_id]),
         "seen": known.seen(kind, thing_id),
@@ -139,7 +143,13 @@ def declare_allergens(request, kind: Kind, thing_id: int, data: SaysIn):
     )  # fmt: skip
     refresh()
     named = {word: ", ".join(name_of(code) for code, said in says.items() if said == word) for word in ("contains", "may", "no")}
-    record(request, "allergens_declared", subject=thing, source="; ".join(source.reference for source in data.sources)[:300], **{k: v for k, v in named.items() if v})
+    record(
+        request,
+        "allergens_declared",
+        subject=thing,
+        source="; ".join(source.reference for source in data.sources)[:300],
+        **{k: v for k, v in named.items() if v},
+    )
     return read_allergens(request, kind, thing_id)
 
 
@@ -164,7 +174,12 @@ def confirm_allergens(request, statement_id: int, data: ConfirmIn):
     review.is_complete = known.look(kind, thing_id, review)["complete"]
     review.save()
     refresh()  # a confirmed version can take back what an older one warned of
-    record(request, "allergens_confirmed", subject=statement.name, **({"look_again": f"{timezone.localtime(data.look_again):%d %b %Y, %H:%M}"} if data.look_again else {}))
+    record(
+        request,
+        "allergens_confirmed",
+        subject=statement.name,
+        **({"look_again": f"{timezone.localtime(data.look_again):%d %b %Y, %H:%M}"} if data.look_again else {}),
+    )
     return read_allergens(request, kind, thing_id)
 
 

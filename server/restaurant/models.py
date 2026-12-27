@@ -168,7 +168,7 @@ class Restaurant(models.Model):
         if self.map_link and self.latitude is None:
             return self.map_link
         place = f"{self.latitude:f},{self.longitude:f}" if self.latitude is not None else self.address_for_guests
-        return f"https://www.google.com/maps/dir/?api=1&destination={quote(place, safe=",")}" if place else ""
+        return f"https://www.google.com/maps/dir/?api=1&destination={quote(place, safe=',')}" if place else ""
 
     @property
     def has_service_charge(self):
@@ -286,8 +286,7 @@ def next_number(name):
     assert connection.in_atomic_block
     with connection.cursor() as cursor:
         cursor.execute(
-            "INSERT INTO restaurant_counter (name, value) VALUES (%s, 1) "
-            "ON CONFLICT (name) DO UPDATE SET value = restaurant_counter.value + 1 RETURNING value",
+            "INSERT INTO restaurant_counter (name, value) VALUES (%s, 1) ON CONFLICT (name) DO UPDATE SET value = restaurant_counter.value + 1 RETURNING value",
             [name],
         )
         return cursor.fetchone()[0]

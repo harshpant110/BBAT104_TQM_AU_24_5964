@@ -46,7 +46,9 @@ class McpTests(Software):
                 shape = tool(name)["inputSchema"]
                 self.assertFalse({"key", "pin", "approver_id"} & set(shape["properties"]))
                 self.assertLessEqual(set(shape["required"]), set(shape["properties"]))
-        self.assertFalse([one for one in TOOLS.values() if one[1].startswith(("/team", "/roles", "/connections", "/backups", "/me/", "/payment", "/emergency", "/wages"))])
+        self.assertFalse(
+            [one for one in TOOLS.values() if one[1].startswith(("/team", "/roles", "/connections", "/backups", "/me/", "/payment", "/emergency", "/wages"))]
+        )
 
     def test_a_key_opens_what_its_person_may_and_no_more(self):
         manager, waiter = self.personal(Role.MANAGER), self.personal(Role.WAITER)
@@ -54,7 +56,9 @@ class McpTests(Software):
         self.assertIn("create_menu_item", names["m"])
         self.assertIn("create_order", names["w"])
         self.assertFalse({"create_menu_item", "refund_order", "profit_and_loss", "decide_leave_request"} & names["w"])
-        self.assertEqual(self.send(waiter, "tools/call", {"name": "set_menu_item_price", "arguments": {"dish_id": self.dal.id, "price": 100}})["error"]["code"], -32602)
+        self.assertEqual(
+            self.send(waiter, "tools/call", {"name": "set_menu_item_price", "arguments": {"dish_id": self.dal.id, "price": 100}})["error"]["code"], -32602
+        )
         self.assertNotEqual(Dish.objects.get(pk=self.dal.id).price, 100)
 
     def test_it_works_like_the_person_and_the_log_says_so(self):
@@ -113,7 +117,16 @@ class McpTests(Software):
         self.assertEqual(Client().get("/api/mcp").status_code, 405)
 
         def old(method, params=None, **headers):  # before 2026-07-28, with a handshake
-            return Client().post("/api/mcp", {"jsonrpc": "2.0", "id": "a", "method": method, "params": params or {}}, content_type="application/json", headers={"Authorization": f"Bearer {secret}", **headers}).json()
+            return (
+                Client()
+                .post(
+                    "/api/mcp",
+                    {"jsonrpc": "2.0", "id": "a", "method": method, "params": params or {}},
+                    content_type="application/json",
+                    headers={"Authorization": f"Bearer {secret}", **headers},
+                )
+                .json()
+            )
 
         self.assertEqual(old("initialize", {"protocolVersion": "2025-06-18"})["result"]["protocolVersion"], "2025-06-18")
         self.assertEqual(old("initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"], "2025-11-25")

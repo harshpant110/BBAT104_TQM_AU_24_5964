@@ -92,7 +92,12 @@ class RestaurantTests(ApiTestCase):
     def test_who_we_are_and_where(self):
         owner, manager = self.client_for(Role.OWNER), self.client_for(Role.MANAGER)
         body = self.call(manager, "get", "website").json()["identity"]
-        new = body | {"name": "Neem", "latitude": "18.52043", "longitude": "73.856743", "site_address": {"line1": "4 MG Road", "city": "Pune", "postal_code": "411001"}}
+        new = body | {
+            "name": "Neem",
+            "latitude": "18.52043",
+            "longitude": "73.856743",
+            "site_address": {"line1": "4 MG Road", "city": "Pune", "postal_code": "411001"},
+        }
         self.assertEqual(self.call(manager, "put", "website/identity", new).status_code, 403)
         for wrong in ({"latitude": None}, {"latitude": "91"}, {"longitude": "x"}):
             self.assertEqual(self.call(owner, "put", "website/identity", new | wrong).status_code, 422, wrong)

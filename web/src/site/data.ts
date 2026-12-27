@@ -1,6 +1,6 @@
 import { QueryClient, useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError, call, type Category, type Dish, type FoodType, type LineStatus, type Method, newKey, type Upi } from "../api";
+import { ApiError, type Category, call, type Dish, type FoodType, type LineStatus, type Method, newKey, type Upi } from "../api";
 import { type Chosen, put } from "../dishes";
 
 export type Hours = [opens: string, closes: string][];
@@ -56,8 +56,19 @@ export type Sums = {
   taxes: { rate: string; cgst: number; sgst: number; igst: number }[];
 };
 export type Stage =
-  | "nothing" | "waiting" | "to_pay" | "received" | "accepted" | "cooking" | "ready" | "served" | "finished" | "collected" | "declined" | "unpaid" | "cancelled";
-export type GuestLine = { id: number; dish_id: number | null; name: string; food_type: FoodType; options: { name: string }[]; quantity: number; amount: number; note: string; status: LineStatus; waits_for: string };
+  "nothing" | "waiting" | "to_pay" | "received" | "accepted" | "cooking" | "ready" | "served" | "finished" | "collected" | "declined" | "unpaid" | "cancelled";
+export type GuestLine = {
+  id: number;
+  dish_id: number | null;
+  name: string;
+  food_type: FoodType;
+  options: { name: string }[];
+  quantity: number;
+  amount: number;
+  note: string;
+  status: LineStatus;
+  waits_for: string;
+};
 export type GuestOrder = {
   id: number;
   number: string;
@@ -90,7 +101,20 @@ export type GuestOrder = {
   phones: string[];
   join_code: string;
 };
-export type ShortOrder = { id: number; number: string; kind: GuestOrder["kind"]; place: string; stage: Stage; opened_at: string; dishes: string; total: number; is_paid: boolean; bill: string; count: number; table_code: string | null };
+export type ShortOrder = {
+  id: number;
+  number: string;
+  kind: GuestOrder["kind"];
+  place: string;
+  stage: Stage;
+  opened_at: string;
+  dishes: string;
+  total: number;
+  is_paid: boolean;
+  bill: string;
+  count: number;
+  table_code: string | null;
+};
 export type GuestBooking = {
   code: string;
   status: "asked" | "confirmed" | "seated" | "completed" | "no_show" | "cancelled" | "declined";
@@ -149,7 +173,7 @@ export function useAct<V = void, T = unknown>(run: (values: V) => Promise<T>, do
     onError: () => void queries.invalidateQueries({ queryKey: ["get"] }),
   });
 }
-export const post = <T,>(path: string, body?: unknown) => call<T>("POST", `site${path}`, body);
+export const post = <T>(path: string, body?: unknown) => call<T>("POST", `site${path}`, body);
 
 /** The table this phone has joined, while it is open. */
 export function useTableOrder() {
@@ -194,5 +218,10 @@ export const asSent = (items: Item[]) => items.map(({ id: _, ...item }) => item)
 /** What the server says a basket comes to, with GST. `here`: for whoever orders in the restaurant, by the prices of the menu less a happy hour. */
 export function useQuote({ items }: Basket, here = false) {
   const sent = asSent(items);
-  return useQuery<Sums, ApiError>({ queryKey: ["get", "quote", here, sent], enabled: sent.length > 0, queryFn: () => post<Sums>("/quote", { items: sent, here }), retry: false });
+  return useQuery<Sums, ApiError>({
+    queryKey: ["get", "quote", here, sent],
+    enabled: sent.length > 0,
+    queryFn: () => post<Sums>("/quote", { items: sent, here }),
+    retry: false,
+  });
 }

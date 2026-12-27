@@ -52,7 +52,9 @@ class FloorTests(ServiceTestCase):
         answer = self.ok(self.manager, "post", "tables/many", many)
         made = [t for t in answer["tables"] if t["section"] == "Garden"]
         self.assertEqual([t["name"] for t in made], ["G09", "G10", "G11", "G12"])
-        self.assertEqual([(t["place"]["x"], t["place"]["y"], t["place"]["width"]) for t in made], [(20, 20, 120), (160, 20, 120), (20, 110, 120), (160, 110, 120)])
+        self.assertEqual(
+            [(t["place"]["x"], t["place"]["y"], t["place"]["width"]) for t in made], [(20, 20, 120), (160, 20, 120), (20, 110, 120), (160, 110, 120)]
+        )
         self.assertIn("Garden", [floor["name"] for floor in answer["floors"]])
         self.no("name_taken", self.manager, "post", "tables/many", {**many, "first": 12})
         self.no("check_fields", self.manager, "post", "tables/many", {**many, "count": 101})

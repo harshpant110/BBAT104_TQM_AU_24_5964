@@ -139,7 +139,9 @@ def use(request, name, values):
     known = {one for shape in shapes.values() for one in shape["properties"]} - FOR_US - NO_MONEY.get(name, set())
     if unknown := set(values) - known:
         raise NotRight(f"Not known here: {', '.join(sorted(unknown))}. This tool takes: {', '.join(sorted(known)) or 'nothing'}.")
-    query, body = ({one: values[one] for one in shapes.get(place, {"properties": ()})["properties"] if values.get(one) is not None} for place in ("query", "body"))
+    query, body = (
+        {one: values[one] for one in shapes.get(place, {"properties": ()})["properties"] if values.get(one) is not None} for place in ("query", "body")
+    )
     if "key" in shapes.get("body", {"properties": ()})["properties"]:
         body["key"] = str(uuid.uuid4())
 

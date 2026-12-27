@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Check as Tick, LoaderCircle } from "lucide-react";
+import { LoaderCircle, Check as Tick } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { type ApiError, call, type Session } from "../api";
@@ -7,21 +7,36 @@ import { forgetPack } from "../kept";
 import { useAct, useLive } from "../live";
 import { setSession, useMe } from "../session";
 import { THEMES, useTheme } from "../theme";
-import { Actions, Check, Choice, Dialog, Field, Form, Loading, PasswordField, post, Problem, Switch, TextArea } from "../ui";
 import { say } from "../toast";
+import { Actions, Check, Choice, Dialog, Field, Form, Loading, PasswordField, Problem, post, Switch, TextArea } from "../ui";
 import { said, t } from "../words";
 
 /* What everybody can do for themselves, from the menu under their name. */
 
 export function Profile({ onClose }: { onClose: () => void }) {
   const me = useMe();
-  const save = useMutation<Session, ApiError, Record<string, string>>({ mutationFn: (values) => call("PUT", "me", values), onSuccess: (session) => (setSession(session), say(t("Profile saved")), onClose()) });
+  const save = useMutation<Session, ApiError, Record<string, string>>({
+    mutationFn: (values) => call("PUT", "me", values),
+    onSuccess: (session) => (setSession(session), say(t("Profile saved")), onClose()),
+  });
   return (
-    <Dialog title={t("My profile")} about={t("{role} · signs in as {username}. Your role and limits are changed by a manager.", { role: said(me.role_name), username: me.username })} onClose={onClose}>
+    <Dialog
+      title={t("My profile")}
+      about={t("{role} · signs in as {username}. Your role and limits are changed by a manager.", { role: said(me.role_name), username: me.username })}
+      onClose={onClose}
+    >
       <Form className="flex flex-col gap-4" onSubmit={(values) => save.mutate(values)}>
         <Field label={t("Name")} name="full_name" defaultValue={me.full_name} autoComplete="name" error={save.error} />
         <Field label={t("Phone")} name="phone" type="tel" defaultValue={me.phone} autoComplete="tel" error={save.error} />
-        <Field label={t("Email")} name="email" type="email" defaultValue={me.email} autoComplete="email" hint={t("You can sign in with it, and it resets your password.")} error={save.error} />
+        <Field
+          label={t("Email")}
+          name="email"
+          type="email"
+          defaultValue={me.email}
+          autoComplete="email"
+          hint={t("You can sign in with it, and it resets your password.")}
+          error={save.error}
+        />
         <Link to="/me" onClick={onClose} className="text-xs font-medium text-primary hover:underline">
           {t("PIN, code app and what stands beside this device")}
         </Link>
@@ -42,7 +57,10 @@ export const ChangePassword = ({ onClose }: { onClose: () => void }) => (
 export function PasswordForm({ onSaved, children }: { onSaved?: () => void; children: (busy: boolean) => ReactNode }) {
   const username = useMe().username;
   const [differ, setDiffer] = useState(false);
-  const save = useMutation<Session, ApiError, Record<string, string>>({ mutationFn: ({ current, new: next }) => call("POST", "me/password", { current, new: next }), onSuccess: (session) => (setSession(session), say(t("Password changed. Your other devices were signed out.")), onSaved?.()) });
+  const save = useMutation<Session, ApiError, Record<string, string>>({
+    mutationFn: ({ current, new: next }) => call("POST", "me/password", { current, new: next }),
+    onSuccess: (session) => (setSession(session), say(t("Password changed. Your other devices were signed out.")), onSaved?.()),
+  });
   return (
     <Form
       className="flex flex-col gap-4"
@@ -63,9 +81,18 @@ export function PasswordForm({ onSaved, children }: { onSaved?: () => void; chil
 }
 
 export function DeleteAccount({ onClose }: { onClose: () => void }) {
-  const go = useMutation<Session, ApiError, Record<string, string>>({ mutationFn: (values) => call("POST", "me/delete", values), onSuccess: (session) => (forgetPack(), setSession(session)) });
+  const go = useMutation<Session, ApiError, Record<string, string>>({
+    mutationFn: (values) => call("POST", "me/delete", values),
+    onSuccess: (session) => (forgetPack(), setSession(session)),
+  });
   return (
-    <Dialog title={t("Delete my account")} about={t("Your name, phone number, email and login are erased and you are signed out everywhere. Orders and bills you handled stay in the restaurant's records, without your name. This cannot be undone.")} onClose={onClose}>
+    <Dialog
+      title={t("Delete my account")}
+      about={t(
+        "Your name, phone number, email and login are erased and you are signed out everywhere. Orders and bills you handled stay in the restaurant's records, without your name. This cannot be undone.",
+      )}
+      onClose={onClose}
+    >
       <Form className="flex flex-col gap-4" onSubmit={(values) => go.mutate(values)}>
         <PasswordField label={t("Enter your password to confirm")} name="password" autoComplete="current-password" required error={go.error} />
         <Problem error={go.error} />
@@ -80,11 +107,23 @@ type Emergency = { can_borrow: { code: string; label: string; help: string }[]; 
 export function EmergencyAccess({ onClose }: { onClose: () => void }) {
   const { data, error } = useLive<Emergency>("emergency");
   const start = useAct(
-    (values: Record<string, string>) => post("emergency", { permissions: data!.can_borrow.map((p) => p.code).filter((code) => code in values), minutes: Number(values.minutes), reason: values.reason }),
+    (values: Record<string, string>) =>
+      post("emergency", {
+        permissions: data!.can_borrow.map((p) => p.code).filter((code) => code in values),
+        minutes: Number(values.minutes),
+        reason: values.reason,
+      }),
     () => call<Session>("GET", "session").then((session) => (setSession(session), onClose())),
   );
   return (
-    <Dialog title={t("Emergency access")} size="large" about={t("Temporarily switch on only the operational permissions you need to cover a shift. Access ends by itself, at most after 4 hours. The permissions, reason, start and end are recorded in the audit log.")} onClose={onClose}>
+    <Dialog
+      title={t("Emergency access")}
+      size="large"
+      about={t(
+        "Temporarily switch on only the operational permissions you need to cover a shift. Access ends by itself, at most after 4 hours. The permissions, reason, start and end are recorded in the audit log.",
+      )}
+      onClose={onClose}
+    >
       {!data ? (
         <Loading error={error} />
       ) : (
@@ -95,7 +134,13 @@ export function EmergencyAccess({ onClose }: { onClose: () => void }) {
               <Check key={p.code} name={p.code} label={said(p.label)} />
             ))}
           </fieldset>
-          <TextArea label={t("Reason (required)")} name="reason" maxLength={300} placeholder={t("For example: cashier is ill, covering the evening counter")} error={start.error} />
+          <TextArea
+            label={t("Reason (required)")}
+            name="reason"
+            maxLength={300}
+            placeholder={t("For example: cashier is ill, covering the evening counter")}
+            error={start.error}
+          />
           <Choice label={t("Duration")} name="minutes" defaultValue="60" error={start.error}>
             <option value="30">{t("30 minutes")}</option>
             <option value="60">{t("1 hour")}</option>
@@ -126,7 +171,12 @@ export function Appearance({ onClose }: { onClose: () => void }) {
     choose(THEMES[next]!.id);
   };
   return (
-    <Dialog title={t("Appearance")} size="large" about={t("Choose a colour theme for your account. Your preference follows you across devices and never changes other users' screens.")} onClose={onClose}>
+    <Dialog
+      title={t("Appearance")}
+      size="large"
+      about={t("Choose a colour theme for your account. Your preference follows you across devices and never changes other users' screens.")}
+      onClose={onClose}
+    >
       <div className="flex flex-col gap-4">
         <div role="radiogroup" aria-label={t("Select a colour theme")} className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {THEMES.map((theme, i) => {

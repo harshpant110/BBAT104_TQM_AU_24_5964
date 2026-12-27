@@ -32,7 +32,9 @@ class InsideTests(MoneyTestCase):
         draft = self.draft()
         self.ok(self.cashier, "post", f"bills/{draft['id']}/discounts", {"percent": 10, "reason": "Regular guest"})
         bill = self.pay(self.issue(self.ok(self.cashier, "get", f"bills/{draft['id']}")))
-        self.assertEqual((bill["figures"]["total"], bill["figures"]["discount"], bill["figures"]["taxable"], bill["figures"]["gst_inside"]), (18000, 2000, 17142, 858))
+        self.assertEqual(
+            (bill["figures"]["total"], bill["figures"]["discount"], bill["figures"]["taxable"], bill["figures"]["gst_inside"]), (18000, 2000, 17142, 858)
+        )
         self.ok(self.manager, "post", f"bills/{bill['id']}/refunds", self.refund_body(18000))
         day = Restaurant.current().day_of()
         self.assertEqual((figures(day, day)["revenue"], figures(day, day)["gst"]), (0, 0))

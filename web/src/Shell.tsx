@@ -1,5 +1,24 @@
 import { useMutation } from "@tanstack/react-query";
-import { Bell, CheckCheck, ChevronDown, KeyRound, Languages, LogOut, Menu as Lines, Moon, MoreHorizontal, Palette, PanelLeftClose, PanelLeftOpen, ShieldAlert, Sun, Trash2, UserRound, Volume2, VolumeX } from "lucide-react";
+import {
+  Bell,
+  CheckCheck,
+  ChevronDown,
+  KeyRound,
+  Languages,
+  Menu as Lines,
+  LogOut,
+  Moon,
+  MoreHorizontal,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ShieldAlert,
+  Sun,
+  Trash2,
+  UserRound,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
 import { type ApiError, call, type Session } from "./api";
@@ -56,11 +75,18 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-dvh flex-col bg-background print:block print:h-auto">
       <EmergencyStrip />
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm"
+      >
         {t("Skip to content")}
       </a>
       <div className="flex min-h-0 flex-1 print:block">
-        <aside aria-label={t("Main navigation")} className={`hidden shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200 lg:flex print:hidden ${open ? "w-64" : "w-[4.5rem]"}`} id="menu">
+        <aside
+          aria-label={t("Main navigation")}
+          className={`hidden shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200 lg:flex print:hidden ${open ? "w-64" : "w-[4.5rem]"}`}
+          id="menu"
+        >
           <div className={`flex h-16 shrink-0 items-center gap-2 ${open ? "px-5" : "justify-center px-2"}`}>
             <Brand open={open} />
           </div>
@@ -86,7 +112,14 @@ export function Shell({ children }: { children: ReactNode }) {
               <Lines className="size-5" />
             </button>
             <div className="hidden min-w-0 items-center gap-2 lg:flex">
-              <button type="button" onClick={toggle} aria-controls="menu" aria-expanded={open} aria-label={open ? t("Collapse navigation") : t("Expand navigation")} className={`${round} size-10`}>
+              <button
+                type="button"
+                onClick={toggle}
+                aria-controls="menu"
+                aria-expanded={open}
+                aria-label={open ? t("Collapse navigation") : t("Expand navigation")}
+                className={`${round} size-10`}
+              >
                 {open ? <PanelLeftClose className="size-5" /> : <PanelLeftOpen className="size-5" />}
               </button>
               <span className="truncate text-sm font-semibold">{restaurant}</span>
@@ -97,7 +130,12 @@ export function Shell({ children }: { children: ReactNode }) {
               <UserMenu look={`${round} size-9`} />
             </div>
           </header>
-          <main id="main" ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 pb-24 outline-none sm:p-6 sm:pb-24 lg:pb-6 print:overflow-visible print:p-0">
+          <main
+            id="main"
+            ref={main}
+            tabIndex={-1}
+            className="min-h-0 flex-1 overflow-y-auto p-4 pb-24 outline-none sm:p-6 sm:pb-24 lg:pb-6 print:overflow-visible print:p-0"
+          >
             <LostPaper />
             {children}
           </main>
@@ -122,7 +160,11 @@ function LostPaper() {
     );
   }
   return jobs.map((job) => (
-    <div key={job.id} role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/50 bg-warning/10 px-4 py-3 text-sm print:hidden">
+    <div
+      key={job.id}
+      role="alert"
+      className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/50 bg-warning/10 px-4 py-3 text-sm print:hidden"
+    >
       <span>{t("Did {title} come out of {printer}? The connection broke while it was printing.", { title: said(job.title), printer: job.printer })}</span>
       <span className="flex gap-2">
         <Button size="small" disabled={settle.isPending} onClick={() => settle.mutate({ id: job.id, again: false }, { onError: sayWhy })}>
@@ -198,15 +240,22 @@ const FOR_THUMBS = ["/workspace", "/pos", "/orders", "/tables", "/kds", "/dashbo
 /** Along the bottom of a phone. */
 function ThumbNav({ here, waits, onMore }: { here?: NavItem; waits: Set<string | undefined>; onMore: () => void }) {
   const { items } = useNav();
-  const first = FOR_THUMBS.map((to) => items.find((item) => item.to === to)).filter((item) => item !== undefined).slice(0, 4);
+  const first = FOR_THUMBS.map((to) => items.find((item) => item.to === to))
+    .filter((item) => item !== undefined)
+    .slice(0, 4);
   const look = "relative flex h-16 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted-foreground transition-colors";
   return (
-    <nav aria-label={t("Primary")} className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden print:hidden">
+    <nav
+      aria-label={t("Primary")}
+      className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden print:hidden"
+    >
       {first.map((item) => (
         <NavLink key={item.to} to={item.to} className={`${look} aria-[current=page]:font-semibold aria-[current=page]:text-primary`}>
           <item.icon className="size-5" strokeWidth={item === here ? 2.5 : 2} />
           <span className="max-w-full truncate px-1">{item.name}</span>
-          {waits.has(item.to) && item !== here && <span className="absolute top-2 left-1/2 ml-2 size-2.5 rounded-full bg-amber shadow-[0_0_8px_2px_rgba(245,158,11,0.7)]" />}
+          {waits.has(item.to) && item !== here && (
+            <span className="absolute top-2 left-1/2 ml-2 size-2.5 rounded-full bg-amber shadow-[0_0_8px_2px_rgba(245,158,11,0.7)]" />
+          )}
         </NavLink>
       ))}
       <button type="button" onClick={onMore} className={look}>
@@ -219,7 +268,10 @@ function ThumbNav({ here, waits, onMore }: { here?: NavItem; waits: Set<string |
 
 function LanguageMenu() {
   const me = useMe();
-  const save = useMutation<Session, ApiError, string>({ mutationFn: (next) => call("PUT", "me", { full_name: me.full_name, phone: me.phone, email: me.email, language: next }), onSuccess: setSession });
+  const save = useMutation<Session, ApiError, string>({
+    mutationFn: (next) => call("PUT", "me", { full_name: me.full_name, phone: me.phone, email: me.email, language: next }),
+    onSuccess: setSession,
+  });
   return <LanguagePicker value={me.language || language} disabled={save.isPending} onPick={(next) => save.mutate(next)} />;
 }
 
@@ -228,7 +280,9 @@ export function LanguagePicker({ value, disabled, onPick }: { value: string; dis
     <label className="relative flex h-8 items-center gap-1.5 rounded-lg border border-input px-2 text-xs hover:bg-muted dark:bg-input/30">
       <Languages className="size-3.5 shrink-0" />
       <span className="sr-only">{language === "en" ? "Language" : `${t("Language")}, Language`}</span>
-      <span aria-hidden className="uppercase">{language}</span>
+      <span aria-hidden className="uppercase">
+        {language}
+      </span>
       <ChevronDown aria-hidden className="size-3.5 opacity-60" />
       <select value={value} disabled={disabled} onChange={(event) => onPick(event.target.value)} className="absolute inset-0 size-full opacity-0">
         {Object.entries(LANGUAGES).map(([code, name]) => (
@@ -243,8 +297,20 @@ export function LanguagePicker({ value, disabled, onPick }: { value: string; dis
 
 type Told = { key: string; kind: string; text: string; to: string; at: string; is_read: boolean };
 const TITLES: Record<string, string> = {
-  ready: t("Order ready"), call: t("Guest needs assistance"), guest: t("New online order"), booking: t("Reservation"), question: t("Message about an order"), planned: t("Scheduled order is due"),
-  bill: t("Bill requested"), approval: t("Approval needed"), decided: t("Your request was answered"), till: t("Payment needs a look"), stock: t("Low stock"), printer: t("Printer"), machine: t("Equipment"), unusual: t("Worth a look"),
+  ready: t("Order ready"),
+  call: t("Guest needs assistance"),
+  guest: t("New online order"),
+  booking: t("Reservation"),
+  question: t("Message about an order"),
+  planned: t("Scheduled order is due"),
+  bill: t("Bill requested"),
+  approval: t("Approval needed"),
+  decided: t("Your request was answered"),
+  till: t("Payment needs a look"),
+  stock: t("Low stock"),
+  printer: t("Printer"),
+  machine: t("Equipment"),
+  unusual: t("Worth a look"),
 };
 
 export function ago(at: string) {
@@ -270,12 +336,14 @@ function NotesBell({ look }: { look: string }) {
       className="w-80 sm:w-96 max-sm:-right-24"
       label={unread ? t("Notifications, {unread} unread", { unread }) : t("Notifications")}
       button={
-        <>
-          <span className="relative">
-            <Bell className="size-[18px]" />
-            {unread > 0 && <span className="absolute -top-2.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-primary-foreground">{unread > 9 ? "9+" : unread}</span>}
-          </span>
-        </>
+        <span className="relative">
+          <Bell className="size-[18px]" />
+          {unread > 0 && (
+            <span className="absolute -top-2.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-medium text-primary-foreground">
+              {unread > 9 ? "9+" : unread}
+            </span>
+          )}
+        </span>
       }
     >
       {(close) => (
@@ -337,7 +405,13 @@ function NotesBell({ look }: { look: string }) {
   );
 }
 
-const initials = (name: string) => name.split(" ").map((part) => part[0] ?? "").slice(0, 2).join("").toUpperCase();
+const initials = (name: string) =>
+  name
+    .split(" ")
+    .map((part) => part[0] ?? "")
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 
 function UserMenu({ look }: { look: string }) {
   const me = useMe();
@@ -355,7 +429,9 @@ function UserMenu({ look }: { look: string }) {
         label={me.full_name}
         button={
           <>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">{initials(me.full_name)}</span>
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
+              {initials(me.full_name)}
+            </span>
             <span className="hidden text-sm font-medium sm:block">{me.full_name}</span>
           </>
         }
@@ -420,7 +496,13 @@ function EmergencyStrip() {
   return (
     <div role="status" className="flex flex-wrap items-center gap-3 border-b border-amber/40 bg-amber/15 px-4 py-2 text-sm">
       <ShieldAlert className="size-4 shrink-0" />
-      <span className="flex-1">{many(minutes, "Emergency access is on for {n} more minute. Everything you do is recorded.", "Emergency access is on for {n} more minutes. Everything you do is recorded.")}</span>
+      <span className="flex-1">
+        {many(
+          minutes,
+          "Emergency access is on for {n} more minute. Everything you do is recorded.",
+          "Emergency access is on for {n} more minutes. Everything you do is recorded.",
+        )}
+      </span>
       <Button size="small" disabled={end.isPending} onClick={() => end.mutate()}>
         {t("End emergency access")}
       </Button>

@@ -40,7 +40,9 @@ class TeamTests(ApiTestCase):
         owner, new = self.client_for(Role.OWNER), {"full_name": "Asha Rao", "email": "asha@example.com", "password": "Copper-lantern-77", "role": "cashier"}
         made = self.call(owner, "post", "team", new).json()
         self.assertEqual((made["member"]["username"], made["temporary_password"]), ("asha", ""))
-        self.assertFalse(self.call(Client(), "post", "sign-in", {"username": "asha@example.com", "password": new["password"]}).json()["me"]["must_change_password"])
+        self.assertFalse(
+            self.call(Client(), "post", "sign-in", {"username": "asha@example.com", "password": new["password"]}).json()["me"]["must_change_password"]
+        )
         self.assertNotIn(new["password"], str(list(AuditEntry.objects.values())))
         self.assertEqual(self.call(owner, "post", "team", {**new, "full_name": "Other"}).json()["code"], "email_taken")
         self.assertEqual(self.call(owner, "post", "team", {**new, "email": "asha@example.org"}).json()["member"]["username"], "asha-2")

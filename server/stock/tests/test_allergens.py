@@ -21,7 +21,12 @@ class AllergenTests(StockTestCase):
         self.set_list("milk", "gluten", "nuts")
 
     def list_body(self, *codes, enabled=True, source="FSSAI labelling rules"):
-        return {"enabled": enabled, "allergens": [{"code": code, "name": {"kiwi": "Kiwi fruit"}.get(code, code.title())} for code in codes], "source": source, "version": self.ok(self.manager, "get", "allergens")["settings"]["version"]}
+        return {
+            "enabled": enabled,
+            "allergens": [{"code": code, "name": {"kiwi": "Kiwi fruit"}.get(code, code.title())} for code in codes],
+            "source": source,
+            "version": self.ok(self.manager, "get", "allergens")["settings"]["version"],
+        }
 
     def set_list(self, *codes, **more):
         return self.ok(self.manager, "put", "allergens/list", self.list_body(*codes, **more))
@@ -158,11 +163,21 @@ class VersionTests(AllergenTests):
 
     def test_dates_that_pass(self):
         soon, week = ((timezone.now() + timedelta(days=days)).isoformat() for days in (3, 7))
-        self.no("check_fields", self.chef, "post", f"allergens/item/{self.rice.id}", self.body(self.rice, {"evidence_date": str(timezone.localdate() + timedelta(days=2))}, milk="no"))
+        self.no(
+            "check_fields",
+            self.chef,
+            "post",
+            f"allergens/item/{self.rice.id}",
+            self.body(self.rice, {"evidence_date": str(timezone.localdate() + timedelta(days=2))}, milk="no"),
+        )
         self.say(self.rice, nuts="contains")
         self.say(self.rice, {"valid_until": week}, **NOTHING)
         self.confirm(self.rice, look_again=soon)
-        for days, state, why in ((1, "reviewed", []), (5, "verify", ["Rice: Review deadline passed"]), (9, "verify", ["Rice: Review deadline passed", "Rice: Source validity deadline passed"])):
+        for days, state, why in (
+            (1, "reviewed", []),
+            (5, "verify", ["Rice: Review deadline passed"]),
+            (9, "verify", ["Rice: Review deadline passed", "Rice: Source validity deadline passed"]),
+        ):
             with self.later(days):
                 self.manager, self.chef = self.client_for(Role.MANAGER), self.client_for(Role.CHEF)
                 rice = self.look(self.rice)
@@ -180,7 +195,15 @@ class VersionTests(AllergenTests):
         self.ok(self.chef, "get", "allergens")
 
     def test_what_was_said_before_there_were_many_sources_is_still_read(self):
-        old = Statement.objects.create(item=self.rice, name="Rice", says={"milk": "contains"}, source="label", proof="Lot 7", basis={"items": [], "supplier": self.rice.supplier_id}, by=None)
+        old = Statement.objects.create(
+            item=self.rice,
+            name="Rice",
+            says={"milk": "contains"},
+            source="label",
+            proof="Lot 7",
+            basis={"items": [], "supplier": self.rice.supplier_id},
+            by=None,
+        )
         Confirmation.objects.create(statement=old, basis=old.basis, by=Staff.objects.filter(role=Role.MANAGER).first())
         rice = self.look(self.rice)
         self.assertEqual((rice["state"], rice["contains"]), ("verify", ["milk"]))

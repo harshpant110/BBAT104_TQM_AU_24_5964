@@ -53,13 +53,19 @@ def send_campaign(request, campaign_id):
     if campaign.way == Way.EMAIL and not settings.EMAIL_HOST:
         raise Problem(409, "no_email", "Email is not set up on this server (EMAIL_HOST).")
     if campaign.way != Way.EMAIL and not someone_sends():
-        raise Problem(409, "no_sender", f"Sending {campaign.get_way_display()} needs a webhook subscribed to “campaign.message” (Settings > Webhooks), connected to your messaging service.")
+        raise Problem(
+            409,
+            "no_sender",
+            f"Sending {campaign.get_way_display()} needs a webhook subscribed to “campaign.message” (Settings > Webhooks), connected to your messaging service.",
+        )
     ids = list(people_in(campaign.group, campaign.way).values_list("pk", flat=True)[: MOST_PEOPLE + 1])
     if not ids:
         raise Problem(409, "nobody", "No customers match this campaign yet.")
     if len(ids) > MOST_PEOPLE:
         raise Problem(409, "too_many", f"A campaign can reach at most {MOST_PEOPLE} customers at once. Choose a smaller audience.")
-    letter = Letter.objects.create(campaign=campaign, group=campaign.group, way=campaign.way, subject=campaign.subject or campaign.name, text=campaign.text, by=request.user)
+    letter = Letter.objects.create(
+        campaign=campaign, group=campaign.group, way=campaign.way, subject=campaign.subject or campaign.name, text=campaign.text, by=request.user
+    )
     Recipient.objects.bulk_create(Recipient(letter=letter, customer_id=pk, sent_at=None if campaign.way == Way.EMAIL else letter.at) for pk in ids)
     record(request, "letter_written", subject=campaign, to=letter.get_group_display(), people=len(ids), way=letter.get_way_display())
     return len(ids)

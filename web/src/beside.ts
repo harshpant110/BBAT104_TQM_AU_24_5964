@@ -21,4 +21,3 @@ export function useCustomerScreen(shows: { items?: unknown[]; bill_id?: number; 
   }, [body]);
   useEffect(() => () => send("{}"), []);
 }
-

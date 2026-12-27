@@ -84,12 +84,17 @@ class LockTests(SimpleTestCase):
         self.assertEqual(ours, text(point(key)))
         proof = raw(proof)
         self.assertEqual(len(proof), 64)
-        key.public_key().verify(encode_dss_signature(int.from_bytes(proof[:32]), int.from_bytes(proof[32:])), f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256()))
+        key.public_key().verify(
+            encode_dss_signature(int.from_bytes(proof[:32]), int.from_bytes(proof[32:])), f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256())
+        )
 
     def test_people_can_tell_their_devices_apart(self):
         self.assertEqual(describe(CHROME), "Android phone, Chrome")
         self.assertEqual(describe(SAFARI), "iPhone, Safari")
-        self.assertEqual(describe("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"), "Windows computer, Edge")
+        self.assertEqual(
+            describe("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"),
+            "Windows computer, Edge",
+        )
         self.assertEqual(describe(""), "Device")
 
 
@@ -144,7 +149,10 @@ class BlockTests(ApiTestCase):
         self.assertFalse(self.call(waiter, "get", "session").json()["blocked"])
         self.assertEqual(self.sign_in(Role.WAITER, waiter)[1].status_code, 200)
         entries = AuditEntry.objects.filter(action__startswith="phone_").order_by("id")
-        self.assertEqual([(e.action, e.subject, e.details["device"]) for e in entries], [(what, "Waiter Person", "Android phone, Chrome") for what in ("phone_blocked", "phone_allowed")])
+        self.assertEqual(
+            [(e.action, e.subject, e.details["device"]) for e in entries],
+            [(what, "Waiter Person", "Android phone, Chrome") for what in ("phone_blocked", "phone_allowed")],
+        )
 
     def test_throwing_the_cookie_away_does_not_help_an_open_session(self):
         waiter, _ = self.sign_in(Role.WAITER)
@@ -191,10 +199,13 @@ class AppTests(ApiTestCase):
         answer = Client().get("/staff/manifest.webmanifest")
         self.assertEqual(answer["Content-Type"], "application/manifest+json")
         app = answer.json()
-        self.assertEqual((app["name"], app["short_name"], app["start_url"], app["scope"], app["display"]), ("Test Kitchen", "Test Kitchen", "/staff/", "/staff/", "standalone"))
+        self.assertEqual(
+            (app["name"], app["short_name"], app["start_url"], app["scope"], app["display"]),
+            ("Test Kitchen", "Test Kitchen", "/staff/", "/staff/", "standalone"),
+        )
         for icon in app["icons"]:
             picture = Image.open(io.BytesIO(Client().get(icon["src"]).content))
-            self.assertEqual((picture.format, "%dx%d" % picture.size), ("PNG", icon["sizes"]))
+            self.assertEqual((picture.format, "{}x{}".format(*picture.size)), ("PNG", icon["sizes"]))
         self.assertEqual(Client().get("/staff/icon-9999.png").status_code, 404)
 
     def test_the_icon_is_the_logo_of_the_restaurant(self):
@@ -318,7 +329,13 @@ class MessageTests(ServiceTestCase):
     def test_only_an_address_on_the_internet_with_real_keys(self):
         client, good = self.client_for(Role.WAITER), Browser().asks()
         self.call(client, "get", "session")
-        for wrong in ({"endpoint": "http://push.example.com/a"}, {"endpoint": "file:///etc/passwd"}, {"p256dh": "AAAA"}, {"auth": "AAAA"}, {"p256dh": good["p256dh"][:-4] + "AAAA"}):
+        for wrong in (
+            {"endpoint": "http://push.example.com/a"},
+            {"endpoint": "file:///etc/passwd"},
+            {"p256dh": "AAAA"},
+            {"auth": "AAAA"},
+            {"p256dh": good["p256dh"][:-4] + "AAAA"},
+        ):
             self.assertEqual(self.call(client, "post", "me/messages", {**good, **wrong}).status_code, 422, wrong)
         self.assertFalse(self.call(client, "get", "me/messages").json()["is_on"])
 

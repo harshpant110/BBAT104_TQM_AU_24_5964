@@ -4,9 +4,10 @@ A report is a function of two days that gives one table. Sales are the bills set
 """
 
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from datetime import datetime, time, timedelta
 from decimal import Decimal
-from typing import Callable, NamedTuple
+from typing import NamedTuple
 
 from django.db.models import Count, Max, Q, Sum
 from django.db.models.functions import Coalesce, ExtractHour, ExtractIsoWeekDay, TruncMonth
@@ -21,8 +22,8 @@ from people.access import Problem
 from people.models import Staff
 from restaurant.models import Restaurant
 from restaurant.sheets import every_row
-from service.models import Booking, Dish, Order, OrderLine, Supply
 from service.floor import add_totals, total
+from service.models import Booking, Dish, Order, OrderLine, Supply
 from staffing.models import Stint
 from stock.models import Entry, EntryLine, Item, Move, Recipe, Sold
 from stock.reports import percent_of, recipe_list
@@ -116,7 +117,14 @@ def per_day(since, until):
         for i, value in enumerate((1, bill.total, bill.tax, bill.discount, bill.tips)):
             days[bill.paid_on or bill.day][i] += value
     rows = [[day, *sums] for day, sums in sorted(days.items())]
-    head = [("Date", "day"), ("Orders", "number"), ("Sales before refunds (excl. tips)", "money"), ("Tax included", "money"), ("Discounts", "money"), ("Tips", "money")]
+    head = [
+        ("Date", "day"),
+        ("Orders", "number"),
+        ("Sales before refunds (excl. tips)", "money"),
+        ("Tax included", "money"),
+        ("Discounts", "money"),
+        ("Tips", "money"),
+    ]
     return Table(head, rows, total_of(rows, 1, 2, 3, 4, 5, width=6))
 
 
@@ -137,7 +145,10 @@ def dishes(since, until):
 @report("categories", "Sales", "Sales by category")
 def categories(since, until):
     found = sold_lines(since, until).values("dish__category__name").annotate(count=Sum("quantity"), sale=Sum("amount")).order_by("-sale")
-    return Table([("Category", "text"), ("Quantity", "number"), ("Revenue", "money")], [[row["dish__category__name"] or "Older bills", row["count"], row["sale"]] for row in found])
+    return Table(
+        [("Category", "text"), ("Quantity", "number"), ("Revenue", "money")],
+        [[row["dish__category__name"] or "Older bills", row["count"], row["sale"]] for row in found],
+    )
 
 
 @report("popular", "Sales", "Popular items")
@@ -159,7 +170,9 @@ def slow(since, until):
 def discounts(since, until):
     rows, opens = [], []
     given = defaultdict(list)
-    for one in Discount.objects.filter(removed_at=None, taken_off__gt=0, bill__in=settled_bills(since, until).values("id")).select_related("voucher", "happy_hour", "given_by"):
+    for one in Discount.objects.filter(removed_at=None, taken_off__gt=0, bill__in=settled_bills(since, until).values("id")).select_related(
+        "voucher", "happy_hour", "given_by"
+    ):
         given[one.bill_id].append(one)
     several = lambda words: " + ".join(dict.fromkeys(filter(None, words)))  # noqa: E731
     for bill in every_row(paid_bills(since, until).filter(discount__gt=0).select_related("order").order_by("settled_at", "id")):
@@ -181,7 +194,9 @@ WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 @report("hours", "Sales", "Peak hours")
 def hours(since, until):
     slots = defaultdict(lambda: [0, 0])
-    for week, hour, sale in paid_bills(since, until).annotate(week=ExtractIsoWeekDay("settled_at"), hour=ExtractHour("settled_at")).values_list("week", "hour", "total"):
+    for week, hour, sale in (
+        paid_bills(since, until).annotate(week=ExtractIsoWeekDay("settled_at"), hour=ExtractHour("settled_at")).values_list("week", "hour", "total")
+    ):
         slots[week, hour][0] += 1
         slots[week, hour][1] += sale
     rows = [[WEEK[week - 1], f"{hour:02d}:00", *sums] for (week, hour), sums in sorted(slots.items(), key=lambda slot: (-slot[1][0], slot[0]))]
@@ -198,7 +213,15 @@ def margins(since, until):
         for d in recipe_list()["dishes"]
         if d["cost"] is not None
     ]
-    head = [("Item", "text"), ("Price", "money"), ("Recipe cost", "money"), ("Margin", "money"), ("Margin %", "percent"), ("Units sold", "number"), ("Total margin", "money")]
+    head = [
+        ("Item", "text"),
+        ("Price", "money"),
+        ("Recipe cost", "money"),
+        ("Margin", "money"),
+        ("Margin %", "percent"),
+        ("Units sold", "number"),
+        ("Total margin", "money"),
+    ]
     return Table(head, sorted(rows, key=lambda row: (-row[6], row[0])))
 
 
@@ -217,7 +240,9 @@ def customers(since, until):
 @report("returning", "Sales", "New vs returning customers", "see_customers")
 def returning(since, until):
     months = defaultdict(set)
-    for month, who in paid_bills(since, until).exclude(order__customer=None).annotate(month=TruncMonth(Coalesce("paid_on", "day"))).values_list("month", "order__customer"):
+    for month, who in (
+        paid_bills(since, until).exclude(order__customer=None).annotate(month=TruncMonth(Coalesce("paid_on", "day"))).values_list("month", "order__customer")
+    ):
         months[month].add(who)
     came = set().union(*months.values())
     before = set(Bill.objects.filter(status="issued", order__is_paid=True, day__lt=since, order__customer__in=came).values_list("order__customer", flat=True))
@@ -264,7 +289,12 @@ def every_bill(since, until):
 
 @report("payments", "Payments", "Payment methods")
 def payments(since, until):
-    found = Payment.objects.filter(bill__status="issued", bill__order__is_paid=True, **between(since, until)).values("method").order_by().annotate(n=Count("id"), sum=Sum("amount"))
+    found = (
+        Payment.objects.filter(bill__status="issued", bill__order__is_paid=True, **between(since, until))
+        .values("method")
+        .order_by()
+        .annotate(n=Count("id"), sum=Sum("amount"))
+    )
     rows = [[Method(row["method"]).label, row["n"], row["sum"]] for row in found.order_by("-sum")]
     return Table([("Method", "text"), ("Payments", "number"), ("Amount", "money")], rows, total_of(rows, 1, 2, width=3))
 
@@ -273,15 +303,37 @@ def payments(since, until):
 def refunds(since, until):
     found = every_row(Refund.objects.filter(**between(since, until)).select_related("bill", "by", "approval__decided_by").order_by("id"))
     rows = [
-        [r.day, r.bill.number, r.amount, Method(r.method).label, r.reason, r.by.full_name if r.by else ONLINE, r.approval.decided_by.full_name if r.approval else ""] for r in found
+        [
+            r.day,
+            r.bill.number,
+            r.amount,
+            Method(r.method).label,
+            r.reason,
+            r.by.full_name if r.by else ONLINE,
+            r.approval.decided_by.full_name if r.approval else "",
+        ]
+        for r in found
     ]
-    head = [("Date", "day"), ("Bill no.", "text"), ("Amount", "money"), ("Refunded as", "text"), ("Reason", "text"), ("Refunded by", "text"), ("Approved by", "text")]
+    head = [
+        ("Date", "day"),
+        ("Bill no.", "text"),
+        ("Amount", "money"),
+        ("Refunded as", "text"),
+        ("Reason", "text"),
+        ("Refunded by", "text"),
+        ("Approved by", "text"),
+    ]
     return Table(head, rows, total_of(rows, 2, width=7, says=f"{len(rows)} refunds"), [r.bill.order_id for r in found])
 
 
 def owed(until):
     """(order, total, paid) of every order up to that day that still has something to pay."""
-    unpaid = Order.objects.filter(Q(status="open") | Q(status="closed", is_billed=True, is_paid=False), day__lte=until).select_related("table").prefetch_related("lines").order_by("opened_at")
+    unpaid = (
+        Order.objects.filter(Q(status="open") | Q(status="closed", is_billed=True, is_paid=False), day__lte=until)
+        .select_related("table")
+        .prefetch_related("lines")
+        .order_by("opened_at")
+    )
     bills = {bill.order_id: bill for bill in with_due(Bill.objects.filter(status="issued", order__in=unpaid))}
     found = []
     for order in add_totals(list(unpaid)):
@@ -295,8 +347,20 @@ def owed(until):
 @report("unpaid", "Payments", "Outstanding payments")
 def unpaid(since, until):
     found = owed(until)
-    rows = [[o.day, o.number, o.get_kind_display(), where(o), "Yes" if o.bill_asked_at or o.is_billed else "No", whole, paid, whole - paid] for o, whole, paid in found]
-    head = [("Date", "day"), ("Bill no.", "text"), ("Type", "text"), ("Table", "text"), ("Bill asked for", "text"), ("Total", "money"), ("Paid", "money"), ("Balance due", "money")]
+    rows = [
+        [o.day, o.number, o.get_kind_display(), where(o), "Yes" if o.bill_asked_at or o.is_billed else "No", whole, paid, whole - paid]
+        for o, whole, paid in found
+    ]
+    head = [
+        ("Date", "day"),
+        ("Bill no.", "text"),
+        ("Type", "text"),
+        ("Table", "text"),
+        ("Bill asked for", "text"),
+        ("Total", "money"),
+        ("Paid", "money"),
+        ("Balance due", "money"),
+    ]
     return Table(head, rows, total_of(rows, 5, 6, 7, width=8, says=f"{len(rows)} bills"), [order.id for order, _, _ in found])
 
 
@@ -329,12 +393,27 @@ def kinds(since, until):
     found = placed_orders(since, until).values("kind").annotate(
         n=Count("id"), paid=Count("id", filter=Q(is_paid=True)), cancelled=Count("id", filter=Q(status="cancelled")), open=Count("id", filter=Q(is_paid=False) & ~Q(status="cancelled")),
     )  # fmt: skip
-    sales = dict(Bill.objects.filter(status="issued", order__in=placed_orders(since, until).filter(is_paid=True).values("id")).values_list("order__kind").order_by().annotate(sum=Sum("total")))
+    sales = dict(
+        Bill.objects.filter(status="issued", order__in=placed_orders(since, until).filter(is_paid=True).values("id"))
+        .values_list("order__kind")
+        .order_by()
+        .annotate(sum=Sum("total"))
+    )
     rows = []
     for row in found.order_by("-n"):
         sale = sales.get(row["kind"], 0)
-        rows.append([Order.Kind(row["kind"]).label, row["n"], row["paid"], row["cancelled"], row["open"], sale, round(sale / row["paid"]) if row["paid"] else 0])
-    head = [("Type", "text"), ("Orders", "number"), ("Completed", "number"), ("Cancelled", "number"), ("Open", "number"), ("Sales", "money"), ("Average bill", "money")]
+        rows.append(
+            [Order.Kind(row["kind"]).label, row["n"], row["paid"], row["cancelled"], row["open"], sale, round(sale / row["paid"]) if row["paid"] else 0]
+        )
+    head = [
+        ("Type", "text"),
+        ("Orders", "number"),
+        ("Completed", "number"),
+        ("Cancelled", "number"),
+        ("Open", "number"),
+        ("Sales", "money"),
+        ("Average bill", "money"),
+    ]
     return Table(head, rows, total_of(rows, 1, 2, 3, 4, 5, width=7))
 
 
@@ -349,7 +428,16 @@ def cancelled(since, until):
         lines = [line for line in order.lines.all() if line.part_of_id is None]
         who = next((line.cancelled_by.full_name for line in lines if line.cancelled_by), "Guest" if order.ended == "guest" else "")
         source = "Kitchen refused" if lines and all(line.refused for line in lines) else ENDED[order.ended]
-        rows.append([Restaurant.current().day_of(order.closed_at), order.number, sum(line.unit_price * line.quantity for line in lines), source, order.cancel_reason, who])
+        rows.append(
+            [
+                Restaurant.current().day_of(order.closed_at),
+                order.number,
+                sum(line.unit_price * line.quantity for line in lines),
+                source,
+                order.cancel_reason,
+                who,
+            ]
+        )
     head = [("Date cancelled", "day"), ("Bill no.", "text"), ("Bill value", "money"), ("Source", "text"), ("Reason", "text"), ("Cancelled by", "text")]
     return Table(head, rows, total_of(rows, 2, width=6, says=f"{len(rows)} bills"), [order.id for order in found])
 
@@ -358,27 +446,52 @@ def cancelled(since, until):
 def voided(since, until):
     found = every_row(with_due(Bill.objects.filter(**within("cancelled_at", since, until))).select_related("cancelled_by").order_by("cancelled_at"))
     rows = [
-        [Restaurant.current().day_of(b.cancelled_at), b.number, "paid, refunded" if b.status == "issued" else "cancelled", b.total, b.paid, b.refunded, b.cancel_reason, b.cancelled_by.full_name]
+        [
+            Restaurant.current().day_of(b.cancelled_at),
+            b.number,
+            "paid, refunded" if b.status == "issued" else "cancelled",
+            b.total,
+            b.paid,
+            b.refunded,
+            b.cancel_reason,
+            b.cancelled_by.full_name,
+        ]
         for b in found
     ]
-    head = [("Date voided", "day"), ("Bill no.", "text"), ("Bill was", "text"), ("Bill total", "money"), ("Paid", "money"), ("Refunded", "money"), ("Reason", "text"), ("Voided by", "text")]
+    head = [
+        ("Date voided", "day"),
+        ("Bill no.", "text"),
+        ("Bill was", "text"),
+        ("Bill total", "money"),
+        ("Paid", "money"),
+        ("Refunded", "money"),
+        ("Reason", "text"),
+        ("Voided by", "text"),
+    ]
     return Table(head, rows, total_of(rows, 3, 4, 5, width=8, says=f"{len(rows)} bills"), [b.order_id for b in found])
 
 
 @report("tables", "Orders", "Table turnover")
 def tables(since, until):
     visits = defaultdict(lambda: [0, 0, 0])
-    for name, opened, settled, sale in paid_bills(since, until).exclude(order__table=None).values_list("order__table__name", "order__opened_at", "settled_at", "total"):
+    for name, opened, settled, sale in (
+        paid_bills(since, until).exclude(order__table=None).values_list("order__table__name", "order__opened_at", "settled_at", "total")
+    ):
         for i, value in enumerate((1, sale, (settled - opened).total_seconds() / 60)):
             visits[name][i] += value
-    rows = [[f"Table {name}" if name.isdigit() else name, n, sale, round(took / n, 2)] for name, (n, sale, took) in sorted(visits.items(), key=lambda pair: (-pair[1][0], pair[0]))]
+    rows = [
+        [f"Table {name}" if name.isdigit() else name, n, sale, round(took / n, 2)]
+        for name, (n, sale, took) in sorted(visits.items(), key=lambda pair: (-pair[1][0], pair[0]))
+    ]
     return Table([("Table", "text"), ("Orders", "number"), ("Revenue", "money"), ("Avg minutes per order", "number")], rows)
 
 
 @report("bookings", "Orders", "Reservations")
 def bookings(since, until):
     found = Counter(), Counter()
-    for status, n, guests in Booking.objects.filter(starts_at__date__range=(since, until)).values_list("status").order_by().annotate(n=Count("id"), guests=Sum("guests")):
+    for status, n, guests in (
+        Booking.objects.filter(starts_at__date__range=(since, until)).values_list("status").order_by().annotate(n=Count("id"), guests=Sum("guests"))
+    ):
         for counter, value in zip(found, (n, guests), strict=True):
             counter[Booking.Status(status).label] += value
     return Table([("Status", "text"), ("Reservations", "number"), ("Guests", "number")], [[name, n, found[1][name]] for name, n in found[0].most_common()])
@@ -390,7 +503,17 @@ def bookings(since, until):
 @report("stock", "Inventory", "Current stock and low stock")
 def stock(since, until):
     rows = [
-        [i.name, i.group, i.unit, i.on_hand, i.lowest or 0, i.fill_to, "Low" if i.low_since else "OK", i.cost and round(i.cost), round(max(i.on_hand, 0) * (i.cost or 0))]
+        [
+            i.name,
+            i.group,
+            i.unit,
+            i.on_hand,
+            i.lowest or 0,
+            i.fill_to,
+            "Low" if i.low_since else "OK",
+            i.cost and round(i.cost),
+            round(max(i.on_hand, 0) * (i.cost or 0)),
+        ]
         for i in Item.objects.filter(is_active=True)
     ]
     rows.sort(key=lambda row: row[6] != "Low")
@@ -412,10 +535,31 @@ MOVES = {
 @report("moves", "Inventory", "Stock movements")
 def moves(since, until):
     rows = [
-        [m.day, m.item.name, MOVES[m.kind], m.amount, m.item.unit, None if m.value is None else round(m.value), "Sale" if m.order_line_id else m.why, m.by.full_name if m.by else ONLINE]
+        [
+            m.day,
+            m.item.name,
+            MOVES[m.kind],
+            m.amount,
+            m.item.unit,
+            None if m.value is None else round(m.value),
+            "Sale" if m.order_line_id else m.why,
+            m.by.full_name if m.by else ONLINE,
+        ]
         for m in every_row(Move.objects.filter(kind__in=MOVES, **between(since, until)).select_related("item", "by").order_by("id"))
     ]
-    return Table([("Date", "day"), ("Item", "text"), ("Type", "text"), ("Quantity", "amount"), ("Unit", "text"), ("Value", "money"), ("Reference", "text"), ("By", "text")], rows)
+    return Table(
+        [
+            ("Date", "day"),
+            ("Item", "text"),
+            ("Type", "text"),
+            ("Quantity", "amount"),
+            ("Unit", "text"),
+            ("Value", "money"),
+            ("Reference", "text"),
+            ("By", "text"),
+        ],
+        rows,
+    )
 
 
 @report("waste", "Inventory", "Waste")
@@ -432,8 +576,12 @@ def wasted(since, until):
 
 @report("value", "Inventory", "Inventory valuation")
 def value(since, until):
-    rows = [[i.name, i.unit, i.on_hand, i.cost and round(i.cost), round(i.on_hand * (i.cost or 0))] for i in Item.objects.filter(Q(is_active=True) | ~Q(on_hand=0))]
-    return Table([("Ingredient", "text"), ("Unit", "text"), ("In stock", "amount"), ("Cost per unit", "money"), ("Value", "money")], rows, total_of(rows, 4, width=5))
+    rows = [
+        [i.name, i.unit, i.on_hand, i.cost and round(i.cost), round(i.on_hand * (i.cost or 0))] for i in Item.objects.filter(Q(is_active=True) | ~Q(on_hand=0))
+    ]
+    return Table(
+        [("Ingredient", "text"), ("Unit", "text"), ("In stock", "amount"), ("Cost per unit", "money"), ("Value", "money")], rows, total_of(rows, 4, width=5)
+    )
 
 
 def widest_first(rows, column):
@@ -443,12 +591,27 @@ def widest_first(rows, column):
 
 @report("production", "Inventory", "Production variance (expected vs actual)")
 def production(since, until):
-    used = EntryLine.objects.filter(is_made=False, entry__kind="production", entry__status="posted", entry__day__range=(since, until)).values("item__name", "item__unit").order_by("item__name")
+    used = (
+        EntryLine.objects.filter(is_made=False, entry__kind="production", entry__status="posted", entry__day__range=(since, until))
+        .values("item__name", "item__unit")
+        .order_by("item__name")
+    )
     rows = []
     for row in used.annotate(actual=Sum("amount"), planned=Sum("expected"), n=Count("id"), known=Count("expected")):
         expected = row["planned"] if row["known"] == row["n"] else None
         more = None if expected is None else row["actual"] - expected
-        rows.append([row["item__name"], row["item__unit"], expected, row["actual"], more, percent_of(more, expected) if expected else None, row["n"], row["n"] - row["known"]])
+        rows.append(
+            [
+                row["item__name"],
+                row["item__unit"],
+                expected,
+                row["actual"],
+                more,
+                percent_of(more, expected) if expected else None,
+                row["n"],
+                row["n"] - row["known"],
+            ]
+        )
     head = [
         ("Ingredient", "text"), ("Unit", "text"), ("Expected qty", "amount"), ("Actual qty", "amount"), ("Variance", "amount"), ("Variance %", "percent"), ("Vouchers", "number"),
         ("Vouchers without expected qty", "number"),
@@ -505,8 +668,15 @@ def between_counts(since, until):
     part = lambda *kinds: Sum("amount", filter=Q(kind__in=kinds), default=0)  # noqa: E731
     booked = {
         row["item"]: row
-        for row in steps.exclude(kind=K.MOVE).values("item").order_by().annotate(
-            plus=part(K.DELIVERY, K.MADE, K.CORRECTION, K.OPENING), back=-part(K.RETURN), used=-part(K.SALE, K.BACK, K.USED), waste=-part(K.WASTE), counts=part(K.COUNT)
+        for row in steps.exclude(kind=K.MOVE)
+        .values("item")
+        .order_by()
+        .annotate(
+            plus=part(K.DELIVERY, K.MADE, K.CORRECTION, K.OPENING),
+            back=-part(K.RETURN),
+            used=-part(K.SALE, K.BACK, K.USED),
+            waste=-part(K.WASTE),
+            counts=part(K.COUNT),
         )
     }
     theory, rows = by_recipes(steps), []
@@ -517,7 +687,21 @@ def between_counts(since, until):
         gone = None if before is None or after is None else before + moved["plus"] - moved["back"] - after
         more = None if gone is None else gone - expected
         rows.append(
-            [item.name, item.unit, before, moved["plus"], moved["back"], after, gone, expected, moved["used"], moved["waste"], moved["counts"], more, percent_of(more, expected) if expected and more is not None else None]
+            [
+                item.name,
+                item.unit,
+                before,
+                moved["plus"],
+                moved["back"],
+                after,
+                gone,
+                expected,
+                moved["used"],
+                moved["waste"],
+                moved["counts"],
+                more,
+                percent_of(more, expected) if expected and more is not None else None,
+            ]
         )
     names = (
         "Opening counted", "Received", "Sent back", "Closing counted", "Actual usage", "Theoretical (from sales)", "Book usage (ledger)", "Waste recorded", "Count corrections", "Variance",
@@ -549,7 +733,9 @@ def attendance(since, until):
 def by_seller(since, until, *who):
     """[(name, orders, sales, tips)] by the first of these people an order names, best first."""
     found = defaultdict(lambda: [0, 0, 0])
-    for person, sale, tips in paid_bills(since, until).annotate(who_sold=Coalesce(*(f"order__{field}" for field in who))).values_list("who_sold", "total", "tips"):
+    for person, sale, tips in (
+        paid_bills(since, until).annotate(who_sold=Coalesce(*(f"order__{field}" for field in who))).values_list("who_sold", "total", "tips")
+    ):
         for i, one in enumerate((1, sale, tips)):
             found[person][i] += one
     names = {person.id: person.full_name for person in Staff.objects.filter(pk__in=filter(None, found))}
@@ -637,7 +823,11 @@ DOCUMENTS = {"regular": "Tax invoice", "composition": "Bill of supply"}
 def invoices(since, until):
     found = every_row(paid_bills(since, until).order_by("settled_at", "id"))
     back = defaultdict(lambda: [0, 0, 0, 0, 0])
-    for refund in Refund.objects.filter(lowers_bill=True, bill__in=settled_bills(since, until).values("id"), **between(since, until)).select_related("bill").prefetch_related("bill__taxes"):
+    for refund in (
+        Refund.objects.filter(lowers_bill=True, bill__in=settled_bills(since, until).values("id"), **between(since, until))
+        .select_related("bill")
+        .prefetch_related("bill__taxes")
+    ):
         for _, *sums in credited_taxes(refund) or [(None, refund.taxable, 0, 0, 0)]:
             for i, one in enumerate(sums):
                 back[refund.bill_id][i] += one
@@ -662,4 +852,7 @@ def invoices(since, until):
 @report("codes", "GST", "GST by HSN/SAC", "see_profit")
 def codes(since, until):
     found = sorted(gst_rows(since, until, lambda key: (key[2], key[1])), key=lambda row: row[0])
-    return Table([("HSN/SAC", "text"), ("Rate %", "number"), ("Quantity", "number"), *TAX], [[code or "Not set", rate, count, *sums] for (code, rate), count, *sums in found])
+    return Table(
+        [("HSN/SAC", "text"), ("Rate %", "number"), ("Quantity", "number"), *TAX],
+        [[code or "Not set", rate, count, *sums] for (code, rate), count, *sums in found],
+    )

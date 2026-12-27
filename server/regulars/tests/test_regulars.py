@@ -146,7 +146,9 @@ class CustomerTests(RegularsCase):
     def test_a_website_account_survives_joining(self):
         nila = self.add()
         guest = Client()
-        self.ok(guest, "post", "site/account", {"name": "Nila", "phone": "98765 43210", "email": "nila@example.com", "password": "Tamarind-river-41", "agree": True})
+        self.ok(
+            guest, "post", "site/account", {"name": "Nila", "phone": "98765 43210", "email": "nila@example.com", "password": "Tamarind-river-41", "agree": True}
+        )
         account = Customer.objects.exclude(password="").get()
         self.assertEqual([t["id"] for t in self.read(nila)["twins"]], [account.id])
         self.no("own_account", self.cashier, "put", f"customers/{account.id}", {"name": "Nila", "phone": "90000 00009"})
@@ -338,7 +340,12 @@ class VoucherTests(RegularsCase):
             self.voucher(f"TEST-{number}", **more)
             self.refused(bill, why, f"TEST-{number}")
         self.no("code_used", self.manager, "post", "vouchers", {"code": "test-1", "percent": 5})
-        for wrong in ({"code": "AB", "percent": 5}, {"code": "ABC", "percent": 5, "amount": 5}, {"code": "ABC"}, {"code": "ABC", "percent": 5, "first_day": "2026-02-02", "last_day": "2026-02-01"}):
+        for wrong in (
+            {"code": "AB", "percent": 5},
+            {"code": "ABC", "percent": 5, "amount": 5},
+            {"code": "ABC"},
+            {"code": "ABC", "percent": 5, "first_day": "2026-02-02", "last_day": "2026-02-01"},
+        ):
             self.no("check_fields", self.manager, "post", "vouchers", wrong)
         self.voucher("ONE", amount=1000)
         self.voucher("TWO", amount=1000)
@@ -435,7 +442,13 @@ class GiftCardTests(RegularsCase):
         bill = self.pay_with(self.issue(self.draft()), card, 21000)
         self.assertEqual((bill["due"], bill["payments"][0]["reference"]), (0, f"…{card['ending']}"))
         bill = self.issue(self.draft(table=self.t1))
-        self.no("not_enough", self.cashier, "post", f"bills/{bill['id']}/payments", {"key": str(uuid.uuid4()), "method": "gift", "amount": 9001, "gift_code": card["code"]})
+        self.no(
+            "not_enough",
+            self.cashier,
+            "post",
+            f"bills/{bill['id']}/payments",
+            {"key": str(uuid.uuid4()), "method": "gift", "amount": 9001, "gift_code": card["code"]},
+        )
         self.pay_with(bill, card, 9000)
         seen = self.ok(self.cashier, "post", "gift-cards/look", {"code": card["code"].replace("-", " ")})
         self.assertEqual((seen["left"], [m["change"] for m in seen["moves"]]), (0, [-9000, -21000, 30000]))
@@ -455,7 +468,13 @@ class GiftCardTests(RegularsCase):
         self.no("not_allowed", self.cashier, "put", f"gift-cards/{card['id']}", {"is_on": False})
         self.ok(self.manager, "put", f"gift-cards/{card['id']}", {"is_on": False})
         bill = self.issue(self.draft())
-        self.no("card_off", self.cashier, "post", f"bills/{bill['id']}/payments", {"key": str(uuid.uuid4()), "method": "gift", "amount": 100, "gift_code": card["code"]})
+        self.no(
+            "card_off",
+            self.cashier,
+            "post",
+            f"bills/{bill['id']}/payments",
+            {"key": str(uuid.uuid4()), "method": "gift", "amount": 100, "gift_code": card["code"]},
+        )
         self.no("not_allowed", self.cashier, "get", f"gift-cards/{card['id']}/slip.pdf")
         self.assertEqual(self.manager.get(f"/api/gift-cards/{card['id']}/slip.pdf").content[:4], b"%PDF")
 
@@ -653,4 +672,3 @@ class RaceTests(RaceCase):
         self.assertEqual(GiftCard.objects.get().left, 0)
         self.assertEqual(sorted(Move.objects.filter(what="points").values_list("change", flat=True))[0], -100)
         self.assertEqual(Move.objects.filter(why="used").count(), 2)
-

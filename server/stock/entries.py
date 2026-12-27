@@ -120,7 +120,12 @@ def check(entry, lines):
     if kind == Kind.WASTE:
         if not all(line.why or entry.why for line in lines):
             raise bad("why", "Choose why.")
-        if entry.of_entry_id and not Entry.objects.filter(pk=entry.of_entry_id, kind=Kind.PRODUCTION, status=Status.POSTED, lines__item__in=[line.item_id for line in lines]).exists():
+        if (
+            entry.of_entry_id
+            and not Entry.objects.filter(
+                pk=entry.of_entry_id, kind=Kind.PRODUCTION, status=Status.POSTED, lines__item__in=[line.item_id for line in lines]
+            ).exists()
+        ):
             raise bad("of_entry_id", "Choose the production entry it belongs to.")
         if any((line.why or entry.why) == Entry.Why.OTHER and len(line.note or entry.note) < 3 for line in lines):
             raise bad("note", "Say what happened.")
@@ -168,7 +173,10 @@ def expect(entry):
     for line in entry.lines.filter(is_made=True, expected__isnull=False):
         if entry.recipe and entry.recipe.item_id == line.item_id:
             items = Item.objects.in_bulk([part["item_id"] for part in entry.recipe.lines])
-            makes, parts = entry.recipe.makes, [(part["item_id"], to_stock(items[part["item_id"]], Decimal(part["amount"]), part["unit"])) for part in entry.recipe.lines]
+            makes, parts = (
+                entry.recipe.makes,
+                [(part["item_id"], to_stock(items[part["item_id"]], Decimal(part["amount"]), part["unit"])) for part in entry.recipe.lines],
+            )
         else:
             recipe = Recipe.objects.filter(item=line.item_id).prefetch_related("lines").first()
             makes, parts = recipe.makes if recipe else 1, [(part.item_id, part.amount) for part in recipe.lines.all()] if recipe else []
@@ -225,7 +233,14 @@ def post_waste(entry, lines, book):
     if entry.in_batch:
         return  # what the batch used left the stock with it, so this would take it out twice
     for line in lines:
-        book.take(line.item_id, MoveKind.WASTE, line.amount, place_id=line.place_id or entry.place_id, batch_id=line.batch_id, why=line.get_why_display() or entry.get_why_display())
+        book.take(
+            line.item_id,
+            MoveKind.WASTE,
+            line.amount,
+            place_id=line.place_id or entry.place_id,
+            batch_id=line.batch_id,
+            why=line.get_why_display() or entry.get_why_display(),
+        )
 
 
 def post_correction(entry, lines, book):
@@ -243,7 +258,9 @@ def post_move(entry, lines, book):
 
 def moved_since(entry, line):
     """What really came and went after this was counted, here or everywhere. Counts, corrections and undone entries only put figures right."""
-    moves = Move.objects.filter(item=line.item_id, at__gt=line.counted_at or entry.made_at).exclude(kind__in=[MoveKind.COUNT, MoveKind.CORRECTION, MoveKind.OPENING])
+    moves = Move.objects.filter(item=line.item_id, at__gt=line.counted_at or entry.made_at).exclude(
+        kind__in=[MoveKind.COUNT, MoveKind.CORRECTION, MoveKind.OPENING]
+    )
     moves = moves.exclude(entry__kind=Kind.COUNT).exclude(entry__status=Status.UNDONE)
     if not entry.place_id:
         return sum(moves.values_list("amount", flat=True), Decimal(0))
@@ -309,7 +326,9 @@ def post_production(entry, lines, book):
         part = Decimal(line.share) / 100 if line.share is not None else line.amount / good
         if not line.use_by and line.item.keeps_days is not None:
             line.use_by = book.day + timedelta(days=line.item.keeps_days)
-        line.batch = Batch.objects.create(item=line.item, number=line.batch_number or entry.batch, use_by=line.use_by, came_in=entry.made_on or book.day, left=0)
+        line.batch = Batch.objects.create(
+            item=line.item, number=line.batch_number or entry.batch, use_by=line.use_by, came_in=entry.made_on or book.day, left=0
+        )
         line.save(update_fields=["use_by", "batch"])
         each = None if cost is None else ((cost * part + own.get(line.item_id, 0)) / line.amount).quantize(Decimal("0.0001"), ROUND_HALF_UP)
         book.put(line.item_id, MoveKind.MADE, line.amount, cost=each, place_id=line.place_id or entry.place_id, batch=line.batch)
@@ -385,7 +404,9 @@ def date_of(digits):
 
 def seen_entries(**filters):
     """Entries for a list, newest first. `item` and `place` look at the lines too."""
-    found = Entry.objects.select_related("made_by", "posted_by", "undone_by", "looked_by", "checked_by", "place", "dish", "replaces", "replaced_by", "purchase__supplier", "of_entry", "recipe")
+    found = Entry.objects.select_related(
+        "made_by", "posted_by", "undone_by", "looked_by", "checked_by", "place", "dish", "replaces", "replaced_by", "purchase__supplier", "of_entry", "recipe"
+    )
     if text := filters.pop("text", ""):
         about = Q(note__icontains=text) | Q(batch__icontains=text) | Q(lines__item__name__icontains=text)
         if code := re.fullmatch(r"(?:(?:SJ|PR)-?)?(\d{8})(?:-(\d+))?", text.strip(), re.I):

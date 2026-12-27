@@ -101,7 +101,9 @@ class PurchaseTests(BuyingTests):
         order = self.order(self.line(amount=10))
         self.goods(self.line(amount=6, order_line_id=order["lines"][0]["id"]), purchase_id=order["id"])
         self.no("wrong_state", self.manager, "post", f"stock/purchases/{order['id']}/move", {"to": "cancelled", "reason": "The rest"})
-        self.assertEqual(self.ok(self.manager, "post", f"stock/purchases/{order['id']}/move", {"to": "received", "reason": "No more coming"})["status"], "received")
+        self.assertEqual(
+            self.ok(self.manager, "post", f"stock/purchases/{order['id']}/move", {"to": "received", "reason": "No more coming"})["status"], "received"
+        )
 
     def test_the_same_delivery_sent_twice_comes_in_once(self):
         body = {"key": str(uuid.uuid4()), "lines": [self.line()]}
@@ -161,7 +163,10 @@ class InvoiceTests(BuyingTests):
             done = self.ok(self.manager, "post", path, body)
         self.assertEqual((self.on_hand(self.rice), done["returns"][0]["value"], done["lines"][0]["went_back"]), (6, 4000, "4.000"))
         self.assertEqual(self.ok(self.manager, "get", f"stock/invoices/{goods['invoice_id']}")["left"], 6000)
-        self.assertIn("At most 6 kg", self.no("check_fields", self.manager, "post", path, {**body, "key": str(uuid.uuid4()), "lines": [{"line_id": line, "amount": 7}]})["message"])
+        self.assertIn(
+            "At most 6 kg",
+            self.no("check_fields", self.manager, "post", path, {**body, "key": str(uuid.uuid4()), "lines": [{"line_id": line, "amount": 7}]})["message"],
+        )
 
     def test_goods_that_were_paid_become_credit_for_the_next_invoice(self):
         goods = self.goods(self.line(amount=10, price=1000), supplier_id=self.farm.id, invoice={"number": "A", "day": "2026-01-10", "total": 10000})

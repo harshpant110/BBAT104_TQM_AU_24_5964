@@ -49,11 +49,18 @@ test("phones: the app, messages while it is closed, and a lost phone", async ({ 
   const told = async (body: string, to: string) => {
     // As if the service of the browser had passed it on, already opened.
     const devtools = await w.context().newCDPSession(w);
-    const registration = new Promise<string>((found) => devtools.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => registrations[0] && found(registrations[0].registrationId)));
+    const registration = new Promise<string>((found) =>
+      devtools.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => registrations[0] && found(registrations[0].registrationId)),
+    );
     await devtools.send("ServiceWorker.enable");
-    await devtools.send("ServiceWorker.deliverPushMessage", { origin: new URL(w.url()).origin, registrationId: await registration, data: JSON.stringify({ title: "Neem & Clay", body, to, tag: to }) });
+    await devtools.send("ServiceWorker.deliverPushMessage", {
+      origin: new URL(w.url()).origin,
+      registrationId: await registration,
+      data: JSON.stringify({ title: "Neem & Clay", body, to, tag: to }),
+    });
     await devtools.detach();
-    const shown = () => w.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(({ title, body, data }) => ({ title, body, data })));
+    const shown = () =>
+      w.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(({ title, body, data }) => ({ title, body, data })));
     await expect.poll(async () => (await shown()).some(({ data }) => data.to === to)).toBe(true);
     return (await shown()).find(({ data }) => data.to === to)!;
   };

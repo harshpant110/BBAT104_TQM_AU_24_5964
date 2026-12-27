@@ -119,9 +119,7 @@ def unpaid_bills(cashier):
     """Bills this cashier still has to finish, apart from those of guests who pay later."""
     from .bills import with_due
 
-    return with_due(Bill.objects.filter(cashier=cashier, on_account_at=None)).filter(
-        Q(status="draft", order__status="open") | Q(status="issued", due__gt=0)
-    )
+    return with_due(Bill.objects.filter(cashier=cashier, on_account_at=None)).filter(Q(status="draft", order__status="open") | Q(status="issued", due__gt=0))
 
 
 def open_shift(user):
@@ -236,7 +234,13 @@ def close_day(request, day, opening_cash, counted, note):
         raise Problem(409, "day_closed", "This day is already closed.")
     cash = cash_of(day)
     closed = DayClose.objects.create(
-        day=day, closed_by=request.user, note=note, opening_cash=opening_cash, counted=counted, expected=opening_cash + cash["sales"] - cash["expenses"], summary=cash
+        day=day,
+        closed_by=request.user,
+        note=note,
+        opening_cash=opening_cash,
+        counted=counted,
+        expected=opening_cash + cash["sales"] - cash["expenses"],
+        summary=cash,
     )
     record(
         request, "day_closed", subject=f"{day:%d %b %Y}", reason=note, counted=rupees(counted), expected=rupees(closed.expected),

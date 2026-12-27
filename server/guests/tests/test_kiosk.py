@@ -112,7 +112,9 @@ class KioskTests(GuestTestCase):
 
     def test_menu_prices_and_happy_hour(self):
         self.rules(online_price_percent=10)
-        HappyHour.objects.create(name="Lunch", percent=50, days=[0, 1, 2, 3, 4, 5, 6], starts="00:00", ends="23:59:59.999999", made_by=Staff.objects.get(role="manager"))
+        HappyHour.objects.create(
+            name="Lunch", percent=50, days=[0, 1, 2, 3, 4, 5, 6], starts="00:00", ends="23:59:59.999999", made_by=Staff.objects.get(role="manager")
+        )
         made = self.order((self.dal, 1))
         self.assertEqual(made["total"], 10500)  # half of 200, with 5% GST
         self.assertEqual(self.bill(made["id"])["figures"]["total"], 10500)

@@ -8,15 +8,39 @@ import { asButton, Button, post } from "./ui";
 import { t } from "./words";
 
 export type Way = "network" | "usb" | "windows" | "phone";
-export type Printer = { id: number; name: string; way: Way; for_tickets: boolean; for_bills: boolean; for_kiosk: boolean; has_drawer: boolean; is_on: boolean; fault: string; fault_at: string | null; seen_at: string | null };
-export type PrintJob = { id: number; printer: string; title: string; copy: number; status: "waiting" | "sending" | "done" | "unsure" | "dropped"; at: string; by: string; missing: string; can_repeat: boolean };
+export type Printer = {
+  id: number;
+  name: string;
+  way: Way;
+  for_tickets: boolean;
+  for_bills: boolean;
+  for_kiosk: boolean;
+  has_drawer: boolean;
+  is_on: boolean;
+  fault: string;
+  fault_at: string | null;
+  seen_at: string | null;
+};
+export type PrintJob = {
+  id: number;
+  printer: string;
+  title: string;
+  copy: number;
+  status: "waiting" | "sending" | "done" | "unsure" | "dropped";
+  at: string;
+  by: string;
+  missing: string;
+  can_repeat: boolean;
+};
 
 export const usePrinters = (on = true) => useLive<{ printers: Printer[]; unsure: PrintJob[] }>("printers", { on });
 
 /** The printer for bills beside this device: the one chosen under My account, or the only one there is. */
 export function usePrinterHere() {
   const { permissions } = useMe();
-  const printers = (usePrinters(permissions.includes("take_payments") || permissions.includes("take_orders")).data?.printers ?? []).filter((printer) => printer.is_on && printer.for_bills);
+  const printers = (usePrinters(permissions.includes("take_payments") || permissions.includes("take_orders")).data?.printers ?? []).filter(
+    (printer) => printer.is_on && printer.for_bills,
+  );
   const chosen = besideThis("printer");
   return chosen ? printers.find((printer) => String(printer.id) === chosen) : printers.length === 1 ? printers[0] : undefined;
 }
@@ -42,10 +66,13 @@ export const PrintSoFar = ({ orderId }: { orderId: number }) => <PrintHere path=
 function PrintHere({ path, pdf }: { path: string; pdf: string }) {
   const printer = usePrinterHere();
   const [key, setKey] = useState(newKey);
-  const print = useAct(async () => {
-    if (!printer) throw new Error(t("No receipt printer is chosen for this device. Choose one in your account, or print from the browser."));
-    return post<{ printer: string }>(path, { printer_id: printer.id, key });
-  }, () => setKey(newKey()));
+  const print = useAct(
+    async () => {
+      if (!printer) throw new Error(t("No receipt printer is chosen for this device. Choose one in your account, or print from the browser."));
+      return post<{ printer: string }>(path, { printer_id: printer.id, key });
+    },
+    () => setKey(newKey()),
+  );
   return (
     <>
       <a href={`${api}${pdf}`} target="_blank" rel="noreferrer" className={asButton("plain", "tall")}>

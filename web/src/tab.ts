@@ -61,10 +61,15 @@ export async function startTab() {
   // A link that somebody opens in a new tab: that one goes on as the same person. An address that is typed there does not.
   let given = { href: "", until: 0 };
   for (const kind of ["click", "auxclick", "contextmenu"] as const) {
-    addEventListener(kind, (event) => {
-      const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href]");
-      if (link && (kind !== "click" || event.ctrlKey || event.metaKey || event.shiftKey || link.target)) given = { href: link.href, until: Date.now() + 15_000 };
-    }, true);
+    addEventListener(
+      kind,
+      (event) => {
+        const link = (event.target as Element).closest?.<HTMLAnchorElement>("a[href]");
+        if (link && (kind !== "click" || event.ctrlKey || event.metaKey || event.shiftKey || link.target))
+          given = { href: link.href, until: Date.now() + 15_000 };
+      },
+      true,
+    );
   }
   line?.addEventListener("message", ({ data }: MessageEvent<Partial<Question>>) => {
     const isGiven = data.href !== undefined && data.href === given.href && Date.now() < given.until;

@@ -32,21 +32,23 @@ export function TwoStep() {
     },
     onError: sayWhy,
   });
-  const cancel = (
-    <Button onClick={() => setStep("")}>
-      {t("Cancel")}
-    </Button>
-  );
+  const cancel = <Button onClick={() => setStep("")}>{t("Cancel")}</Button>;
   return (
     <Card className="max-w-xl gap-4! px-6!">
       <div>
         <h2 className="text-lg font-semibold">{t("Two-factor authentication")}</h2>
-        <p className="text-muted-foreground">{t("Ask for a code from an authenticator app (Google Authenticator, Authy, 1Password…) every time you sign in with your password. PIN quick-login is turned off for your account while this is on.")}</p>
+        <p className="text-muted-foreground">
+          {t(
+            "Ask for a code from an authenticator app (Google Authenticator, Authy, 1Password…) every time you sign in with your password. PIN quick-login is turned off for your account while this is on.",
+          )}
+        </p>
       </div>
       {codes ? (
         <div className="flex flex-col gap-3">
           <p className="font-medium">{t("Two-factor authentication is on.")}</p>
-          <p className="text-muted-foreground">{t("Save these recovery codes somewhere safe. Each works once if you lose your phone. They won’t be shown again.")}</p>
+          <p className="text-muted-foreground">
+            {t("Save these recovery codes somewhere safe. Each works once if you lose your phone. They won’t be shown again.")}
+          </p>
           <ul className="grid grid-cols-2 gap-2 rounded-xl bg-secondary p-4 font-mono">
             {codes.map((code) => (
               <li key={code}>{code}</li>
@@ -71,7 +73,14 @@ export function TwoStep() {
           ) : (
             <Form className="flex flex-col gap-3" onSubmit={(body) => change.mutate({ path: "/off", body })}>
               <PasswordField label={t("Your password")} name="password" autoComplete="current-password" error={change.error} />
-              <Field label={t("Current code or a recovery code")} name="code" autoComplete="one-time-code" autoCapitalize="none" maxLength={20} error={change.error} />
+              <Field
+                label={t("Current code or a recovery code")}
+                name="code"
+                autoComplete="one-time-code"
+                autoCapitalize="none"
+                maxLength={20}
+                error={change.error}
+              />
               <div className="flex gap-2">
                 <Button type="submit" kind="main" disabled={change.isPending}>
                   {t("Turn off")}
@@ -89,7 +98,17 @@ export function TwoStep() {
             {t("Can’t scan? Enter this key manually:")} <span className="font-mono text-foreground select-all">{shown.secret}</span>
           </p>
           <div className="flex gap-2">
-            <input name="code" aria-label={t("Code from your app")} className="control w-40" inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={7} required autoFocus />
+            <input
+              name="code"
+              aria-label={t("Code from your app")}
+              className="control w-40"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="123456"
+              maxLength={7}
+              required
+              autoFocus
+            />
             <Button type="submit" kind="main" disabled={change.isPending}>
               {t("Turn on")}
             </Button>
@@ -114,4 +133,3 @@ export function TwoStep() {
     </Card>
   );
 }
-

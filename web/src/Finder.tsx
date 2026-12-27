@@ -8,7 +8,18 @@ export type Found = { value: string; name: string; hint?: string; aside?: string
 const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** One choice out of many: a click shows them all, typing leaves those that have every word in them. */
-export function Finder({ label, id, value, options, onChange, empty = t("Searchâ€¦"), none = t("Nothing matches"), wrong, off, className = "" }: {
+export function Finder({
+  label,
+  id,
+  value,
+  options,
+  onChange,
+  empty = t("Searchâ€¦"),
+  none = t("Nothing matches"),
+  wrong,
+  off,
+  className = "",
+}: {
   /** Spoken by screen readers. Not needed when a <label> points to `id`. */
   label?: string;
   id?: string;
@@ -27,7 +38,9 @@ export function Finder({ label, id, value, options, onChange, empty = t("Searchâ
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const chosen = options.find((one) => one.value === value);
-  const words = plain(text ?? "").split(/\s+/).filter(Boolean);
+  const words = plain(text ?? "")
+    .split(/\s+/)
+    .filter(Boolean);
   const shown = options.filter((one) => words.every((word) => plain(`${one.name} ${one.hint ?? ""}`).includes(word)));
   const open = text !== null && !off;
   const here = Math.min(at, shown.length - 1);
@@ -67,7 +80,12 @@ export function Finder({ label, id, value, options, onChange, empty = t("Searchâ
   const start = () => {
     if (open) return;
     setText("");
-    setAt(Math.max(0, options.findIndex((one) => one.value === value)));
+    setAt(
+      Math.max(
+        0,
+        options.findIndex((one) => one.value === value),
+      ),
+    );
   };
   const pick = (one: Found | undefined) => {
     setText(null);
@@ -111,12 +129,30 @@ export function Finder({ label, id, value, options, onChange, empty = t("Searchâ
       />
       <ChevronsUpDown aria-hidden className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground" />
       {open && (
-        <ul ref={list} id={listId} popover="manual" role="listbox" aria-label={label ?? empty} className="fixed inset-auto m-0 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-sm text-popover-foreground shadow-lg">
+        <ul
+          ref={list}
+          id={listId}
+          popover="manual"
+          role="listbox"
+          aria-label={label ?? empty}
+          className="fixed inset-auto m-0 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-sm text-popover-foreground shadow-lg"
+        >
           {shown.map((one, i) => (
             <li key={one.value} role="presentation">
-              {one.group && one.group !== shown[i - 1]?.group && <p className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{one.group}</p>}
+              {one.group && one.group !== shown[i - 1]?.group && (
+                <p className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{one.group}</p>
+              )}
               {/* The mouse must not take the focus, or the list is gone before the click. */}
-              <div id={`${listId}-${i}`} data-at={i} role="option" aria-selected={one.value === value} className={`flex cursor-pointer items-center gap-2 rounded-md p-2 ${i === here ? "bg-muted" : ""}`} onPointerDown={(event) => event.preventDefault()} onPointerMove={() => i !== here && setAt(i)} onClick={() => pick(one)}>
+              <div
+                id={`${listId}-${i}`}
+                data-at={i}
+                role="option"
+                aria-selected={one.value === value}
+                className={`flex cursor-pointer items-center gap-2 rounded-md p-2 ${i === here ? "bg-muted" : ""}`}
+                onPointerDown={(event) => event.preventDefault()}
+                onPointerMove={() => i !== here && setAt(i)}
+                onClick={() => pick(one)}
+              >
                 <Check aria-hidden className={`size-4 shrink-0 ${one.value === value ? "" : "invisible"}`} />
                 <span className="min-w-0 flex-1 truncate">
                   {one.name}

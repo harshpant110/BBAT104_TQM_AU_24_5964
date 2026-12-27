@@ -2,9 +2,10 @@
 
 import django.db.models.deletion
 import django.db.models.functions.datetime
-import stock.models
 from django.conf import settings
 from django.db import migrations, models
+
+import stock.models
 
 
 def keep_what_is_there(apps, _):
@@ -15,7 +16,6 @@ def keep_what_is_there(apps, _):
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("stock", "0005_counts_know_when"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
@@ -68,9 +68,7 @@ class Migration(migrations.Migration):
                 ("is_used", models.BooleanField(default=False)),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",

@@ -231,7 +231,9 @@ def list_purchases(request, status: Literal["", "open", *Purchase.Status.values]
 
 @router.get("/stock/purchases/{int:purchase_id}", auth=RUN)
 def read_purchase(request, purchase_id: int):
-    purchase = get_object_or_404(Purchase.objects.select_related("supplier", "made_by").prefetch_related("lines__item", "deliveries__by", "deliveries__lines"), pk=purchase_id)
+    purchase = get_object_or_404(
+        Purchase.objects.select_related("supplier", "made_by").prefetch_related("lines__item", "deliveries__by", "deliveries__lines"), pk=purchase_id
+    )
     return {
         **purchase_row(purchase),
         "contact": {field: getattr(purchase.supplier, field) for field in ("contact", "phone", "email", "address", "gstin")},
@@ -294,7 +296,9 @@ def list_deliveries(request, supplier_id: int | None = None, page: int = 1):
 
 @router.get("/stock/deliveries/{int:delivery_id}", auth=RUN)
 def read_delivery(request, delivery_id: int):
-    found = Delivery.objects.select_related("supplier", "invoice", "by").prefetch_related("lines__item", "lines__place", "lines__batch", "returns__by", "returns__lines__line__item")
+    found = Delivery.objects.select_related("supplier", "invoice", "by").prefetch_related(
+        "lines__item", "lines__place", "lines__batch", "returns__by", "returns__lines__line__item"
+    )
     delivery = get_object_or_404(found, pk=delivery_id)
     return {
         **delivery_row(delivery),
@@ -392,7 +396,9 @@ def invoice_dict(invoice, full=False):
             }
             for p in invoice.payments.select_related("by")
         ]  # fmt: skip
-        row["deliveries"] = [{"id": d.id, "day": d.day, "value": sum(line.value or 0 for line in d.lines.all())} for d in invoice.deliveries.prefetch_related("lines")]
+        row["deliveries"] = [
+            {"id": d.id, "day": d.day, "value": sum(line.value or 0 for line in d.lines.all())} for d in invoice.deliveries.prefetch_related("lines")
+        ]
         row["ways"] = [{"value": way.value, "name": way.label} for way in PayWay if way != PayWay.CREDIT or row["credit"] > 0]
     return row
 
@@ -495,5 +501,3 @@ def check_prices(request, since: Day | None = None, until: Day | None = None, pe
 @router.get("/stock/shopping-list", auth=RUN)
 def read_shopping_list(request):
     return {"rows": buying.shopping_list(), "suppliers": [{"id": s.id, "name": s.name} for s in Supplier.objects.filter(is_active=True)]}
-
-

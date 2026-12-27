@@ -24,7 +24,9 @@ export function Scanner({ onClose }: { onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [problem, setProblem] = useState<"" | "refused" | "other">("");
   useEffect(() => {
-    let camera: MediaStream | undefined, timer: number | undefined, isOver = false;
+    let camera: MediaStream | undefined,
+      timer: number | undefined,
+      isOver = false;
     const stop = () => camera?.getTracks().forEach((track) => track.stop());
     const detector = new maker!({ formats: ["qr_code"] });
     const look = async () => {
@@ -52,10 +54,20 @@ export function Scanner({ onClose }: { onClose: () => void }) {
     };
   }, [go]);
   return (
-    <Dialog title={<span className="font-display text-2xl font-normal text-primary">{t("Scan the code on your table")}</span>} about={t("Hold the QR code inside the picture.")} onClose={onClose}>
+    <Dialog
+      title={<span className="font-display text-2xl font-normal text-primary">{t("Scan the code on your table")}</span>}
+      about={t("Hold the QR code inside the picture.")}
+      onClose={onClose}
+    >
       <div className="grid gap-4 text-base">
         {problem !== "refused" && <video ref={video} muted playsInline className="aspect-square w-full rounded-md bg-wine object-cover" />}
-        {problem && <p role="alert" className="text-destructive">{problem === "other" ? t("That is not a table code of this restaurant.") : t("We could not use the camera. Open your phone's camera app and point it at the code instead.")}</p>}
+        {problem && (
+          <p role="alert" className="text-destructive">
+            {problem === "other"
+              ? t("That is not a table code of this restaurant.")
+              : t("We could not use the camera. Open your phone's camera app and point it at the code instead.")}
+          </p>
+        )}
       </div>
     </Dialog>
   );

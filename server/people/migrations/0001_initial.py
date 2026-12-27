@@ -7,7 +7,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = []
@@ -28,9 +27,7 @@ class Migration(migrations.Migration):
                 ("password", models.CharField(max_length=128, verbose_name="password")),
                 (
                     "last_login",
-                    models.DateTimeField(
-                        blank=True, null=True, verbose_name="last login"
-                    ),
+                    models.DateTimeField(blank=True, null=True, verbose_name="last login"),
                 ),
                 ("username", models.CharField(max_length=40, unique=True)),
                 ("full_name", models.CharField(max_length=120)),
@@ -106,11 +103,7 @@ class Migration(migrations.Migration):
                 ("at", models.DateTimeField(auto_now_add=True)),
             ],
             options={
-                "indexes": [
-                    models.Index(
-                        fields=["key", "at"], name="people_atte_key_6d40cb_idx"
-                    )
-                ],
+                "indexes": [models.Index(fields=["key", "at"], name="people_atte_key_6d40cb_idx")],
             },
         ),
         migrations.CreateModel(
@@ -142,11 +135,7 @@ class Migration(migrations.Migration):
                 ("permission", models.CharField(max_length=60)),
             ],
             options={
-                "constraints": [
-                    models.UniqueConstraint(
-                        fields=("role", "permission"), name="role_grant_once"
-                    )
-                ],
+                "constraints": [models.UniqueConstraint(fields=("role", "permission"), name="role_grant_once")],
             },
         ),
         migrations.CreateModel(
@@ -182,12 +171,8 @@ class Migration(migrations.Migration):
             options={
                 "ordering": ["-id"],
                 "indexes": [
-                    models.Index(
-                        fields=["action", "-id"], name="people_audi_action_f119b5_idx"
-                    ),
-                    models.Index(
-                        fields=["actor", "-id"], name="people_audi_actor_i_944c92_idx"
-                    ),
+                    models.Index(fields=["action", "-id"], name="people_audi_action_f119b5_idx"),
+                    models.Index(fields=["actor", "-id"], name="people_audi_actor_i_944c92_idx"),
                     models.Index(fields=["at"], name="people_audi_at_12cef3_idx"),
                 ],
             },

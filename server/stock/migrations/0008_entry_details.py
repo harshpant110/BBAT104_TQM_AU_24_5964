@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("stock", "0007_allergen_sources"),
     ]
@@ -20,9 +19,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="entry",
             name="happened_at",
-            field=models.DateTimeField(
-                db_default=django.db.models.functions.datetime.Now()
-            ),
+            field=models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
         ),
         migrations.AddField(
             model_name="entry",

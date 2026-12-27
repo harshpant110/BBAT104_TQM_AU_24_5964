@@ -38,7 +38,12 @@ test("tabs: an Owner, a Manager, a Cashier and a Chef side by side in one browse
   };
 
   await test.step("Each opens the first page in a tab of their own and signs in there", async () => {
-    for (const [username, title, name] of [["asha", "Owner workspace", "Asha"], ["vikram", "Manager workspace", "Vikram"], ["meera", "Cashier workspace", "Meera"], ["farah", "Kitchen workspace", "Farah"]] as const) {
+    for (const [username, title, name] of [
+      ["asha", "Owner workspace", "Asha"],
+      ["vikram", "Manager workspace", "Vikram"],
+      ["meera", "Cashier workspace", "Meera"],
+      ["farah", "Kitchen workspace", "Farah"],
+    ] as const) {
       const page = username === "asha" ? owner : await newTab();
       await enter(page, username);
       tabs[username] = { page, name, title: await page.locator("h1").first().innerText() };
@@ -53,7 +58,12 @@ test("tabs: an Owner, a Manager, a Cashier and a Chef side by side in one browse
   await test.step("Everybody stays who they are after loading again, and with Back and Forward", async () => {
     await Promise.all(Object.values(tabs).map(({ page }) => page.reload()));
     await all();
-    for (const [page, path] of [[o, "dashboard"], [m, "inventory"], [c, "pos"], [k, "kds"]] as const) {
+    for (const [page, path] of [
+      [o, "dashboard"],
+      [m, "inventory"],
+      [c, "pos"],
+      [k, "kds"],
+    ] as const) {
       await page.goto(`/staff/${path}`); // the address of a page, typed in by hand
       await expect(page).toHaveURL(new RegExp(`/staff/${path}$`));
       await expect(page.locator("h1").first()).toBeVisible();
@@ -63,7 +73,13 @@ test("tabs: an Owner, a Manager, a Cashier and a Chef side by side in one browse
       await expect(page).toHaveURL(new RegExp(`/staff/${path}$`));
     }
     await o.waitForTimeout(3000); // each asks every second whether something changed
-    for (const [page, path] of [[o, "dashboard"], [m, "inventory"], [c, "pos"], [k, "kds"]] as const) await expect(page).toHaveURL(new RegExp(`/staff/${path}$`));
+    for (const [page, path] of [
+      [o, "dashboard"],
+      [m, "inventory"],
+      [c, "pos"],
+      [k, "kds"],
+    ] as const)
+      await expect(page).toHaveURL(new RegExp(`/staff/${path}$`));
     for (const { page } of Object.values(tabs)) await page.goto("/staff/workspace");
     await all();
   });
@@ -93,7 +109,8 @@ test("tabs: an Owner, a Manager, a Cashier and a Chef side by side in one browse
     // Without the token of this very tab nothing is written.
     const api = await apiOf(c);
     const tokenOf = async (page: Page) => page.evaluate(async (api) => (await (await fetch(`${api}session`)).json()).csrf as string, await apiOf(page));
-    const write = (csrf: string) => c.evaluate(async ([api, csrf]) => (await fetch(`${api}sign-out`, { method: "POST", headers: { "X-CSRFToken": csrf! } })).status, [api, csrf]);
+    const write = (csrf: string) =>
+      c.evaluate(async ([api, csrf]) => (await fetch(`${api}sign-out`, { method: "POST", headers: { "X-CSRFToken": csrf! } })).status, [api, csrf]);
     expect([await write(""), await write(await tokenOf(o))]).toEqual([403, 403]);
     await all();
   });
@@ -102,8 +119,17 @@ test("tabs: an Owner, a Manager, a Cashier and a Chef side by side in one browse
     expect((await context.cookies([o, m, c, k].map((page) => page.url()))).filter(({ name }) => name.startsWith("rf_session"))).toEqual([]); // none is sent to the pages themselves
     const keys = (await context.storageState()).cookies.filter(({ name }) => name.startsWith("rf_session"));
     expect(keys.length).toBeGreaterThanOrEqual(4);
-    expect(keys.every(({ httpOnly, sameSite, path, name }) => httpOnly && sameSite === "Lax" && path === `/api/t/${name.replace("rf_session_", "")}/`)).toBe(true);
-    const seen = (await Promise.all([o, m, c, k].map((page) => page.evaluate(() => [document.cookie, JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.documentElement.outerHTML].join())))).join() + asked.join();
+    expect(keys.every(({ httpOnly, sameSite, path, name }) => httpOnly && sameSite === "Lax" && path === `/api/t/${name.replace("rf_session_", "")}/`)).toBe(
+      true,
+    );
+    const seen =
+      (
+        await Promise.all(
+          [o, m, c, k].map((page) =>
+            page.evaluate(() => [document.cookie, JSON.stringify(localStorage), JSON.stringify(sessionStorage), document.documentElement.outerHTML].join()),
+          ),
+        )
+      ).join() + asked.join();
     for (const { value } of keys) expect(seen).not.toContain(value);
   });
 

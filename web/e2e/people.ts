@@ -61,7 +61,11 @@ export async function ask<T>(page: Page, method: string, path: string, body?: un
     async ([method, path, body]) => {
       const api = `/api/t/${sessionStorage.getItem("tab") ?? localStorage.getItem("tab")}/`; // an installed app keeps it longer
       const { csrf } = await (await fetch(`${api}session`)).json();
-      const response = await fetch(`${api}${path}`, { method: method as string, headers: { "Content-Type": "application/json", "X-CSRFToken": csrf }, body: JSON.stringify(body) });
+      const response = await fetch(`${api}${path}`, {
+        method: method as string,
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
+        body: JSON.stringify(body),
+      });
       if (!response.ok) throw new Error(`${path}: ${await response.text()}`);
       return response.json();
     },
@@ -87,7 +91,8 @@ export async function plate(page: Page, food: string, second: string, wide = 900
       disc(x, 350, 300, "#efe6d4");
       disc(x, 350, 240, "#d9ccb2");
       disc(x, 350, 215, food as string);
-      for (let i = 0; i < 60; i++) disc(x + Math.cos(i * 2.4) * i * 3.2, 350 + Math.sin(i * 2.4) * i * 3.2, 8 + (i % 5) * 4, i % 3 ? (second as string) : "#6f8f3a");
+      for (let i = 0; i < 60; i++)
+        disc(x + Math.cos(i * 2.4) * i * 3.2, 350 + Math.sin(i * 2.4) * i * 3.2, 8 + (i % 5) * 4, i % 3 ? (second as string) : "#6f8f3a");
       return canvas.toDataURL("image/jpeg", 0.9).split(",")[1]!;
     },
     [food, second, wide] as const,

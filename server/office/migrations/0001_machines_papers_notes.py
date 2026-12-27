@@ -7,7 +7,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -96,9 +95,7 @@ class Migration(migrations.Migration):
                 ("remark", models.CharField(blank=True, max_length=300)),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",
@@ -139,9 +136,7 @@ class Migration(migrations.Migration):
                 ("to", models.CharField(max_length=160)),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 ("read_at", models.DateTimeField(null=True)),
                 (
@@ -155,9 +150,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 "ordering": ["-id"],
-                "constraints": [
-                    models.UniqueConstraint(fields=("person", "key"), name="told_once")
-                ],
+                "constraints": [models.UniqueConstraint(fields=("person", "key"), name="told_once")],
             },
         ),
         migrations.CreateModel(
@@ -178,9 +171,7 @@ class Migration(migrations.Migration):
                 ("data", models.BinaryField()),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",

@@ -4,7 +4,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = []
@@ -15,9 +14,7 @@ class Migration(migrations.Migration):
             fields=[
                 (
                     "id",
-                    models.PositiveSmallIntegerField(
-                        default=1, primary_key=True, serialize=False
-                    ),
+                    models.PositiveSmallIntegerField(default=1, primary_key=True, serialize=False),
                 ),
                 ("name", models.CharField(max_length=120)),
                 ("legal_name", models.CharField(blank=True, max_length=160)),
@@ -31,11 +28,7 @@ class Migration(migrations.Migration):
                 ("invoice_footer", models.CharField(blank=True, max_length=300)),
             ],
             options={
-                "constraints": [
-                    models.CheckConstraint(
-                        condition=models.Q(("id", 1)), name="only_one_restaurant"
-                    )
-                ],
+                "constraints": [models.CheckConstraint(condition=models.Q(("id", 1)), name="only_one_restaurant")],
             },
         ),
     ]

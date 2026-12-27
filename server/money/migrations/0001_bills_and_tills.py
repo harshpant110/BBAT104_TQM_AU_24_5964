@@ -7,7 +7,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -614,9 +613,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name="bill",
-            index=models.Index(
-                fields=["status", "-id"], name="money_bill_status_be27f6_idx"
-            ),
+            index=models.Index(fields=["status", "-id"], name="money_bill_status_be27f6_idx"),
         ),
         migrations.AddConstraint(
             model_name="bill",
@@ -645,9 +642,7 @@ class Migration(migrations.Migration):
                             django.db.models.expressions.CombinedExpression(
                                 django.db.models.expressions.CombinedExpression(
                                     django.db.models.expressions.CombinedExpression(
-                                        django.db.models.expressions.CombinedExpression(
-                                            models.F("taxable"), "+", models.F("cgst")
-                                        ),
+                                        django.db.models.expressions.CombinedExpression(models.F("taxable"), "+", models.F("cgst")),
                                         "+",
                                         models.F("sgst"),
                                     ),
@@ -672,9 +667,7 @@ class Migration(migrations.Migration):
                 condition=models.Q(
                     (
                         "items_total",
-                        django.db.models.expressions.CombinedExpression(
-                            models.F("discount"), "+", models.F("taxable")
-                        ),
+                        django.db.models.expressions.CombinedExpression(models.F("discount"), "+", models.F("taxable")),
                     )
                 ),
                 name="bill_discount_adds_up",
@@ -682,9 +675,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name="approval",
-            index=models.Index(
-                fields=["status", "-id"], name="money_appro_status_ef7c4b_idx"
-            ),
+            index=models.Index(fields=["status", "-id"], name="money_appro_status_ef7c4b_idx"),
         ),
         migrations.AddConstraint(
             model_name="approval",
@@ -730,9 +721,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="refund",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("amount__gt", 0)), name="refund_is_positive"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("amount__gt", 0)), name="refund_is_positive"),
         ),
         migrations.AddConstraint(
             model_name="refund",
@@ -744,14 +733,10 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="payment",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("amount__gt", 0)), name="payment_is_positive"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("amount__gt", 0)), name="payment_is_positive"),
         ),
         migrations.AddConstraint(
             model_name="cashmove",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("amount__gt", 0)), name="cash_move_is_positive"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("amount__gt", 0)), name="cash_move_is_positive"),
         ),
     ]

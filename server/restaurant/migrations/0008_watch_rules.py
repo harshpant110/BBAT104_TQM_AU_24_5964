@@ -4,7 +4,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("restaurant", "0007_money_details"),
     ]
@@ -23,9 +22,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="restaurant",
             name="watch_discount_percent",
-            field=models.DecimalField(
-                decimal_places=2, default=30, max_digits=5, null=True
-            ),
+            field=models.DecimalField(decimal_places=2, default=30, max_digits=5, null=True),
         ),
         migrations.AddField(
             model_name="restaurant",

@@ -104,7 +104,9 @@ class PayingCase(GuestTestCase):
 
 class TakeawayTests(PayingCase):
     def test_the_opening_hours_alone_do_not_stop_takeaway(self):
-        Restaurant.objects.update(opening_hours=[[]] * 7, site_address={"line1": "12 Lake Road", "postal_code": "411001", "city": "Pune", "region": "Maharashtra"})
+        Restaurant.objects.update(
+            opening_hours=[[]] * 7, site_address={"line1": "12 Lake Road", "postal_code": "411001", "city": "Pune", "region": "Maharashtra"}
+        )
         site = self.ok(self.guest, "get", "site")
         self.assertEqual((site["takeaway"], site["address_lines"]), ("open", ["12 Lake Road", "411001 Pune, Maharashtra"]))
         self.assertEqual(self.takeaway().status_code, 200)
@@ -592,7 +594,9 @@ class ProviderTests(PayingCase):
         self.ok(self.owner, "put", "payment-provider", {"provider": "razorpay"})
         self.sign_up(self.guest)
         order = Order.objects.get(pk=self.takeaway().json()["id"])
-        page = OnlinePayment.objects.create(key="k", order=order, provider="razorpay", is_live=False, method="upi", amount=100, page_ref="p", page_url="u", ends_at=timezone.now())
+        page = OnlinePayment.objects.create(
+            key="k", order=order, provider="razorpay", is_live=False, method="upi", amount=100, page_ref="p", page_url="u", ends_at=timezone.now()
+        )
         self.no("in_use", self.owner, "delete", "payment-provider/razorpay/test")
         OnlinePayment.objects.filter(pk=page.pk).update(status="closed")
         state = self.ok(self.owner, "delete", "payment-provider/razorpay/all")

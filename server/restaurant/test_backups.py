@@ -225,7 +225,14 @@ class OutsideTests(BackupCase):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
-        self.place = {"address": f"http://localhost:{self.server.server_port}", "region": "auto", "bucket": "copies", "folder": "neem", "key_id": "key-1", "secret_key": SECRET}
+        self.place = {
+            "address": f"http://localhost:{self.server.server_port}",
+            "region": "auto",
+            "bucket": "copies",
+            "folder": "neem",
+            "key_id": "key-1",
+            "secret_key": SECRET,
+        }
 
     def test_it_is_tried_before_it_is_kept(self):
         self.assertIn("refused these keys", self.no("storage_refused", "put", "backups/outside", self.place | {"secret_key": "wrong"})["message"])

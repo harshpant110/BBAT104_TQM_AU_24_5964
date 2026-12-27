@@ -30,15 +30,31 @@ def unusual(since, until):
         found.append({"key": key, "day": day, "kind": kind, "text": text, "to": to})
 
     if rules.watch_discount_percent is not None:
-        for b in Bill.objects.filter(status="issued", discount__gt=0, discount__gte=F("items_total") * rules.watch_discount_percent / 100, **days).select_related("issued_by"):
+        for b in Bill.objects.filter(
+            status="issued", discount__gt=0, discount__gte=F("items_total") * rules.watch_discount_percent / 100, **days
+        ).select_related("issued_by"):
             off = percent(round(100 * b.discount / b.items_total))
-            add(f"discount-{b.id}", b.day, "Discount", f"{off} off bill {b.number}, {rupees(b.discount)}, by {b.issued_by or 'a guest online'}", f"/bills/{b.id}")
+            add(
+                f"discount-{b.id}",
+                b.day,
+                "Discount",
+                f"{off} off bill {b.number}, {rupees(b.discount)}, by {b.issued_by or 'a guest online'}",
+                f"/bills/{b.id}",
+            )
     if rules.watch_refund is not None:
         for r in Refund.objects.filter(amount__gte=max(rules.watch_refund, 1), **days).select_related("bill", "by"):
-            add(f"refund-{r.id}", r.day, "Refund", f"{rupees(r.amount)} given back on bill {r.bill.number} by {r.by or 'the provider'}: {r.reason}", f"/bills/{r.bill_id}")
+            add(
+                f"refund-{r.id}",
+                r.day,
+                "Refund",
+                f"{rupees(r.amount)} given back on bill {r.bill.number} by {r.by or 'the provider'}: {r.reason}",
+                f"/bills/{r.bill_id}",
+            )
     if rules.watch_cancels is not None:
         count = defaultdict(int)
-        lines = OrderLine.objects.filter(status="cancelled", refused=False, part_of=None, cancelled_by__isnull=False, order__day__range=(since, until)).exclude(ticket__number=None)
+        lines = OrderLine.objects.filter(status="cancelled", refused=False, part_of=None, cancelled_by__isnull=False, order__day__range=(since, until)).exclude(
+            ticket__number=None
+        )
         for row in lines.values("cancelled_by", "order__day").order_by().annotate(n=Count("id")):
             count[row["cancelled_by"], row["order__day"]] += row["n"]
         for row in Bill.objects.filter(status="cancelled", cancelled_by__isnull=False, **days).values("cancelled_by", "day").order_by().annotate(n=Count("id")):
@@ -51,9 +67,21 @@ def unusual(since, until):
         for shift in Shift.objects.filter(counts__isnull=False, **days).distinct().select_related("cashier").prefetch_related("counts"):
             last = max(shift.counts.all(), key=lambda count: count.id)
             if last.difference and abs(last.difference) >= rules.watch_till_difference:
-                add(f"till-{last.id}", shift.day, "Till", f"{shift}: {rupees(abs(last.difference))} {'missing' if last.difference < 0 else 'too much'}", "/tills")
+                add(
+                    f"till-{last.id}",
+                    shift.day,
+                    "Till",
+                    f"{shift}: {rupees(abs(last.difference))} {'missing' if last.difference < 0 else 'too much'}",
+                    "/tills",
+                )
     for day, at in bursts(since, until):
-        add(f"kiosk-{at:%Y%m%d%H%M%S}", day, "Kiosk", f"{MANY} orders from the kiosk within 5 minutes, at {timezone.localtime(at):%I:%M %p}. Is its address still secret?", "/kiosk")
+        add(
+            f"kiosk-{at:%Y%m%d%H%M%S}",
+            day,
+            "Kiosk",
+            f"{MANY} orders from the kiosk within 5 minutes, at {timezone.localtime(at):%I:%M %p}. Is its address still secret?",
+            "/kiosk",
+        )
     if rules.watch_expense_rise is not None:
         found += risen(until, rules.watch_expense_rise)
     if rules.sales_target:

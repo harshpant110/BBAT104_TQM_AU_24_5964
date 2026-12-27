@@ -81,7 +81,12 @@ def table_to_open(device):
     """The table this phone was held to, if its first order may open it or somebody opened it already."""
     if not device or not is_on():
         return None
-    tap = Tap.objects.filter(device=device, at__gt=timezone.now() - VALID, tag__is_on=True, tag__table__is_active=True).select_related("tag__table").order_by("-id").first()
+    tap = (
+        Tap.objects.filter(device=device, at__gt=timezone.now() - VALID, tag__is_on=True, tag__table__is_active=True)
+        .select_related("tag__table")
+        .order_by("-id")
+        .first()
+    )
     return tap.tag.table if tap and (Restaurant.current().tags_open_tables or orders.open_order(tap.tag.table)) else None
 
 

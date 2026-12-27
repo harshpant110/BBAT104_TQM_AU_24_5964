@@ -56,10 +56,16 @@ def stock_report(since, until):
 
 def waste(since, until):
     """What was thrown away, by item, by reason and by person. An entry that was undone counts as nothing."""
-    moves = Move.objects.filter(kind=Kind.WASTE, day__range=(since, until), entry__isnull=False).select_related("item", "entry__made_by").prefetch_related("entry__lines")
+    moves = (
+        Move.objects.filter(kind=Kind.WASTE, day__range=(since, until), entry__isnull=False)
+        .select_related("item", "entry__made_by")
+        .prefetch_related("entry__lines")
+    )
     by_item, by_why, by_person = {}, defaultdict(int), defaultdict(int)
     for move in moves:
-        row = by_item.setdefault(move.item_id, {"item_id": move.item_id, "item": move.item.name, "unit": move.item.unit, "amount": ZERO, "cost": ZERO, "is_known": True})
+        row = by_item.setdefault(
+            move.item_id, {"item_id": move.item_id, "item": move.item.name, "unit": move.item.unit, "amount": ZERO, "cost": ZERO, "is_known": True}
+        )
         cost = -(move.value or 0)
         row["amount"] -= move.amount
         row["cost"] += cost
@@ -86,7 +92,14 @@ def waste_summary(entries, asked):
             continue
         for line in entry.lines.all():
             why = line.why or entry.why
-            if asked.item_id and line.item_id != asked.item_id or asked.why and why != asked.why or asked.is_made is not None and line.item.is_made != asked.is_made:
+            if (
+                asked.item_id
+                and line.item_id != asked.item_id
+                or asked.why
+                and why != asked.why
+                or asked.is_made is not None
+                and line.item.is_made != asked.is_made
+            ):
                 continue
             for rows, key, name in ((items, line.item_id, line.item.name), (reasons, (why, line.item.unit), Entry.Why(why).label)):
                 row = rows.setdefault(key, {"name": name, "why": why, "unit": line.item.unit, "amount": ZERO})
@@ -100,7 +113,9 @@ def waste_summary(entries, asked):
 def kitchen_home(with_stock):
     """The kitchen at a glance: work at each station, food that waits to be picked up, and what is low or was thrown away. No prices."""
     now, restaurant, State = timezone.now(), Restaurant.current(), OrderLine.Status
-    lines = OrderLine.objects.filter(status__in=STEPS, is_meal=False, ticket__number__isnull=False).select_related("ticket__station", "order__table").order_by("id")
+    lines = (
+        OrderLine.objects.filter(status__in=STEPS, is_meal=False, ticket__number__isnull=False).select_related("ticket__station", "order__table").order_by("id")
+    )
     names = [*Station.objects.filter(is_active=True), None]
     stations = {station and station.id: {"name": station.name if station else "Other", "new": 0, "cooking": 0, "ready": 0, "late": set()} for station in names}
     waiting, late = {}, {}
@@ -112,20 +127,47 @@ def kitchen_home(with_stock):
             place = waiting.setdefault(line.order_id, {"order_id": line.order_id, "place": place_of(line.order), "dishes": [], "since": line.ready_at or now})
             place["dishes"].append(f"{line.quantity} × {line.name}")
             place["since"] = min(place["since"], line.ready_at or now)
-        elif not line.ticket.on_hold and line.ticket.sent_at < now - timedelta(minutes=(station and station.target_minutes) or restaurant.kitchen_target_minutes):
+        elif not line.ticket.on_hold and line.ticket.sent_at < now - timedelta(
+            minutes=(station and station.target_minutes) or restaurant.kitchen_target_minutes
+        ):
             row["late"].add(line.ticket_id)
-            ticket = late.setdefault(line.ticket_id, {"number": line.ticket.number, "place": place_of(line.order), "station": station.name if station else "", "sent_at": line.ticket.sent_at, "dishes": []})
+            ticket = late.setdefault(
+                line.ticket_id,
+                {
+                    "number": line.ticket.number,
+                    "place": place_of(line.order),
+                    "station": station.name if station else "",
+                    "sent_at": line.ticket.sent_at,
+                    "dishes": [],
+                },
+            )
             ticket["dishes"].append(f"{line.quantity} × {line.name}")
     whole = [{**row, "late": len(row["late"])} for key, row in stations.items() if key or row["new"] or row["cooking"] or row["ready"] or len(stations) == 1]
-    found = {"now": now, "stations": whole, "waiting": sorted(waiting.values(), key=lambda row: row["since"]), "late": sorted(late.values(), key=lambda row: row["sent_at"]), "items": None, "waste": None}
+    found = {
+        "now": now,
+        "stations": whole,
+        "waiting": sorted(waiting.values(), key=lambda row: row["since"]),
+        "late": sorted(late.values(), key=lambda row: row["sent_at"]),
+        "items": None,
+        "waste": None,
+    }
     if with_stock:
         today = restaurant.day_of()
         found["items"] = [
-            {"id": i.id, "name": i.name, "unit": i.unit, "on_hand": i.on_hand, "lowest": i.lowest, "is_low": i.low_since is not None} for i in Item.objects.filter(is_active=True)
+            {"id": i.id, "name": i.name, "unit": i.unit, "on_hand": i.on_hand, "lowest": i.lowest, "is_low": i.low_since is not None}
+            for i in Item.objects.filter(is_active=True)
         ]
         moves = Move.objects.filter(kind=Kind.WASTE, day=today, entry__status=Entry.Status.POSTED).select_related("item", "entry__made_by", "entry__dish")
         found["waste"] = [
-            {"entry_id": m.entry_id, "item": m.item.name, "amount": -m.amount, "unit": m.item.unit, "why": m.entry.get_why_display(), "by": m.entry.made_by.full_name, "at": m.at}
+            {
+                "entry_id": m.entry_id,
+                "item": m.item.name,
+                "amount": -m.amount,
+                "unit": m.item.unit,
+                "why": m.entry.get_why_display(),
+                "by": m.entry.made_by.full_name,
+                "at": m.at,
+            }
             for m in moves
         ]
     return found
@@ -170,13 +212,20 @@ def recipe_list():
     def about(recipe):
         """What to find it by, and whether there is enough for one more."""
         lines = recipe.lines.all() if recipe else []
-        state = "short" if any(stock[one.item_id].on_hand < one.amount for one in lines) else "low" if any(stock[one.item_id].low_since for one in lines) else ""
+        state = (
+            "short" if any(stock[one.item_id].on_hand < one.amount for one in lines) else "low" if any(stock[one.item_id].low_since for one in lines) else ""
+        )
         return {"uses": [stock[one.item_id].name for one in lines], "stock": state}
 
     def dish_cost(recipe):
         return None if recipe is None or recipe.way == Recipe.Way.NONE else cost_of(recipe.lines.all(), cost)
 
-    for dish in Dish.objects.filter(is_active=True, category__is_active=True).select_related("category").prefetch_related("parts__dish").order_by("category__position", "category_id", "name", "id"):
+    for dish in (
+        Dish.objects.filter(is_active=True, category__is_active=True)
+        .select_related("category")
+        .prefetch_related("parts__dish")
+        .order_by("category__position", "category_id", "name", "id")
+    ):
         recipe = of_dish.get(dish.id)
         each = dish_cost(recipe)
         if dish.is_meal and dish.picks_min is None:  # it takes what its dishes take
@@ -236,7 +285,19 @@ def production(since, until):
         lines = entry.lines.all()
         products = [line for line in lines if line.is_made]
         for line in products:
-            row = made.setdefault(line.item_id, {"item_id": line.item_id, "item": line.item.name, "unit": line.item.unit, "good": ZERO, "rejected": ZERO, "planned": None, "failed": 0, "unchecked": 0})
+            row = made.setdefault(
+                line.item_id,
+                {
+                    "item_id": line.item_id,
+                    "item": line.item.name,
+                    "unit": line.item.unit,
+                    "good": ZERO,
+                    "rejected": ZERO,
+                    "planned": None,
+                    "failed": 0,
+                    "unchecked": 0,
+                },
+            )
             row["good"] += line.amount
             row["rejected"] += line.rejected
             if line.expected is not None:
@@ -248,7 +309,9 @@ def production(since, until):
             day[1] += line.rejected
         for line in lines:
             if not line.is_made:
-                row = used.setdefault(line.item_id, {"item_id": line.item_id, "item": line.item.name, "unit": line.item.unit, "used": ZERO, "expected": ZERO, "gap": False})
+                row = used.setdefault(
+                    line.item_id, {"item_id": line.item_id, "item": line.item.name, "unit": line.item.unit, "used": ZERO, "expected": ZERO, "gap": False}
+                )
                 row["used"] += line.amount
                 row["expected"] += line.expected or 0
                 row["gap"] |= line.expected is None
@@ -290,7 +353,15 @@ def prep_list(day):
                 needs[line.item_id] += portions * line.amount
     booked = Booking.objects.filter(starts_at__date=day, status__in=[Booking.Status.ASKED, Booking.Status.CONFIRMED])
     items = [
-        {"item_id": i.id, "item": i.name, "unit": i.unit, "is_made": i.is_made, "needed": rounded(needs[i.id]), "on_hand": i.on_hand, "short": max(rounded(needs[i.id]) - i.on_hand, ZERO)}
+        {
+            "item_id": i.id,
+            "item": i.name,
+            "unit": i.unit,
+            "is_made": i.is_made,
+            "needed": rounded(needs[i.id]),
+            "on_hand": i.on_hand,
+            "short": max(rounded(needs[i.id]) - i.on_hand, ZERO),
+        }
         for i in Item.objects.filter(pk__in=needs)
     ]
     return {

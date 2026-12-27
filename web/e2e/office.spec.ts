@@ -63,7 +63,9 @@ test("office: machines, documents, and what people were told", async ({ browser 
     await m.getByRole("tab", { name: "Documents" }).click();
     await m.getByRole("button", { name: "New document" }).click();
     await m.getByLabel("Title").fill("Closing the kitchen");
-    await m.getByLabel("Text", { exact: true }).fill("1. Gas off at the main tap.\n2. Fridge doors shut, temperatures written down.\n3. Lights off, back door locked.");
+    await m
+      .getByLabel("Text", { exact: true })
+      .fill("1. Gas off at the main tap.\n2. Fridge doors shut, temperatures written down.\n3. Lights off, back door locked.");
     await m.getByRole("button", { name: "Save", exact: true }).click();
     await m.getByRole("button", { name: /^Closing the kitchen/ }).click();
     const files = m.getByLabel("Attach a file");
@@ -89,7 +91,12 @@ test("office: machines, documents, and what people were told", async ({ browser 
     await signIn(w, "ravi");
     await expect(w.getByRole("heading", { level: 1, name: "Waiter workspace" })).toBeVisible();
     const menu = await ask<{ categories: { id: number }[] }>(m, "POST", "menu/categories", { name: "Mains" });
-    const dish = await ask<{ id: number }>(m, "POST", "menu/dishes", { category_id: menu.categories[0]!.id, name: "Dal makhani", price: 24000, food_type: "veg" });
+    const dish = await ask<{ id: number }>(m, "POST", "menu/dishes", {
+      category_id: menu.categories[0]!.id,
+      name: "Dal makhani",
+      price: 24000,
+      food_type: "veg",
+    });
     const { tables } = await ask<{ tables: { id: number }[] }>(m, "POST", "tables", { name: "7", seats: 4, section: "" });
     const order = await ask<{ id: number }>(w, "POST", "orders", { key: crypto.randomUUID(), kind: "dine_in", table_id: tables[0]!.id });
     await ask(w, "POST", `orders/${order.id}/send`, { key: crypto.randomUUID(), items: [{ dish_id: dish.id, quantity: 2 }] });
@@ -140,7 +147,9 @@ test("office: machines, documents, and what people were told", async ({ browser 
     await dialog(m).getByLabel("Link the tag opened").fill(tag.address);
     await dialog(m).getByRole("button", { name: "Verify" }).click();
     await expect(dialog(m).getByRole("alert")).toBeVisible();
-    await dialog(m).getByLabel("Link the tag opened").fill(new URL(touched(tag, 1), tag.address).href);
+    await dialog(m)
+      .getByLabel("Link the tag opened")
+      .fill(new URL(touched(tag, 1), tag.address).href);
     await dialog(m).getByRole("button", { name: "Verify" }).click();
     await expect(m.getByText("Tag verified")).toBeVisible();
     await expect(m.getByText("Active", { exact: true })).toBeVisible();
@@ -151,7 +160,10 @@ test("office: machines, documents, and what people were told", async ({ browser 
     await g.getByRole("button", { name: "Continue to menu" }).click();
     await expect(g.getByText("Your table is verified. Your first order opens the table.")).toBeVisible();
     await look(g, "tag-menu");
-    await g.getByRole("button", { name: /Dal makhani/ }).first().click();
+    await g
+      .getByRole("button", { name: /Dal makhani/ })
+      .first()
+      .click();
     await look(g, "tag-order");
     await g.getByRole("button", { name: /^Place order/ }).click();
     await expect(g.getByRole("heading", { name: "Thank you, Nila!" })).toBeVisible();

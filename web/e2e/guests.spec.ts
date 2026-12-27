@@ -29,7 +29,28 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
   await test.step("A menu with everything a guest asks about", async () => {
     const menu: Record<string, [string, number, string, string, string, string, object?][]> = {
       Starters: [
-        ["Paneer tikka", 280, "veg", "Cottage cheese from the clay oven, with mint chutney", "#d9742b", "#f3d9b1", { spice: 2, option_groups: [{ name: "Portion", pick_min: 1, pick_max: 1, options: [{ name: "Half", price: 0 }, { name: "Full", price: 18000 }] }] }],
+        [
+          "Paneer tikka",
+          280,
+          "veg",
+          "Cottage cheese from the clay oven, with mint chutney",
+          "#d9742b",
+          "#f3d9b1",
+          {
+            spice: 2,
+            option_groups: [
+              {
+                name: "Portion",
+                pick_min: 1,
+                pick_max: 1,
+                options: [
+                  { name: "Half", price: 0 },
+                  { name: "Full", price: 18000 },
+                ],
+              },
+            ],
+          },
+        ],
         ["Chicken 65", 320, "non_veg", "Fried with curry leaves", "#a8321f", "#e9b949", { spice: 3 }],
       ],
       "Main courses": [
@@ -42,9 +63,15 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     for (const [name, dishes] of Object.entries(menu)) {
       const { categories } = await ask<Saved>(m, "POST", "menu/categories", { name });
       const category_id = categories.find((one) => one.name === name)!.id;
-      for (const [dish, price, food_type, description, , , more] of dishes) await ask(m, "POST", "menu/dishes", { category_id, name: dish, price: price * 100, food_type, description, ...more });
+      for (const [dish, price, food_type, description, , , more] of dishes)
+        await ask(m, "POST", "menu/dishes", { category_id, name: dish, price: price * 100, food_type, description, ...more });
     }
-    for (const [name, seats] of [["1", 4], ["2", 4], ["3", 2]]) await ask(m, "POST", "tables", { name, seats, section: "Hall" });
+    for (const [name, seats] of [
+      ["1", 4],
+      ["2", 4],
+      ["3", 2],
+    ])
+      await ask(m, "POST", "tables", { name, seats, section: "Hall" });
     const { waiters } = await ask<{ waiters: { id: number; name: string }[] }>(m, "GET", "waiters");
     await ask(m, "POST", "tables/assign", { table_ids: [1, 2, 3], waiter_id: waiters.find((one) => one.name === "Ravi Kumar")!.id });
 
@@ -84,7 +111,9 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await go(m, "Restaurant website");
     await expect(part("Restaurant identity")).toContainText("Only the Owner can change these details.");
     await part("Story and notes").getByLabel("Tagline").fill("Slow food from a clay oven, by the lake.");
-    await part("Story and notes").getByLabel("Our story (About us)").fill("Asha Rao opened Neem & Clay in 2019 with one oven and four tables.\n\nThe oven is still the first thing we light every morning.");
+    await part("Story and notes")
+      .getByLabel("Our story (About us)")
+      .fill("Asha Rao opened Neem & Clay in 2019 with one oven and four tables.\n\nThe oven is still the first thing we light every morning.");
     await part("Story and notes").getByLabel("Takeaway note").fill("Collect at the side door.");
     await part("Story and notes").getByRole("button", { name: "Save story and notes" }).click();
     await expect(m.getByText("Saved", { exact: true })).toBeVisible();
@@ -97,9 +126,14 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await part("Temporary closures").getByLabel("Last day").fill(day(22));
     await part("Temporary closures").getByRole("button", { name: "Add closure" }).click();
     await expect(part("Temporary closures").getByRole("listitem")).toContainText("New kitchen floor.");
-    for (const [food, second] of [["#6b3a24", "#e8c9a0"], ["#4c7a34", "#83a95c"]] as const) {
+    for (const [food, second] of [
+      ["#6b3a24", "#e8c9a0"],
+      ["#4c7a34", "#83a95c"],
+    ] as const) {
       const n = await part("Food photographs").locator("img").count();
-      await part("Food photographs").getByLabel("Add photo").setInputFiles(await plate(m, food, second));
+      await part("Food photographs")
+        .getByLabel("Add photo")
+        .setInputFiles(await plate(m, food, second));
       await expect(part("Food photographs").locator("img")).toHaveCount(n + 1);
     }
     await look(m, "website-editor");
@@ -156,7 +190,10 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
   await test.step("The Manager accepts it, and the Owner sees no contact details", async () => {
     await go(m, "Reservations");
     await m.getByRole("button", { name: "Accept reservation for Anna Thomas" }).click();
-    await m.getByRole("button", { name: /^Anna Thomas/ }).first().click();
+    await m
+      .getByRole("button", { name: /^Anna Thomas/ })
+      .first()
+      .click();
     await expect(dialog(m)).toContainText("High chair please");
     await dialog(m).getByRole("button", { name: "Change booking" }).click();
     await dialog(m).getByLabel("Guests").fill("4");
@@ -167,7 +204,8 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await a.reload();
     await expect(a.getByText("Confirmed")).toBeVisible();
     await expect(a.getByText("4 guests")).toBeVisible();
-    const inIndia = (days: number, wish: Intl.DateTimeFormatOptions) => new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { ...wish, timeZone: "Asia/Kolkata" });
+    const inIndia = (days: number, wish: Intl.DateTimeFormatOptions) =>
+      new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { ...wish, timeZone: "Asia/Kolkata" });
     for (const page of [m, o]) {
       await go(page, "Reservation calendar", "Reservation Calendar");
       if (inIndia(2, { month: "short" }) !== inIndia(0, { month: "short" })) await page.getByRole("button", { name: "Next month" }).click();
@@ -201,7 +239,9 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await expect(dialog(a)).toContainText("Milk");
     await dialog(a).getByRole("radio", { name: /Full/ }).click();
     await a.screenshot({ path: "shots/site-phone-dish.png" });
-    await dialog(a).getByRole("button", { name: /^Add to order/ }).click();
+    await dialog(a)
+      .getByRole("button", { name: /^Add to order/ })
+      .click();
     await a.getByRole("button", { name: "Add Fresh lime soda" }).click();
     await a.getByRole("button", { name: /Review order/ }).click();
     await expect(a.getByLabel("Name", { exact: true })).toHaveValue("Anna Thomas");
@@ -259,7 +299,11 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await w.goto("/staff/tables");
     await w.getByRole("button", { name: "Open table" }).nth(1).click();
     await look(w, "phone-table-open");
-    const code = /[A-Z0-9]{6}/.exec(await dialog(w).getByText(/^Fallback if a phone cannot scan/).innerText())![0];
+    const code = /[A-Z0-9]{6}/.exec(
+      await dialog(w)
+        .getByText(/^Fallback if a phone cannot scan/)
+        .innerText(),
+    )![0];
     await w.getByRole("button", { name: "Done" }).click();
     await b.getByRole("button", { name: "Start ordering" }).click();
     await b.getByRole("button", { name: "Add Butter chicken" }).click();
@@ -315,7 +359,10 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     await k.getByRole("tab", { name: /^Unpaid Bills/ }).click();
     await k.getByRole("button", { name: "Take and settle" }).click();
     const sheet = k.getByRole("dialog", { name: /^Record a payment/ });
-    await sheet.getByRole("region", { name: /^Pay online with/ }).getByRole("button", { name: "Card", exact: true }).click();
+    await sheet
+      .getByRole("region", { name: /^Pay online with/ })
+      .getByRole("button", { name: "Card", exact: true })
+      .click();
     await expect(sheet.getByAltText("QR code of the payment page")).toBeVisible();
     await k.screenshot({ path: "shots/bill-online.png" });
     await b.goto((await sheet.getByRole("link", { name: "Open", exact: true }).getAttribute("href"))!);
@@ -335,7 +382,9 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
     // A browser that reads codes, with a picture in place of the camera. The first code is not one of a table.
     await a.addInitScript((link) => {
       const codes = ["https://example.com/menu", link];
-      const reads = class { detect = async () => [{ rawValue: codes.length > 1 ? codes.shift() : codes[0] }]; };
+      const reads = class {
+        detect = async () => [{ rawValue: codes.length > 1 ? codes.shift() : codes[0] }];
+      };
       Object.assign(window, { BarcodeDetector: reads });
       const picture = document.createElement("canvas");
       setInterval(() => picture.getContext("2d")!.fillRect(0, 0, 9, 9), 50); // a camera never stands still
@@ -399,7 +448,17 @@ test("guests: website, booking, takeaway, and ordering and paying at the table",
 
   await test.step("The staff screens for guests on a phone", async () => {
     await m.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["workspace", "reservations", "reservations/calendar", "orders", "tables/live", "tables/cards", "website", "customers/ratings", "allergens"]) {
+    for (const path of [
+      "workspace",
+      "reservations",
+      "reservations/calendar",
+      "orders",
+      "tables/live",
+      "tables/cards",
+      "website",
+      "customers/ratings",
+      "allergens",
+    ]) {
       await m.goto(`/staff/${path}`);
       await expect(m.getByRole("heading", { level: 1 })).toBeVisible();
       await look(m, `phone-manager-${path.replaceAll("/", "-")}`);

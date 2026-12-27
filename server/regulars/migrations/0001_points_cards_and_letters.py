@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -301,8 +300,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="recipient",
-            constraint=models.UniqueConstraint(
-                fields=("letter", "customer"), name="one_letter_each"
-            ),
+            constraint=models.UniqueConstraint(fields=("letter", "customer"), name="one_letter_each"),
         ),
     ]

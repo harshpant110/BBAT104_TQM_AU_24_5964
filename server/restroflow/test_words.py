@@ -15,18 +15,55 @@ ELSEWHERE = re.compile(
     r"/(tests|migrations|management)/|/test_|money/pdf|/mail\.py|books/journal|restroflow/(settings|test)|restaurant/views|reports/tables"
     r"|guests/(api|kiosk|visitors)\.py|devices/(dots|commands)|/apps\.py|/demo/"
 )
-NOT_SAID = {"execute", "exception", "warning", "error", "info", "RunSQL", "compile", "sub", "HttpResponse", "stringWidth", "setFont", "getenv", "get", "uuid5", "locked", "opened", "pair", "Slip", "ImproperlyConfigured", "RawSQL", "check_password", "make_password"}
-CODE = re.compile(r"[<>\\\n]|SELECT|Content-|Cache-Control|Authorization|Accept-Ranges|User-agent|^https?://\S+$|no-store|^[A-Za-z]+-[A-Z][a-z]+$|^(Lax|Strict|Bearer|Regular|Bold|vapid)\b")
+NOT_SAID = {
+    "execute",
+    "exception",
+    "warning",
+    "error",
+    "info",
+    "RunSQL",
+    "compile",
+    "sub",
+    "HttpResponse",
+    "stringWidth",
+    "setFont",
+    "getenv",
+    "get",
+    "uuid5",
+    "locked",
+    "opened",
+    "pair",
+    "Slip",
+    "ImproperlyConfigured",
+    "RawSQL",
+    "check_password",
+    "make_password",
+}
+CODE = re.compile(
+    r"[<>\\\n]|SELECT|Content-|Cache-Control|Authorization|Accept-Ranges|User-agent|^https?://\S+$|no-store|^[A-Za-z]+-[A-Z][a-z]+$|^(Lax|Strict|Bearer|Regular|Bold|vapid)\b"
+)
 
 
-FROM_DJANGO = ["This password is too short. It must contain at least {n} characters.", "The password is too similar to the {what}.", "username", "full name", "email"]
+FROM_DJANGO = [
+    "This password is too short. It must contain at least {n} characters.",
+    "The password is too similar to the {what}.",
+    "username",
+    "full name",
+    "email",
+]
 
 
 def name_of(node):
     if isinstance(node, ast.Call):
         if isinstance(node.func, ast.Attribute) and node.func.attr.startswith("get_"):
             return node.func.attr.removeprefix("get_").removesuffix("_display")
-        return name_of(node.args[0]) if node.args and not isinstance(node.args[0], ast.Constant) else name_of(node.func.value) if isinstance(node.func, ast.Attribute) else "x"
+        return (
+            name_of(node.args[0])
+            if node.args and not isinstance(node.args[0], ast.Constant)
+            else name_of(node.func.value)
+            if isinstance(node.func, ast.Attribute)
+            else "x"
+        )
     if isinstance(node, ast.Attribute):
         return node.attr
     if isinstance(node, ast.Name):
@@ -75,7 +112,12 @@ def said(tree):
         inside = isinstance(outer, (ast.IfExp, ast.FormattedValue)) and any(isinstance(up, ast.FormattedValue) for up in (outer, around[outer]))
         text = template(node).strip()
         words = re.sub(r"\{\w*\}", "", text)
-        if CODE.search(text) or not (re.search(r"[A-Za-z]{2,}[,.]? [A-Za-z“(]|[A-Za-z]{2,}[^A-Za-z]* \{|\} [a-z]{2,}|\}'s [a-z]", text) or re.match(r"[A-Z][a-z]+", text) or inside and re.fullmatch(r"[a-z ]{3,}", words)):
+        if CODE.search(text) or not (
+            re.search(r"[A-Za-z]{2,}[,.]? [A-Za-z“(]|[A-Za-z]{2,}[^A-Za-z]* \{|\} [a-z]{2,}|\}'s [a-z]", text)
+            or re.match(r"[A-Z][a-z]+", text)
+            or inside
+            and re.fullmatch(r"[a-z ]{3,}", words)
+        ):
             continue
         yield text
 

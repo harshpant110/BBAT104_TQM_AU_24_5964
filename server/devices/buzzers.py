@@ -74,7 +74,13 @@ def tell_station(buzzer, ring):
     """The base station gets a message that only this server can have signed. Returns whether it answered."""
     now = str(int(time.time()))
     body = json.dumps(
-        {"buzzer": buzzer.id, "table": name_of_table(buzzer), "ring": ring, "call": buzzer.calls, "seconds": max(0, round((buzzer.ring_until - timezone.now()).total_seconds())) if ring else 0}
+        {
+            "buzzer": buzzer.id,
+            "table": name_of_table(buzzer),
+            "ring": ring,
+            "call": buzzer.calls,
+            "seconds": max(0, round((buzzer.ring_until - timezone.now()).total_seconds())) if ring else 0,
+        }
     )
     signature = hmac.new(buzzer.code.encode(), f"{now}.{body}".encode(), hashlib.sha256).hexdigest()
     place, _, path = buzzer.address.partition("/")
@@ -93,7 +99,11 @@ def ring(buzzer, long, ticket=None):
     buzzer.called_at, buzzer.ticket, buzzer.calls = timezone.now(), ticket, buzzer.calls + 1
     buzzer.ring_until = buzzer.called_at + long
     if is_lost(buzzer) or (buzzer.way == Buzzer.Way.STATION and not tell_station(buzzer, True)):
-        raise Problem(409, "buzzer_lost", f"The buzzer of table {buzzer.table.name} does not answer. Call the guests yourself." if buzzer.table_id else "The buzzer does not answer.")
+        raise Problem(
+            409,
+            "buzzer_lost",
+            f"The buzzer of table {buzzer.table.name} does not answer. Call the guests yourself." if buzzer.table_id else "The buzzer does not answer.",
+        )
     if buzzer.way == Buzzer.Way.STATION:
         buzzer.seen_at = buzzer.called_at
     buzzer.save(update_fields=["called_at", "ticket", "calls", "ring_until", "seen_at"])

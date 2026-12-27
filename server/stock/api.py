@@ -70,7 +70,12 @@ def all_places():
 @router.get("/stock/items", auth=SEE)
 def list_items(request, switched_off: bool = False):
     last = Move.objects.filter(item=OuterRef("pk")).order_by("-id").values("at")[:1]
-    found = Item.objects.filter(is_active=not switched_off).prefetch_related("placed").annotate(last_at=Subquery(last), recipes=Count("used_in", filter=Q(used_in__recipe__dish__isnull=False))).order_by("name", "id")
+    found = (
+        Item.objects.filter(is_active=not switched_off)
+        .prefetch_related("placed")
+        .annotate(last_at=Subquery(last), recipes=Count("used_in", filter=Q(used_in__recipe__dish__isnull=False)))
+        .order_by("name", "id")
+    )
     undecided = Dish.objects.filter(is_active=True, category__is_active=True, is_meal=False, recipe=None).order_by("name").values_list("name", flat=True)
     restaurant = Restaurant.current()
     suppliers = [{"id": s.id, "name": s.name} for s in Supplier.objects.filter(is_active=True)] if request.user.can("manage_stock") else []
@@ -142,7 +147,9 @@ def item_values(data):
     values = data.dict()
     values["packs"] = [{key: str(value) for key, value in pack.items() if value is not None} for pack in values["packs"]]
     if name := values.pop("place_name"):
-        place = Place.objects.filter(is_active=True, name__iexact=name).first() or Place.objects.create(name=name, position=Place.objects.filter(is_active=True).count())
+        place = Place.objects.filter(is_active=True, name__iexact=name).first() or Place.objects.create(
+            name=name, position=Place.objects.filter(is_active=True).count()
+        )
         values["place_id"] = place.id
     return values
 
@@ -181,7 +188,10 @@ def read_item(request, item_id: int):
     batches = [
         {"id": b.id, "number": b.number, "use_by": b.use_by, "came_in": b.came_in, "left": b.left} for b in item.batches.filter(left__gt=0)
     ]  # fmt: skip
-    used_in = [str(line.recipe.dish or line.recipe.option or line.recipe.item) for line in item.used_in.select_related("recipe__dish", "recipe__option", "recipe__item")]
+    used_in = [
+        str(line.recipe.dish or line.recipe.option or line.recipe.item)
+        for line in item.used_in.select_related("recipe__dish", "recipe__option", "recipe__item")
+    ]
     moves = move_rows(Move.objects.filter(item=item)[:PAGE], request.user)
     return {**item_dict(item, request.user), "batches": batches, "used_in": sorted(used_in), "moves": moves}
 
@@ -234,7 +244,12 @@ def move_rows(moves, user):
         elif m.order_line_id:
             source = {"text": f"{m.order_line.order.place}, {m.order_line.name}", "to": f"/orders?see={m.order_line.order_id}"}
         elif m.delivery_line_id:
-            source = {"text": str(m.delivery_line.delivery), "to": f"/inventory/purchase-orders/{m.delivery_line.delivery.purchase_id}" if m.delivery_line.delivery.purchase_id and user.can("manage_stock") else ""}
+            source = {
+                "text": str(m.delivery_line.delivery),
+                "to": f"/inventory/purchase-orders/{m.delivery_line.delivery.purchase_id}"
+                if m.delivery_line.delivery.purchase_id and user.can("manage_stock")
+                else "",
+            }
         rows.append(
             {
                 "id": m.id, "at": m.at, "day": m.day, "item_id": m.item_id, "item": m.item.name, "unit": m.item.unit, "kind": m.kind,
@@ -385,7 +400,16 @@ def rupee(paise):
 
 
 @router.get("/stock/files/{what}.{kind}", auth=RUN)
-def download_stock(request, what: str, kind: str, since: Day | None = None, until: Day | None = None, item_id: int | None = None, move_kind: str = "", place_id: int | None = None):
+def download_stock(
+    request,
+    what: str,
+    kind: str,
+    since: Day | None = None,
+    until: Day | None = None,
+    item_id: int | None = None,
+    move_kind: str = "",
+    place_id: int | None = None,
+):
     """The same lists as on the screens, as a spreadsheet."""
     if kind not in ("csv", "xlsx"):
         raise Problem(404, "not_found", "That was not found.")
@@ -411,11 +435,17 @@ def download_stock(request, what: str, kind: str, since: Day | None = None, unti
     if what == "waste":
         found = reports.waste(since, until)
         sheets = {"By item": [["Item", "Amount", "Unit", "Cost (₹)"], *([r["item"], r["amount"], r["unit"], rupee(r["cost"])] for r in found["items"])]}
-        sheets |= {title: [["Name", "Cost (₹)"], *([r["name"], rupee(r["cost"])] for r in found[key])] for title, key in (("By reason", "reasons"), ("By person", "people"))}
+        sheets |= {
+            title: [["Name", "Cost (₹)"], *([r["name"], rupee(r["cost"])] for r in found[key])]
+            for title, key in (("By reason", "reasons"), ("By person", "people"))
+        }
         return download("waste", sheets, kind)
     if what == "shopping":
         head = ["Item", "Buy", "Unit", "In stock", "On order", "Lowest", "Supplier", "Last price (₹)", "For one"]
-        body = [[r["item"], r["buy"], r["unit"], r["on_hand"], r["on_order"], r["lowest"], r["supplier"], rupee(r["last_price"]), r["last_unit"]] for r in buying.shopping_list()]
+        body = [
+            [r["item"], r["buy"], r["unit"], r["on_hand"], r["on_order"], r["lowest"], r["supplier"], rupee(r["last_price"]), r["last_unit"]]
+            for r in buying.shopping_list()
+        ]
         return download("shopping-list", {"Shopping list": [head, *body]}, kind)
     raise Problem(404, "not_found", "That was not found.")
 
@@ -512,8 +542,14 @@ class RecipeIn(Schema):
 def change_recipe(request, kind: Literal["dish", "option", "item"], thing_id: int, data: RecipeIn):
     with transaction.atomic():
         thing, before, after = save_recipe(
-            kind, thing_id, data.way, [(line.item_id, line.amount, line.unit) for line in data.lines], data.makes if kind == "item" else Decimal(1), data.note,
-            name=data.name, by=request.user,
+            kind,
+            thing_id,
+            data.way,
+            [(line.item_id, line.amount, line.unit) for line in data.lines],
+            data.makes if kind == "item" else Decimal(1),
+            data.note,
+            name=data.name,
+            by=request.user,
         )
         if before != after:
             record(request, "recipe_changed", subject=thing, recipe=[before, after])
@@ -523,11 +559,18 @@ def change_recipe(request, kind: Literal["dish", "option", "item"], thing_id: in
 @router.get("/stock/recipes/made", auth=WRITE)
 def list_made_recipes(request, item_id: int | None = None):
     """The newest version of every way something is made here."""
-    found = KeptRecipe.objects.filter(item__is_active=True, **({"item": item_id} if item_id else {})).select_related("item").order_by("item__name", "item_id", "name", "-version").distinct("item__name", "item_id", "name")
+    found = (
+        KeptRecipe.objects.filter(item__is_active=True, **({"item": item_id} if item_id else {}))
+        .select_related("item")
+        .order_by("item__name", "item_id", "name", "-version")
+        .distinct("item__name", "item_id", "name")
+    )
     found = list(found)
     items = Item.objects.in_bulk({line["item_id"] for one in found for line in one.lines})
     named = lambda line: {**line, "item": items[line["item_id"]].name}  # noqa: E731
-    return [{**kept_dict(one), "item_id": one.item_id, "item": one.item.name, "unit": one.item.unit, "lines": [named(line) for line in one.lines]} for one in found]
+    return [
+        {**kept_dict(one), "item_id": one.item_id, "item": one.item.name, "unit": one.item.unit, "lines": [named(line) for line in one.lines]} for one in found
+    ]
 
 
 @router.post("/stock/recipes/kept/{int:kept_id}/use", auth=RUN)
@@ -549,7 +592,12 @@ def retire_kept(request, kept_id: int, data: RetireIn):
     kept = get_object_or_404(KeptRecipe.objects.select_related("item"), pk=kept_id)
     same = KeptRecipe.objects.select_for_update().filter(item=kept.item, name=kept.name)
     same.update(is_retired=data.retired)
-    record(request, "recipe_changed", subject=kept.item, recipe=[f"{kept.name}: {'in the list' if data.retired else 'retired'}", f"{kept.name}: {'retired' if data.retired else 'in the list'}"])
+    record(
+        request,
+        "recipe_changed",
+        subject=kept.item,
+        recipe=[f"{kept.name}: {'in the list' if data.retired else 'retired'}", f"{kept.name}: {'retired' if data.retired else 'in the list'}"],
+    )
     return read_recipe(request, "item", kept.item_id)
 
 
@@ -677,8 +725,29 @@ def take_entries(request, kind_of_file: Literal["csv", "xlsx"], asked: Query[Ent
     """The journal: one row for every line of every entry that fits."""
     since, until = period(asked.since, asked.until)
     rows = every_row(found_entries(asked.model_copy(update={"since": since, "until": until})))
-    worth = {(m["entry"], m["item"]): m["sum"] for m in Move.objects.filter(entry__in=[e.id for e in rows]).values("entry", "item").order_by().annotate(sum=Sum("value"))}
-    head = ["Happened", "Reference", "What", "State", "Item", "Amount", "Unit", "Made here", "Value (₹)", "Why", "Shift", "Place", "To", "Batch", "Note", "Written by", "Posted by"]
+    worth = {
+        (m["entry"], m["item"]): m["sum"]
+        for m in Move.objects.filter(entry__in=[e.id for e in rows]).values("entry", "item").order_by().annotate(sum=Sum("value"))
+    }
+    head = [
+        "Happened",
+        "Reference",
+        "What",
+        "State",
+        "Item",
+        "Amount",
+        "Unit",
+        "Made here",
+        "Value (₹)",
+        "Why",
+        "Shift",
+        "Place",
+        "To",
+        "Batch",
+        "Note",
+        "Written by",
+        "Posted by",
+    ]
     body = [
         [e.happened_at, e.code, e.get_kind_display(), e.get_status_display(), line.item.name, line.amount, line.item.unit, "Yes" if line.is_made else "",
          rupee(worth.get((e.id, line.item_id))), line.get_why_display() or e.get_why_display(), e.shift, str(line.place or e.place or ""), str(line.to_place or ""),
@@ -858,5 +927,3 @@ def add_photo(request, entry_id: int):
         entry.photo = keep_photo(read_upload(request), size=(1200, 1200), square=False)
         entry.save(update_fields=["photo"])
     return one_entry(request, entry_id)
-
-

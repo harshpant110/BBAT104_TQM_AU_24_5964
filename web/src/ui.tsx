@@ -1,8 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check as CheckIcon, ChevronDown, CircleCheck, CircleX, Eye, EyeOff, Info, type LucideIcon, RefreshCw, TriangleAlert, X } from "lucide-react";
+import {
+  ArrowRight,
+  Check as CheckIcon,
+  ChevronDown,
+  CircleCheck,
+  CircleX,
+  Eye,
+  EyeOff,
+  Info,
+  type LucideIcon,
+  RefreshCw,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { type ComponentProps, type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import { api, type ApiError, type FoodType, type Method, type Upi, call } from "./api";
+import { type ApiError, api, call, type FoodType, type Method, type Upi } from "./api";
 import { locale, ours, t, zone } from "./words";
 
 const KINDS = {
@@ -38,11 +51,7 @@ export function Button({ kind = "plain", size = "usual", className = "", ...prop
 type FieldProps = { label: ReactNode; name: string; hint?: ReactNode; error?: ApiError | null };
 
 export function Field({ label, name, hint, error, ...props }: FieldProps & ComponentProps<"input">) {
-  return (
-    <Labelled {...{ label, name, hint, error }}>
-      {(ids) => <input name={name} className="control" {...ids} {...props} />}
-    </Labelled>
-  );
+  return <Labelled {...{ label, name, hint, error }}>{(ids) => <input name={name} className="control" {...ids} {...props} />}</Labelled>;
 }
 
 export function Choice({ label, name, hint, error, children, ...props }: FieldProps & ComponentProps<"select">) {
@@ -89,7 +98,16 @@ export function PasswordField({ label, name, hint, error, ...props }: FieldProps
     <Labelled {...{ label, name, hint, error }}>
       {(ids) => (
         <div className="relative">
-          <input name={name} autoCapitalize="none" autoCorrect="off" spellCheck={false} {...ids} {...props} type={seen ? "text" : "password"} className={`control pr-12 ${props.className ?? ""}`} />
+          <input
+            name={name}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            {...ids}
+            {...props}
+            type={seen ? "text" : "password"}
+            className={`control pr-12 ${props.className ?? ""}`}
+          />
           <button
             type="button"
             aria-pressed={seen}
@@ -120,9 +138,24 @@ export function Problem({ error }: { error: Error | null | undefined }) {
   );
 }
 
-const NOTES = { success: ["bg-success/10 text-success", CircleCheck], error: ["bg-destructive/10 text-destructive", CircleX], warning: ["bg-warning/10 text-warning", TriangleAlert], info: ["bg-secondary text-foreground", Info] } as const;
+const NOTES = {
+  success: ["bg-success/10 text-success", CircleCheck],
+  error: ["bg-destructive/10 text-destructive", CircleX],
+  warning: ["bg-warning/10 text-warning", TriangleAlert],
+  info: ["bg-secondary text-foreground", Info],
+} as const;
 /** What came of something, beside the thing that was done. */
-export function Note({ kind = "info", onHide, className = "", children }: { kind?: keyof typeof NOTES; onHide?: () => void; className?: string; children: ReactNode }) {
+export function Note({
+  kind = "info",
+  onHide,
+  className = "",
+  children,
+}: {
+  kind?: keyof typeof NOTES;
+  onHide?: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
   const [look, Icon] = NOTES[kind];
   return (
     <div role={kind === "error" ? "alert" : "status"} className={`flex items-start gap-2 rounded-lg px-3 py-2 text-sm ${look} ${className}`}>
@@ -151,9 +184,37 @@ export function Form({ onSubmit, ...props }: Omit<ComponentProps<"form">, "onSub
   );
 }
 
-const WIDTHS = { small: "sm:max-w-sm", item: "sm:max-w-xl md:max-w-2xl", usual: "sm:max-w-md", large: "sm:max-w-lg", access: "sm:max-w-xl", wide: "sm:max-w-3xl", import: "sm:max-w-2xl", full: "sm:max-w-5xl", sheet: "sm:max-w-2xl max-sm:mb-0 max-sm:h-[92dvh] max-sm:max-w-full max-sm:rounded-t-2xl max-sm:rounded-b-none" };
+const WIDTHS = {
+  small: "sm:max-w-sm",
+  item: "sm:max-w-xl md:max-w-2xl",
+  usual: "sm:max-w-md",
+  large: "sm:max-w-lg",
+  access: "sm:max-w-xl",
+  wide: "sm:max-w-3xl",
+  import: "sm:max-w-2xl",
+  full: "sm:max-w-5xl",
+  sheet: "sm:max-w-2xl max-sm:mb-0 max-sm:h-[92dvh] max-sm:max-w-full max-sm:rounded-t-2xl max-sm:rounded-b-none",
+};
 /** `bare`: only its content, which shows the title itself, from edge to edge. `framed`: the title and the buttons stay in sight, and what is between them (a `Body`) scrolls. */
-export function Dialog({ title, about, onClose, wide, size = wide ? "wide" : "usual", framed, bare, children }: { title: ReactNode; about?: ReactNode; onClose: () => void; wide?: boolean; size?: keyof typeof WIDTHS; framed?: boolean; bare?: boolean; children: ReactNode }) {
+export function Dialog({
+  title,
+  about,
+  onClose,
+  wide,
+  size = wide ? "wide" : "usual",
+  framed,
+  bare,
+  children,
+}: {
+  title: ReactNode;
+  about?: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+  size?: keyof typeof WIDTHS;
+  framed?: boolean;
+  bare?: boolean;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -169,7 +230,12 @@ export function Dialog({ title, about, onClose, wide, size = wide ? "wide" : "us
       onClick={(event) => {
         // A click beside the dialog closes it, one that began inside and slipped out does not.
         const box = event.currentTarget.getBoundingClientRect();
-        if (event.target === event.currentTarget && event.detail && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) event.currentTarget.close();
+        if (
+          event.target === event.currentTarget &&
+          event.detail &&
+          (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)
+        )
+          event.currentTarget.close();
       }}
       className={`m-auto w-full max-w-[calc(100%-2rem)] overscroll-contain rounded-xl bg-popover text-sm ${framed ? "max-h-[92dvh] flex-col overflow-hidden open:flex" : `max-h-[calc(100dvh-2rem)] overflow-y-auto ${bare ? "" : "p-4"}`} text-popover-foreground ring-1 ring-foreground/10 outline-none backdrop:bg-black/10 backdrop:backdrop-blur-xs ${WIDTHS[size]}`}
     >
@@ -193,11 +259,25 @@ export const Body = ({ children }: { children: ReactNode }) => <div className="f
 
 /** The strip with the buttons at the bottom of a dialog. */
 export function Foot({ children }: { children: ReactNode }) {
-  return <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t border-border bg-muted/50 p-4 sm:flex-row sm:justify-end">{children}</div>;
+  return (
+    <div className="-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t border-border bg-muted/50 p-4 sm:flex-row sm:justify-end">{children}</div>
+  );
 }
 
 /** The two buttons under every form in a dialog. */
-export function Actions({ onClose, back = t("Cancel"), busy, label, kind = "main" }: { onClose: () => void; back?: string; busy?: boolean; label: string; kind?: "main" | "danger" }) {
+export function Actions({
+  onClose,
+  back = t("Cancel"),
+  busy,
+  label,
+  kind = "main",
+}: {
+  onClose: () => void;
+  back?: string;
+  busy?: boolean;
+  label: string;
+  kind?: "main" | "danger";
+}) {
   return (
     <Foot>
       <Button onClick={onClose}>{back}</Button>
@@ -209,10 +289,26 @@ export function Actions({ onClose, back = t("Cancel"), busy, label, kind = "main
 }
 
 /** A panel that comes in from the side, or from below on a phone. */
-export function Sheet({ title, side = "right", onClose, className = "", children }: { title: string; side?: "left" | "right" | "bottom"; onClose: () => void; className?: string; children: ReactNode }) {
+export function Sheet({
+  title,
+  side = "right",
+  onClose,
+  className = "",
+  children,
+}: {
+  title: string;
+  side?: "left" | "right" | "bottom";
+  onClose: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
-  const place = { left: "mr-auto h-dvh max-h-dvh border-r", right: "ml-auto h-dvh max-h-dvh border-l", bottom: "mt-auto w-full max-w-full max-h-[85dvh] rounded-t-2xl border-t" }[side];
+  const place = {
+    left: "mr-auto h-dvh max-h-dvh border-r",
+    right: "ml-auto h-dvh max-h-dvh border-l",
+    bottom: "mt-auto w-full max-w-full max-h-[85dvh] rounded-t-2xl border-t",
+  }[side];
   return (
     <dialog
       ref={ref}
@@ -227,8 +323,12 @@ export function Sheet({ title, side = "right", onClose, className = "", children
 }
 
 /** Short lines under each other, with something at each end. */
-export const Lines = ({ children, className = "" }: { children: ReactNode; className?: string }) => <ul className={`flex flex-col divide-y divide-border/60 text-sm ${className}`}>{children}</ul>;
-export const Line = ({ children, className = "py-2" }: { children: ReactNode; className?: string }) => <li className={`flex items-center justify-between gap-3 ${className}`}>{children}</li>;
+export const Lines = ({ children, className = "" }: { children: ReactNode; className?: string }) => (
+  <ul className={`flex flex-col divide-y divide-border/60 text-sm ${className}`}>{children}</ul>
+);
+export const Line = ({ children, className = "py-2" }: { children: ReactNode; className?: string }) => (
+  <li className={`flex items-center justify-between gap-3 ${className}`}>{children}</li>
+);
 
 /** `oneLine`: on a phone the buttons stay beside the title. */
 export function PageHead({ title, about, oneLine, children }: { title: ReactNode; about?: ReactNode; oneLine?: boolean; children?: ReactNode }) {
@@ -275,7 +375,17 @@ export function Card({ className = "", ...props }: ComponentProps<"div">) {
 
 type Asked = { data?: unknown; error: Error | null };
 /** One part of a page: a title with its picture, perhaps a link to the whole screen, and what is in it. */
-export function Panel({ title, icon: Icon, to, link, asked, empty, action, className = "", children }: {
+export function Panel({
+  title,
+  icon: Icon,
+  to,
+  link,
+  asked,
+  empty,
+  action,
+  className = "",
+  children,
+}: {
   title: string;
   icon?: LucideIcon;
   to?: string;
@@ -315,7 +425,10 @@ export function Fit({ value, max, className = "" }: { value: string; max: number
   // A bold digit is some 0.62 of its height wide, so 160% of the width shared among them.
   return (
     <span className="@container block w-full min-w-0">
-      <span style={{ fontSize: `min(${max}rem, max(0.75rem, 160cqi / ${value.length || 1}))` }} className={`block leading-tight [overflow-wrap:anywhere] tabular-nums ${className}`}>
+      <span
+        style={{ fontSize: `min(${max}rem, max(0.75rem, 160cqi / ${value.length || 1}))` }}
+        className={`block leading-tight [overflow-wrap:anywhere] tabular-nums ${className}`}
+      >
         {value}
       </span>
     </span>
@@ -323,7 +436,19 @@ export function Fit({ value, max, className = "" }: { value: string; max: number
 }
 
 /** One figure, perhaps with a link to what is behind it. */
-export function Stat({ label, value, hint, tone, to }: { label: string; value: string | number; hint?: string; tone?: "warning" | "success" | "danger" | false; to?: string }) {
+export function Stat({
+  label,
+  value,
+  hint,
+  tone,
+  to,
+}: {
+  label: string;
+  value: string | number;
+  hint?: string;
+  tone?: "warning" | "success" | "danger" | false;
+  to?: string;
+}) {
   const edge = tone === "warning" ? "border-warning/40" : tone === "danger" ? "border-destructive/40" : "border-border/80";
   const ink = tone === "danger" ? "text-destructive" : tone === "success" ? "text-success" : "";
   const box = `flex h-full min-w-0 flex-col gap-1 rounded-xl border bg-card p-3 ${edge}`;
@@ -363,13 +488,31 @@ export function Switch({ on, onChange, label, disabled }: { on: boolean; onChang
       onClick={() => onChange(!on)}
       className={`relative inline-flex h-[18px]! min-h-0! w-8 shrink-0 items-center rounded-full transition-colors after:absolute after:-inset-3 disabled:opacity-50 ${on ? "bg-primary" : "bg-input dark:bg-input/80"}`}
     >
-      <span className={`block size-4 rounded-full transition-transform ${on ? "translate-x-[15px] bg-primary-foreground" : "translate-x-px bg-background dark:bg-foreground"}`} />
+      <span
+        className={`block size-4 rounded-full transition-transform ${on ? "translate-x-[15px] bg-primary-foreground" : "translate-x-px bg-background dark:bg-foreground"}`}
+      />
     </button>
   );
 }
 
 /** A button that opens a small list under itself. It closes on a choice, on Escape and on a click elsewhere. */
-export function Menu({ button, label, className = "w-56", look, style, disabled, children }: { button: ReactNode; label?: string; className?: string; look?: string; style?: CSSProperties; disabled?: boolean; children: ReactNode | ((close: () => void) => ReactNode) }) {
+export function Menu({
+  button,
+  label,
+  className = "w-56",
+  look,
+  style,
+  disabled,
+  children,
+}: {
+  button: ReactNode;
+  label?: string;
+  className?: string;
+  look?: string;
+  style?: CSSProperties;
+  disabled?: boolean;
+  children: ReactNode | ((close: () => void) => ReactNode);
+}) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -410,11 +553,26 @@ export function Menu({ button, label, className = "w-56", look, style, disabled,
   }, [open]);
   return (
     <>
-      <button ref={opener} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} disabled={disabled} onClick={() => setOpen(!open)} className={look ?? asButton()} style={style}>
+      <button
+        ref={opener}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => setOpen(!open)}
+        className={look ?? asButton()}
+        style={style}
+      >
         {button}
       </button>
       {open && (
-        <div ref={list} role="menu" popover="manual" className={`fixed inset-auto m-0 max-h-[80dvh] overflow-y-auto rounded-lg border-0 bg-popover p-1 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 ${className}`}>
+        <div
+          ref={list}
+          role="menu"
+          popover="manual"
+          className={`fixed inset-auto m-0 max-h-[80dvh] overflow-y-auto rounded-lg border-0 bg-popover p-1 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 ${className}`}
+        >
           {typeof children === "function" ? children(() => setOpen(false)) : children}
         </div>
       )}
@@ -422,7 +580,14 @@ export function Menu({ button, label, className = "w-56", look, style, disabled,
   );
 }
 export function MenuItem({ danger, className = "", ...props }: ComponentProps<"button"> & { danger?: boolean }) {
-  return <button type="button" role="menuitem" className={`flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 ${danger ? "text-destructive" : ""} ${className}`} {...props} />;
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className={`flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 ${danger ? "text-destructive" : ""} ${className}`}
+      {...props}
+    />
+  );
 }
 
 export function when(value: string) {
@@ -432,22 +597,39 @@ export function when(value: string) {
 /** To the second, for books. */
 export const exactly = (value: string) => new Date(value).toLocaleString(locale, { timeZone: zone });
 /** As short as it goes, for lists: "23 Dec, 21:39". */
-export const dayTime = (value: string) => new Date(value).toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: zone });
+export const dayTime = (value: string) =>
+  new Date(value).toLocaleString(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: zone });
 export const clock = (value: string) => new Date(value).toLocaleTimeString(locale, { timeStyle: "short", timeZone: zone });
 /** How long something is ago, in whole minutes. */
 export const minutesAgo = (value: string) => Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 60_000));
 export function ago(value: string) {
   const all = minutesAgo(value);
-  return all < 1 ? ours("just now") : all < 60 ? ours("{minutes} min ago", { minutes: all }) : all < 2880 ? ours("{hours} h {minutes} min ago", { hours: Math.floor(all / 60), minutes: all % 60 }) : shortAgo(value);
+  return all < 1
+    ? ours("just now")
+    : all < 60
+      ? ours("{minutes} min ago", { minutes: all })
+      : all < 2880
+        ? ours("{hours} h {minutes} min ago", { hours: Math.floor(all / 60), minutes: all % 60 })
+        : shortAgo(value);
 }
 /** A length of time as short as it goes, for a tile or a kitchen slip. */
 export const minutesShort = (m: number) =>
-  m < 60 ? ours("{m}m", { m }) : m < 1440 ? ours("{h}h {m}m", { h: Math.floor(m / 60), m: m % 60 }) : ours("{d} d {h} h", { d: Math.floor(m / 1440), h: Math.floor(m / 60) % 24 });
+  m < 60
+    ? ours("{m}m", { m })
+    : m < 1440
+      ? ours("{h}h {m}m", { h: Math.floor(m / 60), m: m % 60 })
+      : ours("{d} d {h} h", { d: Math.floor(m / 1440), h: Math.floor(m / 60) % 24 });
 /** The same for narrow columns, in one unit: "12m ago", "5d ago". */
 export function shortAgo(value: string) {
   const all = minutesAgo(value);
   const hours = Math.round(all / 60);
-  return all < 1 ? ours("just now") : all < 60 ? ours("{n}m ago", { n: all }) : hours < 24 ? ours("{n}h ago", { n: hours }) : ours("{n}d ago", { n: Math.round(hours / 24) });
+  return all < 1
+    ? ours("just now")
+    : all < 60
+      ? ours("{n}m ago", { n: all })
+      : hours < 24
+        ? ours("{n}h ago", { n: hours })
+        : ours("{n}d ago", { n: Math.round(hours / 24) });
 }
 /** A day such as 2026-12-23, without any time zone surprises. */
 export const dayName = (day: string, options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" }) =>
@@ -523,7 +705,11 @@ export function Segments<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex h-8 w-fit max-w-full items-center overflow-x-auto rounded-lg bg-muted p-[3px] text-muted-foreground [scrollbar-width:none]">
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex h-8 w-fit max-w-full items-center overflow-x-auto rounded-lg bg-muted p-[3px] text-muted-foreground [scrollbar-width:none]"
+    >
       {options.map((option) => (
         <button
           key={option.value}
@@ -541,7 +727,17 @@ export function Segments<T extends string>({
 }
 
 /** Round choices in a row that may take several lines: the parts of a page, a period. */
-export function Pills<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; name: string }[]; onChange: (value: T) => void }) {
+export function Pills<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; name: string }[];
+  onChange: (value: T) => void;
+}) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-2">
       {options.map((option) => (
@@ -560,7 +756,19 @@ export function Pills<T extends string>({ label, value, options, onChange }: { l
 }
 
 /** The parts of a page: side by side on a wide screen, on a phone one button that opens the list from below. */
-export function Parts<T extends string>({ label, value, options, onChange, className = "max-lg:w-full" }: { label: string; value: T; options: { value: T; name: string; count?: number | string }[]; onChange: (value: T) => void; className?: string }) {
+export function Parts<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  className = "max-lg:w-full",
+}: {
+  label: string;
+  value: T;
+  options: { value: T; name: string; count?: number | string }[];
+  onChange: (value: T) => void;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   const now = options.find((option) => option.value === value);
   return (
@@ -568,7 +776,13 @@ export function Parts<T extends string>({ label, value, options, onChange, class
       <div className="hidden lg:block">
         <Segments {...{ label, value, options, onChange }} />
       </div>
-      <button type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(true)} className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-card px-4 text-left shadow-sm active:bg-secondary lg:hidden">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-border bg-card px-4 text-left shadow-sm active:bg-secondary lg:hidden"
+      >
         <span className="min-w-0 flex-1">
           <span className="block text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
           <span className="block truncate text-sm font-semibold">{now?.name}</span>
@@ -581,7 +795,14 @@ export function Parts<T extends string>({ label, value, options, onChange, class
           <h2 className="px-4 pt-4 pb-2 text-base font-medium">{label}</h2>
           <div role="listbox" aria-label={label} className="flex flex-col overflow-y-auto px-2 pb-4">
             {options.map((option) => (
-              <button key={option.value} type="button" role="option" aria-selected={option.value === value} onClick={() => (onChange(option.value), setOpen(false))} className="group flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium active:bg-secondary aria-selected:bg-accent aria-selected:font-semibold aria-selected:text-accent-foreground">
+              <button
+                key={option.value}
+                type="button"
+                role="option"
+                aria-selected={option.value === value}
+                onClick={() => (onChange(option.value), setOpen(false))}
+                className="group flex min-h-12 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium active:bg-secondary aria-selected:bg-accent aria-selected:font-semibold aria-selected:text-accent-foreground"
+              >
                 <span className="min-w-0 flex-1">{option.name}</span>
                 {option.count !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{option.count}</span>}
                 <CheckIcon aria-hidden className="invisible size-4 text-primary group-aria-selected:visible" />
@@ -595,7 +816,19 @@ export function Parts<T extends string>({ label, value, options, onChange, class
 }
 
 /** The parts of a page, as round buttons with a line around them. */
-export function Tabs<T extends string>({ label, value, options, onChange, small }: { label: string; value: T; options: { value: T; name: string; count?: number }[]; onChange: (value: T) => void; small?: boolean }) {
+export function Tabs<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  small,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; name: string; count?: number }[];
+  onChange: (value: T) => void;
+  small?: boolean;
+}) {
   return (
     <div role="tablist" aria-label={label} className="flex flex-wrap gap-2">
       {options.map((option) => (
@@ -608,7 +841,13 @@ export function Tabs<T extends string>({ label, value, options, onChange, small 
           className={`rounded-full border border-border text-muted-foreground transition-colors hover:bg-secondary aria-selected:border-primary aria-selected:bg-primary aria-selected:text-primary-foreground ${small ? "px-3.5 py-1 text-xs" : "px-3.5 py-1.5 text-sm"}`}
         >
           {option.name}{" "}
-          {Boolean(option.count) && <span className={`ms-2 rounded-full px-1.5 text-xs font-medium ${option.value === value ? "bg-primary-foreground/20" : "bg-warning/20 text-warning"}`}>{option.count}</span>}
+          {Boolean(option.count) && (
+            <span
+              className={`ms-2 rounded-full px-1.5 text-xs font-medium ${option.value === value ? "bg-primary-foreground/20" : "bg-warning/20 text-warning"}`}
+            >
+              {option.count}
+            </span>
+          )}
         </button>
       ))}
     </div>
@@ -626,22 +865,46 @@ const TONES = {
 };
 export type Tone = keyof typeof TONES;
 export function Mark({ tone = "plain", light, children }: { tone?: Tone; light?: boolean; children: ReactNode }) {
-  return <span className={`inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-xs whitespace-nowrap [&>svg]:size-3 ${light ? "font-normal" : "font-medium"} ${TONES[tone]}`}>{children}</span>;
+  return (
+    <span
+      className={`inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-xs whitespace-nowrap [&>svg]:size-3 ${light ? "font-normal" : "font-medium"} ${TONES[tone]}`}
+    >
+      {children}
+    </span>
+  );
 }
 
 /** The mark Indian menus use: a dot in a square, green for veg, red for non-veg and yellow for egg. */
-const FOOD = { veg: ["Veg", "border-success", "bg-success"], egg: ["Egg", "border-warning", "bg-warning"], non_veg: ["Non-veg", "border-destructive", "bg-destructive"] } as const;
+const FOOD = {
+  veg: ["Veg", "border-success", "bg-success"],
+  egg: ["Egg", "border-warning", "bg-warning"],
+  non_veg: ["Non-veg", "border-destructive", "bg-destructive"],
+} as const;
 export function FoodMark({ type, className = "" }: { type: FoodType; className?: string }) {
   const [name, edge, dot] = FOOD[type];
   return (
-    <span role="img" aria-label={t(name)} title={t(name)} className={`inline-flex size-5 shrink-0 items-center justify-center rounded border-2 bg-card ${edge} ${className}`}>
+    <span
+      role="img"
+      aria-label={t(name)}
+      title={t(name)}
+      className={`inline-flex size-5 shrink-0 items-center justify-center rounded border-2 bg-card ${edge} ${className}`}
+    >
       <span className={`size-2 rounded-full ${dot}`} />
     </span>
   );
 }
 
 /** Rows of figures. Columns listed in `right` hold numbers. On a phone the table scrolls sideways inside its own box. */
-export function Rows({ head, rows, right = [], narrow, empty = ours("Nothing here yet."), foot, onRow, bare }: {
+export function Rows({
+  head,
+  rows,
+  right = [],
+  narrow,
+  empty = ours("Nothing here yet."),
+  foot,
+  onRow,
+  bare,
+}: {
   head: ReactNode[];
   rows: ReactNode[][];
   right?: number[];
@@ -657,7 +920,12 @@ export function Rows({ head, rows, right = [], narrow, empty = ours("Nothing her
   const box = bare ? "" : "rounded-xl bg-card ring-1 ring-foreground/10";
   if (!rows.length) return <p className={`px-4 py-10 text-center text-sm text-muted-foreground ${box}`}>{empty}</p>;
   const cell = (index: number) => `p-2 align-middle whitespace-nowrap ${right.includes(index) ? "text-end tabular-nums" : "text-start"}`;
-  const line = (values: ReactNode[]) => values.map((value, i) => <td key={i} className={cell(i)}>{value}</td>);
+  const line = (values: ReactNode[]) =>
+    values.map((value, i) => (
+      <td key={i} className={cell(i)}>
+        {value}
+      </td>
+    ));
   return (
     <div className={`overflow-x-auto print:overflow-visible ${box}`}>
       <table className="w-full text-sm">
@@ -729,19 +997,26 @@ export function Section({ title, children, side }: { title: string; children: Re
   );
 }
 
-export const METHODS: Record<Method, string> = { cash: "Cash", upi: "UPI", card: "Card", bank: "Bank transfer", wallet: "Wallet", other: "Other", online: "Online", points: "Points", gift: "Gift card", credit: "Store credit", deposit: "Deposit" };
+export const METHODS: Record<Method, string> = {
+  cash: "Cash",
+  upi: "UPI",
+  card: "Card",
+  bank: "Bank transfer",
+  wallet: "Wallet",
+  other: "Other",
+  online: "Online",
+  points: "Points",
+  gift: "Gift card",
+  credit: "Store credit",
+  deposit: "Deposit",
+};
 /** What a cashier records by hand. The first three are the usual ones and always show. */
 export const BY_HAND = ["cash", "upi", "card", "bank", "wallet", "other"] as const;
 
 /** Opens a PDF from the server in a new tab, where the browser prints it. */
 export function PdfLink({ path, children, download }: { path: string; children: ReactNode; download?: boolean }) {
   return (
-    <a
-      href={`${api}${path}${download ? "?download=true" : ""}`}
-      target={download ? undefined : "_blank"}
-      rel="noreferrer"
-      className={asButton()}
-    >
+    <a href={`${api}${path}${download ? "?download=true" : ""}`} target={download ? undefined : "_blank"} rel="noreferrer" className={asButton()}>
       {children}
     </a>
   );

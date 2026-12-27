@@ -3,11 +3,11 @@ import { useState } from "react";
 import type { Approval, OrderRow } from "../api";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
-import { ago, Button, Fit, Lines, Mark, Panel, post, Problem, rupees } from "../ui";
+import { ago, Button, Fit, Lines, Mark, Panel, Problem, post, rupees } from "../ui";
 import { said, t } from "../words";
+import type { Now, Work } from "./Attendance";
 import { PayDialog } from "./Checkout";
 import { KindMark } from "./OrderDialog";
-import type { Now, Work } from "./Attendance";
 
 /* Parts that the first pages of several roles share. */
 
@@ -22,7 +22,9 @@ export const OrderName = ({ order, place = order.place }: { order: Pick<OrderRow
   </span>
 );
 
-export type OpenBill = OrderRow & { bill: { id: number; status: "draft" | "issued"; cashier: string; is_mine: boolean; due: number; total: number; received: number } | null };
+export type OpenBill = OrderRow & {
+  bill: { id: number; status: "draft" | "issued"; cashier: string; is_mine: boolean; due: number; total: number; received: number } | null;
+};
 /** What is still to be paid: a bill has its own sum, an order without one comes to its dishes. */
 export const dueOf = ({ bill, total }: OpenBill) => (bill?.status === "issued" ? bill.due : total);
 
@@ -34,7 +36,13 @@ export function BillsFromWaiters() {
   const rows = asked.data?.orders.filter((order) => order.bill_asked && !order.is_paid) ?? [];
   return (
     <>
-      <Panel title={t("Bills waiters sent to the till")} icon={HandCoins} asked={asked} empty={!rows.length && t("No bills waiting. Waiters' bill requests appear here.")} action={rows.length > 0 && <Mark tone="accent">{rows.length}</Mark>}>
+      <Panel
+        title={t("Bills waiters sent to the till")}
+        icon={HandCoins}
+        asked={asked}
+        empty={!rows.length && t("No bills waiting. Waiters' bill requests appear here.")}
+        action={rows.length > 0 && <Mark tone="accent">{rows.length}</Mark>}
+      >
         <Problem error={take.error} />
         <Lines>
           {rows.map((order) => {
@@ -51,14 +59,22 @@ export function BillsFromWaiters() {
                 <div className="flex items-center gap-3">
                   <span className="text-right tabular-nums">
                     <span className="block font-semibold">{rupees(dueOf(order))}</span>
-                    {bill && bill.received > 0 && <span className="block text-xs text-muted-foreground">{t("{amount} received", { amount: rupees(bill.received) })}</span>}
+                    {bill && bill.received > 0 && (
+                      <span className="block text-xs text-muted-foreground">{t("{amount} received", { amount: rupees(bill.received) })}</span>
+                    )}
                   </span>
                   {bill?.is_mine ? (
-                    <Button kind="main" size="small" onClick={() => setPaying(order)}>{t("Settle")}</Button>
+                    <Button kind="main" size="small" onClick={() => setPaying(order)}>
+                      {t("Settle")}
+                    </Button>
                   ) : bill?.cashier ? (
-                    <Button size="small" disabled>{t("Taken")}</Button>
+                    <Button size="small" disabled>
+                      {t("Taken")}
+                    </Button>
                   ) : (
-                    <Button kind="main" size="small" disabled={take.isPending} onClick={() => take.mutate(order)}>{t("Take and settle")}</Button>
+                    <Button kind="main" size="small" disabled={take.isPending} onClick={() => take.mutate(order)}>
+                      {t("Take and settle")}
+                    </Button>
                   )}
                 </div>
               </li>
@@ -78,11 +94,26 @@ export function RequestsToApprove() {
   const [refusing, setRefusing] = useState(0);
   const [why, setWhy] = useState("");
   const [missing, setMissing] = useState(false);
-  const decide = useAct(({ id, approve }: { id: number; approve: boolean }) => post(`approvals/${id}/decide`, { approve, note: approve ? "" : why.trim() }), () => setRefusing(0));
+  const decide = useAct(
+    ({ id, approve }: { id: number; approve: boolean }) => post(`approvals/${id}/decide`, { approve, note: approve ? "" : why.trim() }),
+    () => setRefusing(0),
+  );
   const rows = asked.data?.approvals ?? [];
   return (
-    <Panel title={t("Requests to approve")} icon={Inbox} asked={asked} empty={!rows.length && t("No requests are waiting.")} action={rows.length > 0 && <Mark tone="accent">{rows.length}</Mark>}>
-      {missing ? <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-destructive">{t("Give a reason for the rejection.")}</p> : <Problem error={decide.error} />}
+    <Panel
+      title={t("Requests to approve")}
+      icon={Inbox}
+      asked={asked}
+      empty={!rows.length && t("No requests are waiting.")}
+      action={rows.length > 0 && <Mark tone="accent">{rows.length}</Mark>}
+    >
+      {missing ? (
+        <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-destructive">
+          {t("Give a reason for the rejection.")}
+        </p>
+      ) : (
+        <Problem error={decide.error} />
+      )}
       <Lines>
         {rows.map((one) => (
           <li key={one.id} className="flex flex-col gap-2 py-2.5">
@@ -94,7 +125,13 @@ export function RequestsToApprove() {
               </span>
               {one.can_decide ? (
                 <span className="flex gap-2">
-                  <Button kind="main" size="small" disabled={decide.isPending} aria-label={t("Approve: {summary}", { summary: said(one.summary) })} onClick={() => decide.mutate({ id: one.id, approve: true })}>
+                  <Button
+                    kind="main"
+                    size="small"
+                    disabled={decide.isPending}
+                    aria-label={t("Approve: {summary}", { summary: said(one.summary) })}
+                    onClick={() => decide.mutate({ id: one.id, approve: true })}
+                  >
                     {t("Approve")}
                   </Button>
                   <Button
@@ -111,7 +148,9 @@ export function RequestsToApprove() {
                   </Button>
                 </span>
               ) : (
-                <span className="text-xs text-muted-foreground">{one.asked_by.id === me.id ? t("Your own request: another manager decides") : t("Only the Owner can decide this.")}</span>
+                <span className="text-xs text-muted-foreground">
+                  {one.asked_by.id === me.id ? t("Your own request: another manager decides") : t("Only the Owner can decide this.")}
+                </span>
               )}
             </div>
             {refusing === one.id && (
@@ -123,8 +162,18 @@ export function RequestsToApprove() {
                   if (why.trim()) decide.mutate({ id: one.id, approve: false });
                 }}
               >
-                <input className="control" autoFocus aria-label={t("Reason for the rejection")} placeholder={t("Reason for the rejection")} maxLength={300} value={why} onChange={(event) => setWhy(event.target.value)} />
-                <Button type="submit" kind="danger" disabled={decide.isPending}>{t("Reject")}</Button>
+                <input
+                  className="control"
+                  autoFocus
+                  aria-label={t("Reason for the rejection")}
+                  placeholder={t("Reason for the rejection")}
+                  maxLength={300}
+                  value={why}
+                  onChange={(event) => setWhy(event.target.value)}
+                />
+                <Button type="submit" kind="danger" disabled={decide.isPending}>
+                  {t("Reject")}
+                </Button>
               </form>
             )}
           </li>
@@ -138,7 +187,14 @@ export function StaffOnShift() {
   const asked = useLive<Now>("staff-now");
   const rows = asked.data?.in ?? [];
   return (
-    <Panel title={t("Staff on shift")} icon={UsersRound} to="/attendance" asked={asked} empty={!rows.length && t("Nobody is clocked in right now.")} action={rows.length > 0 && <Mark>{rows.length}</Mark>}>
+    <Panel
+      title={t("Staff on shift")}
+      icon={UsersRound}
+      to="/attendance"
+      asked={asked}
+      empty={!rows.length && t("Nobody is clocked in right now.")}
+      action={rows.length > 0 && <Mark>{rows.length}</Mark>}
+    >
       <ul className="flex flex-wrap gap-2">
         {rows.map((one) => (
           <li key={one.id} className="rounded-full bg-muted px-3 py-1 text-xs">
@@ -158,7 +214,9 @@ export function ApprovalLimits() {
   const box = (name: string, value: string, note?: string | false) => (
     <div className="flex min-w-0 flex-col rounded-lg bg-muted/40 px-3 py-2">
       <dt className="text-xs text-muted-foreground">{name}</dt>
-      <dd className="font-semibold"><Fit value={value} max={1} /></dd>
+      <dd className="font-semibold">
+        <Fit value={value} max={1} />
+      </dd>
       {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
     </div>
   );

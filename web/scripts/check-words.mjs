@@ -10,10 +10,11 @@ function texts(source, names) {
     let argument = 0;
     for (let i = call.index + call[0].length; i < source.length; i++) {
       const letter = source[i];
-      if (letter === '"') {
+      if (letter === '"' || letter === "'") {
         let end = i + 1;
-        while (source[end] !== '"') end += source[end] === "\\" ? 2 : 1;
-        if (!depth && (call[1] !== "many" ? argument === 0 : argument === 1 || argument === 2)) found.push(JSON.parse(source.slice(i, end + 1)));
+        while (source[end] !== letter) end += source[end] === "\\" ? 2 : 1;
+        if (!depth && (call[1] !== "many" ? argument === 0 : argument === 1 || argument === 2))
+          found.push(letter === "'" ? source.slice(i + 1, end) : JSON.parse(source.slice(i, end + 1)));
         i = end;
       } else if (letter === "`") i = source.indexOf("`", i + 1);
       else if ("([{".includes(letter)) depth++;
@@ -24,7 +25,10 @@ function texts(source, names) {
   }
   return found;
 }
-const code = (folder) => readdirSync(folder).filter((name) => /\.tsx?$/.test(name)).map((name) => `${folder}/${name}`);
+const code = (folder) =>
+  readdirSync(folder)
+    .filter((name) => /\.tsx?$/.test(name))
+    .map((name) => `${folder}/${name}`);
 const holes = (text) => [...text.matchAll(/\{\w+\}/g)].map(String).sort().join();
 
 const files = [...code("src/site"), "src/ui.tsx", "src/dishes.tsx"];
@@ -33,9 +37,13 @@ const more = JSON.parse(readFileSync("scripts/guest-texts.json", "utf8"));
 const wanted = [...new Set([...files.flatMap((file) => texts(readFileSync(file, "utf8"), "t|many")), ...more])];
 // The staff read all that too on a few of their screens, so a language of theirs only needs the rest.
 const known = new Set(wanted);
-const screens = [...new Set([...code("src"), ...code("src/screens")].flatMap((file) => texts(readFileSync(file, "utf8"), "t|many|ours")))].filter((text) => !known.has(text));
+const screens = [...new Set([...code("src"), ...code("src/screens")].flatMap((file) => texts(readFileSync(file, "utf8"), "t|many|ours")))].filter(
+  (text) => !known.has(text),
+);
 // Those with something filled in are needed even when a screen has the same, because only these are looked for in what the server says.
-const server = JSON.parse(readFileSync("scripts/staff-texts.json", "utf8")).filter((text) => text.includes("{") || (!known.has(text) && !screens.includes(text)));
+const server = JSON.parse(readFileSync("scripts/staff-texts.json", "utf8")).filter(
+  (text) => text.includes("{") || (!known.has(text) && !screens.includes(text)),
+);
 if (process.argv.includes("--staff")) {
   writeFileSync(1, JSON.stringify({ screens, server }));
   process.exit();
@@ -47,9 +55,15 @@ if (process.argv.includes("--list")) {
 
 const problems = [];
 // The server's sentences to guests have to be on the list too. Those with something filled in are checked by the walkthrough.
-const forStaff = ["The bill for these dishes is issued. Void it first.", "This message is not from the provider.", "Someone has already answered this order.", "Say why. The guest reads it.", "This order is paid. Give the money back first."];
+const forStaff = [
+  "The bill for these dishes is issued. Void it first.",
+  "This message is not from the provider.",
+  "Someone has already answered this order.",
+  "Say why. The guest reads it.",
+  "This order is paid. Give the money back first.",
+];
 for (const name of ["api", "orders", "kiosk", "visitors"]) {
-  for (const [, text] of readFileSync(`../server/guests/${name}.py`, "utf8").matchAll(/Problem\(\d+, "\w+", "([^"]+)"/g)) {
+  for (const [, text] of readFileSync(`../server/guests/${name}.py`, "utf8").matchAll(/Problem\(\s*\d+,\s*"\w+",\s*"([^"]+)"/g)) {
     if (!wanted.includes(text) && !forStaff.includes(text)) problems.push(`The server says “${text}”, which is not in scripts/guest-texts.json`);
   }
 }
@@ -75,5 +89,9 @@ for (const [name, words] of staff) {
   compare(`${name} (screens)`, words.screens, screens);
   compare(`${name} (server)`, words.server, server);
 }
-console.log(problems.length ? problems.join("\n") : `${wanted.length} texts for guests in ${guests.length} languages besides English, ${screens.length + server.length} more for the staff in ${staff.length}.`);
+console.log(
+  problems.length
+    ? problems.join("\n")
+    : `${wanted.length} texts for guests in ${guests.length} languages besides English, ${screens.length + server.length} more for the staff in ${staff.length}.`,
+);
 process.exitCode = problems.length ? 1 : 0;

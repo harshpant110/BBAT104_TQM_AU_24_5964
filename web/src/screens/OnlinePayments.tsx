@@ -1,17 +1,49 @@
 import { CircleCheck, CircleDashed, Copy, ExternalLink, FlaskConical, TriangleAlert, Zap } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { BrandMark, hasMark } from "../brand";
 import { call, type OnlineRefund } from "../api";
+import { BrandMark, hasMark } from "../brand";
 import { useAct, useLive } from "../live";
 import { may } from "../nav";
 import { useMe } from "../session";
 import { say, sayWhy } from "../toast";
-import { Actions, Button, Card, Check, Dialog, exactly, Field, Foot, Form, Mark, PageHead, PasswordField, post, Problem, rupees, Skeleton, Switch } from "../ui";
+import {
+  Actions,
+  Button,
+  Card,
+  Check,
+  Dialog,
+  exactly,
+  Field,
+  Foot,
+  Form,
+  Mark,
+  PageHead,
+  PasswordField,
+  Problem,
+  post,
+  rupees,
+  Skeleton,
+  Switch,
+} from "../ui";
 import { many, said, t } from "../words";
 
 type Payment = {
-  id: number; order_id: number; place: string; provider: string; is_live: boolean; method: string; amount: number; status: "open" | "paid" | "closed" | "odd" | "returned"; status_name: string;
-  made_at: string; paid_amount: number | null; paid_ref: string; problem: string; solved_by: string; solved_note: string; refunds: OnlineRefund[];
+  id: number;
+  order_id: number;
+  place: string;
+  provider: string;
+  is_live: boolean;
+  method: string;
+  amount: number;
+  status: "open" | "paid" | "closed" | "odd" | "returned";
+  status_name: string;
+  made_at: string;
+  paid_amount: number | null;
+  paid_ref: string;
+  problem: string;
+  solved_by: string;
+  solved_note: string;
+  refunds: OnlineRefund[];
 };
 type Refused = { id: number; amount: number; provider: string; provider_ref: string; problem: string; at: string; is_counted: boolean };
 
@@ -40,17 +72,31 @@ function RecentPayments() {
       <li key={payment.id} className="flex flex-col gap-1 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <span className="font-medium tabular-nums">{rupees(payment.amount)}</span>
-          <span className={`${PILL} ${odd ? "bg-destructive/10 text-destructive" : payment.status === "paid" ? "bg-success/10 text-success" : "bg-secondary text-muted-foreground"}`}>
+          <span
+            className={`${PILL} ${odd ? "bg-destructive/10 text-destructive" : payment.status === "paid" ? "bg-success/10 text-success" : "bg-secondary text-muted-foreground"}`}
+          >
             {odd && <TriangleAlert className="size-3.5" aria-hidden />}
             {payment.status === "paid" && <CircleCheck className="size-3.5" aria-hidden />}
             {said(payment.status_name)}
           </span>
         </div>
         <p className="text-xs text-muted-foreground">
-          {[payment.provider, payment.is_live ? t("Live payment") : t("Test payment, no real money"), exactly(payment.made_at), said(payment.place), payment.paid_ref].filter(Boolean).join(" · ")}
+          {[
+            payment.provider,
+            payment.is_live ? t("Live payment") : t("Test payment, no real money"),
+            exactly(payment.made_at),
+            said(payment.place),
+            payment.paid_ref,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
         {payment.problem && <p className={odd ? "" : "text-muted-foreground"}>{said(payment.problem)}</p>}
-        {payment.solved_by && <p className="text-muted-foreground">{t("Settled by {solved_by}: {solved_note}", { solved_by: payment.solved_by, solved_note: payment.solved_note })}</p>}
+        {payment.solved_by && (
+          <p className="text-muted-foreground">
+            {t("Settled by {solved_by}: {solved_note}", { solved_by: payment.solved_by, solved_note: payment.solved_note })}
+          </p>
+        )}
         {payment.refunds.map((refund) => (
           <p key={refund.id} className="text-muted-foreground">
             {t("Back to the guest: {amount}, {status_name}", { amount: rupees(refund.amount), status_name: said(refund.status_name).toLowerCase() })}
@@ -89,7 +135,9 @@ function RecentPayments() {
       {data.odd.length > 0 &&
         review(
           many(data.odd.length, "{n} payment needs review", "{n} payments need review"),
-          t("Money reached the gateway but the bill could not be closed, or the amount did not match. Nothing was applied automatically. Check it in the provider dashboard, then settle or refund it."),
+          t(
+            "Money reached the gateway but the bill could not be closed, or the amount did not match. Nothing was applied automatically. Check it in the provider dashboard, then settle or refund it.",
+          ),
           data.odd.map(row),
         )}
       <Card className="gap-1! px-5!">
@@ -97,7 +145,9 @@ function RecentPayments() {
         {data.payments.length ? (
           <ul className="divide-y divide-border">{data.payments.map(row)}</ul>
         ) : (
-          <p className="text-muted-foreground">{t("No online payments yet. When a guest or a cashier starts one, it appears here with its status and whether it was a test.")}</p>
+          <p className="text-muted-foreground">
+            {t("No online payments yet. When a guest or a cashier starts one, it appears here with its status and whether it was a test.")}
+          </p>
         )}
       </Card>
       {solving && <Settle payment={solving} onClose={() => setSolving(null)} />}
@@ -115,7 +165,13 @@ function RefusedRow({ refund }: { refund: Refused }) {
       {may(me, "give_refunds edit_money_rules") && (
         <Form className="mt-1 flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={(values) => solve.mutate(values)}>
           <div className="flex-1">
-            <Field label={refund.is_counted ? t("How was the customer paid back?") : t("What did you check in the provider dashboard?")} name="note" maxLength={300} autoComplete="off" error={solve.error} />
+            <Field
+              label={refund.is_counted ? t("How was the customer paid back?") : t("What did you check in the provider dashboard?")}
+              name="note"
+              maxLength={300}
+              autoComplete="off"
+              error={solve.error}
+            />
           </div>
           <Button type="submit" disabled={solve.isPending}>
             {refund.is_counted ? t("Mark as settled outside the gateway") : t("No refund exists there: close it")}
@@ -127,12 +183,26 @@ function RefusedRow({ refund }: { refund: Refused }) {
 }
 
 function Settle({ payment, onClose }: { payment: Payment; onClose: () => void }) {
-  const solve = useAct((values: Record<string, string>) => post(`online-payments/${payment.id}/solve`, { give_back: values.what === "back", note: values.note }), onClose);
+  const solve = useAct(
+    (values: Record<string, string>) => post(`online-payments/${payment.id}/solve`, { give_back: values.what === "back", note: values.note }),
+    onClose,
+  );
   return (
-    <Dialog title={t("{paid_amount} that does not fit", { paid_amount: rupees(payment.paid_amount ?? payment.amount) })} about={said(payment.problem)} onClose={onClose}>
+    <Dialog
+      title={t("{paid_amount} that does not fit", { paid_amount: rupees(payment.paid_amount ?? payment.amount) })}
+      about={said(payment.problem)}
+      onClose={onClose}
+    >
       <Form className="flex flex-col gap-4" onSubmit={(values) => solve.mutate(values)}>
         <div className="flex flex-col gap-2">
-          <Check type="radio" name="what" value="back" defaultChecked label={t("Give it back to the guest")} hint={t("It goes back the way it came. Banks take a few days.")} />
+          <Check
+            type="radio"
+            name="what"
+            value="back"
+            defaultChecked
+            label={t("Give it back to the guest")}
+            hint={t("It goes back the way it came. Banks take a few days.")}
+          />
           <Check type="radio" name="what" value="keep" label={t("It is settled another way")} hint={t("Nothing moves. This only closes the question.")} />
         </div>
         <Field label={t("Note")} name="note" autoComplete="off" maxLength={300} error={solve.error} />
@@ -147,7 +217,10 @@ function Settle({ payment, onClose }: { payment: Payment; onClose: () => void })
 
 type Mode = "test" | "live";
 type Side = { saved: boolean; checked_at: string | null };
-type Provider = { code: string; name: string; fields: { code: string; name: string; hint: string }[]; how: string; limits: string[]; docs: string } & Record<Mode, Side>;
+type Provider = { code: string; name: string; fields: { code: string; name: string; hint: string }[]; how: string; limits: string[]; docs: string } & Record<
+  Mode,
+  Side
+>;
 type Other = { name: string; url: string; own?: boolean };
 type State = { provider: string; is_live: boolean; is_ready: boolean; practice_server: boolean; address: string; providers: Provider[]; others: Other[] };
 
@@ -179,7 +252,11 @@ export function PaymentProviderScreen() {
         <select className="control h-11! bg-background! px-3! text-base!" aria-label={t("Business country")}>
           <option>{t("India")}</option>
         </select>
-        <p className="text-xs text-muted-foreground">{t("RestroFlow is made for restaurants in India. Merchant approval, payment methods and settlement depend on the provider's current rules and your merchant account.")}</p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "RestroFlow is made for restaurants in India. Merchant approval, payment methods and settlement depend on the provider's current rules and your merchant account.",
+          )}
+        </p>
       </Card>
       <section className="flex flex-col gap-3">
         <h2 className="text-[18px] font-medium">{t("2. Choose a gateway")}</h2>
@@ -195,7 +272,9 @@ export function PaymentProviderScreen() {
               <OtherGateway key={i} one={one} state={data} {...card(`other-${i}`)} />
             ))}
             <p className="rounded-lg bg-secondary/60 px-3 py-2 text-xs text-muted-foreground">
-              {t("BillDesk, CCAvenue and PayU are listed so you can see what exists, but RestroFlow has no integration for them yet and they never take credentials.")}{" "}
+              {t(
+                "BillDesk, CCAvenue and PayU are listed so you can see what exists, but RestroFlow has no integration for them yet and they never take credentials.",
+              )}{" "}
               {known.length > 0 && t("{names} can be used too, but takes new accounts in India by invitation only.", { names: known.join(", ") })}{" "}
               {known.length > 0 && !open && (
                 <button type="button" className="underline" onClick={() => setOpen("stripe")}>
@@ -221,7 +300,10 @@ type CardProps = { state: State; open: boolean; onToggle: () => void };
 function Gateway({ one, state, open, onToggle }: { one: Provider } & CardProps) {
   const [mode, setMode] = useState<Mode>("test");
   const [going, setGoing] = useState(false);
-  const choose = useAct((body: { provider: string; is_live?: boolean; confirm?: string }) => call("PUT", "payment-provider", body), () => setGoing(false));
+  const choose = useAct(
+    (body: { provider: string; is_live?: boolean; confirm?: string }) => call("PUT", "payment-provider", body),
+    () => setGoing(false),
+  );
   const forget = useAct(() => call("DELETE", `payment-provider/${one.code}/all`));
   const practice = !one.fields.length;
   const saved = practice || one.test.saved || one.live.saved;
@@ -324,7 +406,11 @@ function Gateway({ one, state, open, onToggle }: { one: Provider } & CardProps) 
                 <>
                   <p className="text-muted-foreground">
                     <strong>{t("Test mode.")}</strong> {t("Uses your Test credentials. A test payment verifies the setup without moving real money.")}{" "}
-                    <em>{state.practice_server ? t("This server is set up as a demo, so a test payment also completes the order.") : t("Guests cannot pay online until you switch to Live.")}</em>
+                    <em>
+                      {state.practice_server
+                        ? t("This server is set up as a demo, so a test payment also completes the order.")
+                        : t("Guests cannot pay online until you switch to Live.")}
+                    </em>
                   </p>
                   <div>
                     <Button size="small" disabled={!one.live.saved} onClick={() => setGoing(true)}>
@@ -339,14 +425,30 @@ function Gateway({ one, state, open, onToggle }: { one: Provider } & CardProps) 
           <div className="flex flex-wrap items-center gap-3">
             <Docs name={one.name} url={one.docs} />
             {saved && (
-              <Button size="small" kind="ghost" className="text-destructive" disabled={forget.isPending} onClick={() => confirm(t("Remove {name} and delete all its saved credentials?", { name: one.name })) && forget.mutate(undefined, { onError: sayWhy })}>
+              <Button
+                size="small"
+                kind="ghost"
+                className="text-destructive"
+                disabled={forget.isPending}
+                onClick={() =>
+                  confirm(t("Remove {name} and delete all its saved credentials?", { name: one.name })) && forget.mutate(undefined, { onError: sayWhy })
+                }
+              >
                 {t("Remove gateway")}
               </Button>
             )}
           </div>
         </>
       )}
-      {going && <GoLive name={one.name} busy={choose.isPending} error={choose.error} onSend={(confirm) => choose.mutate({ provider: one.code, is_live: true, confirm })} onClose={() => setGoing(false)} />}
+      {going && (
+        <GoLive
+          name={one.name}
+          busy={choose.isPending}
+          error={choose.error}
+          onSend={(confirm) => choose.mutate({ provider: one.code, is_live: true, confirm })}
+          onClose={() => setGoing(false)}
+        />
+      )}
     </Card>
   );
 }
@@ -368,8 +470,14 @@ function Credentials({ one, mode, address }: { one: Provider; mode: Mode; addres
       say(isLive ? t("Live credentials saved") : t("Test credentials saved"));
     },
   );
-  const check = useAct(() => post(`payment-provider/${one.code}/${mode}/check`), () => say(t("{name} accepted these credentials", { name: one.name })));
-  const forget = useAct(() => call("DELETE", `payment-provider/${one.code}/${mode}`), () => say(t("Credentials deleted")));
+  const check = useAct(
+    () => post(`payment-provider/${one.code}/${mode}/check`),
+    () => say(t("{name} accepted these credentials", { name: one.name })),
+  );
+  const forget = useAct(
+    () => call("DELETE", `payment-provider/${one.code}/${mode}`),
+    () => say(t("Credentials deleted")),
+  );
   return (
     <Form
       key={turn}
@@ -388,7 +496,15 @@ function Credentials({ one, mode, address }: { one: Provider; mode: Mode; addres
       )}
       {one.fields.map((field) => (
         <div key={field.code} className="flex flex-col gap-1.5">
-          <PasswordField label={said(field.name)} name={field.code} autoComplete="off" maxLength={300} placeholder={side.saved ? t("Saved. Leave blank to keep") : ""} error={save.error} hint={field.hint && said(field.hint)} />
+          <PasswordField
+            label={said(field.name)}
+            name={field.code}
+            autoComplete="off"
+            maxLength={300}
+            placeholder={side.saved ? t("Saved. Leave blank to keep") : ""}
+            error={save.error}
+            hint={field.hint && said(field.hint)}
+          />
           {side.saved && (
             <p className="inline-flex items-center gap-1 text-xs text-success">
               <CircleCheck className="size-3.5" aria-hidden /> {t("Saved")}
@@ -399,7 +515,12 @@ function Credentials({ one, mode, address }: { one: Provider; mode: Mode; addres
       {side.saved && (
         <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-secondary/40 p-3 text-xs">
           <p className="font-medium">{t("Webhook URL")}</p>
-          <p className="text-muted-foreground">{t("Add this URL to the webhooks of your {name} account. It must be reachable from the internet (a Cloudflare Tunnel works). Without it, payments are found by asking, which takes a little longer.", { name: one.name })}</p>
+          <p className="text-muted-foreground">
+            {t(
+              "Add this URL to the webhooks of your {name} account. It must be reachable from the internet (a Cloudflare Tunnel works). Without it, payments are found by asking, which takes a little longer.",
+              { name: one.name },
+            )}
+          </p>
           <div className="flex items-center gap-2">
             <code className="min-w-0 flex-1 rounded bg-background px-2 py-1 break-all">{address}</code>
             <Button size="small" onClick={() => void navigator.clipboard?.writeText(address).then(() => say(t("Copied")))}>
@@ -419,7 +540,18 @@ function Credentials({ one, mode, address }: { one: Provider; mode: Mode; addres
             <Button disabled={check.isPending} onClick={() => check.mutate(undefined, { onError: sayWhy })}>
               {check.isPending ? t("Checking…") : t("Test connection")}
             </Button>
-            <Button kind="ghost" className="text-destructive" disabled={forget.isPending} onClick={() => confirm(isLive ? t("Delete the saved Live credentials for {name}?", { name: one.name }) : t("Delete the saved Test credentials for {name}?", { name: one.name })) && forget.mutate(undefined, { onError: sayWhy })}>
+            <Button
+              kind="ghost"
+              className="text-destructive"
+              disabled={forget.isPending}
+              onClick={() =>
+                confirm(
+                  isLive
+                    ? t("Delete the saved Live credentials for {name}?", { name: one.name })
+                    : t("Delete the saved Test credentials for {name}?", { name: one.name }),
+                ) && forget.mutate(undefined, { onError: sayWhy })
+              }
+            >
               {t("Delete credentials")}
             </Button>
           </>
@@ -430,7 +562,19 @@ function Credentials({ one, mode, address }: { one: Provider; mode: Mode; addres
   );
 }
 
-function GoLive({ name, busy, error, onSend, onClose }: { name: string; busy: boolean; error: Parameters<typeof Problem>[0]["error"]; onSend: (confirm: string) => void; onClose: () => void }) {
+function GoLive({
+  name,
+  busy,
+  error,
+  onSend,
+  onClose,
+}: {
+  name: string;
+  busy: boolean;
+  error: Parameters<typeof Problem>[0]["error"];
+  onSend: (confirm: string) => void;
+  onClose: () => void;
+}) {
   const [word, setWord] = useState("");
   const facts = [
     [t("What changes"), t("New payments use your Live {name} account. Customers are charged real money, and a paid link closes the bill.", { name })],
@@ -449,7 +593,13 @@ function GoLive({ name, busy, error, onSend, onClose }: { name: string; busy: bo
             </div>
           ))}
         </dl>
-        <Field label={t("Type {word} to confirm", { word: LIVE })} name="confirm" autoComplete="off" value={word} onChange={(event) => setWord(event.target.value)} />
+        <Field
+          label={t("Type {word} to confirm", { word: LIVE })}
+          name="confirm"
+          autoComplete="off"
+          value={word}
+          onChange={(event) => setWord(event.target.value)}
+        />
         <Problem error={error} />
         <Foot>
           <Button onClick={onClose}>{t("Stay in Test mode")}</Button>
@@ -463,7 +613,10 @@ function GoLive({ name, busy, error, onSend, onClose }: { name: string; busy: bo
 }
 
 function OtherGateway({ one, state, open, onToggle }: { one: Other } & CardProps) {
-  const remove = useAct(() => call("PUT", "payment-provider/others", { others: state.others.filter((other) => other.name !== one.name || other.url !== one.url) }), onToggle);
+  const remove = useAct(
+    () => call("PUT", "payment-provider/others", { others: state.others.filter((other) => other.name !== one.name || other.url !== one.url) }),
+    onToggle,
+  );
   return (
     <Card className="gap-4! px-5!">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -480,12 +633,19 @@ function OtherGateway({ one, state, open, onToggle }: { one: Other } & CardProps
       ) : (
         <>
           <p className="rounded-lg bg-secondary/60 px-3 py-2 text-muted-foreground">
-            {t("RestroFlow cannot take payments through {name} yet, so no credentials are collected for it.", { name: one.name })} {one.own && t("This is a provider you added.")}
+            {t("RestroFlow cannot take payments through {name} yet, so no credentials are collected for it.", { name: one.name })}{" "}
+            {one.own && t("This is a provider you added.")}
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <Docs name={one.name} url={one.url} />
             {one.own && (
-              <Button size="small" kind="ghost" className="text-destructive" disabled={remove.isPending} onClick={() => remove.mutate(undefined, { onError: sayWhy })}>
+              <Button
+                size="small"
+                kind="ghost"
+                className="text-destructive"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(undefined, { onError: sayWhy })}
+              >
                 {t("Delete this custom entry")}
               </Button>
             )}
@@ -499,7 +659,13 @@ function OtherGateway({ one, state, open, onToggle }: { one: Other } & CardProps
 function AddOther({ others, onClose }: { others: Other[]; onClose: () => void }) {
   const add = useAct(({ name, url }: Record<string, string>) => call("PUT", "payment-provider/others", { others: [...others, { name, url }] }), onClose);
   return (
-    <Dialog title={t("Add a custom provider")} about={t("Adds a provider to the list as a reference, with a link to its documentation. It cannot take payments, because RestroFlow has no integration for it.")} onClose={onClose}>
+    <Dialog
+      title={t("Add a custom provider")}
+      about={t(
+        "Adds a provider to the list as a reference, with a link to its documentation. It cannot take payments, because RestroFlow has no integration for it.",
+      )}
+      onClose={onClose}
+    >
       <Form className="flex flex-col gap-3" onSubmit={(values) => add.mutate(values)}>
         <Field label={t("Provider name")} name="name" maxLength={60} autoComplete="off" />
         <Field label={t("Documentation link (https://)")} name="url" type="url" placeholder="https://" maxLength={300} autoComplete="off" />

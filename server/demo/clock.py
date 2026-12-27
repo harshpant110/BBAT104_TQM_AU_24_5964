@@ -18,7 +18,12 @@ def pretending():
     clock, real = Clock(), timezone.now
     clock.at = real()
     # Some columns take their time from the database, which knows only the real one.
-    fields = [field for model in apps.get_models() for field in model._meta.concrete_fields if isinstance(field._db_default_expression, Now) and not field.has_default()]
+    fields = [
+        field
+        for model in apps.get_models()
+        for field in model._meta.concrete_fields
+        if isinstance(field._db_default_expression, Now) and not field.has_default()
+    ]
     before = [field.__dict__.get("_get_default") for field in fields]  # one clock can run inside another
     timezone.now = lambda: clock.at
     for field in fields:

@@ -39,7 +39,11 @@ export function reading(table: Table): { state: State; why: string[] } {
 }
 
 const billOf = (table: Table) => ordersOf(table).reduce((sum, order) => sum + order.total, 0);
-const lastOf = (table: Table) => ordersOf(table).map((order) => order.last_at).toSorted().at(-1) ?? "";
+const lastOf = (table: Table) =>
+  ordersOf(table)
+    .map((order) => order.last_at)
+    .toSorted()
+    .at(-1) ?? "";
 const SORTS: Record<string, (a: Table, b: Table) => number> = {
   state: (a, b) => URGENT.indexOf(reading(a).state) - URGENT.indexOf(reading(b).state),
   name: () => 0,
@@ -57,7 +61,12 @@ export function TableBoardScreen() {
   const count = (one: State) => tables.filter((table) => reading(table).state === one).length;
   const text = look.text.trim().toLowerCase();
   const shown = tables
-    .filter((table) => (!state || reading(table).state === state) && (!look.floor || table.section === look.floor) && `${table.name} ${table.label}`.toLowerCase().includes(text))
+    .filter(
+      (table) =>
+        (!state || reading(table).state === state) &&
+        (!look.floor || table.section === look.floor) &&
+        `${table.name} ${table.label}`.toLowerCase().includes(text),
+    )
     .toSorted((a, b) => SORTS[look.sort]!(a, b) || byName(a, b));
   const figures = [
     [t("Active sessions"), tables.filter((table) => table.guests).length],
@@ -69,10 +78,20 @@ export function TableBoardScreen() {
     <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-[32px] leading-normal">{t("Live tables")}</h1>
-        <p className="text-sm text-muted-foreground">{t("What every table is doing right now. Worked out by the server from orders, the kitchen and payments; it refreshes by itself.")}</p>
+        <p className="text-sm text-muted-foreground">
+          {t("What every table is doing right now. Worked out by the server from orders, the kitchen and payments; it refreshes by itself.")}
+        </p>
       </div>
       {!data ? (
-        error ? <Loading error={error} /> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-36 rounded-xl" />)}</div>
+        error ? (
+          <Loading error={error} />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {Array.from({ length: 8 }, (_, i) => (
+              <Skeleton key={i} className="h-36 rounded-xl" />
+            ))}
+          </div>
+        )
       ) : (
         <>
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -85,20 +104,49 @@ export function TableBoardScreen() {
           </dl>
           <div role="group" aria-label={t("Filter by state")} className="flex flex-wrap gap-2">
             {(["", ...URGENT] as const).map((one) => (
-              <button key={one} type="button" aria-pressed={state === one} onClick={() => setState(one)} className="h-10 rounded-full border border-border px-3 text-sm aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:font-semibold">
+              <button
+                key={one}
+                type="button"
+                aria-pressed={state === one}
+                onClick={() => setState(one)}
+                className="h-10 rounded-full border border-border px-3 text-sm aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:font-semibold"
+              >
                 {one ? `${STATES[one].name} (${count(one)})` : t("All ({count})", { count: tables.length })}
               </button>
             ))}
           </div>
           <Card className="grid grid-cols-2 sm:grid-cols-3">
             <div className="col-span-2 sm:col-span-1">
-              <Field label={t("Search")} name="text" type="search" placeholder={t("Table number or name")} value={look.text} onChange={(event) => setLook({ ...look, text: event.target.value })} />
+              <Field
+                label={t("Search")}
+                name="text"
+                type="search"
+                placeholder={t("Table number or name")}
+                value={look.text}
+                onChange={(event) => setLook({ ...look, text: event.target.value })}
+              />
             </div>
-            <Choice className="control h-9! text-base not-dark:bg-transparent md:text-sm" label={t("Floor")} name="floor" value={look.floor} onChange={(event) => setLook({ ...look, floor: event.target.value })}>
+            <Choice
+              className="control h-9! text-base not-dark:bg-transparent md:text-sm"
+              label={t("Floor")}
+              name="floor"
+              value={look.floor}
+              onChange={(event) => setLook({ ...look, floor: event.target.value })}
+            >
               <option value="">{t("All floors")}</option>
-              {data.floors.filter(({ name }) => name).map(({ name }) => <option key={name}>{name}</option>)}
+              {data.floors
+                .filter(({ name }) => name)
+                .map(({ name }) => (
+                  <option key={name}>{name}</option>
+                ))}
             </Choice>
-            <Choice className="control h-9! text-base not-dark:bg-transparent md:text-sm" label={t("Sort by")} name="sort" value={look.sort} onChange={(event) => setLook({ ...look, sort: event.target.value })}>
+            <Choice
+              className="control h-9! text-base not-dark:bg-transparent md:text-sm"
+              label={t("Sort by")}
+              name="sort"
+              value={look.sort}
+              onChange={(event) => setLook({ ...look, sort: event.target.value })}
+            >
               <option value="state">{t("Needs me first")}</option>
               <option value="name">{t("Table number")}</option>
               <option value="last">{t("Latest activity")}</option>
@@ -106,9 +154,17 @@ export function TableBoardScreen() {
             </Choice>
           </Card>
           {shown.length ? (
-            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{shown.map((table) => <li key={table.id}><OneTable table={table} /></li>)}</ul>
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {shown.map((table) => (
+                <li key={table.id}>
+                  <OneTable table={table} />
+                </li>
+              ))}
+            </ul>
           ) : (
-            <Card className="py-10 text-center text-muted-foreground">{tables.length ? t("No table matches these filters.") : t("No tables yet. Add tables under Tables.")}</Card>
+            <Card className="py-10 text-center text-muted-foreground">
+              {tables.length ? t("No table matches these filters.") : t("No tables yet. Add tables under Tables.")}
+            </Card>
           )}
         </>
       )}
@@ -137,7 +193,12 @@ function OneTable({ table }: { table: Table }) {
         </div>
         <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${STATES[state].mark}`}>{STATES[state].name}</span>
       </div>
-      {why.length > 0 && <p className="text-xs text-muted-foreground">{why[0]}{why.length > 1 && ` ${t("(+{n} more)", { n: why.length - 1 })}`}</p>}
+      {why.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {why[0]}
+          {why.length > 1 && ` ${t("(+{n} more)", { n: why.length - 1 })}`}
+        </p>
+      )}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
         {facts.map(([name, value], i) => (
           <div key={name}>

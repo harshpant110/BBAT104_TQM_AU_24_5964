@@ -18,21 +18,21 @@ from people.audit import changes, record
 from people.fields import Day, Limited, Paise, Percent, Phone, Reason, SomePaise, Text
 from people.models import Staff
 from people.permissions import Role
+from reports import desk
+from reports.watch import news
 from restaurant.api import read as read_settings
 from restaurant.api import save, valid_gstin
 from restaurant.gstin import STATES
 from restaurant.models import Restaurant
 from restaurant.qr import qr_code
-from restaurant.words import rupees, whatsapp
 from restaurant.sheets import download as download_sheet
+from restaurant.words import rupees, whatsapp
 from service import menu
 from service import orders as order_rules
 from service.api import PRINTS_TICKETS, SEES_ORDERS, CancelLinesIn, ItemIn, OrderIn, TicketIn, order_dict, order_row, person, ticket_dict, tickets_of
 from service.bookings import HOLDS, seen_by, unanswered
 from service.floor import add_totals
 from service.models import Booking, Order, Ticket, TicketTalk
-from reports import desk
-from reports.watch import news
 from staffing.times import staff_alerts
 from stock.alerts import stock_alerts
 
@@ -83,10 +83,7 @@ def list_approvals(request, status: Literal["waiting", "decided"] = "waiting", p
     rows = list(found[start : start + PAGE + 1])
     me = request.user
     return {
-        "approvals": [
-            {**approval_dict(a), "can_decide": a.asked_by_id != me.id and (not a.needs_owner or me.role == Role.OWNER)}
-            for a in rows[:PAGE]
-        ],
+        "approvals": [{**approval_dict(a), "can_decide": a.asked_by_id != me.id and (not a.needs_owner or me.role == Role.OWNER)} for a in rows[:PAGE]],
         "more": len(rows) > PAGE,
     }
 
@@ -333,7 +330,13 @@ def read_sums(request, order_id: int):
     order = get_object_or_404(order_rules.visible_orders(request.user), pk=order_id)
     bill = order.bills.exclude(status="cancelled").first() or Bill(order=order)
     figures = checkout.figures(bill if bill.number else bills.work_out_draft(bill)[1])
-    return {"items_total": figures["items_total"], "discount": figures["discount"], "tax": figures["cgst"] + figures["sgst"] + figures["igst"], "service_charge": figures["service_charge"], "total": figures["total"]}
+    return {
+        "items_total": figures["items_total"],
+        "discount": figures["discount"],
+        "tax": figures["cgst"] + figures["sgst"] + figures["igst"],
+        "service_charge": figures["service_charge"],
+        "total": figures["total"],
+    }
 
 
 @router.get("/orders/{int:order_id}/bill", auth=SEES_BILLS)
@@ -625,7 +628,10 @@ def list_owed(
     people, restaurant = {}, Restaurant.current().name
     # Of what is owed the oldest first, of what was paid the newest.
     for b in found.order_by("-id" if state == "paid" else "id")[:2000]:
-        name, phone = b.customer_name or (b.order.customer.name if b.order.customer else ""), b.customer_phone or (b.order.customer.phone if b.order.customer else "")
+        name, phone = (
+            b.customer_name or (b.order.customer.name if b.order.customer else ""),
+            b.customer_phone or (b.order.customer.phone if b.order.customer else ""),
+        )
         who = "".join(c for c in phone if c.isdigit())[-10:] or name.lower()
         # The same guest has the same key in every answer, and the key says nothing about them.
         one = people.setdefault(who, {"key": salted_hmac("owed", who).hexdigest()[:16], "name": "", "phone": "", "owed": 0, "bills": []})
@@ -821,7 +827,12 @@ def list_online_payments(request, status: Literal["", "open", "paid", "closed", 
         }
         for r in OnlineRefund.objects.filter(status="failed", solved_by=None).select_related("online__order__table")
     ]  # fmt: skip
-    return {"refused": refused, "odd": [online_dict(p) for p in odd.prefetch_related("refunds")], "payments": [online_dict(p) for p in found[:PAGE]], "more": len(found) > PAGE}
+    return {
+        "refused": refused,
+        "odd": [online_dict(p) for p in odd.prefetch_related("refunds")],
+        "payments": [online_dict(p) for p in found[:PAGE]],
+        "more": len(found) > PAGE,
+    }
 
 
 @router.post("/online-payments/{int:page_id}/ask", auth=needs("take_payments"))
@@ -952,7 +963,9 @@ def forget_provider_keys(request, provider: str, side: Literal["test", "live", "
     sides = [row.is_live for row in rows]
     pages = OnlinePayment.objects.filter(provider=provider, is_live__in=sides)
     if pages.filter(Q(status="open") | Q(refunds__status__in=["asked", "accepted"])).exists():
-        raise Problem(409, "in_use", "A payment or a refund is still on its way through these keys. Try again later.")  # without them nobody could ask what became of it
+        raise Problem(
+            409, "in_use", "A payment or a refund is still on its way through these keys. Try again later."
+        )  # without them nobody could ask what became of it
     rows.delete()
     record(request, "provider_keys_removed", subject=PROVIDERS[provider].label, kind=side)
     return provider_state()
@@ -1030,8 +1043,10 @@ def read_till(request):
         "cashiers": [person(p) for p in Staff.objects.filter(is_active=True).exclude(pk=user.pk) if p.can("take_payments")],
         # What they may do without asking anybody
         "limits": {
-            "discount_percent": f"{bills.own_percent(user):f}", "discount_amount": user.discount_amount_limit,
-            "refund": Restaurant.current().refund_limit, "cancel": Restaurant.current().cancel_limit,
+            "discount_percent": f"{bills.own_percent(user):f}",
+            "discount_amount": user.discount_amount_limit,
+            "refund": Restaurant.current().refund_limit,
+            "cancel": Restaurant.current().cancel_limit,
         },
         "today": reports.figures(today, today, by=user),
         "earlier": [till.shift_row(s) for s in earlier],
@@ -1072,9 +1087,7 @@ class CashMoveIn(OnTheSpot):
 
 @router.post("/till/cash", auth=needs("take_payments"))
 def move_cash(request, data: CashMoveIn):
-    approval = till.move_cash(
-        request, key=data.key, is_out=data.is_out, amount=data.amount, reason=data.reason, approver=with_pin(request, data)
-    )
+    approval = till.move_cash(request, key=data.key, is_out=data.is_out, amount=data.amount, reason=data.reason, approver=with_pin(request, data))
     return {"asked": outcome(approval)}
 
 
@@ -1234,7 +1247,10 @@ def read_money_rules(request):
 @router.put("/money-rules", auth=needs("edit_money_rules"))
 @transaction.atomic
 def change_money_rules(request, data: MoneyRulesIn):
-    if data.prices_with_gst != Restaurant.objects.select_for_update().get().prices_with_gst and Order.objects.filter(status="open").exclude(bills__status="issued").exists():
+    if (
+        data.prices_with_gst != Restaurant.objects.select_for_update().get().prices_with_gst
+        and Order.objects.filter(status="open").exclude(bills__status="issued").exists()
+    ):
         # What was ordered at a price keeps its meaning.
         raise Problem(409, "orders_open", "Orders are still open. Finish them first, then say whether prices have GST inside.")
     save(request, data, "money_rules_changed")
@@ -1335,16 +1351,31 @@ def alerts_for(user):
         add(f"guest-{ticket.id}", "guest", f"New order from {where}", "/kitchen" if cooks else f"/orders/{ticket.order_id}" if staff else "/guest-orders")
     if user.can("handle_guest_orders"):
         for row in not_taken():
-            add(f"not-taken-{row['id']}-{row['at']:%H%M%S}", "guest", f"Order {row['number']} from {row['platform']} was not taken: {row['why']}", "/guest-orders")
+            add(
+                f"not-taken-{row['id']}-{row['at']:%H%M%S}",
+                "guest",
+                f"Order {row['number']} from {row['platform']} was not taken: {row['why']}",
+                "/guest-orders",
+            )
     if user.can("edit_restaurant"):
         for address in in_trouble():
             add(f"messages-{address.id}", "unusual", f"{address.name} does not get our messages", "/connections")
     if user.can("manage_bookings") or user.can("take_orders"):
         for b in seen_by(user).filter(status__in=HOLDS, starts_at__range=(now - timedelta(minutes=30), now + timedelta(minutes=30))).select_related("table"):
-            add(f"booking-{b.id}-{b.starts_at:%d%H%M}", "booking", f"{b.table or 'No table yet'}: booked for {timezone.localtime(b.starts_at):%I:%M %p}, {b.guests} guests", f"/reservations?booking={b.id}" if user.can("manage_bookings") else "/reservations/calendar")
+            add(
+                f"booking-{b.id}-{b.starts_at:%d%H%M}",
+                "booking",
+                f"{b.table or 'No table yet'}: booked for {timezone.localtime(b.starts_at):%I:%M %p}, {b.guests} guests",
+                f"/reservations?booking={b.id}" if user.can("manage_bookings") else "/reservations/calendar",
+            )
     if user.can("manage_bookings"):
         for b in unanswered().filter(starts_at__gt=now):
-            add(f"asked-{b.id}", "booking", f"Booking request for {b.guests} guests on {timezone.localtime(b.starts_at):%d %b, %I:%M %p}", f"/reservations?booking={b.id}")
+            add(
+                f"asked-{b.id}",
+                "booking",
+                f"Booking request for {b.guests} guests on {timezone.localtime(b.starts_at):%d %b, %I:%M %p}",
+                f"/reservations?booking={b.id}",
+            )
     if user.can("take_payments"):
         for p in OnlinePayment.objects.filter(status="odd", solved_by=None).select_related("order"):
             add(f"odd-{p.id}", "till", f"Online payment for order {p.order.number} needs a look", "/online-payments")
@@ -1354,7 +1385,12 @@ def alerts_for(user):
     if user.can("take_orders") or user.can("manage_orders"):
         own = talks if user.can("manage_orders") else talks.filter(ticket__order__waiter=user)
         for t in own.filter(kind="question", answered_at=None):
-            add(f"question-{t.id}", "question", f"The kitchen asks about {t.ticket.order.place}, KOT {t.ticket.number}: {t.text}", f"/orders/{t.ticket.order_id}")
+            add(
+                f"question-{t.id}",
+                "question",
+                f"The kitchen asks about {t.ticket.order.place}, KOT {t.ticket.number}: {t.text}",
+                f"/orders/{t.ticket.order_id}",
+            )
         for t in own.filter(kind="delay", at__gt=now - timedelta(minutes=15)):
             add(f"delay-{t.id}", "question", f"{t.ticket.order.place} takes longer: {t.text}", f"/orders/{t.ticket.order_id}")
         for t in own.filter(kind="change", by=user, answered_at__gt=now - timedelta(minutes=15)):
@@ -1362,7 +1398,9 @@ def alerts_for(user):
         gone = Ticket.objects.filter(lines__refused=True, lines__cancelled_by__isnull=False, sent_at__gt=now - timedelta(hours=3))
         for t in (gone if user.can("manage_orders") else gone.filter(order__waiter=user)).distinct().select_related("order__table"):
             add(f"refused-{t.id}", "question", f"The kitchen cannot make KOT {t.number}, {t.order.place}", f"/orders/{t.order_id}")
-        planned = Ticket.objects.filter(due_at__isnull=False, waits_for="", sent_at__gt=now - timedelta(minutes=15), order__status="open").select_related("order__table")
+        planned = Ticket.objects.filter(due_at__isnull=False, waits_for="", sent_at__gt=now - timedelta(minutes=15), order__status="open").select_related(
+            "order__table"
+        )
         for t in planned if user.can("manage_orders") else planned.filter(order__waiter=user):
             add(f"planned-{t.id}", "planned", f"The planned order of {t.order.place} is with the kitchen now", f"/orders/{t.order_id}")
     if user.can("work_kitchen"):

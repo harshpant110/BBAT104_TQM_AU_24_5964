@@ -5,14 +5,39 @@ import { iso } from "../period";
 import { useMe } from "../session";
 import { dayBefore } from "../stock";
 import { say, sayWhy } from "../toast";
-import { Actions, Button, Card, clock, Dialog, dayName, Field, Form, Mark, PageHead, post, Problem, Skeleton } from "../ui";
+import { Actions, Button, Card, clock, Dialog, dayName, Field, Form, Mark, PageHead, Problem, post, Skeleton } from "../ui";
 import { dateOf, t, timeOf } from "../words";
 
-export type Stint = { id: number; person: number; name: string; day: string; started_at: string; ended_at: string | null; pause: number; on_break: boolean; minutes: number; note: string; added_later: boolean };
-export type Leave = { id: number; person: number; name: string; kind: "yearly" | "sick" | "unpaid" | "other"; since: string; until: string; reason: string; status: "waiting" | "approved" | "refused" | "withdrawn"; answer: string };
+export type Stint = {
+  id: number;
+  person: number;
+  name: string;
+  day: string;
+  started_at: string;
+  ended_at: string | null;
+  pause: number;
+  on_break: boolean;
+  minutes: number;
+  note: string;
+  added_later: boolean;
+};
+export type Leave = {
+  id: number;
+  person: number;
+  name: string;
+  kind: "yearly" | "sick" | "unpaid" | "other";
+  since: string;
+  until: string;
+  reason: string;
+  status: "waiting" | "approved" | "refused" | "withdrawn";
+  answer: string;
+};
 export type Work = { clock: Stint | null; leave: Leave[] };
 /** Who is here right now, and who should be. */
-export type Now = { in: { id: number; name: string; role: string; since: string; on_break: boolean; too_long: boolean }[]; missing: { id: number; name: string; role: string; since: string }[] };
+export type Now = {
+  in: { id: number; name: string; role: string; since: string; on_break: boolean; too_long: boolean }[];
+  missing: { id: number; name: string; role: string; since: string }[];
+};
 
 export const KIND = { yearly: t("Annual"), sick: t("Sick"), unpaid: t("Unpaid"), other: t("Other") };
 export const STATUS = { waiting: t("Pending"), approved: t("Approved"), refused: t("Rejected"), withdrawn: t("Cancelled") };
@@ -31,7 +56,10 @@ export function AttendanceScreen() {
   const works = me.permissions.includes("keep_time");
   return (
     <>
-      <PageHead title={t("Attendance")} about={works ? t("Clock in and out of your shift") : t("Who worked when. As the Owner you do not clock in or request leave.")} />
+      <PageHead
+        title={t("Attendance")}
+        about={works ? t("Clock in and out of your shift") : t("Who worked when. As the Owner you do not clock in or request leave.")}
+      />
       <div className="flex flex-col gap-6">
         {works && <Mine />}
         {me.permissions.includes("plan_staff") && <Everybody />}
@@ -55,14 +83,20 @@ function Mine() {
           <>
             <div>
               <p className="text-sm font-medium">{t("On shift since {time}", { time: clock(stint.started_at) })}</p>
-              <p className="text-xs text-muted-foreground">{t("{duration} so far", { duration: lasted(Math.max(0, Math.round((Date.now() - Date.parse(stint.started_at)) / 60_000) - stint.pause)) })}</p>
+              <p className="text-xs text-muted-foreground">
+                {t("{duration} so far", { duration: lasted(Math.max(0, Math.round((Date.now() - Date.parse(stint.started_at)) / 60_000) - stint.pause)) })}
+              </p>
             </div>
-            <Button disabled={go.isPending} onClick={() => press("out", t("Clocked out"))}>{t("Clock out")}</Button>
+            <Button disabled={go.isPending} onClick={() => press("out", t("Clocked out"))}>
+              {t("Clock out")}
+            </Button>
           </>
         ) : (
           <>
             <p className="text-sm text-muted-foreground">{t("You are not clocked in.")}</p>
-            <Button kind="main" disabled={go.isPending} onClick={() => press("in", t("Clocked in"))}>{t("Clock in")}</Button>
+            <Button kind="main" disabled={go.isPending} onClick={() => press("in", t("Clocked in"))}>
+              {t("Clock in")}
+            </Button>
           </>
         )}
       </Card>
@@ -74,19 +108,37 @@ function Mine() {
 function AskLeave({ past }: { past: Leave[] }) {
   const today = iso(new Date());
   const [ask, setAsk] = useState({ kind: "yearly", since: today, until: today, reason: "" });
-  const send = useAct(() => post("my-leave", ask), () => say(t("Leave requested")));
-  const set = (key: keyof typeof ask) => ({ value: ask[key], onChange: (event: { target: { value: string } }) => setAsk({ ...ask, [key]: event.target.value }) });
+  const send = useAct(
+    () => post("my-leave", ask),
+    () => say(t("Leave requested")),
+  );
+  const set = (key: keyof typeof ask) => ({
+    value: ask[key],
+    onChange: (event: { target: { value: string } }) => setAsk({ ...ask, [key]: event.target.value }),
+  });
   return (
     <Card className="gap-3! px-5!">
       <h2 className="text-sm font-medium">{t("Request leave")}</h2>
       <div className="flex flex-wrap gap-2">
         <select aria-label={t("Leave type")} className="control field w-auto" {...set("kind")}>
-          {Object.entries(KIND).map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}
+          {Object.entries(KIND).map(([kind, name]) => (
+            <option key={kind} value={kind}>
+              {name}
+            </option>
+          ))}
         </select>
         <input type="date" aria-label={t("Leave start date")} className="control field w-auto" {...set("since")} />
         <input type="date" aria-label={t("Leave end date")} className="control field w-auto" {...set("until")} />
-        <input aria-label={t("Reason (optional)")} placeholder={t("Reason (optional)")} maxLength={300} className="control field w-auto min-w-40 flex-1" {...set("reason")} />
-        <Button size="small" kind="main" disabled={send.isPending} onClick={() => send.mutate(undefined, { onError: sayWhy })}>{t("Request")}</Button>
+        <input
+          aria-label={t("Reason (optional)")}
+          placeholder={t("Reason (optional)")}
+          maxLength={300}
+          className="control field w-auto min-w-40 flex-1"
+          {...set("reason")}
+        />
+        <Button size="small" kind="main" disabled={send.isPending} onClick={() => send.mutate(undefined, { onError: sayWhy })}>
+          {t("Request")}
+        </Button>
       </div>
       {past.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -110,7 +162,9 @@ function Everybody() {
   const { data, error } = useLive<{ times: Stint[]; count: number }>(`staff-times?since=${since}&until=${until}`, { on: Boolean(since && until) });
   const [open, setOpen] = useState<Stint | null>(null);
   const rows = data?.times ?? [];
-  const pick = (name: string, value: string, set: (day: string) => void) => <input type="date" aria-label={name} className="control field w-fit px-3!" value={value} onChange={(event) => set(event.target.value)} />;
+  const pick = (name: string, value: string, set: (day: string) => void) => (
+    <input type="date" aria-label={name} className="control field w-fit px-3!" value={value} onChange={(event) => set(event.target.value)} />
+  );
   const facts: [string, string | number][] = [
     [t("Shifts"), data?.count ?? 0],
     [t("On shift"), rows.filter((row) => !row.ended_at).length],
@@ -120,8 +174,19 @@ function Everybody() {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <div role="group" aria-label={t("Days to show")} className="flex gap-1 rounded-lg border border-border p-1">
-          {([["day", t("Day")], ["history", t("History")]] as const).map(([value, name]) => (
-            <button key={value} type="button" aria-pressed={view === value} onClick={() => setView(value)} className="rounded-md px-3 py-1 text-sm text-muted-foreground hover:bg-secondary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+          {(
+            [
+              ["day", t("Day")],
+              ["history", t("History")],
+            ] as const
+          ).map(([value, name]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={view === value}
+              onClick={() => setView(value)}
+              className="rounded-md px-3 py-1 text-sm text-muted-foreground hover:bg-secondary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            >
               {name}
             </button>
           ))}
@@ -145,12 +210,18 @@ function Everybody() {
         ))}
       </div>
       <Card className="divide-y divide-border px-2!">
-        {error && !data && <p role="alert" className="p-6 text-center text-sm text-destructive">{t("Could not load attendance records. Try again.")}</p>}
+        {error && !data && (
+          <p role="alert" className="p-6 text-center text-sm text-destructive">
+            {t("Could not load attendance records. Try again.")}
+          </p>
+        )}
         {!error && !data && <Skeleton className="m-4 h-14" />}
         {rows.map((row) => (
           <div key={row.id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-sm">
             <div className="flex flex-col">
-              <button type="button" title={t("Correct this time")} onClick={() => setOpen(row)} className="text-left font-medium">{row.name}</button>
+              <button type="button" title={t("Correct this time")} onClick={() => setOpen(row)} className="text-left font-medium">
+                {row.name}
+              </button>
               <span className="text-xs text-muted-foreground">{[dayName(row.day, {}), row.note].filter(Boolean).join(" · ")}</span>
             </div>
             <div className="flex items-center gap-3">
@@ -161,7 +232,11 @@ function Everybody() {
             </div>
           </div>
         ))}
-        {data && !rows.length && <p className="p-6 text-center text-sm text-muted-foreground">{view === "day" ? t("No attendance records for this day.") : t("No attendance records in this date range.")}</p>}
+        {data && !rows.length && (
+          <p className="p-6 text-center text-sm text-muted-foreground">
+            {view === "day" ? t("No attendance records for this day.") : t("No attendance records in this date range.")}
+          </p>
+        )}
       </Card>
       {open && <Correct stint={open} onClose={() => setOpen(null)} />}
     </>
@@ -170,10 +245,17 @@ function Everybody() {
 
 /** Somebody forgot to clock out, or clocked in by mistake. */
 function Correct({ stint, onClose }: { stint: Stint; onClose: () => void }) {
-  const save = useAct((values: Record<string, string>) => call("PUT", `staff-times/${stint.id}`, { ...span(values), pause: Number(values.pause), note: values.note }), onClose);
+  const save = useAct(
+    (values: Record<string, string>) => call("PUT", `staff-times/${stint.id}`, { ...span(values), pause: Number(values.pause), note: values.note }),
+    onClose,
+  );
   const remove = useAct((reason: string) => post(`staff-times/${stint.id}/remove`, { reason }), onClose);
   return (
-    <Dialog title={t("Correct the time of {name}", { name: stint.name })} about={t("They can read the reason. The old times stay in the audit log.")} onClose={onClose}>
+    <Dialog
+      title={t("Correct the time of {name}", { name: stint.name })}
+      about={t("They can read the reason. The old times stay in the audit log.")}
+      onClose={onClose}
+    >
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
         <Field label={t("Day")} name="day" type="date" defaultValue={dateOf(stint.started_at)} error={save.error} />
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
@@ -182,7 +264,12 @@ function Correct({ stint, onClose }: { stint: Stint; onClose: () => void }) {
           <Field label={t("Break (min)")} name="pause" type="number" min={0} defaultValue={stint.pause} error={save.error} />
         </div>
         <Field label={t("Why")} name="note" autoComplete="off" error={save.error ?? remove.error} />
-        <Button kind="link" className="justify-self-start text-destructive" disabled={remove.isPending} onClick={(event) => remove.mutate(new FormData(event.currentTarget.form!).get("note") as string)}>
+        <Button
+          kind="link"
+          className="justify-self-start text-destructive"
+          disabled={remove.isPending}
+          onClick={(event) => remove.mutate(new FormData(event.currentTarget.form!).get("note") as string)}
+        >
           {t("Remove this time")}
         </Button>
         <Problem error={save.error ?? remove.error} />

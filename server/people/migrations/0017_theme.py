@@ -4,7 +4,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("people", "0016_recovery_codes"),
     ]
@@ -28,8 +27,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="staff",
             name="theme_mode",
-            field=models.CharField(
-                blank=True, choices=[("light", "Light"), ("dark", "Dark")], max_length=5
-            ),
+            field=models.CharField(blank=True, choices=[("light", "Light"), ("dark", "Dark")], max_length=5),
         ),
     ]

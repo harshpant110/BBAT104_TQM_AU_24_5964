@@ -46,7 +46,11 @@ export function CustomerScreenPage() {
   const plays = !now && !here && data.adverts.length > 0;
   return (
     <main className={`device relative flex min-h-dvh flex-col ${plays ? "bg-black" : "bg-background p-10 text-foreground"}`} onClick={() => setSounds(true)}>
-      {here && !sounds && <p className="absolute end-4 top-4 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">{t("Tap anywhere to enable payment sound")}</p>}
+      {here && !sounds && (
+        <p className="absolute end-4 top-4 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground">
+          {t("Tap anywhere to enable payment sound")}
+        </p>
+      )}
       {plays ? <Adverts {...data} /> : now ? <Now shown={now} /> : <Welcome />}
       {isLost && (
         <p role="status" className="absolute end-3 bottom-3 rounded-full bg-[#f59e0b]/90 px-3 py-1 text-xs font-medium text-black">
@@ -70,8 +74,14 @@ function Now({ shown }: { shown: Shown }) {
       <div className="m-auto flex flex-col items-center text-center">
         <h1 className="text-3xl text-muted-foreground">{t("Scan to pay")}</h1>
         <p className="mt-2 text-7xl font-semibold tracking-tight tabular-nums">{rupees(shown.due)}</p>
-        <img src={shown.upi.qr} alt={t("UPI code for {amount}", { amount: rupees(shown.due) })} className="mt-8 size-[368px] rounded-3xl bg-white p-6 shadow-xl" />
-        <p className="mt-6 text-xl text-muted-foreground">{shown.upi.name ? t("Pay to {name} with any UPI app", { name: shown.upi.name }) : t("Pay with any UPI app")}</p>
+        <img
+          src={shown.upi.qr}
+          alt={t("UPI code for {amount}", { amount: rupees(shown.due) })}
+          className="mt-8 size-[368px] rounded-3xl bg-white p-6 shadow-xl"
+        />
+        <p className="mt-6 text-xl text-muted-foreground">
+          {shown.upi.name ? t("Pay to {name} with any UPI app", { name: shown.upi.name }) : t("Pay with any UPI app")}
+        </p>
         <div className="mt-3 flex items-center justify-center gap-8">
           <BrandMark of="googlepay" name="Google Pay" className="size-14" />
           <BrandMark of="phonepe" name="PhonePe" className="size-10" />

@@ -38,7 +38,15 @@ def entries(since, until):
     sales = defaultdict(lambda: defaultdict(int))
     for b in Bill.objects.filter(status="issued", **days):
         day = sales[b.day]
-        for account, amount in ((GUESTS, b.total), ("Sales", -b.taxable), ("CGST", -b.cgst), ("SGST", -b.sgst), ("IGST", -b.igst), (CHARGE, -b.service_charge), (ROUNDING, -b.rounding)):
+        for account, amount in (
+            (GUESTS, b.total),
+            ("Sales", -b.taxable),
+            ("CGST", -b.cgst),
+            ("SGST", -b.sgst),
+            ("IGST", -b.igst),
+            (CHARGE, -b.service_charge),
+            (ROUNDING, -b.rounding),
+        ):
             day[account] += amount
     for day, amounts in sales.items():
         add(day, "Sales of the day", amounts)
@@ -61,7 +69,11 @@ def entries(since, until):
         add(r.day, f"Money back on bill {r.bill.number}", {GUESTS: r.amount, PLACES[r.method]: -r.amount})
 
     for card in GiftCard.objects.filter(**days):
-        add(card.day, f"{card} {'sold' if card.paid_by else 'given away'}", {PLACES[card.paid_by] if card.paid_by else "Gift cards given away": card.value, PLACES[Method.GIFT]: -card.value})
+        add(
+            card.day,
+            f"{card} {'sold' if card.paid_by else 'given away'}",
+            {PLACES[card.paid_by] if card.paid_by else "Gift cards given away": card.value, PLACES[Method.GIFT]: -card.value},
+        )
 
     for d in Deposit.objects.exclude(method="").filter(**days):
         add(d.day, f"Deposit of booking {d.booking_id}{'' if d.change > 0 else ' given back'}", {PLACES[d.method]: d.change, PLACES[Method.DEPOSIT]: -d.change})

@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("money", "0012_customer_firm"),
         ("service", "0010_chosen_beforehand"),
@@ -30,9 +29,7 @@ class Migration(migrations.Migration):
                     (
                         "items_total",
                         django.db.models.expressions.CombinedExpression(
-                            django.db.models.expressions.CombinedExpression(
-                                models.F("discount"), "+", models.F("gst_inside")
-                            ),
+                            django.db.models.expressions.CombinedExpression(models.F("discount"), "+", models.F("gst_inside")),
                             "+",
                             models.F("taxable"),
                         ),

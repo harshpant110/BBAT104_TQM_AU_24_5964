@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("money", "0017_branch_and_charge"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

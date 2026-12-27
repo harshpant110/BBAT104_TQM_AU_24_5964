@@ -36,7 +36,15 @@ def time_dict(stint):
 
 
 def shift_dict(shift):
-    return {"id": shift.id, "person": shift.person_id, "name": shift.person.full_name, "day": shift.day, "starts_at": shift.starts_at, "ends_at": shift.ends_at, "note": shift.note}
+    return {
+        "id": shift.id,
+        "person": shift.person_id,
+        "name": shift.person.full_name,
+        "day": shift.day,
+        "starts_at": shift.starts_at,
+        "ends_at": shift.ends_at,
+        "note": shift.note,
+    }
 
 
 def leave_dict(leave):
@@ -165,7 +173,17 @@ def read_performance(request, since: Day | None = None, until: Day | None = None
     for person in Staff.objects.filter(Q(is_active=True) | Q(pk__in=sold)).order_by("created_at", "id"):
         row, hours = sold.get(person.id, {}), worked[person.id].seconds / 3600
         sales = row.get("sales", 0)
-        rows.append({"id": person.id, "name": person.full_name, "orders": row.get("orders", 0), "sales": sales, "tips": row.get("tips", 0), "hours": round(hours, 2), "per_hour": round(sales / hours) if hours else None})
+        rows.append(
+            {
+                "id": person.id,
+                "name": person.full_name,
+                "orders": row.get("orders", 0),
+                "sales": sales,
+                "tips": row.get("tips", 0),
+                "hours": round(hours, 2),
+                "per_hour": round(sales / hours) if hours else None,
+            }
+        )
     return sorted(rows, key=lambda row: -row["sales"])
 
 
@@ -291,7 +309,13 @@ def read_wages(request):
             sums[run.id] = len(lines), sum(line["total"] for line in lines)
     return {
         "people": [
-            {"id": p.id, "name": p.full_name, "role_name": p.get_role_display(), "is_active": p.is_active, "pay": pay_dict(p.pay) if hasattr(p, "pay") else None}
+            {
+                "id": p.id,
+                "name": p.full_name,
+                "role_name": p.get_role_display(),
+                "is_active": p.is_active,
+                "pay": pay_dict(p.pay) if hasattr(p, "pay") else None,
+            }
             for p in people
             if p.is_active or hasattr(p, "pay")
         ],
@@ -423,8 +447,12 @@ def download_payslip(request, run_id: int, person_id: int):
         ("Days without pay", str(facts["unpaid_days"])), ("Missed shifts", str(facts["missed_days"])), ("Late", f"{facts['late']} times, {facts['late_minutes']} minutes"),
     ]  # fmt: skip
     money = [[name, getattr(line, part) * sign] for part, name, sign in PARTS if getattr(line, part)]
-    money += [[wages.EXTRAS[one["kind"]][0] + (f": {one['note']}" if one["note"] else ""), one["amount"] * wages.EXTRAS[one["kind"]][1]] for one in facts["extras"]]
-    paid = f"Paid on {run.paid_on:%d %b %Y}, {run.get_way_display()}{f', {run.reference}' if run.reference else ''}." if run.status == "paid" else "Not paid yet."
+    money += [
+        [wages.EXTRAS[one["kind"]][0] + (f": {one['note']}" if one["note"] else ""), one["amount"] * wages.EXTRAS[one["kind"]][1]] for one in facts["extras"]
+    ]
+    paid = (
+        f"Paid on {run.paid_on:%d %b %Y}, {run.get_way_display()}{f', {run.reference}' if run.reference else ''}." if run.status == "paid" else "Not paid yet."
+    )
     pay = Table([("Pay", "text"), ("Amount", "money")], money, ["To pay", line.total])
     hours = Table([("Worked", "text"), ("", "text")], [list(row) for row in worked if not row[1].startswith("0")])
     under = f"{restaurant.name}, {line.person.get_role_display()}, {run.since:%d %b %Y} to {run.until:%d %b %Y}"

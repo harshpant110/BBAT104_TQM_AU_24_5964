@@ -4,8 +4,8 @@ import { t } from "./words";
 
 const WANTED = "messages";
 /** What this browser can do here. An iPhone has messages only once the app is on its home screen; a page without https never has them. */
-export const isApp = matchMedia("(display-mode: standalone)").matches || "standalone" in navigator && navigator.standalone === true;
-export const isApple = /iPhone|iPad/.test(navigator.userAgent) || navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1;
+export const isApp = matchMedia("(display-mode: standalone)").matches || ("standalone" in navigator && navigator.standalone === true);
+export const isApple = /iPhone|iPad/.test(navigator.userAgent) || (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1);
 export const canGetMessages = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
 type Offer = Event & { prompt(): Promise<unknown> };
@@ -27,7 +27,13 @@ async function keepApp() {
   if (!("caches" in window)) return; // no https
   const page = await fetch("/staff/");
   const used = [...(await page.clone().text()).matchAll(/"(\/static\/app\/[^"]+\.(?:js|css))"/g)].map((found) => found[1]!);
-  const loaded = new Set(performance.getEntriesByType("resource").map(({ name }) => new URL(name)).filter(({ origin, pathname }) => origin === location.origin && pathname.startsWith("/static/app/")).map(({ pathname }) => pathname));
+  const loaded = new Set(
+    performance
+      .getEntriesByType("resource")
+      .map(({ name }) => new URL(name))
+      .filter(({ origin, pathname }) => origin === location.origin && pathname.startsWith("/static/app/"))
+      .map(({ pathname }) => pathname),
+  );
   if (!page.ok || used.some((path) => !loaded.has(path))) return; // the server has a newer version than what runs here
   const kept = await caches.open("app");
   const missing: string[] = [];
@@ -38,7 +44,11 @@ async function keepApp() {
 }
 
 const bytes = (text: string) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (letter) => letter.charCodeAt(0));
-const text = (raw: ArrayBuffer | null) => btoa(String.fromCharCode(...new Uint8Array(raw!))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const text = (raw: ArrayBuffer | null) =>
+  btoa(String.fromCharCode(...new Uint8Array(raw!)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
 
 export type Messages = { key: string; is_on: boolean; is_mine: boolean };
 
@@ -69,5 +79,7 @@ export function stopMessages() {
 /** After each sign-in: the messages of this phone go to whoever signed in last. Opening a tab of somebody else again does not change that. */
 export async function keepMessages() {
   if (!canGetMessages || localStorage.getItem(WANTED) !== "on" || Notification.permission !== "granted") return;
-  await call<Messages>("GET", "me/messages", undefined, true).then(({ is_mine }) => (is_mine ? subscribe() : null)).catch(() => {});
+  await call<Messages>("GET", "me/messages", undefined, true)
+    .then(({ is_mine }) => (is_mine ? subscribe() : null))
+    .catch(() => {});
 }

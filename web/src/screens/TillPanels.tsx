@@ -2,7 +2,7 @@ import { Banknote, ClipboardCheck, Download, History, Wallet } from "lucide-reac
 import { useState } from "react";
 import { api, type Figures, type Shift } from "../api";
 import { useAct, useLive } from "../live";
-import { Button, BY_HAND, Card, Form, Line, Lines, Mark, MoneyField, paise, Panel, post, Problem, rupees, Stat, Stats, TextArea, when } from "../ui";
+import { Button, BY_HAND, Card, Form, Line, Lines, Mark, MoneyField, Panel, Problem, paise, post, rupees, Stat, Stats, TextArea, when } from "../ui";
 import { t } from "../words";
 import { PayWith } from "./Checkout";
 
@@ -17,7 +17,12 @@ type Till = {
 };
 type Count = Shift["counts"][number];
 
-const STATES: Record<Shift["status"], string> = { open: t("Open"), counted: t("Waiting for approval"), recount: t("Rejected, recount needed"), closed: t("Approved") };
+const STATES: Record<Shift["status"], string> = {
+  open: t("Open"),
+  counted: t("Waiting for approval"),
+  recount: t("Rejected, recount needed"),
+  closed: t("Approved"),
+};
 const Gap = ({ of }: { of: number }) => <Mark tone={of ? "bad" : "quiet"}>{rupees(of)}</Mark>;
 const Settlement = ({ till }: { till: Shift }) => (
   <a href={`${api}tills/${till.id}/settlement.xlsx`} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
@@ -45,7 +50,9 @@ function Drawer({ till, expected = till.expected_cash }: { till: Shift; expected
       {row(t("Expected in drawer"), expected, true)}
       <dt className="col-span-2 mt-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">{t("Settlement")}</dt>
       {ways.map((way) => row(t("Taken by {method}", { method: PayWith[way][0] }), till.by_method[way].taken))}
-      {BY_HAND.filter((way) => till.by_method[way].refunded).map((way) => row(t("Refunded by {method}", { method: PayWith[way][0] }), -till.by_method[way].refunded))}
+      {BY_HAND.filter((way) => till.by_method[way].refunded).map((way) =>
+        row(t("Refunded by {method}", { method: PayWith[way][0] }), -till.by_method[way].refunded),
+      )}
       {row(t("Discounts on {count} bills", { count: till.discounts.count }), till.discounts.amount)}
       {row(t("{count} bills cancelled", { count: till.cancelled.count }), till.cancelled.amount)}
     </dl>
@@ -56,7 +63,14 @@ function OpenTill({ from }: { from: Till["handed_over"] }) {
   const open = useAct((values: Record<string, string>) => post("till/open", { opening_cash: paise(values.opening_cash) }));
   return (
     <Form key={from?.amount} className="flex flex-wrap items-start gap-2" onSubmit={(values) => open.mutate(values)}>
-      {from && <p className="w-full">{t("{from} hands you the drawer with {amount} in it, and the bills that are still open. Count the cash before you say yes.", { from: from.from, amount: rupees(from.amount) })}</p>}
+      {from && (
+        <p className="w-full">
+          {t("{from} hands you the drawer with {amount} in it, and the bills that are still open. Count the cash before you say yes.", {
+            from: from.from,
+            amount: rupees(from.amount),
+          })}
+        </p>
+      )}
       <div className="w-36">
         <MoneyField label={t("Opening float")} name="opening_cash" placeholder="" defaultValue={from ? String(from.amount / 100) : ""} error={open.error} />
       </div>
@@ -69,7 +83,9 @@ function OpenTill({ from }: { from: Till["handed_over"] }) {
 }
 
 function CountTill({ again, cashiers }: { again: boolean; cashiers: Till["cashiers"] }) {
-  const count = useAct(({ counted, note = "", fixed = "", next = "" }: Record<string, string>) => post("till/count", { counted: paise(counted), note: [fixed.trim(), note.trim()].filter(Boolean).join(". "), next_cashier_id: Number(next) || null }));
+  const count = useAct(({ counted, note = "", fixed = "", next = "" }: Record<string, string>) =>
+    post("till/count", { counted: paise(counted), note: [fixed.trim(), note.trim()].filter(Boolean).join(". "), next_cashier_id: Number(next) || null }),
+  );
   const [missing, setMissing] = useState(false);
   return (
     <Form
@@ -82,7 +98,15 @@ function CountTill({ again, cashiers }: { again: boolean; cashiers: Till["cashie
       <div className="max-w-40">
         <MoneyField label={t("Cash counted in the drawer")} name="counted" placeholder="" error={count.error} />
       </div>
-      {again && <TextArea label={t("What did you correct?")} name="fixed" maxLength={140} rows={2} hint={missing && <span className="text-destructive">{t("Say what you corrected before counting again.")}</span>} />}
+      {again && (
+        <TextArea
+          label={t("What did you correct?")}
+          name="fixed"
+          maxLength={140}
+          rows={2}
+          hint={missing && <span className="text-destructive">{t("Say what you corrected before counting again.")}</span>}
+        />
+      )}
       <TextArea label={t("Note (optional)")} name="note" maxLength={150} rows={2} error={count.error} />
       {cashiers.length > 0 && !again && (
         <label className="flex flex-col gap-1.5 text-sm font-medium">
@@ -90,7 +114,9 @@ function CountTill({ again, cashiers }: { again: boolean; cashiers: Till["cashie
           <select name="next" className="control font-normal" defaultValue="">
             <option value="">{t("Nobody")}</option>
             {cashiers.map((one) => (
-              <option key={one.id} value={one.id}>{one.name}</option>
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
             ))}
           </select>
         </label>
@@ -107,7 +133,11 @@ const Compared = ({ count }: { count: Count }) => (
   <Stats>
     <Stat label={t("Expected in drawer")} value={rupees(count.expected)} />
     <Stat label={t("Counted")} value={rupees(count.counted)} />
-    <Stat label={count.difference < 0 ? t("Short") : count.difference > 0 ? t("Over") : t("Difference")} value={rupees(count.difference)} tone={count.difference < 0 ? "danger" : count.difference > 0 ? "warning" : "success"} />
+    <Stat
+      label={count.difference < 0 ? t("Short") : count.difference > 0 ? t("Over") : t("Difference")}
+      value={rupees(count.difference)}
+      tone={count.difference < 0 ? "danger" : count.difference > 0 ? "warning" : "success"}
+    />
   </Stats>
 );
 
@@ -116,7 +146,11 @@ export function MyTill() {
   const asked = useLive<Till>("till");
   const shift = asked.data?.shift;
   const last = shift?.counts.at(-1);
-  const waits = asked.data && asked.data.asked_out > 0 && <p className="text-xs text-warning">{t("{amount} of cash payouts still wait for approval and are not deducted yet.", { amount: rupees(asked.data.asked_out) })}</p>;
+  const waits = asked.data && asked.data.asked_out > 0 && (
+    <p className="text-xs text-warning">
+      {t("{amount} of cash payouts still wait for approval and are not deducted yet.", { amount: rupees(asked.data.asked_out) })}
+    </p>
+  );
   const opening = asked.data && <OpenTill from={asked.data.handed_over} />;
   return (
     <Panel title={t("My till shift")} icon={Banknote} asked={asked} action={shift && <Mark tone="quiet">{STATES[shift.status]}</Mark>}>
@@ -131,7 +165,11 @@ export function MyTill() {
           <p className="text-xs text-muted-foreground">{t("Opened {when}", { when: when(shift.opened_at) })}</p>
           <Drawer till={shift} />
           {waits}
-          {asked.data!.open_orders > 0 && <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs">{t("Before closing: {count} bills are still open in this branch. Settle or hand them over first.", { count: asked.data!.open_orders })}</p>}
+          {asked.data!.open_orders > 0 && (
+            <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs">
+              {t("Before closing: {count} bills are still open in this branch. Settle or hand them over first.", { count: asked.data!.open_orders })}
+            </p>
+          )}
           <CountTill key="count" again={false} cashiers={asked.data!.cashiers} />
         </>
       )}
@@ -188,12 +226,36 @@ function Review({ till }: { till: Shift }) {
       ))}
       <Drawer till={till} expected={last.expected} />
       <Settlement till={till} />
-      <TextArea label={last.difference ? t("Reason (needed)") : t("Reason (needed to reject)")} name="why" maxLength={140} rows={2} value={why} onChange={(event) => setWhy(event.target.value)} />
-      <TextArea label={t("Investigation notes (optional)")} name="found" maxLength={150} rows={2} value={found} onChange={(event) => setFound(event.target.value)} />
-      {missing ? <p role="alert" className="text-destructive">{missing}</p> : <Problem error={decide.error} />}
+      <TextArea
+        label={last.difference ? t("Reason (needed)") : t("Reason (needed to reject)")}
+        name="why"
+        maxLength={140}
+        rows={2}
+        value={why}
+        onChange={(event) => setWhy(event.target.value)}
+      />
+      <TextArea
+        label={t("Investigation notes (optional)")}
+        name="found"
+        maxLength={150}
+        rows={2}
+        value={found}
+        onChange={(event) => setFound(event.target.value)}
+      />
+      {missing ? (
+        <p role="alert" className="text-destructive">
+          {missing}
+        </p>
+      ) : (
+        <Problem error={decide.error} />
+      )}
       <div className="flex gap-2">
-        <Button kind="main" size="small" disabled={decide.isPending} onClick={() => answer(true)}>{t("Approve")}</Button>
-        <Button kind="danger" size="small" disabled={decide.isPending} onClick={() => answer(false)}>{t("Reject")}</Button>
+        <Button kind="main" size="small" disabled={decide.isPending} onClick={() => answer(true)}>
+          {t("Approve")}
+        </Button>
+        <Button kind="danger" size="small" disabled={decide.isPending} onClick={() => answer(false)}>
+          {t("Reject")}
+        </Button>
       </div>
     </div>
   );
@@ -205,7 +267,13 @@ export function CountsToApprove() {
   const [open, setOpen] = useState(0);
   const rows = asked.data?.running.filter((till) => till.status === "counted") ?? [];
   return (
-    <Panel title={t("Till counts to approve")} icon={ClipboardCheck} asked={asked} empty={!rows.length && t("No till counts are waiting for approval.")} action={rows.length > 0 && <Mark tone="accent">{rows.length}</Mark>}>
+    <Panel
+      title={t("Till counts to approve")}
+      icon={ClipboardCheck}
+      asked={asked}
+      empty={!rows.length && t("No till counts are waiting for approval.")}
+      action={rows.length > 0 && <Mark tone="accent">{rows.length}</Mark>}
+    >
       <Lines>
         {rows.map((till) => {
           const last = till.counts.at(-1)!;
@@ -215,15 +283,21 @@ export function CountsToApprove() {
                 <span className="flex min-w-0 flex-col">
                   <span className="font-medium">
                     {till.cashier}
-                    {till.counts.length > 1 && <span className="ml-2 text-xs text-muted-foreground">{t("Recount {attempt}", { attempt: till.counts.length })}</span>}
+                    {till.counts.length > 1 && (
+                      <span className="ml-2 text-xs text-muted-foreground">{t("Recount {attempt}", { attempt: till.counts.length })}</span>
+                    )}
                   </span>
                   <span className="text-xs text-muted-foreground">{t("Counted {when}", { when: when(last.counted_at) })}</span>
                 </span>
                 <span className="flex items-center gap-3">
-                  <span className="text-right text-xs text-muted-foreground">{t("{counted} counted of {expected}", { counted: rupees(last.counted), expected: rupees(last.expected) })}</span>
+                  <span className="text-right text-xs text-muted-foreground">
+                    {t("{counted} counted of {expected}", { counted: rupees(last.counted), expected: rupees(last.expected) })}
+                  </span>
                   <Gap of={last.difference} />
                   {till.can_decide ? (
-                    <Button size="small" onClick={() => setOpen(open === last.id ? 0 : last.id)}>{open === last.id ? t("Close") : t("Review")}</Button>
+                    <Button size="small" onClick={() => setOpen(open === last.id ? 0 : last.id)}>
+                      {open === last.id ? t("Close") : t("Review")}
+                    </Button>
                   ) : (
                     <span className="text-xs text-muted-foreground">{t("Your own shift: another manager decides")}</span>
                   )}
@@ -255,7 +329,9 @@ export function TillHistory({ since, until }: { since: string; until: string }) 
           <Line key={till.id} className="flex-wrap py-2">
             <span className="flex min-w-0 flex-col">
               <span className="font-medium">{till.cashier}</span>
-              <span className="text-xs text-muted-foreground">{[when(till.opened_at), STATES[till.status], till.counts.at(-1)?.review_note].filter(Boolean).join(" · ")}</span>
+              <span className="text-xs text-muted-foreground">
+                {[when(till.opened_at), STATES[till.status], till.counts.at(-1)?.review_note].filter(Boolean).join(" · ")}
+              </span>
             </span>
             <span className="flex items-center gap-3">
               <Settlement till={till} />
@@ -268,7 +344,16 @@ export function TillHistory({ since, until }: { since: string; until: string }) 
   );
 }
 
-type Collected = { collected: number; by_me: number; settled: number; tax: number; refunds: { count: number; amount: number }; net: number; part_paid: { count: number; due: number }; methods: { method: keyof typeof PayWith; count: number; amount: number }[] };
+type Collected = {
+  collected: number;
+  by_me: number;
+  settled: number;
+  tax: number;
+  refunds: { count: number; amount: number };
+  net: number;
+  part_paid: { count: number; due: number };
+  methods: { method: keyof typeof PayWith; count: number; amount: number }[];
+};
 /** What came in today. The sum always shows, the rest on a tap. */
 export function TodayAtTheTill() {
   const { data } = useLive<Collected>("till/today");
@@ -291,7 +376,9 @@ export function TodayAtTheTill() {
         </span>
         <span className="tabular-nums">
           {t("Collected {amount}", { amount: rupees(data.collected) })}
-          <span aria-hidden className="ml-2 text-muted-foreground">{open ? "▾" : "▸"}</span>
+          <span aria-hidden className="ml-2 text-muted-foreground">
+            {open ? "▾" : "▸"}
+          </span>
         </span>
       </button>
       {open && (

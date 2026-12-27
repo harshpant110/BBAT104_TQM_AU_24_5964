@@ -63,7 +63,9 @@ class FillTest(TestCase):
         for row in load("orders")["orders"]:
             with self.subTest(order=row["order"]):
                 order = found[row["order"]]
-                self.assertEqual(Counter((l.name, l.quantity, l.amount) for l in order.lines.all()), Counter((l["dish"], l["quantity"], l["total"]) for l in row["lines"]))
+                self.assertEqual(
+                    Counter((l.name, l.quantity, l.amount) for l in order.lines.all()), Counter((l["dish"], l["quantity"], l["total"]) for l in row["lines"])
+                )
                 self.assertEqual(order.customer.name if order.customer else None, row.get("guest"))
                 self.assertEqual(order.status, STATES.get(row["state"]) or ("open" if row["state"] == "open" or row["kind"] == "takeaway" else "closed"))
                 if row["order"] != 371:  # its table was taken twice
@@ -135,7 +137,13 @@ class FillTest(TestCase):
         self.assertEqual((Entry.objects.count(), Entry.objects.filter(status="posted").count()), (stock["waste_entries"], 7))
 
     def test_allergens(self):
-        names = dict(zip(load("menu")["allergens_known_to_the_restaurant"], "gluten milk eggs peanuts nuts soy fish shellfish sesame mustard celery sulphites lupin molluscs".split(), strict=True))
+        names = dict(
+            zip(
+                load("menu")["allergens_known_to_the_restaurant"],
+                "gluten milk eggs peanuts nuts soy fish shellfish sesame mustard celery sulphites lupin molluscs".split(),
+                strict=True,
+            )
+        )
         for row in [*load("menu")["dishes"], *self.more["dishes"]]:
             dish = Dish.objects.get(name=row["name"])
             # What is in a recipe counts too, so there can be more than the original said, never less.
@@ -161,7 +169,14 @@ class FillTest(TestCase):
         states = Counter(Booking.objects.values_list("status", flat=True))
         by_state = wanted["bookings_by_state"]
         self.assertEqual(
-            states, {"completed": by_state["came"], "no_show": by_state["did not come"], "cancelled": 1, "confirmed": by_state["confirmed"], "asked": by_state["waiting for an answer"]}
+            states,
+            {
+                "completed": by_state["came"],
+                "no_show": by_state["did not come"],
+                "cancelled": 1,
+                "confirmed": by_state["confirmed"],
+                "asked": by_state["waiting for an answer"],
+            },
         )
 
     def test_nothing_lies_in_the_future_and_nobody_is_written_to(self):
@@ -169,7 +184,9 @@ class FillTest(TestCase):
         for model, field in ((Order, "opened_at"), (Payment, "at"), (Move, "at"), (Stint, "ended_at"), (AuditEntry, "at"), (Booking, "made_at")):
             self.assertFalse(model.objects.filter(**{f"{field}__gt": now}).exists(), model)
         self.assertFalse(Booking.objects.exclude(mailed_for=F("starts_at"), reminded_for=F("starts_at"), mailed_status=F("status")).exists())
-        order = Order.objects.create(key="00000000-0000-0000-0000-000000000001", kind="takeaway", waiter=Staff.objects.get(username="waiter"), day=self.last_day)
+        order = Order.objects.create(
+            key="00000000-0000-0000-0000-000000000001", kind="takeaway", waiter=Staff.objects.get(username="waiter"), day=self.last_day
+        )
         self.assertEqual(order.id, self.totals["orders"]["orders"] + 1)
 
     def test_a_system_in_use_is_left_alone(self):

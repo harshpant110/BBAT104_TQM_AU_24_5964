@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { useSearchParams } from "react-router";
-import { type Member, type Team } from "../api";
+import type { Member, Team } from "../api";
 import { useAct, useLive } from "../live";
 import { iso } from "../period";
 import { useMe } from "../session";
@@ -8,7 +8,7 @@ import { dayBefore } from "../stock";
 import { say, sayWhy } from "../toast";
 import { Button, Card, clock, dayName, Loading, Mark, PageHead, post, rupees, Skeleton, Tabs } from "../ui";
 import { said, t } from "../words";
-import { type Leave, KIND, short, span, STATUS } from "./Attendance";
+import { KIND, type Leave, STATUS, short, span } from "./Attendance";
 import { Payroll } from "./Payroll";
 
 type Tab = "staff" | "schedule" | "leave" | "payroll" | "performance";
@@ -52,7 +52,9 @@ function Directory() {
         <thead className="text-xs text-muted-foreground">
           <tr className="border-b border-border">
             {[t("Name"), t("Role"), t("Contact"), t("Branch"), t("Status")].map((name) => (
-              <th key={name} scope="col" className="px-4 py-3 font-medium">{name}</th>
+              <th key={name} scope="col" className="px-4 py-3 font-medium">
+                {name}
+              </th>
             ))}
           </tr>
         </thead>
@@ -86,10 +88,13 @@ function Schedule() {
   const until = later(from, 6);
   const { data } = useLive<Plan>(`shifts?since=${from}&until=${until}`, { keep: true });
   const [ask, setAsk] = useState({ person: "", day: iso(new Date()), started_at: "09:00", ended_at: "17:00" });
-  const add = useAct(() => {
-    const { started_at, ended_at } = span(ask);
-    return post("shifts", { person: Number(ask.person), starts_at: started_at, ends_at: ended_at });
-  }, () => say(t("Shift added")));
+  const add = useAct(
+    () => {
+      const { started_at, ended_at } = span(ask);
+      return post("shifts", { person: Number(ask.person), starts_at: started_at, ends_at: ended_at });
+    },
+    () => say(t("Shift added")),
+  );
   const remove = useAct((id: number) => post(`shifts/${id}/remove`));
   const field = (key: keyof typeof ask, label: string, type: string) => (
     <input type={type} aria-label={label} className="control" value={ask[key]} onChange={(event) => setAsk({ ...ask, [key]: event.target.value })} />
@@ -103,20 +108,37 @@ function Schedule() {
     <div className="flex flex-col gap-4">
       <Card className="p-4">
         <form noValidate onSubmit={submit} className="grid gap-3 sm:grid-cols-5">
-          <select aria-label={t("Staff")} className="control field h-[38px]" value={ask.person} onChange={(event) => setAsk({ ...ask, person: event.target.value })}>
+          <select
+            aria-label={t("Staff")}
+            className="control field h-[38px]"
+            value={ask.person}
+            onChange={(event) => setAsk({ ...ask, person: event.target.value })}
+          >
             <option value="">{t("Staff…")}</option>
-            {data?.people.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
+            {data?.people.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
+            ))}
           </select>
           {field("day", t("Day"), "date")}
           {field("started_at", t("From"), "time")}
           {field("ended_at", t("Until"), "time")}
-          <Button type="submit" kind="main" disabled={add.isPending}>{t("Add shift")}</Button>
+          <Button type="submit" kind="main" disabled={add.isPending}>
+            {t("Add shift")}
+          </Button>
         </form>
       </Card>
       <div className="flex items-center gap-2 text-sm">
-        <Button size="small" onClick={() => setFrom(later(from, -7))}>{t("← Prev")}</Button>
-        <span className="text-muted-foreground" aria-live="polite">{short(from)} – {short(until)}</span>
-        <Button size="small" onClick={() => setFrom(later(from, 7))}>{t("Next →")}</Button>
+        <Button size="small" onClick={() => setFrom(later(from, -7))}>
+          {t("← Prev")}
+        </Button>
+        <span className="text-muted-foreground" aria-live="polite">
+          {short(from)} – {short(until)}
+        </span>
+        <Button size="small" onClick={() => setFrom(later(from, 7))}>
+          {t("Next →")}
+        </Button>
       </div>
       <Card className="divide-y divide-border px-2!">
         {!data && <Skeleton className="m-4 h-12" />}
@@ -126,7 +148,14 @@ function Schedule() {
             <span className="text-muted-foreground">
               {short(shift.day)} · {clock(shift.starts_at)} – {clock(shift.ends_at)}
             </span>
-            <Button size="small" disabled={remove.isPending} aria-label={t("Remove the shift of {name}, {day}", { name: shift.name, day: dayName(shift.day) })} onClick={() => remove.mutate(shift.id, { onError: sayWhy })}>{t("Remove")}</Button>
+            <Button
+              size="small"
+              disabled={remove.isPending}
+              aria-label={t("Remove the shift of {name}, {day}", { name: shift.name, day: dayName(shift.day) })}
+              onClick={() => remove.mutate(shift.id, { onError: sayWhy })}
+            >
+              {t("Remove")}
+            </Button>
           </div>
         ))}
         {data && !data.shifts.length && <Nothing>{t("No shifts this week.")}</Nothing>}
@@ -144,13 +173,30 @@ function LeaveRequests() {
       {data?.map((one) => (
         <div key={one.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
           <div>
-            <p className="font-medium">{one.name} · {KIND[one.kind]}</p>
+            <p className="font-medium">
+              {one.name} · {KIND[one.kind]}
+            </p>
             <p className="text-xs text-muted-foreground">{[`${short(one.since)} – ${short(one.until)}`, one.reason].filter(Boolean).join(" · ")}</p>
           </div>
           {one.status === "waiting" ? (
             <div className="flex gap-2">
-              <Button size="small" kind="main" disabled={decide.isPending} aria-label={t("Approve the leave of {name}", { name: one.name })} onClick={() => decide.mutate({ id: one.id, approve: true }, { onError: sayWhy })}>{t("Approve")}</Button>
-              <Button size="small" disabled={decide.isPending} aria-label={t("Reject the leave of {name}", { name: one.name })} onClick={() => decide.mutate({ id: one.id, approve: false }, { onError: sayWhy })}>{t("Reject")}</Button>
+              <Button
+                size="small"
+                kind="main"
+                disabled={decide.isPending}
+                aria-label={t("Approve the leave of {name}", { name: one.name })}
+                onClick={() => decide.mutate({ id: one.id, approve: true }, { onError: sayWhy })}
+              >
+                {t("Approve")}
+              </Button>
+              <Button
+                size="small"
+                disabled={decide.isPending}
+                aria-label={t("Reject the leave of {name}", { name: one.name })}
+                onClick={() => decide.mutate({ id: one.id, approve: false }, { onError: sayWhy })}
+              >
+                {t("Reject")}
+              </Button>
             </div>
           ) : (
             <span className="text-xs text-muted-foreground">{STATUS[one.status]}</span>
@@ -176,14 +222,26 @@ function Performance() {
       </div>
       <Card className="overflow-x-auto p-4">
         {!data ? (
-          error ? <Loading error={error} /> : <Skeleton className="h-16" />
+          error ? (
+            <Loading error={error} />
+          ) : (
+            <Skeleton className="h-16" />
+          )
         ) : (
           <table className="w-full text-sm whitespace-nowrap [&_:is(td,th):not(:last-child)]:pr-4">
             <thead className="text-left text-xs text-muted-foreground">
               <tr className="*:font-bold">
-                <th scope="col" className="py-1">{t("Staff")}</th>
-                {[t("Orders"), t("Sales"), t("Tips"), t("Hours")].map((name) => <th key={name} scope="col">{name}</th>)}
-                <th scope="col" className="text-right">{t("Sales / hour")}</th>
+                <th scope="col" className="py-1">
+                  {t("Staff")}
+                </th>
+                {[t("Orders"), t("Sales"), t("Tips"), t("Hours")].map((name) => (
+                  <th key={name} scope="col">
+                    {name}
+                  </th>
+                ))}
+                <th scope="col" className="text-right">
+                  {t("Sales / hour")}
+                </th>
               </tr>
             </thead>
             <tbody>

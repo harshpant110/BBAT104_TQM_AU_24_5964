@@ -20,12 +20,20 @@ export function Usual({ options, onPick }: { options: { name: string; value: str
 }
 
 /** Why, with the usual answers. `forGuests` are kept in English: the guest's page says them in the guest's language. */
-export function Reason({ usual = [], forGuests = [], label = t("Reason"), ...props }: Partial<ComponentProps<typeof Field>> & { usual?: string[]; forGuests?: readonly string[] }) {
+export function Reason({
+  usual = [],
+  forGuests = [],
+  label = t("Reason"),
+  ...props
+}: Partial<ComponentProps<typeof Field>> & { usual?: string[]; forGuests?: readonly string[] }) {
   const field = useRef<HTMLInputElement>(null);
   return (
     <div className="grid gap-2">
       <Field label={label} name="reason" maxLength={300} autoComplete="off" ref={field} {...props} />
-      <Usual options={[...usual.map((value) => ({ name: value, value })), ...forGuests.map((value) => ({ name: said(value), value }))]} onPick={(value) => (field.current!.value = value)} />
+      <Usual
+        options={[...usual.map((value) => ({ name: value, value })), ...forGuests.map((value) => ({ name: said(value), value }))]}
+        onPick={(value) => (field.current!.value = value)}
+      />
     </div>
   );
 }

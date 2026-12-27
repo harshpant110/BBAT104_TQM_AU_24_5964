@@ -29,7 +29,11 @@ ALSO = {
 def names():
     menu, more, stock = load("menu"), load("more"), load("stock")
     options = [option["name"] for choice in menu["choices"] for option in choice["options"]]
-    return {"item": {row["name"] for row in [*stock["items"], *more["items"]]}, "dish": {row["name"] for row in [*menu["dishes"], *more["dishes"]]}, "option": set(options)}
+    return {
+        "item": {row["name"] for row in [*stock["items"], *more["items"]]},
+        "dish": {row["name"] for row in [*menu["dishes"], *more["dishes"]]},
+        "option": set(options),
+    }
 
 
 @transaction.atomic
@@ -54,7 +58,11 @@ def review_allergens(say=lambda text: None):
         if name not in ours[kind]:
             return say(f"{name} is not from the example. A person has to look at it.")
         said, found = known.said.get((kind, thing_id)), known.look(kind, thing_id)["says"]
-        says = {code: "contains" if "contains" in words else "may" if "may" in words else "no" for code in known.codes for words in [(found.get(code), ALSO.get(name, {}).get(code))]}
+        says = {
+            code: "contains" if "contains" in words else "may" if "may" in words else "no"
+            for code in known.codes
+            for words in [(found.get(code), ALSO.get(name, {}).get(code))]
+        }
         suppliers = {None}
         if kind == "item":
             suppliers = known.came_from.get(thing_id, set()) | {known.items[thing_id].supplier_id}

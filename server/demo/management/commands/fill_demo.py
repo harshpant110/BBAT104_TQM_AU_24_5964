@@ -24,13 +24,17 @@ class Command(BaseCommand):
 
     def handle(self, password=None, owner="owner", yes=False, **options):
         if any(model.objects.exists() for model in (Dish, Order, Table, Item)):
-            raise CommandError("There is a menu, a table or an order here already. The demo goes only into an empty system, so nothing of yours gets mixed with it.")
+            raise CommandError(
+                "There is a menu, a table or an order here already. The demo goes only into an empty system, so nothing of yours gets mixed with it."
+            )
         people = [row["username"] for row in load("staff")["staff"]]
         if taken := Staff.objects.filter(username__in=[*people, *([] if Staff.objects.filter(role="owner").exists() else [owner.lower()])]).first():
             raise CommandError(f"The username {taken.username} is taken already. The demo needs it.")
         if not yes:
             place = Restaurant.current()
-            self.stdout.write(f"This turns {place.name if place else 'this empty system'} into the demo restaurant The Saffron Table, with invented people and figures.")
+            self.stdout.write(
+                f"This turns {place.name if place else 'this empty system'} into the demo restaurant The Saffron Table, with invented people and figures."
+            )
             self.stdout.write("Bills and payments can never be deleted, so for real work you start again with a new database.")
             if input("Type yes to go on: ").strip().lower() != "yes":
                 raise CommandError("Nothing was changed.")
@@ -47,4 +51,6 @@ class Command(BaseCommand):
             fill_today(say=self.stdout.write)
         review_allergens(say=self.stdout.write)
         self.stdout.write(self.style.SUCCESS("The Saffron Table is ready."))
-        self.stdout.write(f"Sign in as {', '.join(people)}{'' if Staff.objects.filter(role='owner', last_login__isnull=False).exists() else f' or {owner.lower()}'}, all with the password you chose.")
+        self.stdout.write(
+            f"Sign in as {', '.join(people)}{'' if Staff.objects.filter(role='owner', last_login__isnull=False).exists() else f' or {owner.lower()}'}, all with the password you chose."
+        )

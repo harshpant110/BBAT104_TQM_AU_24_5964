@@ -10,7 +10,9 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
     </div>
   </section>
 );
-const Sample = ({ children }: { children: string }) => <pre className="overflow-x-auto rounded-xl border border-border bg-card p-4 font-mono text-xs leading-relaxed text-foreground">{children}</pre>;
+const Sample = ({ children }: { children: string }) => (
+  <pre className="overflow-x-auto rounded-xl border border-border bg-card p-4 font-mono text-xs leading-relaxed text-foreground">{children}</pre>
+);
 
 const CALLS = `GET  /connect/menu                              View menu
 POST /connect/orders                            Create orders
@@ -28,21 +30,31 @@ export function ApiDocs() {
       <div className="mt-4 flex flex-col gap-10">
         <Part title="Two ways to connect">
           <p>
-            RestroFlow has two kinds of keys. Both are made under <Link to="/settings/api-keys" className="text-primary underline underline-offset-4">Settings, API keys</Link>.
+            RestroFlow has two kinds of keys. Both are made under{" "}
+            <Link to="/settings/api-keys" className="text-primary underline underline-offset-4">
+              Settings, API keys
+            </Link>
+            .
           </p>
           <ul>
             <li>
               <strong>Personal key, for the MCP server.</strong> Connects an AI client such as Claude Desktop, or any{" "}
-              <a href="https://modelcontextprotocol.io" target="_blank" rel="noreferrer" className="text-primary underline underline-offset-4">Model Context Protocol</a> client. It works as you, with exactly your permissions.
+              <a href="https://modelcontextprotocol.io" target="_blank" rel="noreferrer" className="text-primary underline underline-offset-4">
+                Model Context Protocol
+              </a>{" "}
+              client. It works as you, with exactly your permissions.
             </li>
             <li>
-              <strong>Integration key, for the REST API.</strong> Lets the backend of your own website read the menu, place orders and book tables. It belongs to no staff account and can only do what you ticked.
+              <strong>Integration key, for the REST API.</strong> Lets the backend of your own website read the menu, place orders and book tables. It belongs
+              to no staff account and can only do what you ticked.
             </li>
           </ul>
         </Part>
         <Part title="MCP server">
           <p>
-            Point your MCP client at <code>{address}/mcp</code> with the header <code>{"Authorization: Bearer <key>"}</code>. Each tool is a call that a page of RestroFlow makes too, with the same checks, and shows in the audit log with the name of the key. Accounts, roles, wages, backups and keys cannot be reached.
+            Point your MCP client at <code>{address}/mcp</code> with the header <code>{"Authorization: Bearer <key>"}</code>. Each tool is a call that a page of
+            RestroFlow makes too, with the same checks, and shows in the audit log with the name of the key. Accounts, roles, wages, backups and keys cannot be
+            reached.
           </p>
           <ul>
             <li>dashboard_summary, list_reports, run_report, profit_and_loss, gst_report: for whoever may see reports and profit</li>
@@ -52,13 +64,17 @@ export function ApiDocs() {
             <li>get_menu and the tools to create, change, sort, price and remove categories and items: for whoever manages the menu</li>
             <li>list_tables and the tools to create, change and remove tables and floors: for whoever manages tables</li>
             <li>list_ingredients, create_ingredient, get_recipe, set_recipe: for whoever manages stock</li>
-            <li>clock_in, clock_out: for yourself. list_attendance, list_shifts, list_leave_requests, decide_leave_request, staff_performance: for whoever plans staff</li>
+            <li>
+              clock_in, clock_out: for yourself. list_attendance, list_shifts, list_leave_requests, decide_leave_request, staff_performance: for whoever plans
+              staff
+            </li>
             <li>list_expenses, list_customers, list_coupons, list_promotions, list_equipment</li>
           </ul>
         </Part>
         <Part title="Integration API">
           <p>
-            Base address: <code>{address}</code>. It is meant for calls from server to server, so never put the key in the JavaScript of a page. Amounts are whole paise: 100 is one rupee.
+            Base address: <code>{address}</code>. It is meant for calls from server to server, so never put the key in the JavaScript of a page. Amounts are
+            whole paise: 100 is one rupee.
           </p>
           <Sample>{CALLS}</Sample>
           <p>Placing an order:</p>
@@ -72,7 +88,8 @@ export function ApiDocs() {
     "items": [{ "dish_id": 7, "quantity": 2 }]
   }'`}</Sample>
           <p>
-            <code>number</code> is your own number for the order. Sent again, it returns the same order, so repeat a call whenever you got no answer. The totals always come from RestroFlow.
+            <code>number</code> is your own number for the order. Sent again, it returns the same order, so repeat a call whenever you got no answer. The totals
+            always come from RestroFlow.
           </p>
           <p>Booking a table:</p>
           <Sample>{`curl -X POST ${address}/connect/bookings \\

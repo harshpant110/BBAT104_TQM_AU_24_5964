@@ -5,7 +5,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("devices", "0008_jobs_of_a_ticket"),
         ("service", "0014_courses_can_go"),

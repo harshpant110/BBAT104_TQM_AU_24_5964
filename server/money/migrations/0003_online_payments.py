@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("guests", "0001_initial"),
         ("money", "0002_permanent_records"),
@@ -98,9 +97,7 @@ class Migration(migrations.Migration):
                 ("is_live", models.BooleanField()),
                 (
                     "method",
-                    models.CharField(
-                        choices=[("upi", "UPI"), ("card", "Card")], max_length=10
-                    ),
+                    models.CharField(choices=[("upi", "UPI"), ("card", "Card")], max_length=10),
                 ),
                 ("amount", models.PositiveBigIntegerField()),
                 (
@@ -257,18 +254,12 @@ class Migration(migrations.Migration):
                 ("checked_at", models.DateTimeField(null=True)),
             ],
             options={
-                "constraints": [
-                    models.UniqueConstraint(
-                        fields=("provider", "is_live"), name="one_set_of_keys"
-                    )
-                ],
+                "constraints": [models.UniqueConstraint(fields=("provider", "is_live"), name="one_set_of_keys")],
             },
         ),
         migrations.AddIndex(
             model_name="onlinepayment",
-            index=models.Index(
-                fields=["status", "-id"], name="money_onlin_status_0b5996_idx"
-            ),
+            index=models.Index(fields=["status", "-id"], name="money_onlin_status_0b5996_idx"),
         ),
         migrations.AddConstraint(
             model_name="onlinepayment",

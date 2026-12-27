@@ -93,7 +93,9 @@ def by_day(asked, since, until):
             added(day["used"], row["item_id"], about(row), amount=row["used"], cost=row["cost"])
         for row in one["outputs"]:
             added(day["made"], row["item_id"], about(row), good=row["good"], rejected=row["rejected"], cost=row["cost"])
-    rows = [{**day, "used": list(day["used"].values()), "made": list(day["made"].values())} for day in sorted(days.values(), key=lambda d: d["day"], reverse=True)]
+    rows = [
+        {**day, "used": list(day["used"].values()), "made": list(day["made"].values())} for day in sorted(days.values(), key=lambda d: d["day"], reverse=True)
+    ]
     known = [day["total"] for day in rows]
     return {"since": since, "until": until, "days": rows, "vouchers": sum(len(day["vouchers"]) for day in rows), "total": None if None in known else sum(known)}
 
@@ -151,14 +153,44 @@ def rupee(value):
 
 def sheet(what, asked, since, until, status=""):
     if what == "days":
-        head = ["Date", "Reference", "Batch", "Recipe", "Order", "Supplier", "Side", "Item", "Amount", "Unit", "Expected / planned", "Rejected", "Place", "Cost (₹)"]
+        head = [
+            "Date",
+            "Reference",
+            "Batch",
+            "Recipe",
+            "Order",
+            "Supplier",
+            "Side",
+            "Item",
+            "Amount",
+            "Unit",
+            "Expected / planned",
+            "Rejected",
+            "Place",
+            "Cost (₹)",
+        ]
         return [head] + [
             [one["day"], one["code"], one["batch"], one["recipe"], one["purchase_id"], one["supplier"], side, row["item"], row.get("used", row.get("good")), row["unit"],
              row.get("expected", row.get("planned")), row.get("rejected"), row["place"], rupee(row["cost"])]
             for one in vouchers(asked, since, until) for side, rows in (("Used", one["inputs"]), ("Made", one["outputs"])) for row in rows
         ]  # fmt: skip
     if what == "yields":
-        head = ["Product", "Date", "Reference", "Batch", "Good", "Rejected", "Unit", "Yield %", "Batch cost (₹)", "Cost of one (₹)", "Ingredient", "Used per 100 good", "By the recipe", "Unit of it"]
+        head = [
+            "Product",
+            "Date",
+            "Reference",
+            "Batch",
+            "Good",
+            "Rejected",
+            "Unit",
+            "Yield %",
+            "Batch cost (₹)",
+            "Cost of one (₹)",
+            "Ingredient",
+            "Used per 100 good",
+            "By the recipe",
+            "Unit of it",
+        ]
         return [head] + [
             [p["item"], b["day"], b["code"], b["batch"], b["good"], b["rejected"], p["unit"], b["yield"], rupee(b["cost"]), rupee(b["each"]), *row]
             for p in yields(asked, since, until)["products"] for b in p["batches"] for row in ([[u["item"], u["per_100"], u["expected"], u["unit"]] for u in b["used"]] or [[None] * 4])
@@ -167,9 +199,15 @@ def sheet(what, asked, since, until, status=""):
     if what == "batches-by-day":
         return [["Date", "Batches", "Cost (₹)"], *([r["day"], r["batches"], rupee(r["total"])] for r in found["days"])]
     if what == "products":
-        return [["Item", "Good", "Rejected", "Unit", "Batches", "Cost (₹)", "Cost of one (₹)"], *([r["item"], r["good"], r["rejected"], r["unit"], r["batches"], rupee(r["cost"]), rupee(r["each"])] for r in found["products"])]
+        return [
+            ["Item", "Good", "Rejected", "Unit", "Batches", "Cost (₹)", "Cost of one (₹)"],
+            *([r["item"], r["good"], r["rejected"], r["unit"], r["batches"], rupee(r["cost"]), rupee(r["each"])] for r in found["products"]),
+        ]
     if what == "ingredients":
-        return [["Date", "Item", "Amount", "Unit", "Cost (₹)"], *([r["day"], r["item"], r["amount"], r["unit"], rupee(r["cost"])] for r in found["ingredients"])]
+        return [
+            ["Date", "Item", "Amount", "Unit", "Cost (₹)"],
+            *([r["day"], r["item"], r["amount"], r["unit"], rupee(r["cost"])] for r in found["ingredients"]),
+        ]
     if what == "extras":
         return [["Cost", "Amount (₹)"], *([r["name"], rupee(r["cost"])] for r in found["extras"])]
     head = ["Reference", "State", "Happened", "Made", "Good", "Rejected", "Unit", "Ingredients (₹)", "Extra (₹)", "Total (₹)", "Quality", "Batch", "Note"]

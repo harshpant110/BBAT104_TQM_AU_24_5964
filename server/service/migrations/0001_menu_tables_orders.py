@@ -7,7 +7,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -402,15 +401,11 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name="order",
-            index=models.Index(
-                fields=["status", "-id"], name="service_ord_status_58eac2_idx"
-            ),
+            index=models.Index(fields=["status", "-id"], name="service_ord_status_58eac2_idx"),
         ),
         migrations.AddIndex(
             model_name="order",
-            index=models.Index(
-                fields=["waiter", "-id"], name="service_ord_waiter__31dc67_idx"
-            ),
+            index=models.Index(fields=["waiter", "-id"], name="service_ord_waiter__31dc67_idx"),
         ),
         migrations.AddIndex(
             model_name="order",
@@ -437,24 +432,18 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="ticket",
-            constraint=models.UniqueConstraint(
-                fields=("day", "number"), name="ticket_number_once_a_day"
-            ),
+            constraint=models.UniqueConstraint(fields=("day", "number"), name="ticket_number_once_a_day"),
         ),
         migrations.AddIndex(
             model_name="orderline",
             index=models.Index(
-                condition=models.Q(
-                    ("status__in", ["served", "cancelled"]), _negated=True
-                ),
+                condition=models.Q(("status__in", ["served", "cancelled"]), _negated=True),
                 fields=["status"],
                 name="line_in_progress",
             ),
         ),
         migrations.AddConstraint(
             model_name="orderline",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("quantity__gt", 0)), name="line_has_quantity"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("quantity__gt", 0)), name="line_has_quantity"),
         ),
     ]

@@ -10,13 +10,19 @@ export function PracticePage() {
   const { key } = useParams();
   const go = useNavigate();
   const { data, error } = useGet<Practice>(`/practice/${key}`);
-  const answer = useAct((pay: boolean) => post<{ order_id: number }>(`/practice/${key}`, { pay }), ({ order_id }) => go(`/orders/${order_id}`, { replace: true }));
-  if (!data) return <Page title="Practice payment"><Loading error={error} /></Page>;
+  const answer = useAct(
+    (pay: boolean) => post<{ order_id: number }>(`/practice/${key}`, { pay }),
+    ({ order_id }) => go(`/orders/${order_id}`, { replace: true }),
+  );
+  if (!data)
+    return (
+      <Page title="Practice payment">
+        <Loading error={error} />
+      </Page>
+    );
   return (
     <Page title="Practice payment">
-      <p className="mb-6 max-w-md">
-        This demo server has no real payment provider. Choose what the bank should answer. No money moves.
-      </p>
+      <p className="mb-6 max-w-md">This demo server has no real payment provider. Choose what the bank should answer. No money moves.</p>
       <div className="max-w-md rounded-lg border border-dashed border-primary p-5">
         <p className="mb-4 text-3xl font-semibold tabular-nums">{rupees(data.amount)}</p>
         <p className="mb-5 text-muted-foreground">By {METHODS[data.method]}</p>

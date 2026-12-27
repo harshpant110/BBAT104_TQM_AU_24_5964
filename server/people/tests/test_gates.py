@@ -49,8 +49,23 @@ KEYS = {
     ("GET", "/connect/menu"): "menu", ("GET", "/connect/orders"): "read_orders", ("GET", "/connect/orders/{int:order_id}"): "read_orders",
     ("POST", "/connect/orders"): "make_orders", ("GET", "/connect/booking-times"): "book", ("POST", "/connect/bookings"): "book",
 }  # fmt: skip
-ANY_STAFF = {("POST", "/sign-out"), ("POST", "/session/tab"), ("POST", "/me/password"), ("PUT", "/me"), ("PUT", "/me/theme"), ("GET", "/pulse"), ("GET", "/workspace"), ("GET", "/bookings/month"), ("GET", "/alerts"), ("GET", "/notes"), ("POST", "/notes/read"), ("GET", "/me/messages"), ("POST", "/offline/set-aside")} | {
-    ("POST", f"/me/{path}") for path in ("pin", "delete", "two-step/start", "two-step", "two-step/off", "messages", "messages/off", "messages/test", "phone/kept")
+ANY_STAFF = {
+    ("POST", "/sign-out"),
+    ("POST", "/session/tab"),
+    ("POST", "/me/password"),
+    ("PUT", "/me"),
+    ("PUT", "/me/theme"),
+    ("GET", "/pulse"),
+    ("GET", "/workspace"),
+    ("GET", "/bookings/month"),
+    ("GET", "/alerts"),
+    ("GET", "/notes"),
+    ("POST", "/notes/read"),
+    ("GET", "/me/messages"),
+    ("POST", "/offline/set-aside"),
+} | {
+    ("POST", f"/me/{path}")
+    for path in ("pin", "delete", "two-step/start", "two-step", "two-step/off", "messages", "messages/off", "messages/test", "phone/kept")
 }
 # Every other call, by the permission that opens it. Where several are named, any one is enough.
 GUARDED = {
@@ -296,7 +311,14 @@ class GateTests(ApiTestCase):
     def paths(self):
         spare = Staff.objects.filter(username="spare").first() or make_staff(Role.CHEF, "spare")
         for (method, path), any_of in GUARDED.items():
-            path = path.replace("{int:member_id}", str(spare.id)).replace("{role}", "waiter").replace("{day}", "2026-01-05").replace("{place}", "food").replace("{kind}", "csv").replace("{what}", "report")
+            path = (
+                path.replace("{int:member_id}", str(spare.id))
+                .replace("{role}", "waiter")
+                .replace("{day}", "2026-01-05")
+                .replace("{place}", "food")
+                .replace("{kind}", "csv")
+                .replace("{what}", "report")
+            )
             yield method.lower(), re.sub(r"{int:\w+}", "987654", path).lstrip("/"), any_of
 
     def test_each_role_reaches_only_what_it_was_granted(self):

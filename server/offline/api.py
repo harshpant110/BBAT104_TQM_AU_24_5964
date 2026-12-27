@@ -64,7 +64,9 @@ def for_sale(restaurant):
 def to_collect(user):
     """What guests here still have to pay, as far as this person may take it. Never with names."""
     # Someone who is paying online, or who left a deposit, needs a connection: only then it is known what is left to pay.
-    orders = Order.objects.filter(status="open", is_paid=False).exclude(source=Order.Source.PLATFORM).exclude(online_payments__status="open").select_related("table")
+    orders = (
+        Order.objects.filter(status="open", is_paid=False).exclude(source=Order.Source.PLATFORM).exclude(online_payments__status="open").select_related("table")
+    )
     live = {b.order_id: b for b in bills.with_due(Bill.objects.filter(order__in=orders).exclude(status="cancelled"))}
     rows = []
     for order in orders:
@@ -145,7 +147,9 @@ def make_bill(request, bill, data):
         Bill.objects.filter(pk=bill.pk).update(paid_offline_at=made_at)
         bill = bills.issue(request, bill.id, data.total)
     elif (due := bills.money_on(bill).due) != data.total:
-        raise Problem(409, "total_changed", f"Now {rupees(due)} is left to pay on this bill, not {rupees(data.total)}." if due else "This bill is already paid.")
+        raise Problem(
+            409, "total_changed", f"Now {rupees(due)} is left to pay on this bill, not {rupees(data.total)}." if due else "This bill is already paid."
+        )
     return bills.pay(request, bill.id, key=key, method=data.method, amount=data.total, tendered=data.tendered, reference=data.reference)
 
 
@@ -230,5 +234,7 @@ def set_aside(request, data: AsideIn):
     record(request, "offline_set_aside", subject=data.what(), reason=data.reason, refused=data.refused)
     for person in Staff.objects.filter(is_active=True).exclude(pk=request.user.pk):
         if person.can("approve_requests"):
-            Note.objects.create(person=person, key=f"aside-{key}", kind="unusual", text=f"{request.user.full_name} set aside: {data.what()}. {data.reason}"[:400], to="/notes")
+            Note.objects.create(
+                person=person, key=f"aside-{key}", kind="unusual", text=f"{request.user.full_name} set aside: {data.what()}. {data.reason}"[:400], to="/notes"
+            )
     return {}

@@ -3,13 +3,13 @@
 import django.db.models.deletion
 import django.db.models.functions.datetime
 import django.db.models.functions.text
-import stock.models
 from django.conf import settings
 from django.db import migrations, models
 
+import stock.models
+
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -99,9 +99,7 @@ class Migration(migrations.Migration):
                 ("note", models.CharField(blank=True, max_length=300)),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",
@@ -264,9 +262,7 @@ class Migration(migrations.Migration):
                 ("quality_note", models.CharField(blank=True, max_length=300)),
                 (
                     "made_at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 ("posted_at", models.DateTimeField(null=True)),
                 ("undone_at", models.DateTimeField(null=True)),
@@ -366,9 +362,7 @@ class Migration(migrations.Migration):
                 ("day", models.DateField()),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",
@@ -444,9 +438,7 @@ class Migration(migrations.Migration):
                 ("cancel_reason", models.CharField(blank=True, max_length=300)),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",
@@ -503,9 +495,7 @@ class Migration(migrations.Migration):
                 ("reference", models.CharField(blank=True, max_length=120)),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",
@@ -589,9 +579,7 @@ class Migration(migrations.Migration):
                 ("day", models.DateField()),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 (
                     "by",
@@ -667,9 +655,7 @@ class Migration(migrations.Migration):
                 ("note", models.CharField(blank=True, max_length=300)),
                 (
                     "at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 ("is_active", models.BooleanField(default=True)),
                 (
@@ -922,9 +908,7 @@ class Migration(migrations.Migration):
                 ("note", models.CharField(blank=True, max_length=500)),
                 (
                     "made_at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 ("sent_at", models.DateTimeField(null=True)),
                 ("ended_at", models.DateTimeField(null=True)),
@@ -1256,9 +1240,7 @@ class Migration(migrations.Migration):
                 ("note", models.CharField(blank=True, max_length=300)),
                 (
                     "asked_at",
-                    models.DateTimeField(
-                        db_default=django.db.models.functions.datetime.Now()
-                    ),
+                    models.DateTimeField(db_default=django.db.models.functions.datetime.Now()),
                 ),
                 ("decided_at", models.DateTimeField(null=True)),
                 ("answer", models.CharField(blank=True, max_length=300)),
@@ -1333,45 +1315,31 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="batch",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("left__gte", 0)), name="batch_not_below_zero"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("left__gte", 0)), name="batch_not_below_zero"),
         ),
         migrations.AddIndex(
             model_name="move",
-            index=models.Index(
-                fields=["item", "day"], name="stock_move_item_id_2f90a5_idx"
-            ),
+            index=models.Index(fields=["item", "day"], name="stock_move_item_id_2f90a5_idx"),
         ),
         migrations.AddIndex(
             model_name="move",
-            index=models.Index(
-                fields=["day", "kind"], name="stock_move_day_a56d0a_idx"
-            ),
+            index=models.Index(fields=["day", "kind"], name="stock_move_day_a56d0a_idx"),
         ),
         migrations.AddIndex(
             model_name="entry",
-            index=models.Index(
-                fields=["kind", "day"], name="stock_entry_kind_ec5db7_idx"
-            ),
+            index=models.Index(fields=["kind", "day"], name="stock_entry_kind_ec5db7_idx"),
         ),
         migrations.AddConstraint(
             model_name="entry",
-            constraint=models.UniqueConstraint(
-                fields=("day", "number"), name="entry_number_once"
-            ),
+            constraint=models.UniqueConstraint(fields=("day", "number"), name="entry_number_once"),
         ),
         migrations.AddConstraint(
             model_name="placed",
-            constraint=models.UniqueConstraint(
-                fields=("item", "place"), name="placed_once"
-            ),
+            constraint=models.UniqueConstraint(fields=("item", "place"), name="placed_once"),
         ),
         migrations.AddConstraint(
             model_name="placed",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("amount__gte", 0)), name="placed_not_below_zero"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("amount__gte", 0)), name="placed_not_below_zero"),
         ),
         migrations.AddConstraint(
             model_name="recipe",
@@ -1387,21 +1355,15 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="recipe",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("makes__gt", 0)), name="recipe_makes_something"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("makes__gt", 0)), name="recipe_makes_something"),
         ),
         migrations.AddConstraint(
             model_name="recipeline",
-            constraint=models.UniqueConstraint(
-                fields=("recipe", "item"), name="recipe_item_once"
-            ),
+            constraint=models.UniqueConstraint(fields=("recipe", "item"), name="recipe_item_once"),
         ),
         migrations.AddConstraint(
             model_name="recipeline",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("amount__gt", 0)), name="recipe_amount_above_zero"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("amount__gt", 0)), name="recipe_amount_above_zero"),
         ),
         migrations.AddIndex(
             model_name="sold",
@@ -1426,9 +1388,7 @@ class Migration(migrations.Migration):
             model_name="item",
             constraint=models.UniqueConstraint(
                 django.db.models.functions.text.Lower("code"),
-                condition=models.Q(
-                    ("is_active", True), models.Q(("code", ""), _negated=True)
-                ),
+                condition=models.Q(("is_active", True), models.Q(("code", ""), _negated=True)),
                 name="item_code_once",
             ),
         ),
@@ -1443,8 +1403,6 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="invoice",
-            constraint=models.CheckConstraint(
-                condition=models.Q(("total__gt", 0)), name="invoice_above_zero"
-            ),
+            constraint=models.CheckConstraint(condition=models.Q(("total__gt", 0)), name="invoice_above_zero"),
         ),
     ]

@@ -1,16 +1,15 @@
 import { useMutation } from "@tanstack/react-query";
 import { type ApiError, call, type Session } from "../api";
-import { setSession, useMe } from "../session";
 import { type Beside, besideThis, putBeside } from "../beside";
+import { LANGUAGES } from "../language";
 import { useLive } from "../live";
-import { isSoundOn, ring, switchSound } from "../sound";
 import { usePrinters } from "../printing";
-import { Check, Choice, Field, Form, PageHead, Problem } from "../ui";
+import { setSession, useMe } from "../session";
+import { isSoundOn, ring, switchSound } from "../sound";
+import { Check, Choice, Field, Form, PageHead, Problem, Saved } from "../ui";
+import { language, said, t } from "../words";
 import { ThisPhone } from "./Phones";
 import { TwoStep } from "./Security";
-import { Saved } from "../ui";
-import { LANGUAGES } from "../language";
-import { language, said, t } from "../words";
 
 type Thing = { id: number; name: string; is_on: boolean };
 
@@ -22,17 +21,31 @@ function Besides() {
     things.length > 0 && (
       <Choice label={label} name={what} defaultValue={besideThis(what)} onChange={(event) => putBeside(what, event.target.value)} hint={hint}>
         <option value="">{none}</option>
-        {things.filter((thing) => thing.is_on).map((thing) => (
-          <option key={thing.id} value={thing.id}>
-            {thing.name}
-          </option>
-        ))}
+        {things
+          .filter((thing) => thing.is_on)
+          .map((thing) => (
+            <option key={thing.id} value={thing.id}>
+              {thing.name}
+            </option>
+          ))}
       </Choice>
     );
   return (
     <>
-      {choice("customer-screen", t("Customer screen beside this device"), t("None"), t("It shows your orders and bills to the guest. On this device only."), screens)}
-      {choice("printer", t("Printer beside this device"), printers.length === 1 ? t("The only one there is") : t("None: bills open as a PDF"), t("For your bills, receipts and cash drawer. On this device only."), printers)}
+      {choice(
+        "customer-screen",
+        t("Customer screen beside this device"),
+        t("None"),
+        t("It shows your orders and bills to the guest. On this device only."),
+        screens,
+      )}
+      {choice(
+        "printer",
+        t("Printer beside this device"),
+        printers.length === 1 ? t("The only one there is") : t("None: bills open as a PDF"),
+        t("For your bills, receipts and cash drawer. On this device only."),
+        printers,
+      )}
     </>
   );
 }
@@ -55,14 +68,26 @@ export function MyAccount() {
           <h2 id="details" className="mb-1">
             {t("Details")}
           </h2>
-          <p className="mb-4 text-muted-foreground">
-            {t("{role_name} · signs in as {username}", { role_name: said(me.role_name), username: me.username })}
-          </p>
+          <p className="mb-4 text-muted-foreground">{t("{role_name} · signs in as {username}", { role_name: said(me.role_name), username: me.username })}</p>
           <Form className="grid gap-4" onSubmit={(values) => profile.mutate(values)}>
             <Field label={t("Full name")} name="full_name" defaultValue={me.full_name} autoComplete="name" error={profile.error} />
             <Field label={t("Phone (optional)")} name="phone" type="tel" defaultValue={me.phone} autoComplete="tel" error={profile.error} />
-            <Field label={t("Email (optional)")} name="email" type="email" defaultValue={me.email} autoComplete="email" error={profile.error} hint={t("You can sign in with it, and it resets your password.")} />
-            <Choice label={language === "en" ? "Language" : `${t("Language")}, Language`} name="language" defaultValue={me.language || language} hint={t("For these screens. Bills, files and emails stay in English.")} error={profile.error}>
+            <Field
+              label={t("Email (optional)")}
+              name="email"
+              type="email"
+              defaultValue={me.email}
+              autoComplete="email"
+              error={profile.error}
+              hint={t("You can sign in with it, and it resets your password.")}
+            />
+            <Choice
+              label={language === "en" ? "Language" : `${t("Language")}, Language`}
+              name="language"
+              defaultValue={me.language || language}
+              hint={t("For these screens. Bills, files and emails stay in English.")}
+              error={profile.error}
+            >
               {Object.entries(LANGUAGES).map(([code, name]) => (
                 <option key={code} value={code} lang={code}>
                   {name}
@@ -79,9 +104,20 @@ export function MyAccount() {
             {t("Password")}
           </h2>
           <p className="mb-4 text-muted-foreground">{t("Changing it signs you out on every other device.")}</p>
-          <Form key={password.submittedAt && password.isSuccess ? password.submittedAt : 0} className="grid gap-4" onSubmit={(values) => password.mutate(values)}>
+          <Form
+            key={password.submittedAt && password.isSuccess ? password.submittedAt : 0}
+            className="grid gap-4"
+            onSubmit={(values) => password.mutate(values)}
+          >
             <Field label={t("Current password")} name="current" type="password" autoComplete="current-password" error={password.error} />
-            <Field label={t("New password")} name="new" type="password" autoComplete="new-password" error={password.error} hint={t("At least 10 characters.")} />
+            <Field
+              label={t("New password")}
+              name="new"
+              type="password"
+              autoComplete="new-password"
+              error={password.error}
+              hint={t("At least 10 characters.")}
+            />
             <Problem error={password.error} />
             <Saved label={t("Change password")} busy={password.isPending} done={password.isSuccess} />
           </Form>
@@ -121,7 +157,10 @@ function Pin() {
       <p className="mb-4 text-muted-foreground">
         {[
           me.has_pin && t("You have a PIN. Choose a new one here."),
-          me.role !== "owner" && (me.two_step ? t("Signing in with a PIN is off, because you use a code app.") : t("With it you sign in quickly on the shared devices of the restaurant.")),
+          me.role !== "owner" &&
+            (me.two_step
+              ? t("Signing in with a PIN is off, because you use a code app.")
+              : t("With it you sign in quickly on the shared devices of the restaurant.")),
           me.permissions.includes("approve_requests") && t("You also approve discounts and refunds with it on a cashier’s screen."),
           t("Never tell it to anyone."),
         ]
@@ -130,11 +169,19 @@ function Pin() {
       </p>
       <Form key={save.isSuccess ? save.submittedAt : 0} className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
         <Field label={t("Your password")} name="password" type="password" autoComplete="current-password" error={save.error} />
-        <Field label={t("New PIN")} name="pin" type="password" inputMode="numeric" autoComplete="off" maxLength={8} error={save.error} hint={t("4 to 8 digits.")} />
+        <Field
+          label={t("New PIN")}
+          name="pin"
+          type="password"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={8}
+          error={save.error}
+          hint={t("4 to 8 digits.")}
+        />
         <Problem error={save.error} />
         <Saved label={t("Save PIN")} busy={save.isPending} done={save.isSuccess} />
       </Form>
     </section>
   );
 }
-

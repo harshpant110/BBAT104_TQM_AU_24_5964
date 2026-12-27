@@ -4,7 +4,7 @@ import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { t } from "../words";
 import type { Site } from "./data";
-import { mainLink, More, PageHead, phoneLink, plainLink, WIDE } from "./parts";
+import { More, mainLink, PageHead, phoneLink, plainLink, WIDE } from "./parts";
 import { canScan, Scanner } from "./Scan";
 
 export function OrderOnlinePage({ site }: { site: Site }) {
@@ -21,8 +21,17 @@ export function OrderOnlinePage({ site }: { site: Site }) {
       <div className={`${WIDE} pb-24`}>
         <div role="radiogroup" aria-label={t("How would you like to eat?")} className="grid gap-4 sm:grid-cols-2">
           {ways.map(([value, Icon, title, text]) => (
-            <label key={value} className={`flex cursor-pointer items-center gap-5 rounded-md border-2 p-6 transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring ${value === way ? "border-primary bg-card" : "border-border hover:border-input hover:bg-card"}`}>
-              <input type="radio" name="way" className="sr-only" checked={value === way} onChange={() => setSearch({ type: value }, { replace: true, preventScrollReset: true })} />
+            <label
+              key={value}
+              className={`flex cursor-pointer items-center gap-5 rounded-md border-2 p-6 transition-colors has-focus-visible:ring-3 has-focus-visible:ring-ring ${value === way ? "border-primary bg-card" : "border-border hover:border-input hover:bg-card"}`}
+            >
+              <input
+                type="radio"
+                name="way"
+                className="sr-only"
+                checked={value === way}
+                onChange={() => setSearch({ type: value }, { replace: true, preventScrollReset: true })}
+              />
               <Icon className="size-9 shrink-0 text-primary" strokeWidth={1.5} aria-hidden />
               <span>
                 <span className="block font-display text-2xl text-primary">{title}</span>
@@ -49,8 +58,12 @@ function SignInFirst({ next }: { next: string }) {
       <Title>{t("Sign in to order")}</Title>
       <Text>{t("With an account you can follow your order, pay safely and find your earlier orders again.")}</Text>
       <div className="mt-5 flex flex-wrap gap-3">
-        <Link to={`/account/login${query}`} className={mainLink}>{t("Sign in")}</Link>
-        <Link to={`/account/register${query}`} className={plainLink}>{t("Create an account")}</Link>
+        <Link to={`/account/login${query}`} className={mainLink}>
+          {t("Sign in")}
+        </Link>
+        <Link to={`/account/register${query}`} className={plainLink}>
+          {t("Create an account")}
+        </Link>
       </div>
     </>
   );
@@ -63,13 +76,19 @@ function AtTable({ site }: { site: Site }) {
   return (
     <>
       <Title>{t("Scan the code on your table")}</Title>
-      <Text>{t("Every table has its own QR code. It tells us where you are sitting, so your food comes to the right place. The menu of your table opens next.")}</Text>
+      <Text>
+        {t("Every table has its own QR code. It tells us where you are sitting, so your food comes to the right place. The menu of your table opens next.")}
+      </Text>
       {canScan ? (
-        <button type="button" className={`${mainLink} mt-5`} onClick={() => setScanning(true)}>{t("Scan table code")}</button>
+        <button type="button" className={`${mainLink} mt-5`} onClick={() => setScanning(true)}>
+          {t("Scan table code")}
+        </button>
       ) : (
         <p className="mt-4 font-medium">{t("Open your phone's camera, point it at the code and tap the link that appears.")}</p>
       )}
-      <div className="mt-5"><Text>{t("No table yet, or no code on it? Please ask our staff.")}</Text></div>
+      <div className="mt-5">
+        <Text>{t("No table yet, or no code on it? Please ask our staff.")}</Text>
+      </div>
       {site.bookings && <More to="/book">{t("Book a table online")}</More>}
       {scanning && <Scanner onClose={() => setScanning(false)} />}
     </>
@@ -78,7 +97,8 @@ function AtTable({ site }: { site: Site }) {
 
 /** Why nobody can order takeaway on the website now. */
 export const whyNoTakeaway = (site: Site) =>
-  site.takeaway === "paused" ? t("Online ordering is paused right now. Please try again later or call us.")
+  site.takeaway === "paused"
+    ? t("Online ordering is paused right now. Please try again later or call us.")
     : t("Online takeaway ordering is not available. Please call us to order.");
 
 function Takeaway({ site }: { site: Site }) {
@@ -86,7 +106,11 @@ function Takeaway({ site }: { site: Site }) {
     return (
       <>
         <p role="status">{whyNoTakeaway(site)}</p>
-        {site.phone && <a href={phoneLink(site.phone)} className={`${plainLink} mt-4`}>{t("Call {phone}", { phone: site.phone })}</a>}
+        {site.phone && (
+          <a href={phoneLink(site.phone)} className={`${plainLink} mt-4`}>
+            {t("Call {phone}", { phone: site.phone })}
+          </a>
+        )}
       </>
     );
   }
@@ -106,7 +130,9 @@ function Takeaway({ site }: { site: Site }) {
     <>
       <Title>{t("Takeaway")}</Title>
       <Text>{t("Choose your dishes, check your order and pay by UPI or card. The kitchen starts once the payment has arrived.")}</Text>
-      <Link to="/takeaway" className={`${mainLink} mt-5`}>{t("Choose your dishes")}</Link>
+      <Link to="/takeaway" className={`${mainLink} mt-5`}>
+        {t("Choose your dishes")}
+      </Link>
     </>
   );
 }

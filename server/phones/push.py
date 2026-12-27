@@ -94,7 +94,13 @@ def signed_for(service, until, number):
 def push(phone, key, title, body, to, tag):
     """What the service of its browser answered, or 0 when nobody did."""
     message = json.dumps({"title": title, "body": body[:400], "to": to, "tag": tag, "who": phone.person_id}, ensure_ascii=False).encode()
-    headers = {"TTL": "600", "Urgency": "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "Authorization": signed(phone.endpoint, key)}
+    headers = {
+        "TTL": "600",
+        "Urgency": "high",
+        "Content-Encoding": "aes128gcm",
+        "Content-Type": "application/octet-stream",
+        "Authorization": signed(phone.endpoint, key),
+    }
     try:
         return send(phone.endpoint, headers, encrypted(message, phone.p256dh, phone.auth))
     except NotThere as problem:
@@ -118,7 +124,9 @@ def deliver(messages):
 def listening():
     """The phones that want messages, by person."""
     found = {}
-    for phone in Phone.objects.filter(blocked_at=None, person__is_active=True, person__must_change_password=False).exclude(endpoint="").select_related("person"):
+    for phone in (
+        Phone.objects.filter(blocked_at=None, person__is_active=True, person__must_change_password=False).exclude(endpoint="").select_related("person")
+    ):
         if phone.proof == phone.person.get_session_auth_hash():
             found.setdefault(phone.person, []).append(phone)
     return found

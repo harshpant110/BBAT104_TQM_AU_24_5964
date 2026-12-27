@@ -67,8 +67,9 @@ class MenuPhotoTests(ServiceTestCase):
                 "thumb_file": "dal-sample-320-12345678.webp",
             }
         }
-        with patch("service.menu.menu_photo_manifest", return_value=fake_manifest), patch(
-            "service.management.commands.assign_menu_photos.menu_photo_manifest", return_value=fake_manifest
+        with (
+            patch("service.menu.menu_photo_manifest", return_value=fake_manifest),
+            patch("service.management.commands.assign_menu_photos.menu_photo_manifest", return_value=fake_manifest),
         ):
             call_command("assign_menu_photos", stdout=io.StringIO())
             self.dal.refresh_from_db()

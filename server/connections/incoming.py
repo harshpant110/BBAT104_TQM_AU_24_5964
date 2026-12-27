@@ -57,7 +57,9 @@ def find_dishes(items):
         if not dish_id:
             unknown.append(str(item.dish_id or item.code or "no code"))
             continue
-        found.append(ItemIn(dish_id=dish_id, quantity=item.quantity, options=item.options, picks=item.picks, portion="half" if item.half else "", note=item.note))
+        found.append(
+            ItemIn(dish_id=dish_id, quantity=item.quantity, options=item.options, picks=item.picks, portion="half" if item.half else "", note=item.note)
+        )
     if unknown:
         raise Problem(422, "unknown_dish", f"Not on our menu: {', '.join(unknown)}. The whole order was not taken.")
     return found

@@ -1,6 +1,18 @@
 from django.db import migrations
 
-CATEGORIES = ["Rent", "Electricity and water", "Gas", "Repairs", "Cleaning", "Transport", "Advertising", "Staff welfare", "Fees and licences", "Taxes paid", "Other"]
+CATEGORIES = [
+    "Rent",
+    "Electricity and water",
+    "Gas",
+    "Repairs",
+    "Cleaning",
+    "Transport",
+    "Advertising",
+    "Staff welfare",
+    "Fees and licences",
+    "Taxes paid",
+    "Other",
+]
 
 # refuse_change and only_these_change come from the people and stock migrations.
 FORWARD = """

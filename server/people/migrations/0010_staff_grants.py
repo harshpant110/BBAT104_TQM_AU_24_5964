@@ -1,7 +1,14 @@
 from django.db import migrations
 
 EVERYBODY = ["keep_time"]
-GRANTS = {"owner": ["plan_staff", "pay_wages"], "manager": ["keep_time", "plan_staff"], "cashier": EVERYBODY, "waiter": EVERYBODY, "chef": EVERYBODY, "kitchen": EVERYBODY}
+GRANTS = {
+    "owner": ["plan_staff", "pay_wages"],
+    "manager": ["keep_time", "plan_staff"],
+    "cashier": EVERYBODY,
+    "waiter": EVERYBODY,
+    "chef": EVERYBODY,
+    "kitchen": EVERYBODY,
+}
 
 
 def grant(apps, schema_editor):

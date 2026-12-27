@@ -46,7 +46,9 @@ def to_stock(item, amount, unit, field="lines"):
     if any(pack["name"] == unit and "per" in pack for pack in item.packs):  # a third of a kilo to the piece never fits exactly
         exact = rounded(exact) or exact
     if exact != exact.quantize(STEP):
-        raise Problem(422, "too_small", f"{amount} {unit} of {item} is less than a thousandth of a {item.unit}. Keep it in a smaller unit.", {field: "Too small."})
+        raise Problem(
+            422, "too_small", f"{amount} {unit} of {item} is less than a thousandth of a {item.unit}. Keep it in a smaller unit.", {field: "Too small."}
+        )
     if abs(exact) > MOST:
         raise Problem(422, "too_large", f"{amount} {unit} of {item} is too much.", {field: "Check it."})
     return exact.quantize(STEP)

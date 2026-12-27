@@ -157,7 +157,9 @@ def returned(booking):
 def refuse_too_much(booking, amount):
     left = held(booking)
     if amount > left:
-        raise Problem(409, "too_much", f"Only {rupees(left)} is held for this booking." if left else "Nothing is held for this booking.", {"amount": "Too much."})
+        raise Problem(
+            409, "too_much", f"Only {rupees(left)} is held for this booking." if left else "Nothing is held for this booking.", {"amount": "Too much."}
+        )
 
 
 def write_back(request, booking, person, key, method, amount, reason, approval=None):
@@ -200,7 +202,11 @@ def spend(payment):
             write(booking, Why.USED, -part, payment=payment, day=payment.day, by=payment.by)
             left -= part
     if left:
-        raise Problem(409, "not_enough", f"Only {rupees(payment.amount - left)} is held for this table." if left < payment.amount else "No deposit is held for this table.")
+        raise Problem(
+            409,
+            "not_enough",
+            f"Only {rupees(payment.amount - left)} is held for this table." if left < payment.amount else "No deposit is held for this table.",
+        )
 
 
 def undo(refund):

@@ -137,7 +137,9 @@ class Recipe(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=Q(dish__isnull=False, option=None, item=None) | Q(dish=None, option__isnull=False, item=None) | Q(dish=None, option=None, item__isnull=False),
+                condition=Q(dish__isnull=False, option=None, item=None)
+                | Q(dish=None, option__isnull=False, item=None)
+                | Q(dish=None, option=None, item__isnull=False),
                 name="recipe_is_for_one_thing",
             ),
             models.CheckConstraint(condition=Q(makes__gt=0), name="recipe_makes_something"),
@@ -606,7 +608,9 @@ class Statement(models.Model):
         """Its sources. An older one has a single source, kept in its own fields."""
         until = self.holds_until and self.holds_until.isoformat()
         reference = ": ".join(filter(None, [self.get_source_display(), self.proof]))
-        return self.sources or [{"supplier_id": None, "reference": reference, "evidence_date": self.at.date().isoformat(), "valid_until": until, "says": self.says}]
+        return self.sources or [
+            {"supplier_id": None, "reference": reference, "evidence_date": self.at.date().isoformat(), "valid_until": until, "says": self.says}
+        ]
 
 
 class Confirmation(models.Model):

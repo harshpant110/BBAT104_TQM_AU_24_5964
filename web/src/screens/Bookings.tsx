@@ -5,7 +5,7 @@ import { type ApiError, call, newKey } from "../api";
 import { Matches } from "../customers";
 import { useAct, useLive } from "../live";
 import { say, sayWhy } from "../toast";
-import { Button, Card, Choice, dayTime, Dialog, Field, Foot, Form, Loading, Menu, MenuItem, Pills, post, Problem, rupees, Skeleton, TextArea } from "../ui";
+import { Button, Card, Choice, Dialog, dayTime, Field, Foot, Form, Loading, Menu, MenuItem, Pills, Problem, post, rupees, Skeleton, TextArea } from "../ui";
 import { dateOf, t, timeOf } from "../words";
 import { BookingDialog } from "./BookingDialog";
 import type { Deposit } from "./Deposit";
@@ -46,7 +46,8 @@ export const STATES: Record<Status, { name: string; look: string; next: Status[]
 };
 const CHOICES: Status[] = ["asked", "confirmed", "seated", "completed", "cancelled", "no_show"];
 
-export const useStatus = (done?: (booking: Booking) => void) => useAct(({ id, status }: { id: number; status: Status }) => post<Booking>(`bookings/${id}/status`, { status }), done);
+export const useStatus = (done?: (booking: Booking) => void) =>
+  useAct(({ id, status }: { id: number; status: Status }) => post<Booking>(`bookings/${id}/status`, { status }), done);
 export const tableOf = (table: NonNullable<Booking["table"]>) => table.label || t("Table {name}", { name: table.name });
 export const guestName = (booking: Booking) => booking.name || t("Guest");
 export const Way = ({ booking }: { booking: Booking }) => <SourceMark online={booking.by_guest} />;
@@ -54,7 +55,10 @@ export const Way = ({ booking }: { booking: Booking }) => <SourceMark online={bo
 /** Opens a booking over the page one is on. A message leads there as well. */
 export function useBookingWindow() {
   const [asked, setAsked] = useSearchParams();
-  return { id: Number(asked.get("booking")), open: (id?: number) => setAsked((now) => (id ? now.set("booking", String(id)) : now.delete("booking"), now), { replace: true }) };
+  return {
+    id: Number(asked.get("booking")),
+    open: (id?: number) => setAsked((now) => (id ? now.set("booking", String(id)) : now.delete("booking"), now), { replace: true }),
+  };
 }
 
 const PROBLEMS = {
@@ -66,7 +70,11 @@ export const NoBookings = ({ why }: { why: keyof typeof PROBLEMS }) => (
   <p role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
     <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />
     {PROBLEMS[why]}
-    {why === "no_hours" && <Link to="/website" className="font-medium underline underline-offset-4">{t("Set opening hours")}</Link>}
+    {why === "no_hours" && (
+      <Link to="/website" className="font-medium underline underline-offset-4">
+        {t("Set opening hours")}
+      </Link>
+    )}
   </p>
 );
 
@@ -91,11 +99,23 @@ export function BookingsScreen() {
         label={t("Which reservations")}
         value={way}
         onChange={setWay}
-        options={[{ value: "all", name: t("All") }, { value: "online", name: t("Online") }, { value: "staff", name: t("Offline / walk-in") }]}
+        options={[
+          { value: "all", name: t("All") },
+          { value: "online", name: t("Online") },
+          { value: "staff", name: t("Offline / walk-in") },
+        ]}
       />
       <Card className="gap-4! divide-y divide-border px-2!">
         {!data ? (
-          error ? <Loading error={error} /> : <div className="flex flex-col gap-2 p-4">{[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-14 rounded-lg" />)}</div>
+          error ? (
+            <Loading error={error} />
+          ) : (
+            <div className="flex flex-col gap-2 p-4">
+              {[1, 2, 3, 4].map((n) => (
+                <Skeleton key={n} className="h-14 rounded-lg" />
+              ))}
+            </div>
+          )
         ) : shown.length ? (
           shown.map((booking) => <BookingRow key={booking.id} booking={booking} />)
         ) : (
@@ -125,27 +145,59 @@ function BookingRow({ booking }: { booking: Booking }) {
         </span>
         <span className="flex items-center gap-2 text-xs text-muted-foreground">
           <Users aria-hidden className="size-3" />
-          {[t("{guestCount} guests", { guestCount: booking.guests }), booking.table && tableOf(booking.table), booking.phone, over && t("{held} deposit still held", { held: rupees(booking.deposit!.held) })].filter(Boolean).join(" · ")}
+          {[
+            t("{guestCount} guests", { guestCount: booking.guests }),
+            booking.table && tableOf(booking.table),
+            booking.phone,
+            over && t("{held} deposit still held", { held: rupees(booking.deposit!.held) }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </button>
       <div className="flex items-center gap-3 max-sm:justify-between">
-        <time dateTime={booking.starts_at} className="text-sm text-muted-foreground tabular-nums">{dayTime(booking.starts_at)}</time>
+        <time dateTime={booking.starts_at} className="text-sm text-muted-foreground tabular-nums">
+          {dayTime(booking.starts_at)}
+        </time>
         {booking.status === "asked" && (
           <div className="flex items-center gap-1">
-            <Button kind="soft" size="small-icon" className="text-success! hover:bg-success/10!" title={t("Accept reservation")} aria-label={t("Accept reservation for {name}", { name: who })} disabled={move.isPending} onClick={() => set("confirmed")}>
+            <Button
+              kind="soft"
+              size="small-icon"
+              className="text-success! hover:bg-success/10!"
+              title={t("Accept reservation")}
+              aria-label={t("Accept reservation for {name}", { name: who })}
+              disabled={move.isPending}
+              onClick={() => set("confirmed")}
+            >
               <Check aria-hidden />
             </Button>
-            <Button kind="soft" size="small-icon" className="text-destructive! hover:bg-destructive/10!" title={t("Reject reservation")} aria-label={t("Reject reservation for {name}", { name: who })} disabled={move.isPending} onClick={() => set("cancelled")}>
+            <Button
+              kind="soft"
+              size="small-icon"
+              className="text-destructive! hover:bg-destructive/10!"
+              title={t("Reject reservation")}
+              aria-label={t("Reject reservation for {name}", { name: who })}
+              disabled={move.isPending}
+              onClick={() => set("cancelled")}
+            >
               <X aria-hidden />
             </Button>
           </div>
         )}
-        <Menu label={t("{name}: {state}", { name: who, state: name })} button={name} look={`rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ${look}`} className="min-w-32">
-          {(shut) => CHOICES.map((status) => (
-            <MenuItem key={status} disabled={!next.includes(status)} onClick={() => (shut(), set(status))}>
-              {STATES[status].name}
-            </MenuItem>
-          ))}
+        <Menu
+          label={t("{name}: {state}", { name: who, state: name })}
+          button={name}
+          look={`rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ${look}`}
+          className="min-w-32"
+        >
+          {(shut) =>
+            CHOICES.map((status) => (
+              <MenuItem key={status} disabled={!next.includes(status)} onClick={() => (shut(), set(status))}>
+                {STATES[status].name}
+              </MenuItem>
+            ))
+          }
         </Menu>
       </div>
     </div>
@@ -188,30 +240,63 @@ export function BookingForm({ booking, onClose }: { booking?: Booking; onClose: 
   return (
     <Dialog title={booking ? t("Change booking") : t("New reservation")} onClose={() => onClose()}>
       <Form className="flex flex-col gap-4" onSubmit={(values) => save.mutate(values)}>
-        <Field label={t("Customer name")} name="name" value={who.name} onChange={(event) => setWho({ ...who, name: event.target.value })} autoComplete="off" maxLength={120} autoFocus error={error} />
+        <Field
+          label={t("Customer name")}
+          name="name"
+          value={who.name}
+          onChange={(event) => setWho({ ...who, name: event.target.value })}
+          autoComplete="off"
+          maxLength={120}
+          autoFocus
+          error={error}
+        />
         <div className="grid grid-cols-2 items-start gap-4">
           <div className="flex flex-col gap-2">
-            <Field label={t("Phone")} name="phone" type="tel" value={who.phone} onChange={(event) => setWho({ ...who, phone: event.target.value })} autoComplete="off" error={error} />
+            <Field
+              label={t("Phone")}
+              name="phone"
+              type="tel"
+              value={who.phone}
+              onChange={(event) => setWho({ ...who, phone: event.target.value })}
+              autoComplete="off"
+              error={error}
+            />
             {digits.length >= 4 && who.phone !== known && (
-              <Matches text={digits} onPick={(guest) => {
-                setWho({ name: guest.name, phone: guest.phone, email: guest.email });
-                setKnown(guest.phone);
-              }} />
+              <Matches
+                text={digits}
+                onPick={(guest) => {
+                  setWho({ name: guest.name, phone: guest.phone, email: guest.email });
+                  setKnown(guest.phone);
+                }}
+              />
             )}
           </div>
           <Field label={t("Guests")} name="guests" type="number" min={1} max={500} defaultValue={booking?.guests ?? 2} error={error} />
         </div>
         <Field label={t("Date & time")} name="starts_at" type="datetime-local" value={at} onChange={(event) => setAt(event.target.value)} error={error} />
         <div className="flex flex-col gap-2">
-          <Choice label={t("Table (optional)")} name="table_id" value={tableId} onChange={(event) => setTableId(event.target.value)} aria-invalid={taken || undefined} error={error}>
+          <Choice
+            label={t("Table (optional)")}
+            name="table_id"
+            value={tableId}
+            onChange={(event) => setTableId(event.target.value)}
+            aria-invalid={taken || undefined}
+            error={error}
+          >
             <option value="">{t("No table assigned yet")}</option>
             {tables.map((table) => (
               <option key={table.id} value={table.id} disabled={table.taken}>
-                {table.taken ? t("{table} · {capacity} seats · taken", { table: tableOf(table), capacity: table.seats }) : t("{table} · {capacity} seats", { table: tableOf(table), capacity: table.seats })}
+                {table.taken
+                  ? t("{table} · {capacity} seats · taken", { table: tableOf(table), capacity: table.seats })
+                  : t("{table} · {capacity} seats", { table: tableOf(table), capacity: table.seats })}
               </option>
             ))}
           </Choice>
-          {taken && <p role="alert" className="text-xs text-destructive">{t("This table is already taken at that time. Bookings need an hour free before and after.")}</p>}
+          {taken && (
+            <p role="alert" className="text-xs text-destructive">
+              {t("This table is already taken at that time. Bookings need an hour free before and after.")}
+            </p>
+          )}
         </div>
         <TextArea label={t("Special requests")} name="note" defaultValue={booking?.note} maxLength={300} error={error} />
         <Problem error={error} />

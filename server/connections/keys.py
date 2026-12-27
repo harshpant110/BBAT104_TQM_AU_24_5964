@@ -47,7 +47,9 @@ class ByKey:
 
     def __call__(self, request):
         now = timezone.now()
-        key = Key.objects.filter(secret_hash=hashed(request.headers.get("Authorization", "").removeprefix("Bearer ")), is_on=True, ends_on__gte=timezone.localdate()).first()
+        key = Key.objects.filter(
+            secret_hash=hashed(request.headers.get("Authorization", "").removeprefix("Bearer ")), is_on=True, ends_on__gte=timezone.localdate()
+        ).first()
         if not key:
             raise Problem(401, "wrong_key", "This key is wrong, switched off or has ended.")
         if self.right not in key.rights:

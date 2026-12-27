@@ -163,7 +163,13 @@ def read(schema):
 def plain(values):
     """The way settings travel and are compared: percentages and days as text, so 5 and 5.00 are the same."""
     return {
-        k: f"{v.normalize():f}" if k in ("latitude", "longitude") and v is not None else f"{v:.2f}" if k.endswith(("_percent", "_rate")) and v is not None else v.isoformat() if isinstance(v, date) else v
+        k: f"{v.normalize():f}"
+        if k in ("latitude", "longitude") and v is not None
+        else f"{v:.2f}"
+        if k.endswith(("_percent", "_rate")) and v is not None
+        else v.isoformat()
+        if isinstance(v, date)
+        else v
         for k, v in values.items()
     }
 

@@ -3,14 +3,24 @@ import { call } from "./api";
 import { t } from "./words";
 
 /* Only the parts of Web Bluetooth that a printer needs; the types that come with TypeScript do not have it. */
-type Spot = { properties: { write: boolean; writeWithoutResponse: boolean }; writeValueWithResponse(data: Uint8Array): Promise<void>; writeValueWithoutResponse(data: Uint8Array): Promise<void> };
+type Spot = {
+  properties: { write: boolean; writeWithoutResponse: boolean };
+  writeValueWithResponse(data: Uint8Array): Promise<void>;
+  writeValueWithoutResponse(data: Uint8Array): Promise<void>;
+};
 type Gatt = { connected: boolean; connect(): Promise<Gatt>; disconnect(): void; getPrimaryServices(): Promise<{ getCharacteristics(): Promise<Spot[]> }[]> };
 type Device = { name?: string; gatt: Gatt };
 const bluetooth = (navigator as { bluetooth?: { requestDevice(wanted: object): Promise<Device> } }).bluetooth;
 export const hasBluetooth = Boolean(bluetooth);
 
 /* The services that small receipt printers offer. A browser shows only what was named before. */
-const SERVICES = ["000018f0-0000-1000-8000-00805f9b34fb", "0000ff00-0000-1000-8000-00805f9b34fb", "0000ffe0-0000-1000-8000-00805f9b34fb", "49535343-fe7d-4ae5-8fa9-9fafd205e455", "e7810a71-73ae-499d-8c15-faa9aef0c3f2"];
+const SERVICES = [
+  "000018f0-0000-1000-8000-00805f9b34fb",
+  "0000ff00-0000-1000-8000-00805f9b34fb",
+  "0000ffe0-0000-1000-8000-00805f9b34fb",
+  "49535343-fe7d-4ae5-8fa9-9fafd205e455",
+  "e7810a71-73ae-499d-8c15-faa9aef0c3f2",
+];
 const PIECE = 180; // bytes that go through at once, also on older phones
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -61,7 +71,7 @@ export function letGo() {
 
 async function keepPrinting(mine: Device) {
   while (device === mine && held) {
-    let write;
+    let write: Awaited<ReturnType<typeof writer>>;
     try {
       write = await writer();
       if (!held.is_there) tell({ ...held, is_there: true });
@@ -86,9 +96,14 @@ async function keepPrinting(mine: Device) {
     const outcome = error ? (sent ? "unsure" : "not_sent") : "printed";
     // Without this word nobody knows whether the paper came out, so it is said again until it was heard.
     for (let tries = 0; tries < 5; tries++) {
-      if (await call("POST", `print-jobs/${answer.job.id}/done`, { outcome, error }, true).then(() => true, () => false)) break;
+      if (
+        await call("POST", `print-jobs/${answer.job.id}/done`, { outcome, error }, true).then(
+          () => true,
+          () => false,
+        )
+      )
+        break;
       await pause(3000);
     }
   }
 }
-

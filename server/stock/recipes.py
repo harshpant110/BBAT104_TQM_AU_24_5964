@@ -77,7 +77,10 @@ def save_recipe(kind, thing_id, way, lines, makes=1, note="", name="", by=None):
     recipe.way, recipe.makes, recipe.note = way, makes, note
     recipe.save()
     recipe.lines.all().delete()
-    made = [RecipeLine(recipe=recipe, item=items[i], amount=to_stock(items[i], amount, unit), typed=amount, typed_unit=unit or items[i].unit) for i, amount, unit in lines]
+    made = [
+        RecipeLine(recipe=recipe, item=items[i], amount=to_stock(items[i], amount, unit), typed=amount, typed_unit=unit or items[i].unit)
+        for i, amount, unit in lines
+    ]
     if any(not line.amount for line in made):
         raise Problem(422, "check_fields", "An amount is missing.", {"lines": "Every amount must be more than 0."})
     RecipeLine.objects.bulk_create(made)
@@ -103,7 +106,14 @@ def keep(recipe, name, by):
         last.save(update_fields=["is_used", "is_retired"])
         return
     KeptRecipe.objects.create(
-        item=recipe.item, name=last.name if last else name, version=last.version + 1 if last else 1, makes=recipe.makes, note=recipe.note, lines=lines, is_used=True, by=by
+        item=recipe.item,
+        name=last.name if last else name,
+        version=last.version + 1 if last else 1,
+        makes=recipe.makes,
+        note=recipe.note,
+        lines=lines,
+        is_used=True,
+        by=by,
     )
 
 
@@ -187,5 +197,3 @@ def place_of(move, book):
 
     ids = [place_id for place_id, _ in move.places]
     return Place.objects.filter(pk__in=ids, is_active=True).values_list("id", flat=True).first()
-
-

@@ -273,7 +273,13 @@ class MailTests(ReportCase):
         self.no("not_found", self.manager, "delete", path)
         self.ok(self.owner, "delete", path)
         self.assertFalse(ReportMail.objects.exists())
-        for wrong in ({"addresses": []}, {"addresses": ["nobody"]}, {"addresses": [""]}, {"addresses": [f"a{i}@example.com" for i in range(11)]}, {"every": "hour"}):
+        for wrong in (
+            {"addresses": []},
+            {"addresses": ["nobody"]},
+            {"addresses": [""]},
+            {"addresses": [f"a{i}@example.com" for i in range(11)]},
+            {"every": "hour"},
+        ):
             self.assertEqual(self.call(self.owner, "post", "report-mails", self.body(**wrong)).status_code, 422, wrong)
         self.no("not_found", self.owner, "post", "report-mails", self.body(report="nothing"))
 
@@ -300,7 +306,13 @@ class HomeTests(ReportCase):
 
     def test_what_every_role_gets_for_its_workspace(self):
         self.a_day()
-        for client, limits, sales in ((self.owner, True, True), (self.manager, True, True), (self.cashier, True, False), (self.waiter, False, False), (self.chef, False, False)):
+        for client, limits, sales in (
+            (self.owner, True, True),
+            (self.manager, True, True),
+            (self.cashier, True, False),
+            (self.waiter, False, False),
+            (self.chef, False, False),
+        ):
             desk = self.ok(client, "get", "workspace")
             self.assertEqual((bool(desk["limits"]), bool(desk["sales"])), (limits, sales))
         self.assertEqual(set(self.ok(self.cashier, "get", "till")["limits"]), {"discount_percent", "discount_amount", "refund", "cancel"})
@@ -373,5 +385,6 @@ class WatchTests(ReportCase):
         from books.models import Expense
 
         manager = Staff.objects.get(role=Role.MANAGER)
-        Expense.objects.create(key=uuid.uuid4(), day=day, category=Kind.objects.get(name="Repairs"), amount=amount, paid_from="bank", note="Oven", status="approved", by=manager)
-
+        Expense.objects.create(
+            key=uuid.uuid4(), day=day, category=Kind.objects.get(name="Repairs"), amount=amount, paid_from="bank", note="Oven", status="approved", by=manager
+        )

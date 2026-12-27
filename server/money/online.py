@@ -226,9 +226,7 @@ def take(page, order, report):
     due = money_on(bill).due
     if due != page.amount:
         raise Problem(409, "odd", f"{rupees(due)} is due on the bill now, not {rupees(page.amount)}.")
-    page.payment = Payment.objects.create(
-        key=uuid.uuid4(), bill=bill, method="online", amount=page.amount, reference=page.paid_ref[:60], day=open_day()
-    )
+    page.payment = Payment.objects.create(key=uuid.uuid4(), bill=bill, method="online", amount=page.amount, reference=page.paid_ref[:60], day=open_day())
     page.status = Status.PAID
     record(None, "online_payment_received", who="Online", subject=bill, amount=rupees(page.amount), method=page.get_method_display())
     mark_paid(order)

@@ -5,12 +5,15 @@ const dialog = (page: Page) => page.getByRole("dialog").last();
 type Named = { id: number; name: string };
 /** A scanner types faster than a busy computer passes on single keys, so the page gets them all at once. */
 const scan = (page: Page, code: string) =>
-  page.evaluate((keys) => {
-    for (const key of keys) {
-      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-      if (key.length === 1) document.execCommand("insertText", false, key);
-    }
-  }, [...code, "Enter"]);
+  page.evaluate(
+    (keys) => {
+      for (const key of keys) {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+        if (key.length === 1) document.execCommand("insertText", false, key);
+      }
+    },
+    [...code, "Enter"],
+  );
 
 test("kiosk: a guest orders alone, pays at the counter, and leaves nothing behind", async ({ browser }) => {
   const manager = await visit(browser);
@@ -20,14 +23,32 @@ test("kiosk: a guest orders alone, pays at the counter, and leaves nothing behin
   let menu = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
   menu = await ask(m, "POST", "menu/categories", { name: "Drinks" });
   const [mains, drinks] = menu.categories.map((category) => category.id);
-  const dish = (category_id: number, name: string, price: number, more = {}) => ask<Named>(m, "POST", "menu/dishes", { category_id, name, price, food_type: "veg", ...more });
+  const dish = (category_id: number, name: string, price: number, more = {}) =>
+    ask<Named>(m, "POST", "menu/dishes", { category_id, name, price, food_type: "veg", ...more });
   const thali = await dish(mains!, "Paneer butter masala thali", 34000, { description: "With dal, two rotis, rice and pickle." });
   const biryani = await dish(mains!, "Vegetable biryani", 26000, { is_vegan: true, barcode: "8901234567894" });
-  await dish(drinks!, "Sweet lassi", 9000, { option_groups: [{ name: "Size", pick_min: 1, pick_max: 1, options: [{ name: "Small", price: 0 }, { name: "Large", price: 4000 }] }] });
+  await dish(drinks!, "Sweet lassi", 9000, {
+    option_groups: [
+      {
+        name: "Size",
+        pick_min: 1,
+        pick_max: 1,
+        options: [
+          { name: "Small", price: 0 },
+          { name: "Large", price: 4000 },
+        ],
+      },
+    ],
+  });
   await m.goto("/staff/menu");
-  for (const [name, a, b] of [["Paneer butter masala thali", "#c96f2e", "#f0c27b"], ["Vegetable biryani", "#6b3a24", "#e8c9a0"]] as const) {
+  for (const [name, a, b] of [
+    ["Paneer butter masala thali", "#c96f2e", "#f0c27b"],
+    ["Vegetable biryani", "#6b3a24", "#e8c9a0"],
+  ] as const) {
     await m.getByRole("button", { name: `Edit item ${name}` }).click();
-    await dialog(m).locator("input[type=file]").setInputFiles(await plate(m, a, b));
+    await dialog(m)
+      .locator("input[type=file]")
+      .setInputFiles(await plate(m, a, b));
     await dialog(m).getByRole("button", { name: "Save" }).last().click();
     await expect(m.getByRole("dialog")).toHaveCount(0);
   }
@@ -64,7 +85,9 @@ test("kiosk: a guest orders alone, pays at the counter, and leaves nothing behin
     await k.getByRole("button", { name: "Add Sweet lassi" }).click();
     await dialog(k).getByRole("radio", { name: /Large/ }).click();
     await look(k, "kiosk-dish");
-    await dialog(k).getByRole("button", { name: /^Add to order/ }).click();
+    await dialog(k)
+      .getByRole("button", { name: /^Add to order/ })
+      .click();
     await look(k, "kiosk-menu");
     await k.getByRole("button", { name: /Review order/ }).click();
     await expect(k.getByText("₹767.00")).toBeVisible(); // 730 and 5% GST
@@ -93,7 +116,12 @@ test("kiosk: a guest orders alone, pays at the counter, and leaves nothing behin
     await k.getByRole("button", { name: "Try again" }).click();
     await expect(k.getByRole("heading", { name: "Order sent!" })).toBeVisible();
     await expect(k.getByText("Please pay at the counter. Your order is not paid yet.")).toBeVisible();
-    number = (await k.getByText(/^\d{8}-\d{4}$/).first().innerText()).trim();
+    number = (
+      await k
+        .getByText(/^\d{8}-\d{4}$/)
+        .first()
+        .innerText()
+    ).trim();
     await look(k, "kiosk-number");
     await k.clock.runFor(61_000);
     await expect(k.getByRole("button", { name: "Touch the screen to start" })).toBeVisible();

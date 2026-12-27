@@ -70,7 +70,9 @@ class KeyTests(Software):
         Key.objects.update(ends_on=timezone.localdate() - timedelta(days=1))
         self.assertEqual(self.ask(fresh, "get", "menu").status_code, 401)
         self.ok(self.owner, "delete", f"connections/keys/{key.id}")
-        self.assertEqual(set(AuditEntry.objects.values_list("action", flat=True)) & {"key_added", "key_changed", "key_removed"}, {"key_added", "key_changed", "key_removed"})
+        self.assertEqual(
+            set(AuditEntry.objects.values_list("action", flat=True)) & {"key_added", "key_changed", "key_removed"}, {"key_added", "key_changed", "key_removed"}
+        )
 
     def test_limits(self):
         today = timezone.localdate()
@@ -127,7 +129,16 @@ class KeyTests(Software):
 
 class AddressTests(SimpleTestCase):
     def test_only_addresses_on_the_internet(self):
-        for url in ("http://example.com/x", "https://", "ftp://example.com", "https://me:pass@example.com", "https://exa mple.com", "https://example.com:99999", "file:///etc/passwd", "https://example.com/\nX: y"):
+        for url in (
+            "http://example.com/x",
+            "https://",
+            "ftp://example.com",
+            "https://me:pass@example.com",
+            "https://exa mple.com",
+            "https://example.com:99999",
+            "file:///etc/passwd",
+            "https://example.com/\nX: y",
+        ):
             with self.subTest(url), self.assertRaises(NotThere):
                 parts(url)
         self.assertEqual(parts("https://example.com:8443/a?b=1"), ("example.com", 8443, "/a?b=1"))
@@ -169,10 +180,25 @@ class Receiver:
 
         key, name = ec.generate_private_key(ec.SECP256R1()), x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "example.com")])
         now = datetime.now(UTC)
-        made = x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key()).serial_number(1).not_valid_before(now - timedelta(days=1)).not_valid_after(now + timedelta(days=1))
-        made = made.add_extension(x509.SubjectAlternativeName([x509.DNSName("example.com")]), False).add_extension(x509.BasicConstraints(True, None), True).sign(key, hashes.SHA256())
+        made = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(1)
+            .not_valid_before(now - timedelta(days=1))
+            .not_valid_after(now + timedelta(days=1))
+        )
+        made = (
+            made.add_extension(x509.SubjectAlternativeName([x509.DNSName("example.com")]), False)
+            .add_extension(x509.BasicConstraints(True, None), True)
+            .sign(key, hashes.SHA256())
+        )
         self.file = tempfile.NamedTemporaryFile(suffix=".pem")
-        self.file.write(made.public_bytes(serialization.Encoding.PEM) + key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+        self.file.write(
+            made.public_bytes(serialization.Encoding.PEM)
+            + key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        )
         self.file.flush()
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

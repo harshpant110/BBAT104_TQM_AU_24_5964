@@ -5,7 +5,25 @@ import { call, newKey, type Shape, type Table, type TableOrder, type Tables } fr
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
 import { say, sayWhy } from "../toast";
-import { Button, Card, clock, Dialog, Field, Foot, Form, Loading, Menu, MenuItem, minutesAgo, minutesShort, Parts, post, Problem, rupees, Skeleton } from "../ui";
+import {
+  Button,
+  Card,
+  clock,
+  Dialog,
+  Field,
+  Foot,
+  Form,
+  Loading,
+  Menu,
+  MenuItem,
+  minutesAgo,
+  minutesShort,
+  Parts,
+  Problem,
+  post,
+  rupees,
+  Skeleton,
+} from "../ui";
 import { t } from "../words";
 import { Checkout } from "./Checkout";
 import { AddFloor, EditTile, EditTools, TableForm } from "./FloorEditor";
@@ -46,7 +64,9 @@ export function TablesScreen() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-[32px] leading-normal">{t("Tables")}</h1>
-          <p className="text-sm text-muted-foreground">{editing ? t("Drag tables to match your floor — changes save automatically") : t("Live floor status — tap a table to update it")}</p>
+          <p className="text-sm text-muted-foreground">
+            {editing ? t("Drag tables to match your floor — changes save automatically") : t("Live floor status — tap a table to update it")}
+          </p>
         </div>
         {mayEdit && floor && (
           <Button kind={editing ? "main" : "plain"} size="small" className="h-11 w-full sm:h-8 sm:w-auto" onClick={() => setEditing(!editing)}>
@@ -55,11 +75,17 @@ export function TablesScreen() {
         )}
       </div>
       {!data ? (
-        error ? <Loading error={error} /> : <Skeleton className="h-96 rounded-2xl" />
+        error ? (
+          <Loading error={error} />
+        ) : (
+          <Skeleton className="h-96 rounded-2xl" />
+        )
       ) : !floor ? (
         <Card className="items-center p-16 text-center">
           <p className="font-medium">{t("No floors yet")}</p>
-          <p className="text-muted-foreground">{mayEdit ? t("Add your first floor to start building the layout.") : t("Ask a manager to set up the floor plan.")}</p>
+          <p className="text-muted-foreground">
+            {mayEdit ? t("Add your first floor to start building the layout.") : t("Ask a manager to set up the floor plan.")}
+          </p>
           {mayEdit && <AddFloor onDone={setChosen} />}
         </Card>
       ) : (
@@ -67,13 +93,23 @@ export function TablesScreen() {
           <div className="flex min-w-0 flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:min-h-10">
               {(data.floors.length > 1 || editing) && (
-                <Parts label={t("Floor")} value={floor.name} onChange={setChosen} options={data.floors.map(({ name }) => ({ value: name, name: name || t("Tables") }))} />
+                <Parts
+                  label={t("Floor")}
+                  value={floor.name}
+                  onChange={setChosen}
+                  options={data.floors.map(({ name }) => ({ value: name, name: name || t("Tables") }))}
+                />
               )}
               {editing && <EditTools key={floor.name} floor={floor} tables={data.tables} onFloor={setChosen} />}
             </div>
             <Plan tables={data.tables.filter((table) => table.section === floor.name)} floor={floor.name} editing={editing} all={data.tables} />
             <ul className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-              {[["bg-success", t("Available")], ["bg-primary", t("Occupied")], ["bg-warning", t("Reserved")], ["bg-muted-foreground", t("Cleaning / out of service")]].map(([colour, name]) => (
+              {[
+                ["bg-success", t("Available")],
+                ["bg-primary", t("Occupied")],
+                ["bg-warning", t("Reserved")],
+                ["bg-muted-foreground", t("Cleaning / out of service")],
+              ].map(([colour, name]) => (
                 <li key={colour} className="flex items-center gap-1.5">
                   <span className={`size-2.5 rounded-full ${colour}`} /> {name}
                 </li>
@@ -141,12 +177,18 @@ function Plan({ tables, all, floor, editing }: { tables: Table[]; all: Table[]; 
     <Card className="block overflow-auto max-sm:p-3! sm:p-6!">
       <div ref={frame}>
         {inRows ? (
-          <div className="grid grid-cols-3 gap-6 p-3">{tables.map((table) => <Tile key={table.id} table={table} all={all} inRow />)}</div>
+          <div className="grid grid-cols-3 gap-6 p-3">
+            {tables.map((table) => (
+              <Tile key={table.id} table={table} all={all} inRow />
+            ))}
+          </div>
         ) : (
           <div className="relative min-w-full" style={shrink < 1 ? { height: (height - EDGE) * shrink + 24 } : { width, height }}>
             <div className="absolute top-0 left-0 origin-top-left" style={{ width, height, transform: shrink < 1 ? `scale(${shrink})` : undefined }}>
               {tables.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">{t("No tables on this floor yet.")}</p>}
-              {tables.map((table) => (editing ? <EditTile key={table.id} table={table} onChange={() => setChange(table)} /> : <Tile key={table.id} table={table} all={all} />))}
+              {tables.map((table) =>
+                editing ? <EditTile key={table.id} table={table} onChange={() => setChange(table)} /> : <Tile key={table.id} table={table} all={all} />,
+              )}
             </div>
           </div>
         )}
@@ -202,20 +244,36 @@ function Tile({ table, all, inRow }: { table: Table; all: Table[]; inRow?: boole
           const pick = (run: () => void) => () => (shut(), run());
           return (
             <div className="w-min min-w-full [&_button]:min-w-30">
-              <p className="px-1.5 py-1.5 text-xs font-medium text-muted-foreground">{t("{state} · {seats} guests", { state: STATES[now].name, seats: table.seats })}</p>
+              <p className="px-1.5 py-1.5 text-xs font-medium text-muted-foreground">
+                {t("{state} · {seats} guests", { state: STATES[now].name, seats: table.seats })}
+              </p>
               {(Object.keys(STATES) as State[]).map((state) => (
                 <MenuItem key={state} disabled={state === now} onClick={pick(() => mark.mutate(state, { onError: sayWhy }))}>
                   {STATES[state].name}
                 </MenuItem>
               ))}
               <hr className="-mx-1 my-1 border-border" />
-              <MenuItem onClick={pick(() => setOpen("code"))}><QrCode aria-hidden /> {t("View QR code")}</MenuItem>
-              {serves && (now === "free" || now === "reserved") && <MenuItem onClick={pick(() => void go(`/pos?table=${table.id}`))}><Plus aria-hidden /> {t("New order")}</MenuItem>}
+              <MenuItem onClick={pick(() => setOpen("code"))}>
+                <QrCode aria-hidden /> {t("View QR code")}
+              </MenuItem>
+              {serves && (now === "free" || now === "reserved") && (
+                <MenuItem onClick={pick(() => void go(`/pos?table=${table.id}`))}>
+                  <Plus aria-hidden /> {t("New order")}
+                </MenuItem>
+              )}
               {now === "busy" && (
                 <>
-                  {serves && <MenuItem onClick={pick(() => void go(`/pos?table=${table.id}`))}><Plus aria-hidden /> {t("Add another round")}</MenuItem>}
-                  <MenuItem onClick={pick(() => setOpen("bill"))}><ClipboardList aria-hidden /> {t("Bill this table")}</MenuItem>
-                  <MenuItem onClick={pick(() => setOpen("merge"))}><Merge aria-hidden /> {t("Merge another table’s bill here")}</MenuItem>
+                  {serves && (
+                    <MenuItem onClick={pick(() => void go(`/pos?table=${table.id}`))}>
+                      <Plus aria-hidden /> {t("Add another round")}
+                    </MenuItem>
+                  )}
+                  <MenuItem onClick={pick(() => setOpen("bill"))}>
+                    <ClipboardList aria-hidden /> {t("Bill this table")}
+                  </MenuItem>
+                  <MenuItem onClick={pick(() => setOpen("merge"))}>
+                    <Merge aria-hidden /> {t("Merge another table’s bill here")}
+                  </MenuItem>
                 </>
               )}
             </div>
@@ -250,14 +308,27 @@ export function Seats({ shape, seats }: { shape: Shape; seats: number }) {
       for (let i = 1; i <= many; i++) {
         const along = i / (many + 1) - 0.5;
         const away = side === 0 || side === 3 ? -1 : 1;
-        chairs.push(side % 2 ? { x: 20 + away * (width / 2 + 4), y: 20 + along * height, turn: 90 } : { x: 20 + along * width, y: 20 + away * (height / 2 + 4), turn: 0 });
+        chairs.push(
+          side % 2 ? { x: 20 + away * (width / 2 + 4), y: 20 + along * height, turn: 90 } : { x: 20 + along * width, y: 20 + away * (height / 2 + 4), turn: 0 },
+        );
       }
     });
   }
   return (
     <svg viewBox="0 0 40 40" aria-hidden className="size-6" fill="currentColor">
-      {chairs.map(({ x, y, turn }, i) => <rect key={i} x={x - 3} y={y - 2} width={6} height={4} rx={1.5} opacity={0.65} transform={`rotate(${turn} ${x} ${y})`} />)}
-      <rect x={20 - width / 2} y={20 - height / 2} width={width} height={height} rx={form === "round" ? 11 : 4} fillOpacity={0.12} stroke="currentColor" strokeWidth={2} />
+      {chairs.map(({ x, y, turn }, i) => (
+        <rect key={i} x={x - 3} y={y - 2} width={6} height={4} rx={1.5} opacity={0.65} transform={`rotate(${turn} ${x} ${y})`} />
+      ))}
+      <rect
+        x={20 - width / 2}
+        y={20 - height / 2}
+        width={width}
+        height={height}
+        rx={form === "round" ? 11 : 4}
+        fillOpacity={0.12}
+        stroke="currentColor"
+        strokeWidth={2}
+      />
     </svg>
   );
 }
@@ -271,13 +342,19 @@ function TableCode({ table, onClose }: { table: Table; onClose: () => void }) {
   const renew = useAct(() => post(`tables/${table.id}/new-code`));
   return (
     <Dialog size="small" title={t("{table} — QR code", { table: nameOf(table) })} onClose={onClose}>
-      {!data ? <Loading error={error} /> : (
+      {!data ? (
+        <Loading error={error} />
+      ) : (
         <div className="flex flex-col items-center gap-4 py-2 text-center text-xs text-muted-foreground">
           <img src={data.qr} alt={t("Code for table {name}", { name: table.name })} className="size-58 rounded-2xl border border-border bg-white" />
           <p className="max-w-xs break-all">{data.link}</p>
           <div className="flex gap-2">
             <Button onClick={() => print()}>{t("Print")}</Button>
-            {mayChange && <Button disabled={renew.isPending} onClick={() => renew.mutate(undefined, { onError: sayWhy })}>{t("Generate new code")}</Button>}
+            {mayChange && (
+              <Button disabled={renew.isPending} onClick={() => renew.mutate(undefined, { onError: sayWhy })}>
+                {t("Generate new code")}
+              </Button>
+            )}
           </div>
           {mayChange && <p>{t("Generating a new code invalidates this one — reprint any table tents using it.")}</p>}
         </div>
@@ -316,14 +393,19 @@ function BillTable({ table, onClose }: { table: Table; onClose: () => void }) {
 function MergeHere({ table, all, onClose }: { table: Table; all: Table[]; onClose: () => void }) {
   const here = table.order;
   const others = all.filter((one) => one.id !== table.id && one.order);
-  const merge = useAct((from: number) => post(`orders/${from}/join`, { to: here!.id }), () => {
-    say(t("Merged into {table}", { table: nameOf(table) }));
-    onClose();
-  });
+  const merge = useAct(
+    (from: number) => post(`orders/${from}/join`, { to: here!.id }),
+    () => {
+      say(t("Merged into {table}", { table: nameOf(table) }));
+      onClose();
+    },
+  );
   return (
     <Dialog size="small" title={t("Merge into {table}", { table: nameOf(table) })} onClose={onClose}>
       {!here || !others.length ? (
-        <p className="py-4 text-muted-foreground">{here ? t("No other tables have an open order right now.") : t("This table has no open order to merge into.")}</p>
+        <p className="py-4 text-muted-foreground">
+          {here ? t("No other tables have an open order right now.") : t("This table has no open order to merge into.")}
+        </p>
       ) : (
         <div className="flex flex-col gap-2 py-2">
           {others.map((one) => (
@@ -352,9 +434,17 @@ function Waitlist({ free }: { free: Table[] }) {
     <Card>
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-[18px] font-medium">{t("Waitlist")}</h2>
-        <Button size="small" onClick={() => setAdding(true)}>{t("Add to waitlist")}</Button>
+        <Button size="small" onClick={() => setAdding(true)}>
+          {t("Add to waitlist")}
+        </Button>
       </div>
-      {!data ? error ? <Loading error={error} /> : <p className="text-muted-foreground">{t("Loading…")}</p> : !data.waiting.length ? (
+      {!data ? (
+        error ? (
+          <Loading error={error} />
+        ) : (
+          <p className="text-muted-foreground">{t("Loading…")}</p>
+        )
+      ) : !data.waiting.length ? (
         <p className="py-4 text-muted-foreground">{t("No one waiting.")}</p>
       ) : (
         <ul className="divide-y divide-border">
@@ -362,17 +452,38 @@ function Waitlist({ free }: { free: Table[] }) {
             <li key={party.id} className="flex items-center justify-between gap-3 py-2.5">
               <span className="min-w-0">
                 <span className="block font-medium">{party.name || t("Guest")}</span>
-                <span className="text-xs text-muted-foreground">{party.promised_minutes ? t("{guests} guests · ~{minutes} min", { guests: party.guests, minutes: party.promised_minutes }) : t("{guests} guests", { guests: party.guests })}</span>
+                <span className="text-xs text-muted-foreground">
+                  {party.promised_minutes
+                    ? t("{guests} guests · ~{minutes} min", { guests: party.guests, minutes: party.promised_minutes })
+                    : t("{guests} guests", { guests: party.guests })}
+                </span>
               </span>
               <span className="flex shrink-0 items-center gap-1">
                 {serves && (
-                  <Menu className="min-w-32" disabled={!free.length || seat.isPending} look="rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-accent disabled:opacity-50" button={t("Seat")}>
-                    {(shut) => free.toSorted(byName).map((table) => (
-                      <MenuItem key={table.id} onClick={() => (shut(), seat.mutate({ party: party.id, table: table.id }, { onError: sayWhy }))}>{nameOf(table)}</MenuItem>
-                    ))}
+                  <Menu
+                    className="min-w-32"
+                    disabled={!free.length || seat.isPending}
+                    look="rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-accent disabled:opacity-50"
+                    button={t("Seat")}
+                  >
+                    {(shut) =>
+                      free.toSorted(byName).map((table) => (
+                        <MenuItem key={table.id} onClick={() => (shut(), seat.mutate({ party: party.id, table: table.id }, { onError: sayWhy }))}>
+                          {nameOf(table)}
+                        </MenuItem>
+                      ))
+                    }
                   </Menu>
                 )}
-                <Button kind="ghost" size="small" className="text-muted-foreground hover:text-destructive" disabled={remove.isPending} onClick={() => remove.mutate(party.id, { onError: sayWhy })}>{t("Remove")}</Button>
+                <Button
+                  kind="ghost"
+                  size="small"
+                  className="text-muted-foreground hover:text-destructive"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(party.id, { onError: sayWhy })}
+                >
+                  {t("Remove")}
+                </Button>
               </span>
             </li>
           ))}
@@ -384,12 +495,19 @@ function Waitlist({ free }: { free: Table[] }) {
 }
 
 function AddParty({ onClose }: { onClose: () => void }) {
-  const add = useAct((values: Record<string, string>) =>
-    call("POST", "waiting", { name: values.name, phone: values.phone, guests: Number(values.guests), promised_minutes: values.minutes ? Number(values.minutes) : null }).then(() => values.name),
-  (name) => {
-    say(t("{name} added to waitlist", { name: name! }));
-    onClose();
-  });
+  const add = useAct(
+    (values: Record<string, string>) =>
+      call("POST", "waiting", {
+        name: values.name,
+        phone: values.phone,
+        guests: Number(values.guests),
+        promised_minutes: values.minutes ? Number(values.minutes) : null,
+      }).then(() => values.name),
+    (name) => {
+      say(t("{name} added to waitlist", { name: name! }));
+      onClose();
+    },
+  );
   return (
     <Dialog size="small" title={t("Add to waitlist")} onClose={onClose}>
       <Form className="flex flex-col gap-4" onSubmit={(values) => add.mutate(values)}>
@@ -401,7 +519,9 @@ function AddParty({ onClose }: { onClose: () => void }) {
         <Field label={t("Phone")} name="phone" type="tel" autoComplete="off" error={add.error} />
         <Problem error={add.error} />
         <Foot>
-          <Button kind="main" type="submit" disabled={add.isPending}>{add.isPending ? t("Adding…") : t("Add")}</Button>
+          <Button kind="main" type="submit" disabled={add.isPending}>
+            {add.isPending ? t("Adding…") : t("Add")}
+          </Button>
         </Foot>
       </Form>
     </Dialog>
@@ -420,20 +540,44 @@ function GuestCodes({ tables }: { tables: Table[] }) {
     <section aria-label={t("Guest ordering codes")} className="flex flex-col gap-2">
       <h2 className="text-sm font-semibold">{t("Guest ordering codes")}</h2>
       <Card>
-        <p className="text-muted-foreground">{t("Guests can look at the menu from the table QR or NFC card, but they can only order after you open the table. Open it once, then guests scan the rotating QR on your screen: nothing to read out. Paying the bill closes it.")}</p>
+        <p className="text-muted-foreground">
+          {t(
+            "Guests can look at the menu from the table QR or NFC card, but they can only order after you open the table. Open it once, then guests scan the rotating QR on your screen: nothing to read out. Paying the bill closes it.",
+          )}
+        </p>
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
           {tables.toSorted(byName).map((table) => (
             <li key={table.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
               <span>
                 <b>{t("Table {name}", { name: table.name })}</b>
-                <span className="block text-xs text-muted-foreground">{!table.guests ? t("Closed") : table.guests.locked ? t("Locked after wrong codes") : t("Open until {time}", { time: clock(table.guests.open_until) })}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {!table.guests
+                    ? t("Closed")
+                    : table.guests.locked
+                      ? t("Locked after wrong codes")
+                      : t("Open until {time}", { time: clock(table.guests.open_until) })}
+                </span>
               </span>
               <span className="flex flex-wrap gap-1.5">
-                <Button kind="main" size="small" className="h-10" disabled={open.isPending} onClick={() => open.mutate(table, { onError: sayWhy })}>{table.guests ? t("Restart") : t("Open table")}</Button>
+                <Button kind="main" size="small" className="h-10" disabled={open.isPending} onClick={() => open.mutate(table, { onError: sayWhy })}>
+                  {table.guests ? t("Restart") : t("Open table")}
+                </Button>
                 {table.guests && (
                   <>
-                    <Button size="small" className="h-10" onClick={() => setShown({ table, code: "" })}>{t("Show QR")}</Button>
-                    <Button size="small" className="h-10" disabled={close.isPending} onClick={() => confirm(t("Close table {name}? Guests there can no longer order until you open it again.", { name: table.name })) && close.mutate(table, { onError: sayWhy })}>{t("Close")}</Button>
+                    <Button size="small" className="h-10" onClick={() => setShown({ table, code: "" })}>
+                      {t("Show QR")}
+                    </Button>
+                    <Button
+                      size="small"
+                      className="h-10"
+                      disabled={close.isPending}
+                      onClick={() =>
+                        confirm(t("Close table {name}? Guests there can no longer order until you open it again.", { name: table.name })) &&
+                        close.mutate(table, { onError: sayWhy })
+                      }
+                    >
+                      {t("Close")}
+                    </Button>
                   </>
                 )}
               </span>
@@ -449,16 +593,35 @@ function GuestCodes({ tables }: { tables: Table[] }) {
 function ShowCode({ table, code, onClose }: { table: Table; code: string; onClose: () => void }) {
   const { data, error } = useLive<Visit>(`tables/${table.id}/guests`, { every: 20 }); // the picture is good for 30 to 60 seconds
   return (
-    <Dialog size="small" title={t("Table {name} is open", { name: table.name })} about={t("Let guests scan this QR. Nobody needs to be told a code.")} onClose={onClose}>
-      {!data ? <Loading error={error} /> : (
+    <Dialog
+      size="small"
+      title={t("Table {name} is open", { name: table.name })}
+      about={t("Let guests scan this QR. Nobody needs to be told a code.")}
+      onClose={onClose}
+    >
+      {!data ? (
+        <Loading error={error} />
+      ) : (
         <>
-        <div className="flex flex-col items-center gap-4 text-center text-xs text-muted-foreground">
-          <img src={data.qr} alt={t("Code for table {name}", { name: table.name })} className="size-61 rounded-xl bg-white" />
-          <p>{t("Guests scan this with their phone camera. It refreshes by itself every 30 seconds.")}</p>
-          <p>{t("Open until {time}. Paying the bill or closing the table stops every guest phone from ordering.", { time: clock(data.open_until) })}</p>
-          {code && <p>{t("Fallback if a phone cannot scan: code")} <b className="font-mono tracking-widest" aria-label={t("Code {letters}", { letters: [...code].join(" ") })}>{code}</b> {t("(shown only now).")}</p>}
-        </div>
-        <Foot><Button kind="main" size="tall" className="w-full" onClick={onClose}>{t("Done")}</Button></Foot>
+          <div className="flex flex-col items-center gap-4 text-center text-xs text-muted-foreground">
+            <img src={data.qr} alt={t("Code for table {name}", { name: table.name })} className="size-61 rounded-xl bg-white" />
+            <p>{t("Guests scan this with their phone camera. It refreshes by itself every 30 seconds.")}</p>
+            <p>{t("Open until {time}. Paying the bill or closing the table stops every guest phone from ordering.", { time: clock(data.open_until) })}</p>
+            {code && (
+              <p>
+                {t("Fallback if a phone cannot scan: code")}{" "}
+                <b className="font-mono tracking-widest" aria-label={t("Code {letters}", { letters: [...code].join(" ") })}>
+                  {code}
+                </b>{" "}
+                {t("(shown only now).")}
+              </p>
+            )}
+          </div>
+          <Foot>
+            <Button kind="main" size="tall" className="w-full" onClick={onClose}>
+              {t("Done")}
+            </Button>
+          </Foot>
         </>
       )}
     </Dialog>

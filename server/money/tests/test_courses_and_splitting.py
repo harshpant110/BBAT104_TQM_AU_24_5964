@@ -96,7 +96,9 @@ class MealTests(MoneyTestCase):
         gone = OrderLine.objects.filter(status="cancelled", part_of__isnull=False).values_list("name", "quantity")
         self.assertEqual(sorted(gone), [("Dal", 1), ("Roti", 3)])
         inside = OrderLine.objects.filter(part_of=meal).first()
-        self.no("line_gone", self.manager, "post", f"orders/{order['id']}/cancel-dishes", {"items": [{"line_id": inside.id, "quantity": 1}], "reason": "Not wanted"})
+        self.no(
+            "line_gone", self.manager, "post", f"orders/{order['id']}/cancel-dishes", {"items": [{"line_id": inside.id, "quantity": 1}], "reason": "Not wanted"}
+        )
 
     def test_guests_pick_from_a_meal(self):
         Dish.objects.filter(pk=self.thali.pk).update(picks_min=1, picks_max=2)
@@ -420,7 +422,12 @@ class SplittingAtOnce(RaceCase):
 class SharedChoiceTests(MoneyTestCase):
     def test_one_question_for_many_dishes(self):
         def save(dish, **more):
-            return self.ok(self.manager, "put", f"menu/dishes/{dish.id}", {"category_id": dish.category_id, "name": dish.name, "price": dish.price, "food_type": "veg", **more})
+            return self.ok(
+                self.manager,
+                "put",
+                f"menu/dishes/{dish.id}",
+                {"category_id": dish.category_id, "name": dish.name, "price": dish.price, "food_type": "veg", **more},
+            )
 
         body = {"name": "Extras", "pick_max": 2, "options": [{"name": "Butter", "price": 2000}]}
         [group] = save(self.dal, option_groups=[body])["option_groups"]

@@ -99,7 +99,9 @@ def clock_out(request, ended_at=None):
     if end > now or end <= stint.started_at:
         raise Problem(422, "wrong_time", "Check the time.", {"ended_at": "It must be after you came, and not in the future."})
     if end - stint.started_at > LONGEST:
-        raise Problem(409, "too_long", "You have been clocked in for more than 24 hours. Enter when you really left.", {"ended_at": "At most 24 hours after you came."})
+        raise Problem(
+            409, "too_long", "You have been clocked in for more than 24 hours. Enter when you really left.", {"ended_at": "At most 24 hours after you came."}
+        )
     if stint.pause_since and stint.pause_since < end:
         stint.paused += round((end - stint.pause_since).total_seconds())
     stint.pause_since, stint.ended_at = None, end
@@ -172,7 +174,9 @@ def remove_time(request, stint_id, reason):
     stint = get_object_or_404(Stint.objects.select_for_update(), pk=stint_id)
     refuse_own(request, stint)
     refuse_if_paid(stint.day)
-    record(request, "time_removed", subject=stint.person, reason=reason, time=f"{said(stint.started_at)} to {said(stint.ended_at) if stint.ended_at else 'now'}")
+    record(
+        request, "time_removed", subject=stint.person, reason=reason, time=f"{said(stint.started_at)} to {said(stint.ended_at) if stint.ended_at else 'now'}"
+    )
     stint.delete()
 
 
@@ -310,7 +314,11 @@ def facts(since, until, person=None):
             day += timedelta(days=1)
     for shift in Planned.objects.filter(day__range=(since, until), starts_at__lte=now, **mine).order_by("starts_at"):
         theirs = found[shift.person_id]
-        came = [s for s in stints[shift.person_id] if s.started_at < shift.ends_at and (s.ended_at or now) > shift.starts_at and s.started_at >= shift.starts_at - LONGEST]
+        came = [
+            s
+            for s in stints[shift.person_id]
+            if s.started_at < shift.ends_at and (s.ended_at or now) > shift.starts_at and s.started_at >= shift.starts_at - LONGEST
+        ]
         if came:
             theirs.planned += 1
             late = int((came[0].started_at - shift.starts_at).total_seconds() // 60)
@@ -330,8 +338,22 @@ def in_now():
     late = Planned.objects.filter(starts_at__lte=now, ends_at__gt=now, person__is_active=True).exclude(person__in=inside).select_related("person")
     done = set(Stint.objects.filter(ended_at__gt=now - timedelta(hours=12)).values_list("person_id", "day"))
     return {
-        "in": [{"id": s.person_id, "name": s.person.full_name, "role": s.person.get_role_display(), "since": s.started_at, "on_break": bool(s.pause_since), "too_long": now - s.started_at > FORGOTTEN} for s in here],
-        "missing": [{"id": p.person_id, "name": p.person.full_name, "role": p.person.get_role_display(), "since": p.starts_at} for p in late if (p.person_id, p.day) not in done],
+        "in": [
+            {
+                "id": s.person_id,
+                "name": s.person.full_name,
+                "role": s.person.get_role_display(),
+                "since": s.started_at,
+                "on_break": bool(s.pause_since),
+                "too_long": now - s.started_at > FORGOTTEN,
+            }
+            for s in here
+        ],
+        "missing": [
+            {"id": p.person_id, "name": p.person.full_name, "role": p.person.get_role_display(), "since": p.starts_at}
+            for p in late
+            if (p.person_id, p.day) not in done
+        ],
     }
 
 
@@ -360,12 +382,21 @@ def staff_alerts(user):
     now, found = timezone.now(), []
     if user.can("plan_staff"):
         for leave in Leave.objects.filter(status="waiting").exclude(person=user).select_related("person"):
-            found.append({"key": f"leave-{leave.id}", "kind": "approval", "text": f"{leave.person} asks for leave from {leave.since:%d %b}", "to": "/staff-times"})
+            found.append(
+                {"key": f"leave-{leave.id}", "kind": "approval", "text": f"{leave.person} asks for leave from {leave.since:%d %b}", "to": "/staff-times"}
+            )
     if user.can("keep_time"):
         for leave in Leave.objects.filter(person=user, status__in=["approved", "refused"], decided_at__gt=now - timedelta(days=3)):
             text = f"Leave from {leave.since:%d %b}: {leave.get_status_display().lower()}" + (f" ({leave.answer})" if leave.answer else "")
             found.append({"key": f"leave-{leave.id}-{leave.status}", "kind": "decided", "text": text, "to": "/my-work"})
         stint = now_in(user)
         if stint and now - stint.started_at > FORGOTTEN:
-            found.append({"key": f"in-{stint.id}", "kind": "question", "text": f"You are clocked in since {said(stint.started_at)}. Did you forget to clock out?", "to": "/my-work"})
+            found.append(
+                {
+                    "key": f"in-{stint.id}",
+                    "kind": "question",
+                    "text": f"You are clocked in since {said(stint.started_at)}. Did you forget to clock out?",
+                    "to": "/my-work",
+                }
+            )
     return found

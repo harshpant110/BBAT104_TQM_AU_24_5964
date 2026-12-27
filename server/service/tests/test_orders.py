@@ -226,7 +226,9 @@ class MenuAndTableTests(ServiceTestCase):
         both = [{"name": "Ginger", "is_usual": True}, {"name": "Milk", "price": 1000, "is_usual": True}]
         chosen = self.ok(self.manager, "put", f"menu/dishes/{chai['id']}", {**dish, "option_groups": [{"name": "Extras", "pick_max": 2, "options": both}]})
         self.assertEqual([option["is_usual"] for option in chosen["option_groups"][0]["options"]], [True, True])
-        self.no("bad_options", self.manager, "put", f"menu/dishes/{chai['id']}", {**dish, "option_groups": [{"name": "Extras", "pick_max": 1, "options": both}]})
+        self.no(
+            "bad_options", self.manager, "put", f"menu/dishes/{chai['id']}", {**dish, "option_groups": [{"name": "Extras", "pick_max": 1, "options": both}]}
+        )
         changed = self.ok(self.manager, "put", f"menu/dishes/{chai['id']}", {**dish, "price": 5000, "option_groups": []})
         self.assertEqual((changed["price"], changed["option_groups"]), (5000, []))
         self.assertEqual(AuditEntry.objects.get(action="dish_changed").details["price"], [40, 50])

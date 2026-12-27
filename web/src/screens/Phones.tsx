@@ -2,21 +2,40 @@ import { useEffect, useState } from "react";
 import { useAct, useLive } from "../live";
 import { canGetMessages, isApp, isApple, type Messages, offer, startMessages, stopMessages } from "../phone";
 import { say, sayWhy } from "../toast";
-import { Button, Card, Mark, post, Problem, shortAgo, Skeleton } from "../ui";
+import { Button, Card, Mark, Problem, post, Skeleton, shortAgo } from "../ui";
 import { said, t } from "../words";
 import { SharedDevices } from "./SharedDevices";
 
-type Phone = { id: number; name: string; person: string; seen_at: string; waits: number; trouble: string; told_at: string | null; is_this: boolean; can_change: boolean; blocked_at: string | null };
+type Phone = {
+  id: number;
+  name: string;
+  person: string;
+  seen_at: string;
+  waits: number;
+  trouble: string;
+  told_at: string | null;
+  is_this: boolean;
+  can_change: boolean;
+  blocked_at: string | null;
+};
 
 /** Every device on which somebody of the staff signed in. */
 export function PhonesScreen() {
   const { data, error } = useLive<{ phones: Phone[] }>("phones", { every: 60 });
   const [asks, setAsks] = useState<number | null>(null);
-  const change = useAct(({ id, what }: { id: number; what: "block" | "allow" }) => post(`phones/${id}/${what}`), () => setAsks(null));
-  const turn = (id: number, what: "block" | "allow") => change.mutate({ id, what }, { onSuccess: () => say(what === "block" ? t("Phone removed") : t("Phone allowed again")), onError: sayWhy });
+  const change = useAct(
+    ({ id, what }: { id: number; what: "block" | "allow" }) => post(`phones/${id}/${what}`),
+    () => setAsks(null),
+  );
+  const turn = (id: number, what: "block" | "allow") =>
+    change.mutate({ id, what }, { onSuccess: () => say(what === "block" ? t("Phone removed") : t("Phone allowed again")), onError: sayWhy });
   return (
     <>
-      <p className="text-sm text-muted-foreground">{t("A phone appears here the first time somebody signs in on it. Removing a phone stops it at once, even if the person is still signed in; the same person can keep working on another phone or the web.")}</p>
+      <p className="text-sm text-muted-foreground">
+        {t(
+          "A phone appears here the first time somebody signs in on it. Removing a phone stops it at once, even if the person is still signed in; the same person can keep working on another phone or the web.",
+        )}
+      </p>
       {error ? (
         <Card className="px-6! text-destructive">{t("Could not load the phones.")}</Card>
       ) : !data ? (
@@ -52,15 +71,23 @@ export function PhonesScreen() {
               {phone.can_change && (
                 <div className="flex gap-2">
                   {phone.blocked_at ? (
-                    <Button size="small" disabled={change.isPending} onClick={() => turn(phone.id, "allow")}>{t("Allow again")}</Button>
+                    <Button size="small" disabled={change.isPending} onClick={() => turn(phone.id, "allow")}>
+                      {t("Allow again")}
+                    </Button>
                   ) : asks === phone.id ? (
                     <>
                       <span className="self-center">{t("Stop this phone now?")}</span>
-                      <Button kind="danger" size="small" disabled={change.isPending} onClick={() => turn(phone.id, "block")}>{t("Yes, remove")}</Button>
-                      <Button size="small" onClick={() => setAsks(null)}>{t("No")}</Button>
+                      <Button kind="danger" size="small" disabled={change.isPending} onClick={() => turn(phone.id, "block")}>
+                        {t("Yes, remove")}
+                      </Button>
+                      <Button size="small" onClick={() => setAsks(null)}>
+                        {t("No")}
+                      </Button>
                     </>
                   ) : (
-                    <Button kind="danger" size="small" onClick={() => setAsks(phone.id)}>{t("Remove this phone")}</Button>
+                    <Button kind="danger" size="small" onClick={() => setAsks(phone.id)}>
+                      {t("Remove this phone")}
+                    </Button>
                   )}
                 </div>
               )}

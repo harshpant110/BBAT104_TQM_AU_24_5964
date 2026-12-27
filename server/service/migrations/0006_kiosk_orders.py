@@ -5,7 +5,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("guests", "0002_customer_records"),
         ("service", "0005_booking_deposit"),

@@ -13,7 +13,11 @@ export function SharedDevices() {
     <Card className="px-6!">
       <div>
         <h2 className="text-[18px] font-medium">{t("Shared devices")}</h2>
-        <p className="text-sm text-muted-foreground">{t("On a shared device people tap their name and type their PIN. Everyone chooses their PIN under their own name in the menu. The Owner, and people with a code app, always use their password.")}</p>
+        <p className="text-sm text-muted-foreground">
+          {t(
+            "On a shared device people tap their name and type their PIN. Everyone chooses their PIN under their own name in the menu. The Owner, and people with a code app, always use their password.",
+          )}
+        </p>
       </div>
       {!data ? (
         <Loading error={error} />
@@ -25,10 +29,19 @@ export function SharedDevices() {
                 <span>
                   <span className="font-medium">{device.name}</span> {device.is_this && <Mark tone="good">{t("This device")}</Mark>}
                   <span className="block text-xs text-muted-foreground">
-                    {t("Since {at}, by {by}. {not}", { at: when(device.at), by: device.by, not: device.used_at ? t("Last used {used_at}.", { used_at: when(device.used_at) }) : t("Not used yet.") })}
+                    {t("Since {at}, by {by}. {not}", {
+                      at: when(device.at),
+                      by: device.by,
+                      not: device.used_at ? t("Last used {used_at}.", { used_at: when(device.used_at) }) : t("Not used yet."),
+                    })}
                   </span>
                 </span>
-                <Button size="small" disabled={change.isPending} onClick={() => change.mutate(() => call("POST", `shared-devices/${device.id}/stop`))} aria-label={t("Stop sharing {name}", { name: device.name })}>
+                <Button
+                  size="small"
+                  disabled={change.isPending}
+                  onClick={() => change.mutate(() => call("POST", `shared-devices/${device.id}/stop`))}
+                  aria-label={t("Stop sharing {name}", { name: device.name })}
+                >
                   {t("Stop")}
                 </Button>
               </li>
@@ -36,7 +49,14 @@ export function SharedDevices() {
           </ul>
           {!data.devices.some((device) => device.is_this) && (
             <Form className="flex flex-col gap-3" onSubmit={(values) => change.mutate(() => call("POST", "shared-devices", values))}>
-              <Field label={t("Name for this device")} name="name" maxLength={60} autoComplete="off" error={change.error} hint={t("Such as Tablet at the bar. It is only for the device you are using now.")} />
+              <Field
+                label={t("Name for this device")}
+                name="name"
+                maxLength={60}
+                autoComplete="off"
+                error={change.error}
+                hint={t("Such as Tablet at the bar. It is only for the device you are using now.")}
+              />
               <Button type="submit" size="small" kind="main" className="self-start" disabled={change.isPending}>
                 {t("Share this device")}
               </Button>

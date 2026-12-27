@@ -54,7 +54,8 @@ test("paying: UPI codes, other prices online, a deposit for a booking, and the c
     await o.getByRole("link", { name: "Customer experience" }).click();
     await o.getByLabel("Percent", { exact: true }).fill("10");
     await Promise.all([saved("/guest-rules"), o.getByRole("button", { name: "Save", exact: true }).first().click()]);
-    for (const name of ["Takeaway orders from the website", "Table booking on the website"]) await Promise.all([saved("/guest-rules"), o.getByRole("switch", { name }).click()]);
+    for (const name of ["Takeaway orders from the website", "Table booking on the website"])
+      await Promise.all([saved("/guest-rules"), o.getByRole("switch", { name }).click()]);
     await look(o, "online-prices");
     // What another page saved in the same group is still there
     await o.goto("/staff/settings/finance");
@@ -88,7 +89,10 @@ test("paying: UPI codes, other prices online, a deposit for a booking, and the c
   await expect(c.getByRole("region", { name: "My till shift" })).toContainText("₹2,000");
   await test.step("A deposit is asked for, paid by UPI, and shown to both sides", async () => {
     await go(m, "Reservations");
-    await m.getByRole("button", { name: /^Nila Bose/ }).first().click();
+    await m
+      .getByRole("button", { name: /^Nila Bose/ })
+      .first()
+      .click();
     await dialog(m).getByLabel("Amount").last().fill("500");
     await dialog(m).getByRole("button", { name: "Set requested amount" }).click();
     await expect(dialog(m)).toContainText("Requested ₹500.00 · Received ₹0.00 · Held ₹0.00");
@@ -129,7 +133,14 @@ test("paying: UPI codes, other prices online, a deposit for a booking, and the c
     await s.goto(link);
     await expect(s.locator("video, img").first()).toBeVisible();
     await expect(s.locator("video")).toBeVisible({ timeout: 15_000 });
-    await expect.poll(() => s.locator("video").evaluate((video: HTMLVideoElement) => video.currentTime).catch(() => 1)).toBeGreaterThan(0);
+    await expect
+      .poll(() =>
+        s
+          .locator("video")
+          .evaluate((video: HTMLVideoElement) => video.currentTime)
+          .catch(() => 1),
+      )
+      .toBeGreaterThan(0);
     await expect(o.getByText("Connected", { exact: true })).toBeVisible({ timeout: 15_000 });
   });
 
@@ -140,7 +151,10 @@ test("paying: UPI codes, other prices online, a deposit for a booking, and the c
     await c.getByRole("button", { name: /^Takeaway/ }).click();
     await c.getByRole("button", { name: /Thali/ }).first().click();
     await expect(s.getByText("Thali")).toBeVisible();
-    await c.getByRole("button", { name: /Lime soda/ }).first().click();
+    await c
+      .getByRole("button", { name: /Lime soda/ })
+      .first()
+      .click();
     await expect(s.getByText("Lime soda")).toBeVisible();
     await expect(s.getByText(/₹51[45]/).first()).toBeVisible();
     await expect(s.getByAltText(/UPI code/)).toHaveCount(0);
@@ -162,7 +176,11 @@ test("paying: UPI codes, other prices online, a deposit for a booking, and the c
   await test.step("The guests come: their deposit pays a part of the bill, the code is for the rest", async () => {
     const { bookings } = await ask<{ bookings: { id: number; table: Named }[] }>(m, "GET", "bookings?all_days=true");
     // They come today after all
-    await ask(m, "PUT", `bookings/${bookings[0]!.id}`, { ...bookings[0], table_id: bookings[0]!.table.id, starts_at: new Date(Date.now() + 5 * 60_000).toISOString() });
+    await ask(m, "PUT", `bookings/${bookings[0]!.id}`, {
+      ...bookings[0],
+      table_id: bookings[0]!.table.id,
+      starts_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+    });
     await m.goto("/staff/reservations");
     await m.getByRole("button", { name: "Nila Bose: Confirmed" }).click();
     await m.getByRole("menuitem", { name: "Arrived" }).click();

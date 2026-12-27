@@ -9,7 +9,6 @@ from django.utils import timezone
 
 from .models import PriceList, Sent
 
-
 KEEP = timedelta(days=400)  # no device tries for longer
 
 

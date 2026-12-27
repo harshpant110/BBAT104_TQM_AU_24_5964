@@ -1,6 +1,6 @@
+import { useMutation } from "@tanstack/react-query";
 import { type ApiError, call, type Me, type Session } from "./api";
 import { queries } from "./session";
-import { useMutation } from "@tanstack/react-query";
 
 /* The colours of the staff screens. Everybody has their own, kept with their account; style.css holds the colours themselves. */
 type Mode = "light" | "dark";
@@ -45,6 +45,9 @@ export function useTheme(me: Me) {
   });
   const mode = modeOf(me);
   /** The plain light and the plain dark theme change into each other; the coloured ones have both sides. */
-  const setMode = (next: Mode) => save.mutate(themeOf(me.theme).both ? { theme: me.theme, theme_mode: next } : { theme: next === "dark" ? "midnight-dark" : "default-light", theme_mode: "" });
+  const setMode = (next: Mode) =>
+    save.mutate(
+      themeOf(me.theme).both ? { theme: me.theme, theme_mode: next } : { theme: next === "dark" ? "midnight-dark" : "default-light", theme_mode: "" },
+    );
   return { active: themeOf(me.theme), mode, setMode, choose: (theme: string) => save.mutate({ theme, theme_mode: "" }), save };
 }

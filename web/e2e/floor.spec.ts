@@ -30,13 +30,17 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
       "Gulab jamun,Desserts,120,,Veg,DE1,,",
       "Mystery stew,Mains,cheap,,Veg,,,",
     ].join("\n");
-    await dialog(m).getByLabel("CSV file").setInputFiles({ name: "menu.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
+    await dialog(m)
+      .getByLabel("CSV file")
+      .setInputFiles({ name: "menu.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
     const plan = dialog(m).getByRole("region", { name: "What will happen" });
     await expect(plan).toContainText("New categories will be created: Desserts");
     await expect(plan).toContainText("New kitchen stations will be created: Tandoor, Curry");
     await expect(plan).toContainText("Line 6 · Mystery stew: “cheap” is not a number");
     await expect(dialog(m).getByRole("button", { name: "Import 4 menu items" })).toBeDisabled();
-    await dialog(m).getByLabel(/^Import the 4 good rows/).check();
+    await dialog(m)
+      .getByLabel(/^Import the 4 good rows/)
+      .check();
     await look(m, "menu-file");
     await dialog(m).getByRole("button", { name: "Import 4 menu items" }).click();
     await expect(dialog(m).getByText("Import finished.")).toBeVisible();
@@ -59,7 +63,9 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
     await m.getByRole("button", { name: "Combo components for Veg thali" }).click();
     for (const [i, option] of ["Dal makhani (₹260.00)", "Tandoori roti (₹30.00)", "Gulab jamun (₹120.00)"].entries()) {
       await dialog(m).getByRole("button", { name: "Add component" }).click();
-      await dialog(m).getByLabel(`Component ${i + 1}`).selectOption(option);
+      await dialog(m)
+        .getByLabel(`Component ${i + 1}`)
+        .selectOption(option);
     }
     await dialog(m).getByRole("button", { name: "More" }).nth(1).click();
     await look(m, "menu-set-meal");
@@ -187,7 +193,10 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
 
   await test.step("Two bills for one table, and dishes from one to the other", async () => {
     await go(w, "Orders", "Billing");
-    await w.getByRole("button", { name: /^#\d+-0001/ }).first().click();
+    await w
+      .getByRole("button", { name: /^#\d+-0001/ })
+      .first()
+      .click();
     await sheet.getByRole("button", { name: "Split bill" }).click();
     await sheet.getByRole("button", { name: /^Move one more Kaju katli/ }).click();
     await look(w, "phone-split");
@@ -195,12 +204,21 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
     await expect(sheet).toContainText("₹247.50");
     await expect(sheet).not.toContainText("Paneer tikka");
     await go(m, "Orders", "Billing");
-    await m.getByRole("button", { name: /^#\d+-0001/ }).first().click();
+    await m
+      .getByRole("button", { name: /^#\d+-0001/ })
+      .first()
+      .click();
     await dialog(m).getByRole("button", { name: "Transfer items" }).click();
     await dialog(m).last().getByLabel("Destination bill").selectOption({ index: 1 });
-    await dialog(m).last().getByRole("button", { name: /^Move one more Paneer/ }).click();
+    await dialog(m)
+      .last()
+      .getByRole("button", { name: /^Move one more Paneer/ })
+      .click();
     await look(m, "order-transfer");
-    await dialog(m).last().getByRole("button", { name: /^Move 1 to bill #/ }).click();
+    await dialog(m)
+      .last()
+      .getByRole("button", { name: /^Move 1 to bill #/ })
+      .click();
     await expect(sheet).toContainText("Paneer tikka", LIVE);
   });
 
@@ -215,7 +233,9 @@ test("set meals, courses, stations, a floor plan, a waiting list and several bil
     await m.getByRole("button", { name: "Table T6, Occupied" }).click();
     await m.getByRole("menuitem", { name: "Merge another table’s bill here" }).click();
     await look(m, "tables-merge");
-    await dialog(m).getByRole("button", { name: /^Table T1 ₹/ }).click();
+    await dialog(m)
+      .getByRole("button", { name: /^Table T1 ₹/ })
+      .click();
     await expect(m.getByText(/^Merged into Table T6/)).toBeVisible();
     await expect(m.getByRole("button", { name: "Table T1, Available" })).toBeVisible();
     await expect(w.getByRole("tab", { name: "Unpaid Bills 1" })).toBeVisible(LIVE);

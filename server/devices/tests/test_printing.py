@@ -158,7 +158,9 @@ class TicketTests(PrintCase):
     def test_cancelled_dishes_come_out_too_when_their_ticket_was_printed(self):
         kitchen, second = self.printer(for_tickets=True), self.printer("Second", for_tickets=True)
         order = self.send(self.open(), (self.dal, 3), (self.roti, 1))
-        cancel = lambda line, quantity: self.ok(self.manager, "post", f"orders/{order['id']}/cancel-dishes", {"items": [{"line_id": line, "quantity": quantity}], "reason": "Wrong dish"})  # noqa: E731
+        cancel = lambda line, quantity: self.ok(
+            self.manager, "post", f"orders/{order['id']}/cancel-dishes", {"items": [{"line_id": line, "quantity": quantity}], "reason": "Wrong dish"}
+        )  # noqa: E731
         dal, roti = OrderLine.objects.order_by("id")
         cancel(roti.id, 1)  # nothing is on paper yet, so the ticket itself comes out without it
         self.assertEqual(len(self.states()), 2)
@@ -358,7 +360,19 @@ class SetUpTests(PrintCase):
 
     def test_only_printers_inside_the_building(self):
         self.assertEqual(self.ok(self.manager, "post", "printers", self.body())["printers"][0]["address"], "192.168.1.50:9100")
-        for address in ("8.8.8.8", "127.0.0.1", "169.254.169.254", "0.0.0.0", "db", "192.168.1.50:5432", "192.168.1.50:x", "192.168.1.50:²", "::1", "192.168.1", ""):
+        for address in (
+            "8.8.8.8",
+            "127.0.0.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "db",
+            "192.168.1.50:5432",
+            "192.168.1.50:x",
+            "192.168.1.50:²",
+            "::1",
+            "192.168.1",
+            "",
+        ):
             with self.subTest(address=address):
                 self.assertIn("address", self.no("check_fields", self.manager, "post", "printers", self.body(name="Other", address=address))["fields"])
         for address in ("/dev/sda", "/dev/usb/lp0/../../sda", "/dev/usb/lp12"):
@@ -402,7 +416,9 @@ class OutsideHelpTests(PrintCase):
     """A Windows computer and a phone take the jobs themselves."""
 
     def helper(self, path, body=None, code=None):
-        return Client(enforce_csrf_checks=True).post(f"/api/print-helper/{path}", body or {}, content_type="application/json", headers={"X-Printer": code or self.box.code})
+        return Client(enforce_csrf_checks=True).post(
+            f"/api/print-helper/{path}", body or {}, content_type="application/json", headers={"X-Printer": code or self.box.code}
+        )
 
     def test_the_program_on_a_windows_computer(self):
         self.box = self.printer("Till", way="windows", address="EPSON TM-T20 'front'", for_tickets=True)

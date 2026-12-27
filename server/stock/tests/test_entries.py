@@ -258,7 +258,9 @@ class ProductionTests(StockTestCase):
     def test_two_products_share_the_cost(self):
         curd = Item.objects.create(name="Curd", unit="kg", is_made=True)
         used = [{"item_id": self.rice.id, "amount": 1}]
-        made = lambda *shares: [{"item_id": i.id, "amount": a, "is_made": True, "share": s} for (i, a), s in zip(((self.gravy, 3), (curd, 1)), shares, strict=True)]  # noqa: E731
+        made = lambda *shares: [
+            {"item_id": i.id, "amount": a, "is_made": True, "share": s} for (i, a), s in zip(((self.gravy, 3), (curd, 1)), shares, strict=True)
+        ]  # noqa: E731
         self.no("check_fields", self.manager, "post", "stock/entries", self.entry_body("production", used + made(60, 30)))
         self.entry("production", used + made(None, None))
         self.assertEqual(Item.objects.get(pk=curd.pk).cost, 2500)  # a quarter of ₹100, for 1 kg
@@ -275,7 +277,10 @@ class ProductionTests(StockTestCase):
         today = Restaurant.current().day_of()
         product = production(today, today)["products"][0]
         self.assertEqual((product["yield"], product["failed"], product["planned"]), (90, 1, 5))
-        self.assertEqual([(r["item"], Decimal(r["used"]), Decimal(r["recipe"])) for r in product["per_100"]], [("Rice", Decimal("22.222"), 20), ("Cream", Decimal("11.111"), 10)])
+        self.assertEqual(
+            [(r["item"], Decimal(r["used"]), Decimal(r["recipe"])) for r in product["per_100"]],
+            [("Rice", Decimal("22.222"), 20), ("Cream", Decimal("11.111"), 10)],
+        )
 
     def test_without_a_plan_the_report_shows_a_gap(self):
         self.entry("production", self.lines(planned=None))
@@ -313,7 +318,9 @@ class ProductionTests(StockTestCase):
         self.entry("count", [(self.rice, 7)])
         rows = {r["item"]: r for r in self.ok(self.manager, "get", "stock/report")["rows"]}
         rice = {key: Decimal(rows["Rice"][key]) for key in ("opening", "received", "made", "used", "sold", "wasted", "corrected", "closing")}
-        self.assertEqual(rice, {"opening": 0, "received": 10, "made": 0, "used": -1, "sold": Decimal("-0.2"), "wasted": -1, "corrected": Decimal("-0.8"), "closing": 7})
+        self.assertEqual(
+            rice, {"opening": 0, "received": 10, "made": 0, "used": -1, "sold": Decimal("-0.2"), "wasted": -1, "corrected": Decimal("-0.8"), "closing": 7}
+        )
         for row in rows.values():
             parts = sum(Decimal(row[key]) for key in ("opening", "received", "made", "used", "sold", "wasted", "corrected"))
             self.assertEqual(parts, Decimal(row["closing"]))
@@ -347,7 +354,9 @@ class ProductionTests(StockTestCase):
     def test_everything_is_in_the_audit_log(self):
         made = self.entry("production", self.lines(), client=self.chef)
         self.ok(self.manager, "post", f"stock/entries/{made['id']}/undo", {"reason": "Wrong amounts"})
-        self.assertEqual({"stock_entry_posted", "stock_entry_undone", "goods_received", "recipe_changed"} - set(AuditEntry.objects.values_list("action", flat=True)), set())
+        self.assertEqual(
+            {"stock_entry_posted", "stock_entry_undone", "goods_received", "recipe_changed"} - set(AuditEntry.objects.values_list("action", flat=True)), set()
+        )
 
     def test_batches_near_their_date_are_listed(self):
         self.entry("production", self.lines())
@@ -382,7 +391,9 @@ class JournalTests(StockTestCase):
 
         query = "since=2026-02-01&until=2026-02-28"
         day = self.ok(self.manager, "get", f"stock/made/days?{query}&batch=G-7")["days"][0]
-        self.assertEqual((day["day"], day["total"], day["made"][0]["good"], day["vouchers"][0]["inputs"][0]["expected"]), ("2026-02-03", "15000.00", "4.000", "2.000"))
+        self.assertEqual(
+            (day["day"], day["total"], day["made"][0]["good"], day["vouchers"][0]["inputs"][0]["expected"]), ("2026-02-03", "15000.00", "4.000", "2.000")
+        )
         batch = self.ok(self.manager, "get", f"stock/made/yields?{query}")["products"][0]["batches"][0]
         self.assertEqual((batch["yield"], batch["used"][0]["per_100"], batch["used"][0]["expected"]), ("100.00", "75.000", "50.000"))
         report = self.ok(self.manager, "get", f"stock/made/report?{query}")

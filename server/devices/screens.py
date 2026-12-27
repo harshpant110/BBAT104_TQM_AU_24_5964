@@ -159,7 +159,9 @@ def play_clip(request, code, kind):
         first, last = (int(start), min(int(end or last), last)) if start else (max(clip.size - int(end), 0), last)
         if first > last:
             return HttpResponse(status=416, headers={"Content-Range": f"bytes */{clip.size}"})
-    data = Clip.objects.filter(pk=code).values_list(Func(F("data"), first + 1, last - first + 1, function="substr", output_field=BinaryField()), flat=True).get()
+    data = (
+        Clip.objects.filter(pk=code).values_list(Func(F("data"), first + 1, last - first + 1, function="substr", output_field=BinaryField()), flat=True).get()
+    )
     response = HttpResponse(data, status=206 if wanted else 200, content_type=clip.get_kind_display())
     response["Accept-Ranges"] = "bytes"
     if wanted:
@@ -175,7 +177,16 @@ EDITS = needs("manage_devices")
 def screen_dict(screen, user):
     link = f"{settings.PUBLIC_URL}/screen/{screen.code}"
     secret = {"link": link, "qr": qr_code(link)} if user.can("manage_devices") else {}
-    return {"id": screen.id, "name": screen.name, "is_on": screen.is_on, "seen_at": screen.seen_at, "idle_seconds": screen.idle_seconds, "advert_seconds": screen.advert_seconds, "fills": screen.fills, **secret}
+    return {
+        "id": screen.id,
+        "name": screen.name,
+        "is_on": screen.is_on,
+        "seen_at": screen.seen_at,
+        "idle_seconds": screen.idle_seconds,
+        "advert_seconds": screen.advert_seconds,
+        "fills": screen.fills,
+        **secret,
+    }
 
 
 @router.post("/customer-screens/here", auth=needs("take_payments", "take_orders"))
@@ -273,7 +284,12 @@ def refuse_too_many():
 @transaction.atomic
 def add_picture(request, text: Limited(120) = "", screen_id: int | None = None):
     refuse_too_many()
-    Advert.objects.create(text=text, screen=screen_id and get_object_or_404(CustomerScreen, pk=screen_id), photo=keep_photo(read_upload(request), size=(1920, 1920), square=False), position=Advert.objects.count())
+    Advert.objects.create(
+        text=text,
+        screen=screen_id and get_object_or_404(CustomerScreen, pk=screen_id),
+        photo=keep_photo(read_upload(request), size=(1920, 1920), square=False),
+        position=Advert.objects.count(),
+    )
     record(request, "adverts_changed", subject="Customer screens", added="A picture")
     return everything(request)
 

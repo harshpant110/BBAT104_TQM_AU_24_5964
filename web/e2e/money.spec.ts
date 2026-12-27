@@ -152,7 +152,11 @@ test("money: part payments and dues, expenses, the till, the books and every rep
     const counts = m.getByRole("region", { name: "Till counts to approve" });
     await counts.getByRole("button", { name: "Review" }).click();
     await look(m, "tills");
-    await dialog(m).or(counts).getByRole("button", { name: /^Approve/ }).last().click();
+    await dialog(m)
+      .or(counts)
+      .getByRole("button", { name: /^Approve/ })
+      .last()
+      .click();
     await expect(counts).toContainText("No till counts are waiting for approval.");
     await expect(till.getByRole("button", { name: "Open my shift" })).toBeVisible(LIVE);
 
@@ -178,7 +182,10 @@ test("money: part payments and dues, expenses, the till, the books and every rep
     await expect(o.getByText("Management snapshot built from POS records, not a statutory balance sheet.")).toBeVisible();
     await look(o, "balance");
     await tab(o, "Budgets");
-    for (const [name, amount] of [["Repairs", "4000"], ["Rent", "60000"]] as const) {
+    for (const [name, amount] of [
+      ["Repairs", "4000"],
+      ["Rent", "60000"],
+    ] as const) {
       await o.getByLabel("Expense category").fill(name);
       await o.getByLabel("Budget", { exact: true }).fill(amount);
       await o.getByRole("button", { name: "Set budget" }).click();
@@ -193,9 +200,15 @@ test("money: part payments and dues, expenses, the till, the books and every rep
     await o.locator("input[type=file]").setInputFiles({ name: "bank.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
     await expect(o.getByText("Imported 3 line(s), matched 1")).toBeVisible();
     await expect(o.getByRole("row", { name: /NEFT OVEN SERVICE/ })).toContainText("Repairs · Oven door");
-    await o.getByRole("row", { name: /CASH AT MACHINE/ }).getByRole("button", { name: "Match" }).click();
+    await o
+      .getByRole("row", { name: /CASH AT MACHINE/ })
+      .getByRole("button", { name: "Match" })
+      .click();
     await expect(o.getByText("No unmatched expenses nearby")).toBeVisible();
-    await o.getByRole("row", { name: /CASH AT MACHINE/ }).getByRole("button", { name: "Ignore" }).click();
+    await o
+      .getByRole("row", { name: /CASH AT MACHINE/ })
+      .getByRole("button", { name: "Ignore" })
+      .click();
     await expect(o.getByRole("row", { name: /CASH AT MACHINE/ })).toContainText("Ignored");
     await look(o, "bank");
     await tab(o, "Gst");
@@ -207,7 +220,9 @@ test("money: part payments and dues, expenses, the till, the books and every rep
 
   await test.step("Every report opens and downloads, and one goes out by email", async () => {
     await go(o, "Reports");
-    const { reports } = await o.evaluate(async () => (await fetch(`/api/t/${sessionStorage.getItem("tab")}/reports`)).json() as Promise<{ reports: { code: string; name: string }[] }>);
+    const { reports } = await o.evaluate(
+      async () => (await fetch(`/api/t/${sessionStorage.getItem("tab")}/reports`)).json() as Promise<{ reports: { code: string; name: string }[] }>,
+    );
     const api = await apiOf(o);
     expect(reports.length).toBeGreaterThan(24);
     const met = new Set<string>();
@@ -227,7 +242,8 @@ test("money: part payments and dues, expenses, the till, the books and every rep
     }
     expect(reports.filter((one) => !met.has(one.name))).toEqual([]);
     for (const { code } of reports)
-      for (const kind of ["csv", "xlsx", "pdf"]) expect((await o.request.get(`${api}reports/files/${code}.${kind}`)).status(), `${code}.${kind}`).toBe(code === "counts" ? 422 : 200); // usage between counts needs a count first
+      for (const kind of ["csv", "xlsx", "pdf"])
+        expect((await o.request.get(`${api}reports/files/${code}.${kind}`)).status(), `${code}.${kind}`).toBe(code === "counts" ? 422 : 200); // usage between counts needs a count first
     const [file] = await Promise.all([o.waitForEvent("download"), o.getByRole("link", { name: "Excel" }).click()]);
     expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
 
@@ -261,8 +277,13 @@ test("money: part payments and dues, expenses, the till, the books and every rep
     await o.goForward();
     await at("Budgets");
     for (const [old, now, name] of [
-      ["petty-cash", "accounting?tab=box", "Petty Cash"], ["days", "accounting?tab=close", "Cash Close"], ["staff-times", "team?tab=leave", "Leave"], ["shifts", "team?tab=schedule", "Schedule"],
-      ["wages", "team?tab=payroll", "Payroll"], ["letters", "marketing?tab=campaigns", "Campaigns"], ["documents", "operations?tab=documents", "Documents"],
+      ["petty-cash", "accounting?tab=box", "Petty Cash"],
+      ["days", "accounting?tab=close", "Cash Close"],
+      ["staff-times", "team?tab=leave", "Leave"],
+      ["shifts", "team?tab=schedule", "Schedule"],
+      ["wages", "team?tab=payroll", "Payroll"],
+      ["letters", "marketing?tab=campaigns", "Campaigns"],
+      ["documents", "operations?tab=documents", "Documents"],
     ] as const) {
       const page = old === "wages" ? o : m; // only the Owner pays wages
       await page.goto(`/staff/${old}`);

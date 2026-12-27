@@ -141,7 +141,11 @@ def news():
     yield "order.paid", recent.filter(is_paid=True)
     yield "order.cancelled", recent.filter(status="cancelled").exclude(ended="joined")
     yield "reservation.created", Booking.objects.filter(made_at__gt=now - timedelta(days=2)).order_by("id")
-    to_send = Recipient.objects.filter(letter__at__gt=now - timedelta(days=2), customer__no_adverts=False, customer__is_active=True).exclude(letter__way=Letter.Way.EMAIL).exclude(customer__phone="")
+    to_send = (
+        Recipient.objects.filter(letter__at__gt=now - timedelta(days=2), customer__no_adverts=False, customer__is_active=True)
+        .exclude(letter__way=Letter.Way.EMAIL)
+        .exclude(customer__phone="")
+    )
     yield "campaign.message", to_send.select_related("letter", "customer").order_by("id")
 
 
@@ -149,7 +153,15 @@ def about(thing):
     if isinstance(thing, Booking):
         return {"booking": {"id": thing.id, "status": thing.status, "starts_at": thing.starts_at, "guests": thing.guests}}
     if isinstance(thing, Recipient):
-        return {"campaign": {"id": thing.letter.campaign_id, "channel": thing.letter.way, "to": thing.customer.phone, "name": thing.customer.name, "message": thing.letter.text}}
+        return {
+            "campaign": {
+                "id": thing.letter.campaign_id,
+                "channel": thing.letter.way,
+                "to": thing.customer.phone,
+                "name": thing.customer.name,
+                "message": thing.letter.text,
+            }
+        }
     return {"order": order_dict(thing)}
 
 
@@ -180,7 +192,13 @@ def deliver(message):
     body = message.body.encode()
     secret = opened("message secret", message.address.secret)
     if secret:
-        headers = {"Content-Type": "application/json", "User-Agent": "RestroFlow", "webhook-id": str(message.uid), "webhook-timestamp": at, "webhook-signature": signature(secret, message.uid, at, body)}
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "RestroFlow",
+            "webhook-id": str(message.uid),
+            "webhook-timestamp": at,
+            "webhook-signature": signature(secret, message.uid, at, body),
+        }
         arrived, message.answer = post(message.address.url, headers, body)
     else:
         arrived, message.answer = False, "Its secret can no longer be read. Make a new one."

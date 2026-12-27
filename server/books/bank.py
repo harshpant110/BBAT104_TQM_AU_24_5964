@@ -59,7 +59,13 @@ def load(request):
         day = read_day(row.get("day", ""))
         amounts = {side: read_amount(row[side]) if row.get(side) else 0 for side in ("amount", "out", "in")}
         if day is None or None in amounts.values():
-            problems.append({"line": number, "text": f"{row.get('day', '')} {row.get('text', '')}".strip()[:120], "why": "The date cannot be read." if day is None else "The amount cannot be read."})
+            problems.append(
+                {
+                    "line": number,
+                    "text": f"{row.get('day', '')} {row.get('text', '')}".strip()[:120],
+                    "why": "The date cannot be read." if day is None else "The amount cannot be read.",
+                }
+            )
             continue
         amount = amounts["amount"] or abs(amounts["in"]) - abs(amounts["out"])
         if amount:  # an opening balance has none
@@ -124,7 +130,14 @@ def match_all(request):
 
 def cost_dict(one):
     if isinstance(one, Expense):
-        return {"kind": "expense", "id": one.id, "day": one.day, "amount": one.amount, "name": f"{one.category}{f', {one.payee}' if one.payee else ''}", "note": one.note}
+        return {
+            "kind": "expense",
+            "id": one.id,
+            "day": one.day,
+            "amount": one.amount,
+            "name": f"{one.category}{f', {one.payee}' if one.payee else ''}",
+            "note": one.note,
+        }
     return {"kind": "payment", "id": one.id, "day": one.day, "amount": one.amount, "name": one.invoice.supplier.name, "note": f"Invoice {one.invoice.number}"}
 
 

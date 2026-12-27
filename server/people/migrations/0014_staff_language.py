@@ -4,7 +4,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("people", "0013_more_manager_grants"),
     ]
@@ -13,8 +12,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="staff",
             name="language",
-            field=models.CharField(
-                blank=True, choices=[("en", "English"), ("hi", "हिन्दी")], max_length=5
-            ),
+            field=models.CharField(blank=True, choices=[("en", "English"), ("hi", "हिन्दी")], max_length=5),
         ),
     ]

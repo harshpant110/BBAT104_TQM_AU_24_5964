@@ -19,7 +19,9 @@ async function pretendPrinter() {
       else got.push(data);
     });
   });
-  const here = Object.values(networkInterfaces()).flat().find((one) => one?.family === "IPv4" && !one.internal)!.address;
+  const here = Object.values(networkInterfaces())
+    .flat()
+    .find((one) => one?.family === "IPv4" && !one.internal)!.address;
   const port = await new Promise<number>((found, failed) => {
     let next = 9100;
     server.on("error", () => (++next < 9110 ? server.listen(next) : failed(new Error("no free port"))));
@@ -31,7 +33,10 @@ async function pretendPrinter() {
     host: here,
     port,
     paper: (there: boolean) => (has_paper = there),
-    count: (what: number[]) => all().toString("latin1").split(String.fromCharCode(...what)).length - 1,
+    count: (what: number[]) =>
+      all()
+        .toString("latin1")
+        .split(String.fromCharCode(...what)).length - 1,
     keep: (name: string) => (mkdirSync("shots", { recursive: true }), writeFileSync(`shots/${name}.bin`, all())),
     close: () => server.close(),
   };
@@ -48,15 +53,29 @@ test.afterAll(() => {
 
 test("printers: tickets by themselves, a fault, bills, the drawer, and a phone with Bluetooth", async ({ browser }) => {
   // The same program that runs beside the app in Docker.
-  program = spawn(process.env.PYTHON ?? "python", ["manage.py", "printing"], { cwd: "../server", env: { ...process.env, POSTGRES_DB: "test_walkthrough_devices" }, stdio: "inherit" });
+  program = spawn(process.env.PYTHON ?? "python", ["manage.py", "printing"], {
+    cwd: "../server",
+    env: { ...process.env, POSTGRES_DB: "test_walkthrough_devices" },
+    stdio: "inherit",
+  });
   const printer = await pretendPrinter();
   const manager = await visit(browser);
   const m = manager.page;
   await signIn(m, "vikram");
   await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
-  await ask(m, "PUT", "menu/stations", { rows: [{ name: "Tandoor", target_minutes: 10 }, { name: "Bar", target_minutes: 5 }] });
+  await ask(m, "PUT", "menu/stations", {
+    rows: [
+      { name: "Tandoor", target_minutes: 10 },
+      { name: "Bar", target_minutes: 5 },
+    ],
+  });
   const { categories } = await ask<{ categories: Named[] }>(m, "POST", "menu/categories", { name: "Mains" });
-  const thali = await ask<Named>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name: "Thali with paneer butter masala", price: 40000, food_type: "veg" });
+  const thali = await ask<Named>(m, "POST", "menu/dishes", {
+    category_id: categories[0]!.id,
+    name: "Thali with paneer butter masala",
+    price: 40000,
+    food_type: "veg",
+  });
 
   const owner = await visit(browser);
   const o = owner.page;
@@ -153,11 +172,17 @@ test("printers: tickets by themselves, a fault, bills, the drawer, and a phone w
     await phone.addInitScript(() => {
       const got: number[] = [];
       const spot = { properties: { write: true, writeWithoutResponse: false }, writeValueWithResponse: async (data: Uint8Array) => void got.push(...data) };
-      const gatt = { connected: false, connect: async () => ((gatt.connected = true), gatt), disconnect: () => (gatt.connected = false), getPrimaryServices: async () => [{ getCharacteristics: async () => [spot] }] };
+      const gatt = {
+        connected: false,
+        connect: async () => ((gatt.connected = true), gatt),
+        disconnect: () => (gatt.connected = false),
+        getPrimaryServices: async () => [{ getCharacteristics: async () => [spot] }],
+      };
       Object.defineProperty(navigator, "bluetooth", { value: { requestDevice: async () => ({ name: "MTP-2", gatt }) } });
       Object.assign(window, { got });
       const real = window.matchMedia.bind(window);
-      window.matchMedia = (what) => (what.includes("standalone") ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : real(what)); // as an installed app
+      window.matchMedia = (what) =>
+        what.includes("standalone") ? ({ matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList) : real(what); // as an installed app
     });
     const p = await phone.newPage();
     await p.goto("/staff/");

@@ -202,7 +202,10 @@ class Voucher(Offer):
 
     class Meta:
         ordering = ["-id"]
-        constraints = [models.CheckConstraint(condition=Q(percent__isnull=True) ^ Q(amount__isnull=True), name="voucher_percent_or_amount"), models.UniqueConstraint(fields=["code"], condition=Q(removed_at=None), name="one_voucher_of_a_code")]
+        constraints = [
+            models.CheckConstraint(condition=Q(percent__isnull=True) ^ Q(amount__isnull=True), name="voucher_percent_or_amount"),
+            models.UniqueConstraint(fields=["code"], condition=Q(removed_at=None), name="one_voucher_of_a_code"),
+        ]
 
     def __str__(self):
         return f"Coupon {self.code}"
@@ -244,9 +247,7 @@ class Discount(models.Model):
 
     class Meta:
         ordering = ["id"]
-        constraints = [
-            models.CheckConstraint(condition=Q(percent__isnull=True) ^ Q(amount__isnull=True), name="discount_percent_or_amount")
-        ]
+        constraints = [models.CheckConstraint(condition=Q(percent__isnull=True) ^ Q(amount__isnull=True), name="discount_percent_or_amount")]
 
     @property
     def offer(self):
@@ -382,7 +383,9 @@ class Deposit(MoneyRow):
 
     class Meta(MoneyRow.Meta):
         constraints = [
-            models.CheckConstraint(condition=Q(why__in=["in", "back"], change__gt=0) | Q(why__in=["used", "returned"], change__lt=0), name="deposit_goes_one_way"),
+            models.CheckConstraint(
+                condition=Q(why__in=["in", "back"], change__gt=0) | Q(why__in=["used", "returned"], change__lt=0), name="deposit_goes_one_way"
+            ),
             models.CheckConstraint(condition=Q(why__in=["in", "returned"]) ^ Q(method=""), name="deposit_has_a_way"),
         ]
 

@@ -24,7 +24,12 @@ from .maths import share
 from .models import BY_HAND, Bill, Method
 
 # shortcut: Latin and Devanagari letters only (English, Hindi, Marathi), add the Anek font of another script when somebody writes in it
-for name, file in (("Regular", "AnekLatin-Regular"), ("Bold", "AnekLatin-Bold"), ("HindiRegular", "AnekDevanagari-Regular"), ("HindiBold", "AnekDevanagari-Bold")):
+for name, file in (
+    ("Regular", "AnekLatin-Regular"),
+    ("Bold", "AnekLatin-Bold"),
+    ("HindiRegular", "AnekDevanagari-Regular"),
+    ("HindiBold", "AnekDevanagari-Bold"),
+):
     font = TTFont(name, Path(__file__).parent / "fonts" / f"{file}.ttf")
     font.face.name = file.encode()  # the files of a family carry the same name inside, and reportlab would take the first for all
     pdfmetrics.registerFont(font)

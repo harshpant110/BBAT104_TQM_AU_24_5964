@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
-import { Button } from "../ui";
 import { ring } from "../sound";
+import { Button } from "../ui";
 import { t } from "../words";
 import { FillScreen, useAwake, useNow } from "./device";
 
@@ -19,7 +19,13 @@ async function tell(code: string, path: "ask" | "pressed"): Promise<Told> {
 /** An old phone or a tablet on the table that rings when the food can be picked up. */
 export function BuzzerPage() {
   const { code = "" } = useParams();
-  const { data, error, dataUpdatedAt, refetch } = useQuery<Told>({ queryKey: ["buzzer", code], queryFn: () => tell(code, "ask"), refetchInterval: 3000, refetchIntervalInBackground: true, retry: false });
+  const { data, error, dataUpdatedAt, refetch } = useQuery<Told>({
+    queryKey: ["buzzer", code],
+    queryFn: () => tell(code, "ask"),
+    refetchInterval: 3000,
+    refetchIntervalInBackground: true,
+    retry: false,
+  });
   const [begun, setBegun] = useState(false);
   const [pressed, setPressed] = useState(0);
   const isLost = useNow() - dataUpdatedAt > 30_000;
@@ -37,7 +43,10 @@ export function BuzzerPage() {
   }, [rings, data?.call]);
   const press = () => {
     setPressed(data!.call); // silent at once, also when the connection is slow
-    void tell(code, "pressed").then(() => refetch(), () => setPressed(0));
+    void tell(code, "pressed").then(
+      () => refetch(),
+      () => setPressed(0),
+    );
   };
   if (rings) {
     return (

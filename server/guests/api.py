@@ -325,7 +325,10 @@ def list_guest_orders(request):
         return {"orders": [], "tapped": None}
     table = tags.table_to_open(request.device)
     recent = Order.objects.filter(seats__device=request.device).filter(Q(status="open") | Q(closed_at__gt=timezone.now() - timedelta(hours=12)))
-    return {"orders": [short_order(o) for o in add_totals(list(with_lines(recent)[:10]))], "tapped": table and {"code": table.code, "place": f"Table {table.name}"}}
+    return {
+        "orders": [short_order(o) for o in add_totals(list(with_lines(recent)[:10]))],
+        "tapped": table and {"code": table.code, "place": f"Table {table.name}"},
+    }
 
 
 def with_lines(found):
@@ -631,9 +634,7 @@ def sign_up(request, response: HttpResponse, data: SignUpIn):
     check_strength(data.password)
     if not data.agree:
         raise Problem(422, "not_agreed", "Please agree to the terms first.", {"agree": "Needed for an account."})
-    customer = Customer(
-        name=data.name, phone=tidy_phone(data.phone), email=data.email.lower(), password=make_password(data.password), agreed_at=timezone.now()
-    )
+    customer = Customer(name=data.name, phone=tidy_phone(data.phone), email=data.email.lower(), password=make_password(data.password), agreed_at=timezone.now())
     with transaction.atomic():
         save_account(customer)
         if data.friend_code:

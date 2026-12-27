@@ -1,21 +1,57 @@
-import { Check as Tick, CircleCheck, CircleDashed, CirclePause, Copy, KeyRound, Link2, Webhook } from "lucide-react";
+import { CircleCheck, CircleDashed, CirclePause, Copy, KeyRound, Link2, Check as Tick, Webhook } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { call } from "../api";
 import { useAct, useLive } from "../live";
 import { say, sayWhy } from "../toast";
-import { Actions, Button, Card, Check, dayName, Dialog, exactly, Field, Foot, Form, Mark, post, Problem, Rows, Skeleton, Switch } from "../ui";
+import { Actions, Button, Card, Check, Dialog, dayName, exactly, Field, Foot, Form, Mark, Problem, post, Rows, Skeleton, Switch } from "../ui";
 import { many, said, t } from "../words";
 import { Box } from "./Settings";
 
 type Word = { value: string; name: string; about?: string };
 type Personal = { id: number; name: string; ending: string; used_at: string | null; revoked_at: string | null };
-type Key = { id: number; name: string; rights: string[]; ending: string; ends_on: string; is_on: boolean; used_at: string | null; has_ended: boolean; made_by: string };
-type Message = { id: number; event: string; subject: number | null; at: string; tries: number; answer: string; arrived_at: string | null; next_at: string | null };
+type Key = {
+  id: number;
+  name: string;
+  rights: string[];
+  ending: string;
+  ends_on: string;
+  is_on: boolean;
+  used_at: string | null;
+  has_ended: boolean;
+  made_by: string;
+};
+type Message = {
+  id: number;
+  event: string;
+  subject: number | null;
+  at: string;
+  tries: number;
+  answer: string;
+  arrived_at: string | null;
+  next_at: string | null;
+};
 type Address = { id: number; name: string; url: string; events: string[]; is_on: boolean; messages: Message[] };
-type Platform = { id: number; name: string; pays_gst: boolean; is_on: boolean; link: string; came_at: string | null; not_taken: { id: number; number: string; why: string; at: string }[] };
+type Platform = {
+  id: number;
+  name: string;
+  pays_gst: boolean;
+  is_on: boolean;
+  link: string;
+  came_at: string | null;
+  not_taken: { id: number; number: string; why: string; at: string }[];
+};
 type Way = "POST" | "PUT" | "DELETE";
-type Setup = { address: string; rights: Word[]; events: Word[]; personal: Personal[]; keys: Key[]; addresses: Address[]; platforms: Platform[]; secret?: string };
+type Setup = {
+  address: string;
+  rights: Word[];
+  events: Word[];
+  personal: Personal[];
+  keys: Key[];
+  addresses: Address[];
+  platforms: Platform[];
+  secret?: string;
+};
 
 const inAYear = () => new Date(Date.now() + 364 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const copy = (text: string, then: () => void = () => say(t("Copied"))) => void navigator.clipboard?.writeText(text).then(then);
@@ -31,7 +67,8 @@ export function ApiKeysScreen() {
     ({ path, body, method = "POST" }: { path: string; body?: object; method?: Way; done?: string }) => call<Setup>(method, `connections/${path}`, body),
     (found) => found.secret && setSecret(found.secret),
   );
-  const ask = (question: string, step: Parameters<typeof act.mutate>[0]) => confirm(question) && act.mutate(step, { onSuccess: () => step.done && say(step.done), onError: sayWhy });
+  const ask = (question: string, step: Parameters<typeof act.mutate>[0]) =>
+    confirm(question) && act.mutate(step, { onSuccess: () => step.done && say(step.done), onError: sayWhy });
   const box = (kind: "personal" | "keys", title: string, about: string, children: ReactNode) => (
     <Box
       title={title}
@@ -82,7 +119,16 @@ export function ApiKeysScreen() {
                 key.revoked_at ? (
                   <Mark tone="quiet">{t("Revoked")}</Mark>
                 ) : (
-                  <Button size="small" kind="danger" onClick={() => ask(t("Revoke “{name}”? Anything using this key stops working immediately.", { name: key.name }), { path: `personal/${key.id}/revoke`, done: t("Key revoked") })}>
+                  <Button
+                    size="small"
+                    kind="danger"
+                    onClick={() =>
+                      ask(t("Revoke “{name}”? Anything using this key stops working immediately.", { name: key.name }), {
+                        path: `personal/${key.id}/revoke`,
+                        done: t("Key revoked"),
+                      })
+                    }
+                  >
                     {t("Revoke")}
                   </Button>
                 ),
@@ -96,7 +142,9 @@ export function ApiKeysScreen() {
       {box(
         "keys",
         t("Integration API keys"),
-        t("Credentials for an external website or system to use RestroFlow as a backend: browse the menu, place orders, and book tables. Not tied to any staff account."),
+        t(
+          "Credentials for an external website or system to use RestroFlow as a backend: browse the menu, place orders, and book tables. Not tied to any staff account.",
+        ),
         !data ? (
           <Skeleton className="h-24" />
         ) : data.keys.length ? (
@@ -111,11 +159,13 @@ export function ApiKeysScreen() {
                 {dayName(key.ends_on)}
               </span>,
               <span key="rights" className="flex flex-wrap gap-1">
-                {data.rights.filter((right) => key.rights.includes(right.value)).map((right) => (
-                  <Mark key={right.value} tone="quiet">
-                    {said(right.name)}
-                  </Mark>
-                ))}
+                {data.rights
+                  .filter((right) => key.rights.includes(right.value))
+                  .map((right) => (
+                    <Mark key={right.value} tone="quiet">
+                      {said(right.name)}
+                    </Mark>
+                  ))}
               </span>,
               !key.is_on ? (
                 <Mark tone="quiet">{t("Revoked")}</Mark>
@@ -123,7 +173,15 @@ export function ApiKeysScreen() {
                 <Mark tone="quiet">{t("Ended")}</Mark>
               ) : (
                 <span className="inline-flex gap-2">
-                  <Button size="small" onClick={() => ask(t("Rotate “{name}”? A new key replaces it; update your website with it, as the old one stops working immediately.", { name: key.name }), { path: `keys/${key.id}/new` })}>
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      ask(
+                        t("Rotate “{name}”? A new key replaces it; update your website with it, as the old one stops working immediately.", { name: key.name }),
+                        { path: `keys/${key.id}/new` },
+                      )
+                    }
+                  >
                     {t("Rotate")}
                   </Button>
                   <Button
@@ -131,7 +189,10 @@ export function ApiKeysScreen() {
                     kind="danger"
                     onClick={() =>
                       ask(t("Revoke “{name}”? Any external website using this key stops working immediately.", { name: key.name }), {
-                        method: "PUT", path: `keys/${key.id}`, body: { name: key.name, rights: key.rights, ends_on: key.ends_on, is_on: false }, done: t("Key revoked"),
+                        method: "PUT",
+                        path: `keys/${key.id}`,
+                        body: { name: key.name, rights: key.rights, ends_on: key.ends_on, is_on: false },
+                        done: t("Key revoked"),
                       })
                     }
                   >
@@ -162,7 +223,11 @@ export function ApiKeysScreen() {
 
 function KeyForm({ kind, rights, onDone }: { kind: "personal" | "keys"; rights: Word[]; onDone: (secret?: string) => void }) {
   const make = useAct(
-    ({ name, ends_on, ...ticked }: Record<string, string>) => post<Setup>(`connections/${kind}`, kind === "personal" ? { name } : { name, ends_on, rights: rights.map((right) => right.value).filter((right) => right in ticked) }),
+    ({ name, ends_on, ...ticked }: Record<string, string>) =>
+      post<Setup>(
+        `connections/${kind}`,
+        kind === "personal" ? { name } : { name, ends_on, rights: rights.map((right) => right.value).filter((right) => right in ticked) },
+      ),
     (found) => onDone(found.secret),
   );
   const { error } = make;
@@ -170,7 +235,11 @@ function KeyForm({ kind, rights, onDone }: { kind: "personal" | "keys"; rights: 
     <Dialog title={kind === "personal" ? t("New personal API key") : t("New integration API key")} onClose={() => onDone()}>
       <Form
         className="flex flex-col gap-4"
-        onSubmit={(values) => (kind === "keys" && !rights.some((right) => right.value in values) ? say(t("Select at least one permission this key should have"), true) : make.mutate(values))}
+        onSubmit={(values) =>
+          kind === "keys" && !rights.some((right) => right.value in values)
+            ? say(t("Select at least one permission this key should have"), true)
+            : make.mutate(values)
+        }
       >
         <Field
           label={t("Name")}
@@ -179,7 +248,12 @@ function KeyForm({ kind, rights, onDone }: { kind: "personal" | "keys"; rights: 
           maxLength={40}
           autoComplete="off"
           error={error}
-          hint={kind === "personal" && t("This key lets an AI client (like Claude Desktop) or any script act as you, with your exact permissions. See the MCP connection details on this page once created.")}
+          hint={
+            kind === "personal" &&
+            t(
+              "This key lets an AI client (like Claude Desktop) or any script act as you, with your exact permissions. See the MCP connection details on this page once created.",
+            )
+          }
         />
         {kind === "keys" && (
           <>
@@ -209,7 +283,11 @@ function KeyForm({ kind, rights, onDone }: { kind: "personal" | "keys"; rights: 
 function NewSecret({ secret, onClose }: { secret: string; onClose: () => void }) {
   const [done, setDone] = useState(false);
   return (
-    <Dialog title={t("API key created")} about={t("Copy this key now. For security, it will not be shown again. If you lose it, revoke it and create a new one.")} onClose={onClose}>
+    <Dialog
+      title={t("API key created")}
+      about={t("Copy this key now. For security, it will not be shown again. If you lose it, revoke it and create a new one.")}
+      onClose={onClose}
+    >
       <div className="flex flex-col gap-4">
         <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 p-3">
           <code className="flex-1 overflow-x-auto whitespace-nowrap select-all">{secret}</code>
@@ -251,7 +329,12 @@ export function WebhooksScreen() {
       {
         onSuccess: (found) => {
           const sent = found.addresses.find((one) => one.id === id)?.messages[0];
-          say(sent?.arrived_at ? t("Receiver answered {answer}", { answer: sent.answer }) : sent?.answer || t("Receiver did not accept the test (it will be retried)"), !sent?.arrived_at);
+          say(
+            sent?.arrived_at
+              ? t("Receiver answered {answer}", { answer: sent.answer })
+              : sent?.answer || t("Receiver did not accept the test (it will be retried)"),
+            !sent?.arrived_at,
+          );
         },
         onError: sayWhy,
       },
@@ -261,7 +344,11 @@ export function WebhooksScreen() {
       <Card className="max-w-3xl gap-4! px-6!">
         <div>
           <h2 className="text-lg font-semibold">{t("Webhooks")}</h2>
-          <p className="text-muted-foreground">{t("Send signed events to a URL when something happens. Connect accounting, WhatsApp/SMS, payment or delivery tools through an automation service (n8n, Zapier, Make) or your own server.")}</p>
+          <p className="text-muted-foreground">
+            {t(
+              "Send signed events to a URL when something happens. Connect accounting, WhatsApp/SMS, payment or delivery tools through an automation service (n8n, Zapier, Make) or your own server.",
+            )}
+          </p>
         </div>
         {secret && (
           <div className="rounded-xl border border-primary/30 bg-primary/5 p-4">
@@ -278,9 +365,24 @@ export function WebhooksScreen() {
           </div>
         )}
         <Form className="flex flex-col gap-3" onSubmit={() => add.mutate(undefined, { onError: sayWhy })}>
-          <input className="control" aria-label={t("Address")} type="url" placeholder="https://example.com/restroflow-hook" maxLength={300} value={url} onChange={(event) => setUrl(event.target.value)} />
+          <input
+            className="control"
+            aria-label={t("Address")}
+            type="url"
+            placeholder="https://example.com/restroflow-hook"
+            maxLength={300}
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+          />
           {add.error?.fields.url && <p className="text-destructive">{said(add.error.fields.url)}</p>}
-          <input className="control" aria-label={t("Description")} placeholder={t("Description (optional)")} maxLength={40} value={about} onChange={(event) => setAbout(event.target.value)} />
+          <input
+            className="control"
+            aria-label={t("Description")}
+            placeholder={t("Description (optional)")}
+            maxLength={40}
+            value={about}
+            onChange={(event) => setAbout(event.target.value)}
+          />
           <div className="flex flex-wrap gap-1.5">
             {data?.events.map((event) => (
               <button
@@ -321,10 +423,21 @@ export function WebhooksScreen() {
                   <Button size="small" aria-expanded={open === one.id} onClick={() => setOpen(open === one.id ? null : one.id)}>
                     {t("Log")}
                   </Button>
-                  <Button size="small" onClick={() => act.mutate({ method: "PUT", path: `${one.id}`, body: { name: one.name, url: one.url, events: one.events, is_on: !one.is_on } }, { onError: sayWhy })}>
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      act.mutate(
+                        { method: "PUT", path: `${one.id}`, body: { name: one.name, url: one.url, events: one.events, is_on: !one.is_on } },
+                        { onError: sayWhy },
+                      )
+                    }
+                  >
                     {one.is_on ? t("Pause") : t("Resume")}
                   </Button>
-                  <Button size="small" onClick={() => confirm(t("Delete this webhook?")) && act.mutate({ method: "DELETE", path: `${one.id}` }, { onError: sayWhy })}>
+                  <Button
+                    size="small"
+                    onClick={() => confirm(t("Delete this webhook?")) && act.mutate({ method: "DELETE", path: `${one.id}` }, { onError: sayWhy })}
+                  >
                     {t("Delete")}
                   </Button>
                 </div>
@@ -340,9 +453,11 @@ export function WebhooksScreen() {
       <Card className="max-w-3xl gap-1! px-6! text-muted-foreground">
         <p className="font-medium text-foreground">{t("Verifying a request")}</p>
         <p>
-          {t("Each request follows the Standard Webhooks rules, for which most languages have a library. The header")} <code>webhook-signature</code> {t("holds")} <code>v1,</code> {t("and the HMAC-SHA256 of")}{" "}
-          <code>{"{webhook-id}.{webhook-timestamp}.{raw body}"}</code>{" "}
-          {t("with your signing secret, written in base64. Reject anything older than five minutes. Failed deliveries are retried up to 6 times (1 min, 5 min, 30 min, 2 h, 12 h). Respond with any 2xx to accept.")}
+          {t("Each request follows the Standard Webhooks rules, for which most languages have a library. The header")} <code>webhook-signature</code>{" "}
+          {t("holds")} <code>v1,</code> {t("and the HMAC-SHA256 of")} <code>{"{webhook-id}.{webhook-timestamp}.{raw body}"}</code>{" "}
+          {t(
+            "with your signing secret, written in base64. Reject anything older than five minutes. Failed deliveries are retried up to 6 times (1 min, 5 min, 30 min, 2 h, 12 h). Respond with any 2xx to accept.",
+          )}
         </p>
       </Card>
     </>
@@ -355,7 +470,11 @@ function Sent({ messages }: { messages: Message[] }) {
   return (
     <ul className="flex flex-col gap-1 text-xs">
       {messages.map((message) => {
-        const [state, tone] = message.arrived_at ? [t("Arrived"), "text-success"] : message.tries && !message.next_at ? [t("Failed"), "text-destructive"] : [t("Waiting"), "text-muted-foreground"];
+        const [state, tone] = message.arrived_at
+          ? [t("Arrived"), "text-success"]
+          : message.tries && !message.next_at
+            ? [t("Failed"), "text-destructive"]
+            : [t("Waiting"), "text-muted-foreground"];
         return (
           <li key={message.id} className="flex flex-wrap justify-between gap-2">
             <span className="font-mono">{message.event}</span>
@@ -379,8 +498,18 @@ function Sent({ messages }: { messages: Message[] }) {
 export function IntegrationsScreen() {
   const data = useSetup();
   const links = [
-    { to: "/settings/webhooks", icon: Webhook, title: t("Outgoing webhooks"), about: t("Send signed order and reservation events to your own systems, with delivery history and retries.") },
-    { to: "/settings/api-keys", icon: KeyRound, title: t("API access"), about: t("Create scoped, expiring API keys so your website or other software can place and read orders.") },
+    {
+      to: "/settings/webhooks",
+      icon: Webhook,
+      title: t("Outgoing webhooks"),
+      about: t("Send signed order and reservation events to your own systems, with delivery history and retries."),
+    },
+    {
+      to: "/settings/api-keys",
+      icon: KeyRound,
+      title: t("API access"),
+      about: t("Create scoped, expiring API keys so your website or other software can place and read orders."),
+    },
   ];
   return (
     <>
@@ -398,7 +527,11 @@ export function IntegrationsScreen() {
         <h2 className="text-[20px] font-medium">{t("Automation, webhooks and custom API")}</h2>
         <div className="grid gap-4 lg:grid-cols-2">
           {links.map(({ to, icon: Icon, title, about }) => (
-            <Link key={to} to={to} className="group flex items-start gap-3 rounded-2xl border border-border bg-card p-5 text-sm transition outline-none hover:border-primary/40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary">
+            <Link
+              key={to}
+              to={to}
+              className="group flex items-start gap-3 rounded-2xl border border-border bg-card p-5 text-sm transition outline-none hover:border-primary/40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary"
+            >
               <Icon className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
               <div className="min-w-0">
                 <h3 className="text-[18px] font-medium">{title}</h3>
@@ -411,7 +544,9 @@ export function IntegrationsScreen() {
       </section>
       <p className="flex items-start gap-2 text-xs text-muted-foreground">
         <Link2 className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-        {t("Food delivery platforms are outside RestroFlow's current scope, and accounting, marketing and messaging connectors are not built yet, so they are not listed here.")}
+        {t(
+          "Food delivery platforms are outside RestroFlow's current scope, and accounting, marketing and messaging connectors are not built yet, so they are not listed here.",
+        )}
       </p>
     </>
   );
@@ -429,7 +564,11 @@ function PlatformCard({ platform }: { platform: Platform }) {
     },
   );
   const { name, pays_gst, is_on, link, came_at, not_taken } = platform;
-  const [state, Icon, tone] = !is_on ? [t("Disabled"), CirclePause, "text-muted-foreground"] : came_at ? [t("Connected"), CircleCheck, "text-success"] : [t("Not connected"), CircleDashed, "text-muted-foreground"];
+  const [state, Icon, tone] = !is_on
+    ? [t("Disabled"), CirclePause, "text-muted-foreground"]
+    : came_at
+      ? [t("Connected"), CircleCheck, "text-success"]
+      : [t("Not connected"), CircleDashed, "text-muted-foreground"];
   return (
     <Card className="px-5!">
       <div className="flex items-start justify-between gap-3">
@@ -439,7 +578,12 @@ function PlatformCard({ platform }: { platform: Platform }) {
         </div>
         <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
           {is_on ? t("Enabled") : t("Disabled")}
-          <Switch label={name} on={is_on} disabled={act.isPending} onChange={(on) => act.mutate({ method: "PUT", body: { name, pays_gst, is_on: on } }, { onError: sayWhy })} />
+          <Switch
+            label={name}
+            on={is_on}
+            disabled={act.isPending}
+            onChange={(on) => act.mutate({ method: "PUT", body: { name, pays_gst, is_on: on } }, { onError: sayWhy })}
+          />
         </div>
       </div>
       <span className={`inline-flex items-center gap-1.5 font-medium ${tone}`}>
@@ -466,7 +610,16 @@ function PlatformCard({ platform }: { platform: Platform }) {
         <Button size="small" kind="ghost" aria-expanded={shown === "log"} onClick={() => setShown(shown === "log" ? "" : "log")}>
           {t("Activity")}
         </Button>
-        <Button size="small" kind="ghost" className="text-destructive" disabled={act.isPending} onClick={() => confirm(t("Disconnect {name}? The saved credentials and activity log are deleted.", { name })) && act.mutate({ method: "DELETE" }, { onError: sayWhy })}>
+        <Button
+          size="small"
+          kind="ghost"
+          className="text-destructive"
+          disabled={act.isPending}
+          onClick={() =>
+            confirm(t("Disconnect {name}? The saved credentials and activity log are deleted.", { name })) &&
+            act.mutate({ method: "DELETE" }, { onError: sayWhy })
+          }
+        >
           {t("Disconnect")}
         </Button>
       </div>
@@ -485,12 +638,17 @@ function PlatformCard({ platform }: { platform: Platform }) {
       )}
       {shown === "form" && (
         <Dialog title={t("Configure {name}", { name })} onClose={() => setShown("")}>
-          <Form className="flex flex-col gap-4" onSubmit={(values) => act.mutate({ method: "PUT", body: { name: values.name, pays_gst: "pays_gst" in values, is_on } })}>
+          <Form
+            className="flex flex-col gap-4"
+            onSubmit={(values) => act.mutate({ method: "PUT", body: { name: values.name, pays_gst: "pays_gst" in values, is_on } })}
+          >
             <Field label={t("Name")} name="name" defaultValue={name} maxLength={40} autoComplete="off" error={act.error} />
             <Check
               name="pays_gst"
               label={t("The app pays the GST on your food")}
-              hint={t("So the law says for restaurant service sold through an app, section 9(5). Your bill then holds no GST for it, and the app writes the guest's invoice. Packaged goods with their own HSN code keep their GST.")}
+              hint={t(
+                "So the law says for restaurant service sold through an app, section 9(5). Your bill then holds no GST for it, and the app writes the guest's invoice. Packaged goods with their own HSN code keep their GST.",
+              )}
               defaultChecked={pays_gst}
             />
             <div>

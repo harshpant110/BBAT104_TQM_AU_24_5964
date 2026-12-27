@@ -28,7 +28,8 @@ class Migration(migrations.Migration):
             for field, choices in (("group", GROUPS), ("way", WAYS))
         ],
         migrations.AddField(
-            model_name="letter", name="campaign",
+            model_name="letter",
+            name="campaign",
             field=models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name="letters", to="regulars.campaign"),
         ),
         migrations.RunPython(by_sms, by_phone),

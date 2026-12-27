@@ -24,8 +24,24 @@ from .entries import bad
 from .ledger import Book
 from .ledger import Kind as MoveKind
 from .models import (
-    Batch, Delivery, DeliveryLine, GoneBack, GoneBackLine, Invoice, InvoicePayment, Item, Move, Offer, OfferLine, PayWay, Place, Purchase, PurchaseLine,
-    Supplier, Wanted, WantedLine,
+    Batch,
+    Delivery,
+    DeliveryLine,
+    GoneBack,
+    GoneBackLine,
+    Invoice,
+    InvoicePayment,
+    Item,
+    Move,
+    Offer,
+    OfferLine,
+    PayWay,
+    Place,
+    Purchase,
+    PurchaseLine,
+    Supplier,
+    Wanted,
+    WantedLine,
 )  # fmt: skip
 from .units import shown, to_stock, whole
 
@@ -255,9 +271,9 @@ def with_left(invoices):
         rows = model.objects.filter(**{link: OuterRef("pk")}).order_by().values(link)
         return Coalesce(Subquery(rows.annotate(sum=Sum(field)).values("sum")), 0)
 
-    return invoices.annotate(
-        paid=summed(InvoicePayment, "amount", "invoice"), went_back=summed(GoneBack, "off_invoice", "delivery__invoice")
-    ).annotate(left=F("total") - F("paid") - F("went_back"))
+    return invoices.annotate(paid=summed(InvoicePayment, "amount", "invoice"), went_back=summed(GoneBack, "off_invoice", "delivery__invoice")).annotate(
+        left=F("total") - F("paid") - F("went_back")
+    )
 
 
 def credit_of(supplier_id):
@@ -303,7 +319,14 @@ def take_back_payment(request, payment_id, key, reason):
     if payment.amount < 0 or InvoicePayment.objects.filter(takes_back=payment).exists():
         raise Problem(409, "already_decided", "This payment was taken back already.")
     InvoicePayment.objects.create(
-        key=key, invoice=invoice, amount=-payment.amount, way=payment.way, day=Restaurant.current().day_of(), reference=reason[:120], takes_back=payment, by=request.user
+        key=key,
+        invoice=invoice,
+        amount=-payment.amount,
+        way=payment.way,
+        day=Restaurant.current().day_of(),
+        reference=reason[:120],
+        takes_back=payment,
+        by=request.user,
     )
     record(request, "supplier_payment_undone", subject=invoice, reason=reason, amount=rupees(payment.amount))
     return invoice
@@ -351,10 +374,14 @@ def read_invoice(text):
         return found.group(1).strip() if found else ""
 
     def paise(pattern):
-        found = [int(Decimal(value.replace(",", "")) * 100) for value in re.findall(pattern + r"[^\d₹\n]{0,20}" + AN_AMOUNT + r"(?![\d%])", text, re.IGNORECASE)]
+        found = [
+            int(Decimal(value.replace(",", "")) * 100) for value in re.findall(pattern + r"[^\d₹\n]{0,20}" + AN_AMOUNT + r"(?![\d%])", text, re.IGNORECASE)
+        ]
         return found
 
-    totals = paise(r"\b(?:grand total|total amount|amount payable|net payable|invoice total|total payable|balance due)") or paise(r"(?<!sub)(?<!sub )(?<!sub-)\btotal\b")
+    totals = paise(r"\b(?:grand total|total amount|amount payable|net payable|invoice total|total payable|balance due)") or paise(
+        r"(?<!sub)(?<!sub )(?<!sub-)\btotal\b"
+    )
     taxes = [paise(rf"\b{name}\b(?:\s*@?\s*\(?\d+(?:\.\d+)?\s*%\)?)?") for name in ("cgst", "sgst", "igst")]
     gstins = re.findall(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]\b", text.upper())
     own = Restaurant.current().gstin
@@ -484,9 +511,25 @@ def price_check(since, until, percent):
             }
         )  # fmt: skip
     papers = []
-    for invoice in Invoice.objects.filter(is_cancelled=False, day__range=(since, until), deliveries__isnull=False).distinct().select_related("supplier").prefetch_related("deliveries__lines"):
+    for invoice in (
+        Invoice.objects.filter(is_cancelled=False, day__range=(since, until), deliveries__isnull=False)
+        .distinct()
+        .select_related("supplier")
+        .prefetch_related("deliveries__lines")
+    ):
         goods = sum(line.value or 0 for delivery in invoice.deliveries.all() for line in delivery.lines.all())
-        papers.append({"id": invoice.id, "number": invoice.number, "supplier": invoice.supplier.name, "day": invoice.day, "goods": goods, "deliveries": [d.id for d in invoice.deliveries.all()], "total": invoice.total, "difference": invoice.total - goods})
+        papers.append(
+            {
+                "id": invoice.id,
+                "number": invoice.number,
+                "supplier": invoice.supplier.name,
+                "day": invoice.day,
+                "goods": goods,
+                "deliveries": [d.id for d in invoice.deliveries.all()],
+                "total": invoice.total,
+                "difference": invoice.total - goods,
+            }
+        )
     return {"rows": rows[::-1], "invoices": papers}
 
 

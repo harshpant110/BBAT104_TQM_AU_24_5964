@@ -35,6 +35,4 @@ class Command(BaseCommand):
                 fields.append("photo")
             dish.save(update_fields=fields)
             updated += 1
-        self.stdout.write(
-            f"Menu photos: updated={updated}, unchanged={unchanged}, skipped_custom={skipped_uploaded}, unmatched={missing}"
-        )
+        self.stdout.write(f"Menu photos: updated={updated}, unchanged={unchanged}, skipped_custom={skipped_uploaded}, unmatched={missing}")

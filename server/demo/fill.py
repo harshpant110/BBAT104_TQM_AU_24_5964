@@ -253,7 +253,13 @@ class Filling:
             if contains:
                 basis = allergens.Known().basis(kind, thing.id)
                 statement = Statement.objects.create(
-                    **{kind: thing}, name=thing.name, says={self.code_of[name]: "contains" for name in contains}, scope=f"The whole {thing.name}", source="check", basis=basis, by=manager
+                    **{kind: thing},
+                    name=thing.name,
+                    says={self.code_of[name]: "contains" for name in contains},
+                    scope=f"The whole {thing.name}",
+                    source="check",
+                    basis=basis,
+                    by=manager,
                 )
                 Confirmation.objects.create(statement=statement, basis=basis, is_complete=False, by=manager)
         allergens.refresh()
@@ -434,9 +440,7 @@ class Filling:
 
     def refund(self, row):
         bill = Order.objects.get(pk=row["order"]).bills.get()
-        bills.refund(
-            self.as_(row["by"]), bill.id, key=uuid4(), method=METHODS[row["method"]], amount=row["amount"], lowers_bill=True, reason=row["reason"]
-        )
+        bills.refund(self.as_(row["by"]), bill.id, key=uuid4(), method=METHODS[row["method"]], amount=row["amount"], lowers_bill=True, reason=row["reason"])
 
 
 @contextmanager
@@ -458,5 +462,3 @@ def stock_stays(yes):
         yield
     finally:
         bills.sell = sell
-
-

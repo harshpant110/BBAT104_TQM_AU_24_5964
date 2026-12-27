@@ -69,7 +69,10 @@ test("customers: points, a friend, coupons, happy hours, gift cards, store credi
     await dialog(m).getByRole("button", { name: "Add customer" }).click();
     await m.getByRole("link", { name: /^Nila Bose/ }).click();
     await expect(m.getByRole("heading", { level: 1, name: "Nila Bose" })).toBeVisible();
-    code = (await m.getByRole("definition").filter({ hasText: /^[A-Z0-9]{8}$/ }).textContent())!;
+    code = (await m
+      .getByRole("definition")
+      .filter({ hasText: /^[A-Z0-9]{8}$/ })
+      .textContent())!;
     await m.getByRole("button", { name: "Add address" }).click();
     await look(m, "customer-address");
     await m.keyboard.press("Escape");
@@ -78,7 +81,11 @@ test("customers: points, a friend, coupons, happy hours, gift cards, store credi
     await dialog(m).getByLabel("Name", { exact: true }).fill("Arun Das");
     await dialog(m).getByLabel("Phone").fill("98765 43210");
     await dialog(m).getByRole("button", { name: "Add customer" }).click();
-    await expect(dialog(m).getByText(/already|Nila Bose/).first()).toBeVisible(); // one number, one record
+    await expect(
+      dialog(m)
+        .getByText(/already|Nila Bose/)
+        .first(),
+    ).toBeVisible(); // one number, one record
     await dialog(m).getByLabel("Phone").fill("98123 12312");
     await dialog(m).getByText("More details").click();
     await dialog(m).getByLabel("Code of a friend").fill(code);
@@ -150,10 +157,15 @@ test("customers: points, a friend, coupons, happy hours, gift cards, store credi
   await test.step("Money back stays here as store credit, and pays the next bill", async () => {
     await go(m, "Orders", "Billing");
     await tab(m, "Order History");
-    await m.getByRole("row", { name: /-0003 / }).getByRole("button", { name: /^#/ }).click();
+    await m
+      .getByRole("row", { name: /-0003 / })
+      .getByRole("button", { name: /^#/ })
+      .click();
     await dialog(m).getByRole("button", { name: "Refund", exact: true }).click();
     await dialog(m).getByRole("button", { name: "Store credit" }).click();
-    await dialog(m).getByLabel(/^Amount/).fill("200");
+    await dialog(m)
+      .getByLabel(/^Amount/)
+      .fill("200");
     await dialog(m).getByLabel("Reason").fill("Rice was cold");
     await look(m, "refund-credit");
     await dialog(m).getByRole("button", { name: "Issue refund" }).click();

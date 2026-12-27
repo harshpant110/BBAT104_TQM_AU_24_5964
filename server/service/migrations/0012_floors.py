@@ -28,7 +28,10 @@ def onto_the_tables(apps, schema_editor):
             count[table.section] += 1
             table.x, table.y = 20 + column * 100, below.get(table.section, 0) + 20 + row * 100
         table.save(update_fields=["x", "y", "width", "height", "shape"])
-    names = [*Table.objects.filter(is_active=True).order_by("id").values_list("section", flat=True), *Layout.objects.order_by("id").values_list("section", flat=True)]
+    names = [
+        *Table.objects.filter(is_active=True).order_by("id").values_list("section", flat=True),
+        *Layout.objects.order_by("id").values_list("section", flat=True),
+    ]
     seen = set()
     for name in names:
         if name and name.lower() not in seen:
@@ -75,9 +78,15 @@ class Migration(migrations.Migration):
             "shape",
             models.CharField(
                 choices=[
-                    ("square", "Square"), ("round", "Round"), ("long", "Rectangle"), ("booth", "Booth"), ("counter", "Counter / bar seat"), ("other", "Other"),
+                    ("square", "Square"),
+                    ("round", "Round"),
+                    ("long", "Rectangle"),
+                    ("booth", "Booth"),
+                    ("counter", "Counter / bar seat"),
+                    ("other", "Other"),
                 ],
-                default="square", max_length=10,
+                default="square",
+                max_length=10,
             ),  # fmt: skip
         ),
         migrations.RunPython(onto_the_tables, back_onto_the_plans),

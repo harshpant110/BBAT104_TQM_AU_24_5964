@@ -1,9 +1,9 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { ApiError, call, lastCall, type Me, type Session } from "./api";
+import { ownAllergens } from "./dishes";
 import { lookFirst } from "./kept";
 import { speakAs } from "./language";
-import { ownAllergens } from "./dishes";
 import { setZone } from "./words";
 
 export const queries = new QueryClient({

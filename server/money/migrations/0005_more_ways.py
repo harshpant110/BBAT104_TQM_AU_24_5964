@@ -4,7 +4,6 @@ import django.db.models.deletion
 from django.conf import settings
 from django.db import migrations, models
 
-
 # As in 0002, with two more fields that may change after a bill is issued: that the guest pays later, and who allowed it.
 GUARD = """
 CREATE OR REPLACE FUNCTION guard_bill() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -27,7 +26,6 @@ AFTER = BEFORE + ", 'on_account_at', 'on_account_by_id'"
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("money", "0004_more_approvals"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),

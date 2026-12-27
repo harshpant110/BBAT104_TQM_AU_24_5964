@@ -69,7 +69,6 @@ class PriceTests(ServiceTestCase):
         found = self.ok(self.manager, "put", "menu/stations", {"rows": [{"name": "Tandoor", "target_minutes": 8}]})
         self.assertEqual(found["stations"][0]["target_minutes"], 8)
 
-
     def test_everybody_who_sells_sees_the_menu_but_not_what_it_costs(self):
         Dish.objects.update(cost_price=9000)
         for client in (self.waiter, self.cashier, self.owner):

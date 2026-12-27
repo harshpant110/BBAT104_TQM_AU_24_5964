@@ -76,7 +76,7 @@ class DocumentTests(PaperCase):
     def test_a_text_with_files(self):
         paper = self.paper()
         for data, name, kind in (
-            (PDF, "lease.pdf", "pdf"), (png(), "plan.png", "png"), ("Gas off, lights off.".encode(), "list.txt", "txt"),
+            (PDF, "lease.pdf", "pdf"), (png(), "plan.png", "png"), (b"Gas off, lights off.", "list.txt", "txt"),
             (zipped("[Content_Types].xml", "word/document.xml"), "letter.docx", "docx"), (zipped("xl/workbook.xml"), "prices.xlsx", "xlsx"),
             (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1....", "old.xls", "xls"), (PDF, "really-a-picture.png", "pdf"),
         ):  # fmt: skip

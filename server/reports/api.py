@@ -178,6 +178,7 @@ def send_now(request, mail_id: int):
 
 # ---------------------------------------------------------------- the first page
 
+
 @router.get("/home", auth=needs("see_sales"))
 def read_home(request):
     user = request.user

@@ -1,4 +1,31 @@
-import { AlarmClock, BellRing, BookOpen, CalendarClock, ChefHat, CircleCheck, ClipboardList, Flame, HandPlatter, History, Landmark, LayoutGrid, type LucideIcon, Package, Plus, ReceiptText, Send, ShieldAlert, ShoppingCart, Trash2, TrendingUp, UserRound, Users, UtensilsCrossed, UserCog, RotateCcw } from "lucide-react";
+import {
+  AlarmClock,
+  BellRing,
+  BookOpen,
+  CalendarClock,
+  ChefHat,
+  CircleCheck,
+  ClipboardList,
+  Flame,
+  HandPlatter,
+  History,
+  Landmark,
+  LayoutGrid,
+  type LucideIcon,
+  Package,
+  Plus,
+  ReceiptText,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  ShoppingCart,
+  Trash2,
+  TrendingUp,
+  UserCog,
+  UserRound,
+  Users,
+  UtensilsCrossed,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { type AuditPage, call, type Kitchen, type KitchenTicket, type OrderRow, type RefundRow, type Table, type Tables, type Waiters } from "../api";
@@ -7,10 +34,32 @@ import { useAct, useLive, useTick } from "../live";
 import { useMay } from "../nav";
 import { useMe } from "../session";
 import { amount } from "../stock";
-import { ago, asButton, Button, Card, clock, Dialog, Field, Foot, Form, Line, Lines, Loading, Mark, Note, Panel, Problem, minutesAgo, post, rupees, Stat, Stats } from "../ui";
+import {
+  ago,
+  asButton,
+  Button,
+  Card,
+  clock,
+  Dialog,
+  Field,
+  Foot,
+  Form,
+  Line,
+  Lines,
+  Loading,
+  Mark,
+  minutesAgo,
+  Note,
+  Panel,
+  Problem,
+  post,
+  rupees,
+  Stat,
+  Stats,
+} from "../ui";
 import { said, t, workingDay } from "../words";
-import type { PaidProfit } from "./Books";
 import type { Booking } from "./Bookings";
+import type { PaidProfit } from "./Books";
 import { PayDialog } from "./Checkout";
 import { ApprovalLimits, BillsFromWaiters, dueOf, type Limits, MyShift, type OpenBill, OrderName, RequestsToApprove, StaffOnShift } from "./Panels";
 import { CountsToApprove, MyTill, TillHistory, TodayAtTheTill } from "./TillPanels";
@@ -89,23 +138,70 @@ function ForOwner() {
             <Stat label={t("Revenue, last 7 days")} value={rupees(sales.revenue.week)} />
             <Stat label={t("Revenue this month")} value={rupees(sales.revenue.month)} />
             <Stat label={t("Orders today")} value={sales.orders} />
-            <Stat label={t("Still owed on open bills")} value={rupees(sales.part_paid.due)} hint={t("{count} part-paid bills", { count: sales.part_paid.count })} tone={sales.part_paid.count > 0 && "warning"} />
-            <Stat label={t("Tables in use")} value={`${sales.tables.busy} / ${sales.tables.free + sales.tables.busy + sales.tables.reserved + sales.tables.cleaning}`} />
-            <Stat label={t("Kitchen tickets in progress")} value={sales.kitchen.new + sales.kitchen.accepted + sales.kitchen.cooking} hint={t("{count} ready to serve", { count: sales.kitchen.ready })} />
+            <Stat
+              label={t("Still owed on open bills")}
+              value={rupees(sales.part_paid.due)}
+              hint={t("{count} part-paid bills", { count: sales.part_paid.count })}
+              tone={sales.part_paid.count > 0 && "warning"}
+            />
+            <Stat
+              label={t("Tables in use")}
+              value={`${sales.tables.busy} / ${sales.tables.free + sales.tables.busy + sales.tables.reserved + sales.tables.cleaning}`}
+            />
+            <Stat
+              label={t("Kitchen tickets in progress")}
+              value={sales.kitchen.new + sales.kitchen.accepted + sales.kitchen.cooking}
+              hint={t("{count} ready to serve", { count: sales.kitchen.ready })}
+            />
           </Stats>
         )}
       </Panel>
       <ProfitAndTax period={period}>
-        {([[t("Last 7 days"), week], [t("This month"), month]] as const).map(([name, since]) => (
-          <Button key={name} size="small" kind={span.since === since && span.until === today ? "main" : "plain"} onClick={() => setSpan({ since, until: today })}>
+        {(
+          [
+            [t("Last 7 days"), week],
+            [t("This month"), month],
+          ] as const
+        ).map(([name, since]) => (
+          <Button
+            key={name}
+            size="small"
+            kind={span.since === since && span.until === today ? "main" : "plain"}
+            onClick={() => setSpan({ since, until: today })}
+          >
             {name}
           </Button>
         ))}
-        <input type="date" aria-label={t("Report from date")} className="control h-9 w-40" value={span.since} max={today} onChange={(event) => setSpan({ ...span, since: event.target.value })} />
-        <input type="date" aria-label={t("Report to date")} className="control h-9 w-40" value={span.until} max={today} onChange={(event) => setSpan({ ...span, until: event.target.value })} />
-        {!right && <span role="alert" className="text-xs text-destructive">{t("The start date must be on or before the end date.")}</span>}
+        <input
+          type="date"
+          aria-label={t("Report from date")}
+          className="control h-9 w-40"
+          value={span.since}
+          max={today}
+          onChange={(event) => setSpan({ ...span, since: event.target.value })}
+        />
+        <input
+          type="date"
+          aria-label={t("Report to date")}
+          className="control h-9 w-40"
+          value={span.until}
+          max={today}
+          onChange={(event) => setSpan({ ...span, until: event.target.value })}
+        />
+        {!right && (
+          <span role="alert" className="text-xs text-destructive">
+            {t("The start date must be on or before the end date.")}
+          </span>
+        )}
       </ProfitAndTax>
-      <TrendCard title={t("Revenue, last 30 days")} icon={TrendingUp} asked={trend} days={trend.data?.days.map((one) => ({ day: one.day, value: one.revenue / 100 }))} colour="var(--success)" empty={t("No sales recorded in this period yet.")} />
+      <TrendCard
+        title={t("Revenue, last 30 days")}
+        icon={TrendingUp}
+        asked={trend}
+        days={trend.data?.days.map((one) => ({ day: one.day, value: one.revenue / 100 }))}
+        colour="var(--success)"
+        empty={t("No sales recorded in this period yet.")}
+      />
       <div className={HALVES}>
         <RequestsToApprove />
         <CountsToApprove />
@@ -130,7 +226,14 @@ function ForOwner() {
           </p>
         </Panel>
       </div>
-      <Panel title={t("Recent activity")} icon={History} to="/settings/audit-log" link={t("Full audit log")} asked={audit} empty={audit.data?.entries.length === 0 && t("No activity recorded yet.")}>
+      <Panel
+        title={t("Recent activity")}
+        icon={History}
+        to="/settings/audit-log"
+        link={t("Full audit log")}
+        asked={audit}
+        empty={audit.data?.entries.length === 0 && t("No activity recorded yet.")}
+      >
         <Lines>
           {audit.data?.entries.slice(0, 6).map((entry) => (
             <Line key={entry.id}>
@@ -167,13 +270,33 @@ function ProfitAndTax({ period, children }: { period: { since: string; until: st
 }
 
 /** A line over the days with its name above it. */
-export function TrendCard({ title, icon: Icon, asked, days, colour, empty }: { title: string; icon: LucideIcon; asked: { error: Error | null }; days?: { day: string; value: number }[]; colour: string; empty: string }) {
+export function TrendCard({
+  title,
+  icon: Icon,
+  asked,
+  days,
+  colour,
+  empty,
+}: {
+  title: string;
+  icon: LucideIcon;
+  asked: { error: Error | null };
+  days?: { day: string; value: number }[];
+  colour: string;
+  empty: string;
+}) {
   return (
     <Card className="min-w-0 px-6! py-4!">
       <h2 className="flex items-center gap-2 text-[18px] font-medium">
         <Icon className="size-[18px] text-muted-foreground" aria-hidden /> {title}
       </h2>
-      {!days ? <Loading error={asked.error} /> : days.some((one) => one.value) ? <DayLine label={title} days={days} colour={colour} tell={(value) => rupees(value * 100)} /> : <p className="flex h-24 items-center justify-center text-muted-foreground">{empty}</p>}
+      {!days ? (
+        <Loading error={asked.error} />
+      ) : days.some((one) => one.value) ? (
+        <DayLine label={title} days={days} colour={colour} tell={(value) => rupees(value * 100)} />
+      ) : (
+        <p className="flex h-24 items-center justify-center text-muted-foreground">{empty}</p>
+      )}
     </Card>
   );
 }
@@ -186,8 +309,19 @@ function ForManager() {
     <>
       <Head title={t("Manager workspace")} about={t("Today's service: orders, kitchen, tables, stock, staff and approvals")} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {([["/team", t("Team & staff directory")], ["/inventory", t("Inventory")], ["/recipes", t("Dish recipes")], ["/reports", t("Reports")]] as const).map(([to, name]) => (
-          <Link key={to} to={to} className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium transition hover:border-primary/50 hover:bg-secondary/40">
+        {(
+          [
+            ["/team", t("Team & staff directory")],
+            ["/inventory", t("Inventory")],
+            ["/recipes", t("Dish recipes")],
+            ["/reports", t("Reports")],
+          ] as const
+        ).map(([to, name]) => (
+          <Link
+            key={to}
+            to={to}
+            className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-medium transition hover:border-primary/50 hover:bg-secondary/40"
+          >
             {name}
           </Link>
         ))}
@@ -235,7 +369,21 @@ function ActiveOrders() {
   const asked = useLive<{ orders: OrderRow[]; more: boolean }>("orders?status=open");
   const rows = asked.data?.orders ?? [];
   return (
-    <Panel title={t("Active orders")} icon={ClipboardList} to="/orders?tab=active" asked={asked} empty={!rows.length && t("No orders in progress.")} action={rows.length > 0 && <Mark>{rows.length}{asked.data?.more && "+"}</Mark>}>
+    <Panel
+      title={t("Active orders")}
+      icon={ClipboardList}
+      to="/orders?tab=active"
+      asked={asked}
+      empty={!rows.length && t("No orders in progress.")}
+      action={
+        rows.length > 0 && (
+          <Mark>
+            {rows.length}
+            {asked.data?.more && "+"}
+          </Mark>
+        )
+      }
+    >
       <Lines>
         {rows.slice(0, 8).map((order) => (
           <Line key={order.id}>
@@ -291,7 +439,14 @@ function TableAssignments() {
   const tables = asked.data?.tables ?? [];
   const without = tables.filter((table) => !table.waiter).length;
   return (
-    <Panel title={t("Table assignments")} icon={UserCog} to="/tables" asked={asked} empty={!tables.length && t("No tables are set up yet.")} action={without > 0 && <span className="text-xs text-warning">{t("{count} without a waiter", { count: without })}</span>}>
+    <Panel
+      title={t("Table assignments")}
+      icon={UserCog}
+      to="/tables"
+      asked={asked}
+      empty={!tables.length && t("No tables are set up yet.")}
+      action={without > 0 && <span className="text-xs text-warning">{t("{count} without a waiter", { count: without })}</span>}
+    >
       <Problem error={give.error} />
       <Lines className="max-h-72 overflow-y-auto">
         {tables.map((table) => (
@@ -299,11 +454,19 @@ function TableAssignments() {
             <label htmlFor={`waiter-of-${table.id}`} className="min-w-0 break-words">
               {t("Table {name}", { name: table.name })} <span className="text-xs text-muted-foreground">· {table.section}</span>
             </label>
-            <select id={`waiter-of-${table.id}`} className="control h-8 w-auto max-w-[55%] shrink-0 py-0" value={table.waiter?.id ?? ""} disabled={give.isPending} onChange={(event) => give.mutate({ table: table.id, waiter: Number(event.target.value) || null })}>
+            <select
+              id={`waiter-of-${table.id}`}
+              className="control h-8 w-auto max-w-[55%] shrink-0 py-0"
+              value={table.waiter?.id ?? ""}
+              disabled={give.isPending}
+              onChange={(event) => give.mutate({ table: table.id, waiter: Number(event.target.value) || null })}
+            >
               <option value="">{t("No waiter")}</option>
               {table.waiter && !waiters.some((one) => one.id === table.waiter!.id) && <option value={table.waiter.id}>{table.waiter.name}</option>}
               {waiters.map((one) => (
-                <option key={one.id} value={one.id}>{one.name}</option>
+                <option key={one.id} value={one.id}>
+                  {one.name}
+                </option>
               ))}
             </select>
           </Line>
@@ -340,7 +503,9 @@ function LowStock() {
         {low.slice(0, 6).map((item) => (
           <Line key={item.id}>
             <span className="truncate">{item.name}</span>
-            <span className="shrink-0 text-xs text-warning tabular-nums">{amount(item.on_hand, item.unit)} / {Number(item.lowest)}</span>
+            <span className="shrink-0 text-xs text-warning tabular-nums">
+              {amount(item.on_hand, item.unit)} / {Number(item.lowest)}
+            </span>
           </Line>
         ))}
       </Lines>
@@ -356,7 +521,9 @@ function RefundsToday() {
       <Lines>
         {rows.slice(-6).map((row) => (
           <Line key={row.id}>
-            <span className="min-w-0 truncate">#{row.bill} · {row.reason || t("no reason given")}</span>
+            <span className="min-w-0 truncate">
+              #{row.bill} · {row.reason || t("no reason given")}
+            </span>
             <span className="shrink-0 text-right text-xs text-muted-foreground">
               <span className="block font-medium text-foreground tabular-nums">{rupees(row.amount)}</span>
               {row.approved_by ? t("{by}, approved by {approver}", { by: row.by, approver: row.approved_by }) : row.by}
@@ -375,7 +542,11 @@ function ForCashier() {
   return (
     <>
       <Head title={t("Cashier workspace")} about={t("Bills to settle, payments taken today and balances still owed")}>
-        {can("take_orders") && <Go main to="/pos" icon={ShoppingCart}>{t("Open the POS")}</Go>}
+        {can("take_orders") && (
+          <Go main to="/pos" icon={ShoppingCart}>
+            {t("Open the POS")}
+          </Go>
+        )}
       </Head>
       <TodayAtTheTill />
       <div className={HALVES}>
@@ -398,7 +569,14 @@ function OpenBills() {
   const part = rows.filter((order) => received(order) > 0).length;
   return (
     <>
-      <Panel title={t("Open bills")} icon={ReceiptText} to="/orders?tab=active" link={t("All orders")} asked={asked} empty={!rows.length && t("No open bills.")}>
+      <Panel
+        title={t("Open bills")}
+        icon={ReceiptText}
+        to="/orders?tab=active"
+        link={t("All orders")}
+        asked={asked}
+        empty={!rows.length && t("No open bills.")}
+      >
         <Stats>
           <Stat label={t("Unpaid")} value={rows.length - part} />
           <Stat label={t("Part-paid")} value={part} tone={part > 0 && "warning"} />
@@ -409,11 +587,17 @@ function OpenBills() {
             <Line key={order.id} className="flex-wrap py-2">
               <span className="flex min-w-0 flex-col">
                 <OrderName order={order} />
-                <span className="text-xs text-muted-foreground">{received(order) > 0 ? t("{received} of {total} received", { received: rupees(received(order)), total: rupees(order.bill!.total) }) : ago(order.opened_at)}</span>
+                <span className="text-xs text-muted-foreground">
+                  {received(order) > 0
+                    ? t("{received} of {total} received", { received: rupees(received(order)), total: rupees(order.bill!.total) })
+                    : ago(order.opened_at)}
+                </span>
               </span>
               <span className="flex items-center gap-3">
                 <span className="font-semibold tabular-nums">{rupees(dueOf(order))}</span>
-                <Button size="small" onClick={() => setPaying(order)}>{t("Take payment")}</Button>
+                <Button size="small" onClick={() => setPaying(order)}>
+                  {t("Take payment")}
+                </Button>
               </span>
             </Line>
           ))}
@@ -428,7 +612,14 @@ function Balances() {
   const asked = useLive<{ owed: number; people: { key: number | string; name: string; phone: string; owed: number }[] }>("owed");
   const people = asked.data?.people ?? [];
   return (
-    <Panel title={t("Customer balances owed")} icon={Users} to="/customers/dues" link={t("Dues")} asked={asked} empty={!people.length && t("No customer owes money right now.")}>
+    <Panel
+      title={t("Customer balances owed")}
+      icon={Users}
+      to="/customers/dues"
+      link={t("Dues")}
+      asked={asked}
+      empty={!people.length && t("No customer owes money right now.")}
+    >
       {asked.data && <p>{t("{amount} owed by {count} customers", { amount: rupees(asked.data.owed), count: people.length })}</p>}
       <Lines>
         {people.slice(0, 6).map((one) => (
@@ -464,13 +655,23 @@ function ForWaiter() {
   return (
     <>
       <Head title={t("Waiter workspace")} about={t("Your tables, your orders and what the kitchen has ready")}>
-        <Go main to="/pos" icon={Plus}>{t("New order")}</Go>
+        <Go main to="/pos" icon={Plus}>
+          {t("New order")}
+        </Go>
       </Head>
-      {said_ && <Note kind="success" onHide={() => setSaid("")}>{said_}</Note>}
+      {said_ && (
+        <Note kind="success" onHide={() => setSaid("")}>
+          {said_}
+        </Note>
+      )}
       <Panel title={t("My day")} icon={UserRound} asked={day}>
         {today && (
           <Stats>
-            <Stat label={t("Orders taken")} value={today.orders} hint={t("{dineIn} dine-in · {takeaway} takeaway", { dineIn: today.dine_in, takeaway: today.takeaway })} />
+            <Stat
+              label={t("Orders taken")}
+              value={today.orders}
+              hint={t("{dineIn} dine-in · {takeaway} takeaway", { dineIn: today.dine_in, takeaway: today.takeaway })}
+            />
             <Stat label={t("Still open")} value={today.open} />
             <Stat label={t("Settled")} value={today.settled} hint={t("{count} sent to the cashier", { count: today.bill_asked })} />
             <Stat label={t("Items served")} value={today.served} hint={today.guests > 0 ? t("{covers} guests", { covers: today.guests }) : undefined} />
@@ -478,7 +679,13 @@ function ForWaiter() {
         )}
       </Panel>
       <div className={HALVES}>
-        <Panel title={t("Ready to serve")} icon={HandPlatter} asked={open} empty={!ready.length && t("Nothing waiting at the pass.")} action={ready.length > 0 && <Mark tone="accent">{ready.length}</Mark>}>
+        <Panel
+          title={t("Ready to serve")}
+          icon={HandPlatter}
+          asked={open}
+          empty={!ready.length && t("Nothing waiting at the pass.")}
+          action={ready.length > 0 && <Mark tone="accent">{ready.length}</Mark>}
+        >
           <Lines>
             {ready.map((order) => (
               <Line key={order.id}>
@@ -496,7 +703,9 @@ function ForWaiter() {
                 <span className="flex items-center gap-2">
                   <BellRing className="size-4" aria-hidden /> {said(order.place)} · {t("needs a waiter")}
                 </span>
-                <Button size="small" disabled={come.isPending} onClick={() => come.mutate(order.id)}>{t("Done")}</Button>
+                <Button size="small" disabled={come.isPending} onClick={() => come.mutate(order.id)}>
+                  {t("Done")}
+                </Button>
               </Line>
             ))}
           </Lines>
@@ -518,7 +727,9 @@ function ForWaiter() {
             ) : (
               <ul className="flex flex-wrap gap-2">
                 {yours.map((table) => (
-                  <li key={table.id} className="rounded-lg border border-border px-2.5 py-1">{t("Table {name}", { name: table.name })}</li>
+                  <li key={table.id} className="rounded-lg border border-border px-2.5 py-1">
+                    {t("Table {name}", { name: table.name })}
+                  </li>
                 ))}
               </ul>
             )}
@@ -540,7 +751,13 @@ function ForWaiter() {
             )}
           </div>
         </Panel>
-        <Panel title={t("Recently completed")} icon={CircleCheck} to="/orders?tab=history" asked={past} empty={!done.length && t("No completed orders in the last week.")}>
+        <Panel
+          title={t("Recently completed")}
+          icon={CircleCheck}
+          to="/orders?tab=history"
+          asked={past}
+          empty={!done.length && t("No completed orders in the last week.")}
+        >
           <Lines>
             {done.map((order) => (
               <Line key={order.id}>
@@ -565,17 +782,26 @@ function cookingState({ progress: { waiting, later, kitchen, ready, served } }: 
 
 function MyOrder({ order, onSent }: { order: OrderRow; onSent: () => void }) {
   const [sure, setSure] = useState(false);
-  const send = useAct(() => post(`orders/${order.id}/ask-bill`), () => (setSure(false), onSent()));
+  const send = useAct(
+    () => post(`orders/${order.id}/ask-bill`),
+    () => (setSure(false), onSent()),
+  );
   const [state, isReady] = cookingState(order);
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-2.5">
       <span className="flex min-w-0 flex-col">
         <OrderName order={order} place={order.guest_name && order.kind === "takeaway" ? order.guest_name : order.place} />
-        <span className={`text-xs ${isReady ? "font-medium text-success" : "text-muted-foreground"}`}>{state} · {rupees(order.total)}</span>
+        <span className={`text-xs ${isReady ? "font-medium text-success" : "text-muted-foreground"}`}>
+          {state} · {rupees(order.total)}
+        </span>
         <Problem error={send.error} />
       </span>
       <span className="flex items-center gap-2">
-        {!order.is_billed && <Link to={`/pos?order=${order.id}`} className={asButton("ghost", "small")}>{t("Add items")}</Link>}
+        {!order.is_billed && (
+          <Link to={`/pos?order=${order.id}`} className={asButton("ghost", "small")}>
+            {t("Add items")}
+          </Link>
+        )}
         {order.bill_taken ? (
           <span className="flex items-center gap-1 text-xs font-medium text-success">
             <CircleCheck className="size-3.5" aria-hidden /> {t("Being processed")}
@@ -586,8 +812,12 @@ function MyOrder({ order, onSent }: { order: OrderRow; onSent: () => void }) {
           </span>
         ) : sure ? (
           <>
-            <Button kind="main" size="small" disabled={send.isPending} onClick={() => send.mutate()}>{t("Confirm & send")}</Button>
-            <Button size="small" disabled={send.isPending} onClick={() => setSure(false)}>{t("Cancel")}</Button>
+            <Button kind="main" size="small" disabled={send.isPending} onClick={() => send.mutate()}>
+              {t("Confirm & send")}
+            </Button>
+            <Button size="small" disabled={send.isPending} onClick={() => setSure(false)}>
+              {t("Cancel")}
+            </Button>
           </>
         ) : (
           <Button kind="main" size="small" onClick={() => setSure(true)}>
@@ -632,7 +862,10 @@ function ForKitchen() {
     <Lines>
       {rows.map((ticket) => (
         <Line key={ticket.id}>
-          <OrderName order={{ number: ticket.order, kind: ticket.table_id ? "dine_in" : "takeaway", place: "" }} place={[ticket.table_id ? said(ticket.place) : t("Takeaway"), ticket.station].filter(Boolean).join(" · ")} />
+          <OrderName
+            order={{ number: ticket.order, kind: ticket.table_id ? "dine_in" : "takeaway", place: "" }}
+            place={[ticket.table_id ? said(ticket.place) : t("Takeaway"), ticket.station].filter(Boolean).join(" · ")}
+          />
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{ago(ticket.sent_at)}</span>
         </Line>
       ))}
@@ -641,8 +874,14 @@ function ForKitchen() {
   return (
     <>
       <Head title={t("Kitchen workspace")} about={t("What is waiting, cooking, late and ready across the kitchen and bar")}>
-        <Go to="/recipes" icon={BookOpen}>{t("Recipes")}</Go>
-        {can("work_kitchen") && <Go main to="/kds" icon={ChefHat}>{t("Open the Kitchen Display")}</Go>}
+        <Go to="/recipes" icon={BookOpen}>
+          {t("Recipes")}
+        </Go>
+        {can("work_kitchen") && (
+          <Go main to="/kds" icon={ChefHat}>
+            {t("Open the Kitchen Display")}
+          </Go>
+        )}
       </Head>
       {can("work_kitchen") && (
         <>
@@ -657,14 +896,25 @@ function ForKitchen() {
               <ul className="flex flex-wrap gap-2 text-xs">
                 {stations.map((name) => (
                   <li key={name} className="rounded-lg border border-border px-2.5 py-1">
-                    <span className="font-medium">{name || t("All stations")}:</span> {t("{waiting} waiting, {preparing} cooking, {ready} ready", { waiting: at(name, waiting), preparing: at(name, cooking), ready: at(name, ready) })}
+                    <span className="font-medium">{name || t("All stations")}:</span>{" "}
+                    {t("{waiting} waiting, {preparing} cooking, {ready} ready", {
+                      waiting: at(name, waiting),
+                      preparing: at(name, cooking),
+                      ready: at(name, ready),
+                    })}
                   </li>
                 ))}
               </ul>
             )}
           </Panel>
           <div className={HALVES}>
-            <Panel title={t("Delayed tickets")} icon={AlarmClock} asked={board} empty={!late.length && t("Nothing is running late.")} action={late.length > 0 && <Mark tone="bad">{late.length}</Mark>}>
+            <Panel
+              title={t("Delayed tickets")}
+              icon={AlarmClock}
+              asked={board}
+              empty={!late.length && t("Nothing is running late.")}
+              action={late.length > 0 && <Mark tone="bad">{late.length}</Mark>}
+            >
               {list(late)}
             </Panel>
             <Panel title={t("Ready at the pass")} icon={HandPlatter} asked={board} empty={!ready.length && t("Nothing waiting to be picked up.")}>
@@ -676,17 +926,32 @@ function ForKitchen() {
       {can("mark_availability") && <DishAvailability />}
       {items && (
         <div className={HALVES}>
-          <Panel title={t("Stock on hand")} icon={Package} asked={home} empty={!items.length && t("No stock items are set up yet.")} action={out > 0 && <Mark tone="bad">{t("{count} out", { count: out })}</Mark>}>
+          <Panel
+            title={t("Stock on hand")}
+            icon={Package}
+            asked={home}
+            empty={!items.length && t("No stock items are set up yet.")}
+            action={out > 0 && <Mark tone="bad">{t("{count} out", { count: out })}</Mark>}
+          >
             <Lines className="max-h-64 overflow-y-auto">
               {items.slice(0, 12).map((item) => (
                 <Line key={item.id} className="py-1.5">
                   <span className="truncate">{item.name}</span>
-                  <span className={`shrink-0 tabular-nums ${Number(item.on_hand) <= 0 ? "text-destructive" : "text-muted-foreground"}`}>{amount(item.on_hand, item.unit)}</span>
+                  <span className={`shrink-0 tabular-nums ${Number(item.on_hand) <= 0 ? "text-destructive" : "text-muted-foreground"}`}>
+                    {amount(item.on_hand, item.unit)}
+                  </span>
                 </Line>
               ))}
             </Lines>
           </Panel>
-          <Panel title={t("Waste today")} icon={Trash2} to={can("record_stock") ? "/inventory/waste" : undefined} link={t("Log waste")} asked={home} empty={!home.data?.waste?.length && t("No waste logged today.")}>
+          <Panel
+            title={t("Waste today")}
+            icon={Trash2}
+            to={can("record_stock") ? "/inventory/waste" : undefined}
+            link={t("Log waste")}
+            asked={home}
+            empty={!home.data?.waste?.length && t("No waste logged today.")}
+          >
             <Lines>
               {home.data?.waste?.slice(0, 8).map((row, i) => (
                 <Line key={i} className="py-1.5">
@@ -703,7 +968,9 @@ function ForKitchen() {
   );
 }
 
-type Shelf = { categories: { id: number; name: string; dishes: { id: number; name: string; is_available: boolean; returns_at: string | null; paused_by: string }[] }[] };
+type Shelf = {
+  categories: { id: number; name: string; dishes: { id: number; name: string; is_available: boolean; returns_at: string | null; paused_by: string }[] }[];
+};
 function DishAvailability() {
   const asked = useLive<Shelf>("dishes");
   const [text, setText] = useState("");
@@ -712,8 +979,21 @@ function DishAvailability() {
   const all = asked.data?.categories.flatMap((category) => category.dishes.map((dish) => ({ ...dish, category: category.name }))) ?? [];
   const off = all.filter((dish) => !dish.is_available).length;
   return (
-    <Panel title={t("Dish availability")} icon={UtensilsCrossed} asked={asked} empty={!all.length && t("No dishes are on the menu yet.")} action={off > 0 && <Mark tone="bad">{t("{count} unavailable", { count: off })}</Mark>}>
-      <input type="search" className="control" aria-label={t("Find a dish")} placeholder={t("Find a dish")} value={text} onChange={(event) => setText(event.target.value)} />
+    <Panel
+      title={t("Dish availability")}
+      icon={UtensilsCrossed}
+      asked={asked}
+      empty={!all.length && t("No dishes are on the menu yet.")}
+      action={off > 0 && <Mark tone="bad">{t("{count} unavailable", { count: off })}</Mark>}
+    >
+      <input
+        type="search"
+        className="control"
+        aria-label={t("Find a dish")}
+        placeholder={t("Find a dish")}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+      />
       <Problem error={back.error} />
       <Lines className="max-h-72 overflow-y-auto">
         {all
@@ -722,12 +1002,28 @@ function DishAvailability() {
             <Line key={dish.id} className="py-1.5">
               <span className="flex min-w-0 flex-col">
                 <span className="truncate">{dish.name}</span>
-                <span className="text-xs text-muted-foreground">{dish.is_available ? dish.category : dish.returns_at ? t("Paused until {time}", { time: clock(dish.returns_at) }) : t("Paused")}</span>
+                <span className="text-xs text-muted-foreground">
+                  {dish.is_available ? dish.category : dish.returns_at ? t("Paused until {time}", { time: clock(dish.returns_at) }) : t("Paused")}
+                </span>
               </span>
               {dish.is_available ? (
-                <Button size="small" className="border-destructive/40! text-destructive" onClick={() => setPausing(dish)} aria-label={t("Mark {name} unavailable", { name: dish.name })}>{t("Mark unavailable")}</Button>
+                <Button
+                  size="small"
+                  className="border-destructive/40! text-destructive"
+                  onClick={() => setPausing(dish)}
+                  aria-label={t("Mark {name} unavailable", { name: dish.name })}
+                >
+                  {t("Mark unavailable")}
+                </Button>
               ) : (
-                <Button size="small" disabled={back.isPending} onClick={() => back.mutate(dish.id)} aria-label={t("{name} is available again", { name: dish.name })}>{t("Available again")}</Button>
+                <Button
+                  size="small"
+                  disabled={back.isPending}
+                  onClick={() => back.mutate(dish.id)}
+                  aria-label={t("{name} is available again", { name: dish.name })}
+                >
+                  {t("Available again")}
+                </Button>
               )}
             </Line>
           ))}
@@ -740,24 +1036,46 @@ function DishAvailability() {
 /** Takes a dish off sale for a while. It comes back by itself. */
 export function PauseDish({ dish, onClose, onDone }: { dish: { id: number; name: string }; onClose: () => void; onDone?: () => void }) {
   const [until, setUntil] = useState(false);
-  const pause = useAct(({ time }: Record<string, string>) => call("PUT", `dishes/${dish.id}/availability`, { is_available: false, ...(until ? { until: time } : { minutes: 30 }) }), () => (onDone?.(), onClose()));
+  const pause = useAct(
+    ({ time }: Record<string, string>) =>
+      call("PUT", `dishes/${dish.id}/availability`, { is_available: false, ...(until ? { until: time } : { minutes: 30 }) }),
+    () => (onDone?.(), onClose()),
+  );
   return (
-    <Dialog title={t("Pause sales for {name}", { name: dish.name })} about={t("Sales at this branch will resume automatically when the pause ends.")} onClose={onClose}>
+    <Dialog
+      title={t("Pause sales for {name}", { name: dish.name })}
+      about={t("Sales at this branch will resume automatically when the pause ends.")}
+      onClose={onClose}
+    >
       <Form className="grid gap-4" onSubmit={(values) => pause.mutate(values)}>
         <fieldset className="grid gap-2" disabled={pause.isPending}>
           <legend className="sr-only">{t("Pause duration")}</legend>
           {[false, true].map((later) => (
-            <label key={String(later)} className="flex cursor-pointer items-center gap-3 rounded-lg border border-input px-3 py-2.5 font-medium has-checked:border-primary has-checked:bg-primary/5">
+            <label
+              key={String(later)}
+              className="flex cursor-pointer items-center gap-3 rounded-lg border border-input px-3 py-2.5 font-medium has-checked:border-primary has-checked:bg-primary/5"
+            >
               <input type="radio" name="how" className="size-4 accent-primary" checked={until === later} onChange={() => setUntil(later)} />
               {later ? t("Until a specific time") : t("For 30 minutes")}
             </label>
           ))}
-          {until && <Field label={t("Restaurant time")} name="time" type="time" required error={pause.error} hint={t("If this time has already passed today, sales resume tomorrow.")} />}
+          {until && (
+            <Field
+              label={t("Restaurant time")}
+              name="time"
+              type="time"
+              required
+              error={pause.error}
+              hint={t("If this time has already passed today, sales resume tomorrow.")}
+            />
+          )}
         </fieldset>
         <Problem error={pause.error} />
         <Foot>
           <Button onClick={onClose}>{t("Cancel")}</Button>
-          <Button type="submit" kind="main" disabled={pause.isPending}>{t("Pause sales")}</Button>
+          <Button type="submit" kind="main" disabled={pause.isPending}>
+            {t("Pause sales")}
+          </Button>
         </Foot>
       </Form>
     </Dialog>

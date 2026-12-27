@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState, createContext } from "react";
+import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { type Alert, ApiError, call, type Session } from "./api";
 import { keepPack, sendKept, tellKept, usePack } from "./kept";
@@ -38,7 +38,11 @@ export function useAct<V = void, T = unknown>(run: (values: V) => Promise<T>, do
   });
   type Then = { onSuccess?: (result: T) => void; onError?: (error: ApiError) => void; onSettled?: () => void };
   // What comes after one call also comes when its window is closed by then: a message that something worked, or did not.
-  const mutate = (values: V, then?: Then) => void act.mutateAsync(values).then(then?.onSuccess, then?.onError ?? (() => {})).finally(then?.onSettled);
+  const mutate = (values: V, then?: Then) =>
+    void act
+      .mutateAsync(values)
+      .then(then?.onSuccess, then?.onError ?? (() => {}))
+      .finally(then?.onSettled);
   return { ...act, mutate };
 }
 

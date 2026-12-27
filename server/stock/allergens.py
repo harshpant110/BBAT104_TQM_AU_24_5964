@@ -33,7 +33,11 @@ class Known:
         self.codes, self.now = restaurant.allergens if restaurant.allergens_on else [], timezone.now()
         self.items = {item.id: item for item in Item.objects.all()}
         dishes, options = Dish.objects.only("name", "is_active"), Option.objects.only("name")
-        self.names = {**{("item", i.id): (i.name, i.is_active) for i in self.items.values()}, **{("dish", d.id): (d.name, d.is_active) for d in dishes}, **{("option", o.id): (o.name, True) for o in options}}
+        self.names = {
+            **{("item", i.id): (i.name, i.is_active) for i in self.items.values()},
+            **{("dish", d.id): (d.name, d.is_active) for d in dishes},
+            **{("option", o.id): (o.name, True) for o in options},
+        }
         self.made_of = {}
         for recipe in Recipe.objects.exclude(way=Recipe.Way.NONE).prefetch_related("lines"):
             kind = next(kind for kind in KINDS if getattr(recipe, f"{kind}_id"))

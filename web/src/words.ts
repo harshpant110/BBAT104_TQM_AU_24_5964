@@ -36,7 +36,8 @@ function lookUp(text: string): string {
   for (const { key, names, fits, short } of patterns) {
     const found = fits.exec(text);
     // “{since} to {until}” is a period or a time, but not “Rickshaw to the market”, which somebody typed.
-    if (found && (!short || found.slice(1).every((part) => /\d/.test(part) || words[part]))) return t(key, Object.fromEntries(names.map((name, i) => [name, said(found[i + 1]!)])));
+    if (found && (!short || found.slice(1).every((part) => /\d/.test(part) || words[part])))
+      return t(key, Object.fromEntries(names.map((name, i) => [name, said(found[i + 1]!)])));
   }
   const sentences = text.split(/(?<=[.?!]) /);
   return sentences.length > 1 ? sentences.map(said).join(" ") : text;
@@ -50,7 +51,12 @@ export function speak(next: string, nextWords: Record<string, string>, fromServe
     .map((key) => ({ key, fixed: key.replace(/\{\w+\}/g, "").trim() }))
     .filter(({ key, fixed }) => key.includes("{") && fixed)
     .sort((a, b) => b.fixed.length - a.fixed.length)
-    .map(({ key, fixed }) => ({ key, short: /^[a-z ]{1,4}$/.test(fixed), names: [...key.matchAll(/\{(\w+)\}/g)].map((found) => found[1]!), fits: new RegExp(`^${key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\w+\}/g, "(.*?)")}$`) }));
+    .map(({ key, fixed }) => ({
+      key,
+      short: /^[a-z ]{1,4}$/.test(fixed),
+      names: [...key.matchAll(/\{(\w+)\}/g)].map((found) => found[1]!),
+      fits: new RegExp(`^${key.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{\w+\}/g, "(.*?)")}$`),
+    }));
   // Prices, dates and times always use ordinary digits.
   locale = next === "en" ? "en-GB" : `${next}-u-nu-latn`;
   if (typeof document === "undefined") return; // behind the pages, see worker.ts

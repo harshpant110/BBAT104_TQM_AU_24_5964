@@ -80,7 +80,9 @@ class JournalTests(StockTestCase):
         self.assertEqual(self.call(self.chef, "get", "stock/entries/file.csv").status_code, 403)
 
     def test_the_items_file_takes_back_what_it_gave(self):
-        self.ok(self.manager, "post", "stock/items", {"name": "Lemon", "unit": "kg", "packs": [{"name": "piece", "per": "3"}, {"name": "crate", "amount": "10"}]})
+        self.ok(
+            self.manager, "post", "stock/items", {"name": "Lemon", "unit": "kg", "packs": [{"name": "piece", "per": "3"}, {"name": "crate", "amount": "10"}]}
+        )
         file = self.call(self.manager, "get", "stock/files/items.csv").content.decode()
         self.assertIn("piece = 1/3; crate = 10", file)
         before = Item.objects.get(name="Lemon").packs

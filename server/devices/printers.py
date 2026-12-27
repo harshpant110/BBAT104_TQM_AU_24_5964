@@ -75,7 +75,13 @@ def read_setup(request):
     everywhere = any(not p.stations.all() for p in kitchen)
     return {
         "printers": [
-            {**printer_dict(p), "address": p.address, "paper": p.paper, "station_ids": [s.id for s in p.stations.all()], "receipt_by_itself": p.receipt_by_itself}
+            {
+                **printer_dict(p),
+                "address": p.address,
+                "paper": p.paper,
+                "station_ids": [s.id for s in p.stations.all()],
+                "receipt_by_itself": p.receipt_by_itself,
+            }
             for p in printers
         ],
         "stations": [{"id": s.id, "name": s.name} for s in stations],
@@ -322,7 +328,11 @@ class DoneIn(Schema):
 
 
 def hear(job, data):
-    {"printed": lambda: printed(job), "not_sent": lambda: not_sent(job, data.error or "It does not answer."), "unsure": lambda: unsure(job, data.error or "The connection broke while printing.")}[data.outcome]()
+    {
+        "printed": lambda: printed(job),
+        "not_sent": lambda: not_sent(job, data.error or "It does not answer."),
+        "unsure": lambda: unsure(job, data.error or "The connection broke while printing."),
+    }[data.outcome]()
     return {"heard": True}
 
 

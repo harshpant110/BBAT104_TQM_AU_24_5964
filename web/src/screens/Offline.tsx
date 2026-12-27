@@ -4,12 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { api, type KitchenTicket, type Me } from "../api";
 import { priceOf, put } from "../dishes";
-import { isOver, keep, type Kept, type Pack, putAside, sendAgain, ticketsNow, useKept, usePack } from "../kept";
-import { billSum } from "../sums";
+import { isOver, type Kept, keep, type Pack, putAside, sendAgain, ticketsNow, useKept, usePack } from "../kept";
 import { useAct, useTick } from "../live";
+import { billSum } from "../sums";
 import { Actions, Button, clock, Dialog, Field, Form, Mark, METHODS, MoneyField, PageHead, paise, rupees, Section, Segments, Sum, UpiCode, when } from "../ui";
-import { box, CartLine, DishGrid, fresh, type Item, useDrafts } from "./Pos";
 import { many, said, setZone, t } from "../words";
+import { box, CartLine, DishGrid, fresh, type Item, useDrafts } from "./Pos";
 
 type Way = "cash" | "upi" | "card";
 type Doing = "sell" | "kitchen" | "collect" | "refund" | "expense" | "count";
@@ -62,7 +62,11 @@ export function OfflineScreen({ me }: { me?: Me }) {
     ["kitchen", t("Kitchen"), pack.kitchen && many(ticketsNow(pack, mine).filter((ticket) => !ticket.lines.every(isOver)).length, "{n} ticket", "{n} tickets")],
     ["refund", t("Refund"), pack.refund && t("Bills of today and yesterday")],
     ["expense", t("Expense"), pack.expense && t("Paid from the till or the box")],
-    ["count", t("Count the till"), pack.till && (isCounted(mine) ? t("Counted") : pack.till.is_open ? t("At the end of your shift") : t("Your till is not open"))],
+    [
+      "count",
+      t("Count the till"),
+      pack.till && (isCounted(mine) ? t("Counted") : pack.till.is_open ? t("At the end of your shift") : t("Your till is not open")),
+    ],
   ];
   return (
     <>
@@ -93,7 +97,9 @@ export function OfflineScreen({ me }: { me?: Me }) {
             ),
         )}
       </ul>
-      <p className="mb-8 text-xs text-muted-foreground">{t("As {person} saw it on {when}. What others did since is not here.", { person: pack.person, when: when(pack.now) })}</p>
+      <p className="mb-8 text-xs text-muted-foreground">
+        {t("As {person} saw it on {when}. What others did since is not here.", { person: pack.person, when: when(pack.now) })}
+      </p>
       <Waiting kept={kept} me={me} isReachable={isReachable} />
       {doing === "collect" && <Collect {...props} />}
       {doing === "refund" && <Refund {...props} />}
@@ -130,14 +136,18 @@ function Waiting({ kept, me, isReachable }: { kept: Kept[]; me?: Me; isReachable
         )
       }
     >
-      {me && unsure.length > 0 && <p className="mb-3">{t("These were made while nobody was signed in here. Look at them before they are sent in your name.")}</p>}
+      {me && unsure.length > 0 && (
+        <p className="mb-3">{t("These were made while nobody was signed in here. Look at them before they are sent in your name.")}</p>
+      )}
       {me && others.length > 0 && <p className="mb-3">{t("What {names} kept here is sent once they sign in on this device.", { names: others.join(", ") })}</p>}
       <ul className="divide-y divide-border">
         {kept.map((entry) => (
           <li key={entry.key} className="flex flex-wrap items-center justify-between gap-3 py-3">
             <span className="min-w-0">
               <span className="block font-medium">{entry.what}</span>
-              <span className="block text-xs text-muted-foreground">{entry.person_id === me?.id ? when(entry.made_at) : `${entry.person}, ${when(entry.made_at)}`}</span>
+              <span className="block text-xs text-muted-foreground">
+                {entry.person_id === me?.id ? when(entry.made_at) : `${entry.person}, ${when(entry.made_at)}`}
+              </span>
               {entry.refused && <span className="block text-xs text-destructive">{t("Refused: {reason}", { reason: said(entry.refused) })}</span>}
             </span>
             {entry.person_id !== me?.id ? (
@@ -189,7 +199,21 @@ const toCollect = (pack: Pack, mine: Kept[]) => (pack.collect ?? []).filter((one
 
 type Paid = { method: Way; tendered: number | null; reference: string };
 /** How the guest pays. A UPI code without a connection has no amount in it, so the guest types that. */
-function PayForm({ total, pack, mine, children, onPaid, onClose }: { total: number; pack: Pack; mine: Kept[]; children?: ReactNode; onPaid: (paid: Paid, values: Record<string, string>) => void; onClose: () => void }) {
+function PayForm({
+  total,
+  pack,
+  mine,
+  children,
+  onPaid,
+  onClose,
+}: {
+  total: number;
+  pack: Pack;
+  mine: Kept[];
+  children?: ReactNode;
+  onPaid: (paid: Paid, values: Record<string, string>) => void;
+  onClose: () => void;
+}) {
   const cash = takesCash(pack, mine);
   const [method, setMethod] = useState<Way>(cash ? "cash" : "upi");
   const [given, setGiven] = useState("");
@@ -202,7 +226,15 @@ function PayForm({ total, pack, mine, children, onPaid, onClose }: { total: numb
       <Segments label={t("Paid by")} value={method} onChange={setMethod} options={ways.map((value) => ({ value, name: said(METHODS[value]) }))} />
       {!cash && <p className="text-xs text-muted-foreground">{t("Cash needs your till to be open.")}</p>}
       {method === "cash" && (
-        <MoneyField label={t("Cash given (optional)")} name="given" value={given} onChange={(event) => setGiven(event.target.value)} hint={tendered === null ? undefined : tooLittle ? t("That is less than the amount to pay.") : t("Change: {amount}", { amount: rupees(tendered - total) })} />
+        <MoneyField
+          label={t("Cash given (optional)")}
+          name="given"
+          value={given}
+          onChange={(event) => setGiven(event.target.value)}
+          hint={
+            tendered === null ? undefined : tooLittle ? t("That is less than the amount to pay.") : t("Change: {amount}", { amount: rupees(tendered - total) })
+          }
+        />
       )}
       {method === "upi" && pack.upi && (
         <>
@@ -227,7 +259,12 @@ function Sell({ pack, mine, isSure, onClose }: Props) {
   const sell = pack.sell!;
   const dishes = new Map(sell.menu.categories.flatMap((category) => category.dishes).map((dish) => [dish.id, dish]));
   const known = items.filter((item) => dishes.has(item.dish_id));
-  const sums = billSum(known.map((item) => ({ amount: priceOf(dishes.get(item.dish_id), item), rate: sell.rates[item.dish_id] ?? "0" })), sell.is_igst, sell.round_to_rupee, sell.with_gst);
+  const sums = billSum(
+    known.map((item) => ({ amount: priceOf(dishes.get(item.dish_id), item), rate: sell.rates[item.dish_id] ?? "0" })),
+    sell.is_igst,
+    sell.round_to_rupee,
+    sell.with_gst,
+  );
   return (
     <>
       <PageHead title={t("Sell without a connection")}>
@@ -240,7 +277,13 @@ function Sell({ pack, mine, isSure, onClose }: Props) {
         <div className={`${box} flex min-h-0 flex-col gap-3 p-4 text-sm lg:px-5`}>
           <ul className="flex min-h-0 flex-1 flex-col divide-y divide-border overflow-y-auto">
             {items.map((item) => (
-              <CartLine key={item.id} plain item={item} dish={dishes.get(item.dish_id)} onChange={(values) => setItems(items.flatMap((one) => (one.id !== item.id ? [one] : values ? [{ ...one, ...values }] : [])))} />
+              <CartLine
+                key={item.id}
+                plain
+                item={item}
+                dish={dishes.get(item.dish_id)}
+                onChange={(values) => setItems(items.flatMap((one) => (one.id !== item.id ? [one] : values ? [{ ...one, ...values }] : [])))}
+              />
             ))}
           </ul>
           <p className="text-xs text-muted-foreground">{t("The kitchen does not get this. Call out what has to be cooked.")}</p>
@@ -259,7 +302,11 @@ function Sell({ pack, mine, isSure, onClose }: Props) {
             onPaid={(paid, { note = "" }) => {
               keep(
                 {
-                  kind: "sale", amount: sums.total, about: "", path: "offline/sales", body: { ...paidBody(paid, sums.total), prices: sell.prices, items: items.map(({ id: _, ...item }) => item), note },
+                  kind: "sale",
+                  amount: sums.total,
+                  about: "",
+                  path: "offline/sales",
+                  body: { ...paidBody(paid, sums.total), prices: sell.prices, items: items.map(({ id: _, ...item }) => item), note },
                   what: t("Sale, {amount} by {method}", { amount: rupees(sums.total), method: said(METHODS[paid.method]) }),
                 },
                 isSure,
@@ -269,7 +316,14 @@ function Sell({ pack, mine, isSure, onClose }: Props) {
               setDone({ total: sums.total, change: paid.tendered === null ? 0 : paid.tendered - sums.total });
             }}
           >
-            <Sum parts={[[t("Dishes"), rupees(sums.items_total)], sums.gst > 0 && [sell.with_gst ? t("GST, inside the prices") : "GST", rupees(sums.gst)], sums.rounding !== 0 && [t("Rounding"), rupees(sums.rounding)]]} total={[t("To pay"), rupees(sums.total)]} />
+            <Sum
+              parts={[
+                [t("Dishes"), rupees(sums.items_total)],
+                sums.gst > 0 && [sell.with_gst ? t("GST, inside the prices") : "GST", rupees(sums.gst)],
+                sums.rounding !== 0 && [t("Rounding"), rupees(sums.rounding)],
+              ]}
+              total={[t("To pay"), rupees(sums.total)]}
+            />
             <Field label={t("For whom (optional)")} name="note" maxLength={60} autoComplete="off" placeholder={t("Table 5")} />
           </PayForm>
         </Dialog>
@@ -290,7 +344,23 @@ function Sell({ pack, mine, isSure, onClose }: Props) {
 }
 
 /** A list to choose from, then the form for the one that was chosen. */
-function Pick<T>({ title, rows, none, name, side, children, onClose }: { title: string; rows: T[]; none: string; name: (row: T) => ReactNode; side: (row: T) => ReactNode; children: (row: T) => ReactNode; onClose: () => void }) {
+function Pick<T>({
+  title,
+  rows,
+  none,
+  name,
+  side,
+  children,
+  onClose,
+}: {
+  title: string;
+  rows: T[];
+  none: string;
+  name: (row: T) => ReactNode;
+  side: (row: T) => ReactNode;
+  children: (row: T) => ReactNode;
+  onClose: () => void;
+}) {
   const [chosen, setChosen] = useState<T | null>(null);
   return (
     <Dialog title={title} onClose={onClose}>
@@ -302,7 +372,11 @@ function Pick<T>({ title, rows, none, name, side, children, onClose }: { title: 
           <ul className="divide-y divide-border">
             {rows.map((row, i) => (
               <li key={i}>
-                <button type="button" onClick={() => setChosen(row)} className="flex min-h-9 w-full items-center justify-between gap-4 px-1 py-2 text-left hover:bg-secondary">
+                <button
+                  type="button"
+                  onClick={() => setChosen(row)}
+                  className="flex min-h-9 w-full items-center justify-between gap-4 px-1 py-2 text-left hover:bg-secondary"
+                >
                   <span className="font-medium">{name(row)}</span>
                   <span className="tabular-nums">{side(row)}</span>
                 </button>
@@ -335,7 +409,11 @@ function Collect({ pack, mine, isSure, onClose }: Props) {
           onPaid={(paid) => {
             keep(
               {
-                kind: "payment", amount: row.due, about: `${row.place}, order ${row.order_id}`, id: row.order_id, path: `offline/orders/${row.order_id}/collect`,
+                kind: "payment",
+                amount: row.due,
+                about: `${row.place}, order ${row.order_id}`,
+                id: row.order_id,
+                path: `offline/orders/${row.order_id}/collect`,
                 body: { ...paidBody(paid, row.due), seen_at: pack.now },
                 what: t("{place} paid {amount} by {method}", { place: said(row.place), amount: rupees(row.due), method: said(METHODS[paid.method]) }),
               },
@@ -345,7 +423,9 @@ function Collect({ pack, mine, isSure, onClose }: Props) {
           }}
         >
           <Sum parts={[]} total={[said(row.place), rupees(row.due)]} />
-          <p className="text-xs text-muted-foreground">{t("If they ordered more since {when}, the server refuses this and says so.", { when: clock(pack.now) })}</p>
+          <p className="text-xs text-muted-foreground">
+            {t("If they ordered more since {when}, the server refuses this and says so.", { when: clock(pack.now) })}
+          </p>
         </PayForm>
       )}
     </Pick>
@@ -354,8 +434,10 @@ function Collect({ pack, mine, isSure, onClose }: Props) {
 
 function Refund({ pack, mine, isSure, onClose }: Props) {
   const { bills, limit } = pack.refund!;
-  const back = (billId: number, way?: string) => mine.filter((entry) => entry.kind === "refund" && entry.id === billId && (!way || entry.body.method === way)).reduce((sum, entry) => sum + entry.amount, 0);
-  const most = (bill: (typeof bills)[number], way: string) => Math.max(0, Math.min((bill.left[way as Way] ?? 0) - back(bill.bill_id, way), limit === null ? Infinity : limit - bill.refunded - back(bill.bill_id)));
+  const back = (billId: number, way?: string) =>
+    mine.filter((entry) => entry.kind === "refund" && entry.id === billId && (!way || entry.body.method === way)).reduce((sum, entry) => sum + entry.amount, 0);
+  const most = (bill: (typeof bills)[number], way: string) =>
+    Math.max(0, Math.min((bill.left[way as Way] ?? 0) - back(bill.bill_id, way), limit === null ? Infinity : limit - bill.refunded - back(bill.bill_id)));
   const waysOf = (bill: (typeof bills)[number]) => Object.keys(bill.left).filter((way) => most(bill, way) > 0 && (way !== "cash" || takesCash(pack, mine)));
   return (
     <Pick
@@ -375,7 +457,12 @@ function Refund({ pack, mine, isSure, onClose }: Props) {
           onDone={(method, amount, reason) => {
             keep(
               {
-                kind: "refund", amount, about: `bill ${bill.bill}`, id: bill.bill_id, path: `bills/${bill.bill_id}/refunds`, body: { method, amount, lowers_bill: true, reason },
+                kind: "refund",
+                amount,
+                about: `bill ${bill.bill}`,
+                id: bill.bill_id,
+                path: `bills/${bill.bill_id}/refunds`,
+                body: { method, amount, lowers_bill: true, reason },
                 what: t("{amount} back on bill {bill}, by {method}", { amount: rupees(amount), bill: bill.bill, method: said(METHODS[method as Way]) }),
               },
               isSure,
@@ -388,7 +475,19 @@ function Refund({ pack, mine, isSure, onClose }: Props) {
   );
 }
 
-function RefundForm({ ways, most, title, onDone, onClose }: { ways: string[]; most: (way: string) => number; title: string; onDone: (method: string, amount: number, reason: string) => void; onClose: () => void }) {
+function RefundForm({
+  ways,
+  most,
+  title,
+  onDone,
+  onClose,
+}: {
+  ways: string[];
+  most: (way: string) => number;
+  title: string;
+  onDone: (method: string, amount: number, reason: string) => void;
+  onClose: () => void;
+}) {
   const [method, setMethod] = useState(ways[0]!);
   const [typed, setTyped] = useState("");
   const amount = paise(typed);
@@ -403,7 +502,13 @@ function RefundForm({ ways, most, title, onDone, onClose }: { ways: string[]; mo
         required
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
-        hint={isWrong ? <span className="text-destructive">{t("At most {amount} without a connection.", { amount: rupees(most(method)) })}</span> : t("At most {amount} without a connection.", { amount: rupees(most(method)) })}
+        hint={
+          isWrong ? (
+            <span className="text-destructive">{t("At most {amount} without a connection.", { amount: rupees(most(method)) })}</span>
+          ) : (
+            t("At most {amount} without a connection.", { amount: rupees(most(method)) })
+          )
+        }
       />
       <Field label={t("Why")} name="reason" required minLength={3} maxLength={300} autoComplete="off" />
       <p className="text-xs text-muted-foreground">{t("The bill gets smaller and a credit note is made.")}</p>
@@ -425,7 +530,11 @@ function Expense({ pack, mine, isSure, onClose }: Props) {
           if (!amount) return setProblem(true);
           keep(
             {
-              kind: "expense", amount, about: category, path: "offline/expenses", body: { category, amount, paid_from: from, note },
+              kind: "expense",
+              amount,
+              about: category,
+              path: "offline/expenses",
+              body: { category, amount, paid_from: from, note },
               what: t("Expense of {amount}, {name}", { amount: rupees(amount), name: category }),
             },
             isSure,
@@ -439,8 +548,23 @@ function Expense({ pack, mine, isSure, onClose }: Props) {
             <option key={name} value={name} />
           ))}
         </datalist>
-        <MoneyField label={t("Amount")} name="amount" required hint={problem && <span className="text-destructive">{t("Type an amount, for example 120.50")}</span>} />
-        {hasTill && <Segments label={t("Paid from")} value={from} onChange={setFrom} options={[{ value: "till", name: t("My till") }, { value: "box", name: t("Petty cash box") }]} />}
+        <MoneyField
+          label={t("Amount")}
+          name="amount"
+          required
+          hint={problem && <span className="text-destructive">{t("Type an amount, for example 120.50")}</span>}
+        />
+        {hasTill && (
+          <Segments
+            label={t("Paid from")}
+            value={from}
+            onChange={setFrom}
+            options={[
+              { value: "till", name: t("My till") },
+              { value: "box", name: t("Petty cash box") },
+            ]}
+          />
+        )}
         <Field label={t("Note")} name="note" required minLength={3} maxLength={300} autoComplete="off" />
         <Actions onClose={onClose} label={t("Save")} />
       </Form>
@@ -457,12 +581,27 @@ function Count({ isSure, onClose }: Props) {
         onSubmit={({ counted: typed, note = "" }) => {
           const counted = paise(typed);
           if (counted === null) return setProblem(true);
-          keep({ kind: "count", amount: counted, about: "", path: "till/count", body: { counted, note }, what: t("Till counted, {amount}", { amount: rupees(counted) }) }, isSure);
+          keep(
+            {
+              kind: "count",
+              amount: counted,
+              about: "",
+              path: "till/count",
+              body: { counted, note },
+              what: t("Till counted, {amount}", { amount: rupees(counted) }),
+            },
+            isSure,
+          );
           onClose();
         }}
       >
         <p>{t("It is sent after everything else that is kept here. After the count, this device takes no more cash.")}</p>
-        <MoneyField label={t("Cash you counted")} name="counted" required hint={problem && <span className="text-destructive">{t("Type an amount, for example 120.50")}</span>} />
+        <MoneyField
+          label={t("Cash you counted")}
+          name="counted"
+          required
+          hint={problem && <span className="text-destructive">{t("Type an amount, for example 120.50")}</span>}
+        />
         <Field label={t("Note (optional)")} name="note" maxLength={300} autoComplete="off" />
         <Actions onClose={onClose} label={t("Keep the count")} />
       </Form>
@@ -485,7 +624,18 @@ function Kitchen({ pack, mine, isSure, onClose }: Props) {
   const move = (ticket: KitchenTicket, to: "accepted" | "cooking" | "ready") => {
     const place = `KOT ${ticket.number}, ${ticket.place}`;
     const was = Object.fromEntries(ticket.lines.filter((line) => !isOver(line)).map((line) => [line.id, line.status]));
-    keep({ kind: "ticket", amount: 0, about: place, id: ticket.id, path: `kitchen/tickets/${ticket.id}/move`, body: { to, was }, what: `${said(place)}: ${NAMES[to]}` }, isSure);
+    keep(
+      {
+        kind: "ticket",
+        amount: 0,
+        about: place,
+        id: ticket.id,
+        path: `kitchen/tickets/${ticket.id}/move`,
+        body: { to, was },
+        what: `${said(place)}: ${NAMES[to]}`,
+      },
+      isSure,
+    );
   };
   return (
     <>
@@ -505,13 +655,19 @@ function Kitchen({ pack, mine, isSure, onClose }: Props) {
                     {t("KOT {number}{station}", { number: ticket.number, station: ticket.station && `, ${ticket.station}` })}
                   </span>
                   <span className="text-right">
-                    <span className="block text-lg font-semibold tabular-nums">{t("{minutes} min", { minutes: Math.max(0, Math.floor((Date.now() + pack.ahead - Date.parse(ticket.sent_at)) / 60_000)) })}</span>
+                    <span className="block text-lg font-semibold tabular-nums">
+                      {t("{minutes} min", { minutes: Math.max(0, Math.floor((Date.now() + pack.ahead - Date.parse(ticket.sent_at)) / 60_000)) })}
+                    </span>
                     {NAMES[step]}
                   </span>
                 </header>
                 {ticket.is_priority && <p className="mb-2 font-semibold">{t("Priority")}</p>}
                 {ticket.note && <p className="mb-2 rounded border border-current px-2 py-1 font-semibold">{ticket.note}</p>}
-                {ticket.allergy && <p className="mb-2 rounded bg-destructive px-2 py-1 font-semibold text-white">{t("Allergy at this table: {allergy}", { allergy: ticket.allergy })}</p>}
+                {ticket.allergy && (
+                  <p className="mb-2 rounded bg-destructive px-2 py-1 font-semibold text-white">
+                    {t("Allergy at this table: {allergy}", { allergy: ticket.allergy })}
+                  </p>
+                )}
                 <ul className="mb-3 divide-y divide-background/20">
                   {ticket.lines.map((line) => (
                     <li key={line.id} className={`py-2 text-base leading-snug ${isOver(line) ? "line-through opacity-60" : ""}`}>
@@ -519,14 +675,21 @@ function Kitchen({ pack, mine, isSure, onClose }: Props) {
                         {line.quantity} × {line.name}
                       </span>
                       {line.options.length > 0 && <span className="block text-xs">{line.options.join(", ")}</span>}
-                      {line.allergy && line.allergy !== ticket.allergy && <span className="block font-semibold">{t("Allergy: {allergy}", { allergy: line.allergy })}</span>}
+                      {line.allergy && line.allergy !== ticket.allergy && (
+                        <span className="block font-semibold">{t("Allergy: {allergy}", { allergy: line.allergy })}</span>
+                      )}
                       {line.note && <span className="block text-xs font-semibold">{line.note}</span>}
                     </li>
                   ))}
                 </ul>
                 <div className="flex gap-2">
                   {NEXT[step].map((to) => (
-                    <button key={to} type="button" onClick={() => move(ticket, to)} className="min-h-9 flex-1 rounded-md border border-current px-2 font-semibold">
+                    <button
+                      key={to}
+                      type="button"
+                      onClick={() => move(ticket, to)}
+                      className="min-h-9 flex-1 rounded-md border border-current px-2 font-semibold"
+                    >
                       {step === "ready" ? t("Back to cooking") : LABELS[to]}
                     </button>
                   ))}

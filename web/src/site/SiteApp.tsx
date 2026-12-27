@@ -18,8 +18,8 @@ import { useLanguage } from "./language";
 import { MenuPage } from "./Menu";
 import { AccountOrderPage } from "./Order";
 import { OrderOnlinePage } from "./OrderOnline";
-import { closedNow, ColourButton, glow, Grey, LanguageChoice, mainLink, PageHead, phoneLink, todaysHours, WIDE } from "./parts";
 import { PracticePage } from "./Practice";
+import { ColourButton, closedNow, Grey, glow, LanguageChoice, mainLink, PageHead, phoneLink, todaysHours, WIDE } from "./parts";
 import { TablePage, TagPage } from "./Table";
 import { TakeawayPage, TakeawayStatusPage } from "./Takeaway";
 
@@ -88,14 +88,20 @@ function ToOrder() {
   return <Navigate to={(order.in_account || order.kind === "dine_in" ? `/account/orders/${id}` : `/takeaway/status/${id}`) + back} replace />;
 }
 
-const Middle = ({ children }: { children: ReactNode }) => <main className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">{children}</main>;
+const Middle = ({ children }: { children: ReactNode }) => (
+  <main className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">{children}</main>
+);
 
 function Unreachable({ again }: { again: () => void }) {
   return (
     <Middle>
       <p>{t("We could not load the restaurant's details. Please try again.")}</p>
-      <button type="button" className={mainLink} onClick={again}>{t("Try again")}</button>
-      <a href="/staff" className="text-sm underline">{t("Staff login")}</a>
+      <button type="button" className={mainLink} onClick={again}>
+        {t("Try again")}
+      </button>
+      <a href="/staff" className="text-sm underline">
+        {t("Staff login")}
+      </a>
     </Middle>
   );
 }
@@ -104,11 +110,19 @@ const NotSetUp = () => (
     <img src="/icon.svg" alt="" className="size-12" />
     <h1 className="text-2xl font-semibold tracking-tight">{t("RestroFlow is not set up yet")}</h1>
     <p className="max-w-sm text-sm text-muted-foreground">{t("The restaurant owner needs to complete the first-time setup.")}</p>
-    <a href="/staff" className={mainLink}>{t("Set up the restaurant")}</a>
+    <a href="/staff" className={mainLink}>
+      {t("Set up the restaurant")}
+    </a>
   </Middle>
 );
 
-const pages = () => [["/", t("Home")], ["/our-menu", t("Menu")], ["/about", t("About")], ["/contact", t("Contact")]] as const;
+const pages = () =>
+  [
+    ["/", t("Home")],
+    ["/our-menu", t("Menu")],
+    ["/about", t("About")],
+    ["/contact", t("Contact")],
+  ] as const;
 
 /** Header, notice and footer around every page that is there to read. */
 function Frame({ site, name }: { site: Site; name: string }) {
@@ -119,15 +133,27 @@ function Frame({ site, name }: { site: Site; name: string }) {
   }, [pathname]);
   return (
     <div className="flex min-h-dvh flex-col text-base">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-3">{t("Skip to content")}</a>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-3"
+      >
+        {t("Skip to content")}
+      </a>
       <Head site={site} name={name} />
       {shut && (
         <p role="status" className="bg-saffron px-6 py-3 text-center text-sm font-medium text-[#2a1206]">
           {t("We are temporarily closed until {date}.", { date: dayName(shut.last, { day: "numeric", month: "long" }) })}
-          {shut.note && <> · <bdi>{shut.note}</bdi></>}
+          {shut.note && (
+            <>
+              {" "}
+              · <bdi>{shut.note}</bdi>
+            </>
+          )}
         </p>
       )}
-      <main id="main" className="flex-1"><Outlet /></main>
+      <main id="main" className="flex-1">
+        <Outlet />
+      </main>
       <Foot site={site} name={name} />
     </div>
   );
@@ -139,7 +165,7 @@ function Head({ site, name }: { site: Site; name: string }) {
   const [openOn, setOpenOn] = useState("");
   const open = openOn === pathname; // going to another page closes it
   // The name of the person never stands here: the next one at a shared computer would take it for theirs.
-  const account = site.signed_in ? ["/account", t("Your account")] as const : ["/account/login", t("Sign in")] as const;
+  const account = site.signed_in ? (["/account", t("Your account")] as const) : (["/account/login", t("Sign in")] as const);
   const word = `inline-flex min-h-11 items-center rounded-sm decoration-saffron decoration-2 underline-offset-8 hover:underline aria-[current=page]:underline ${glow}`;
   const side = `${word} gap-2 px-1 text-[0.95rem] font-medium whitespace-nowrap`;
   const row = "flex min-h-13 items-center gap-2 aria-[current=page]:font-semibold aria-[current=page]:text-primary";
@@ -147,38 +173,67 @@ function Head({ site, name }: { site: Site; name: string }) {
   const orderWord = table?.table_code ? t("Back to your table") : t("Order online");
   return (
     // On the menu the bar with the categories stays in sight instead.
-    <header className={`z-30 border-b border-border bg-background ${pathname === "/our-menu" ? "relative" : "sticky top-0"}`} onKeyDown={(event) => event.key === "Escape" && setOpenOn("")}>
+    <header
+      className={`z-30 border-b border-border bg-background ${pathname === "/our-menu" ? "relative" : "sticky top-0"}`}
+      onKeyDown={(event) => event.key === "Escape" && setOpenOn("")}
+    >
       <div className="mx-auto flex max-w-6xl items-center gap-4 px-5 py-2.5 sm:px-8">
         <Link to="/" className={`me-auto flex min-w-0 items-center gap-3 rounded-sm ${glow}`}>
           {site.logo && <img src={site.logo} alt="" className="size-11 rounded-md object-contain" />}
           <span className="truncate font-display text-xl text-primary sm:text-2xl lg:text-xl xl:text-2xl">{name}</span>
         </Link>
         <nav aria-label={t("Website sections")} className="hidden items-center gap-5 text-[0.95rem] font-medium lg:flex xl:gap-7">
-          {pages().map(([to, text]) => <NavLink key={to} to={to} end={to === "/"} className={`${word} ${to === "/" ? "max-xl:hidden" : ""}`}>{text}</NavLink>)}
+          {pages().map(([to, text]) => (
+            <NavLink key={to} to={to} end={to === "/"} className={`${word} ${to === "/" ? "max-xl:hidden" : ""}`}>
+              {text}
+            </NavLink>
+          ))}
         </nav>
         <div className="hidden items-center gap-2 lg:flex xl:gap-3">
           <ColourButton className="-me-2" />
           <LanguageChoice short />
-          <Link to={account[0]} className={side}><UserRound className="size-4 max-xl:hidden" aria-hidden /> {account[1]}</Link>
-          <a href="/staff" className={side}><IdCard className="size-4 max-xl:hidden" aria-hidden /> {t("Staff login")}</a>
+          <Link to={account[0]} className={side}>
+            <UserRound className="size-4 max-xl:hidden" aria-hidden /> {account[1]}
+          </Link>
+          <a href="/staff" className={side}>
+            <IdCard className="size-4 max-xl:hidden" aria-hidden /> {t("Staff login")}
+          </a>
         </div>
-        <Link to={order} className={`${mainLink} shrink-0 text-[0.95rem]! whitespace-nowrap max-sm:hidden`}>{orderWord}</Link>
+        <Link to={order} className={`${mainLink} shrink-0 text-[0.95rem]! whitespace-nowrap max-sm:hidden`}>
+          {orderWord}
+        </Link>
         <ColourButton className="-mx-2 lg:hidden" />
-        <button type="button" aria-expanded={open} aria-controls="site-menu" aria-label={open ? t("Close menu") : t("Open menu")} onClick={() => setOpenOn(open ? "" : pathname)}
-          className={`-me-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-muted lg:hidden ${glow}`}>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="site-menu"
+          aria-label={open ? t("Close menu") : t("Open menu")}
+          onClick={() => setOpenOn(open ? "" : pathname)}
+          className={`-me-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-muted lg:hidden ${glow}`}
+        >
           {open ? <X className="size-6" aria-hidden /> : <Menu className="size-6" aria-hidden />}
         </button>
       </div>
       {open && (
         <div id="site-menu" className="absolute inset-x-0 top-full border-b border-border bg-background px-5 pt-2 pb-5 shadow-lg lg:hidden">
           <nav aria-label={t("Website sections")} className="flex flex-col divide-y divide-border text-lg">
-            {pages().map(([to, text]) => <NavLink key={to} to={to} end={to === "/"} className={row} onClick={() => setOpenOn("")}>{text}</NavLink>)}
-            <Link to={account[0]} className={row} onClick={() => setOpenOn("")}><UserRound className="size-5" aria-hidden /> {account[1]}</Link>
-            <a href="/staff" className={row}><IdCard className="size-5" aria-hidden /> {t("Staff login")}</a>
+            {pages().map(([to, text]) => (
+              <NavLink key={to} to={to} end={to === "/"} className={row} onClick={() => setOpenOn("")}>
+                {text}
+              </NavLink>
+            ))}
+            <Link to={account[0]} className={row} onClick={() => setOpenOn("")}>
+              <UserRound className="size-5" aria-hidden /> {account[1]}
+            </Link>
+            <a href="/staff" className={row}>
+              <IdCard className="size-5" aria-hidden /> {t("Staff login")}
+            </a>
           </nav>
           <div className="flex items-center justify-between gap-4 pt-4">
             <LanguageChoice />
-            <Link to={order} className={`${mainLink} sm:hidden`} onClick={() => setOpenOn("")}>{orderWord}</Link>
+            <Link to={order} className={`${mainLink} sm:hidden`} onClick={() => setOpenOn("")}>
+              {orderWord}
+            </Link>
           </div>
         </div>
       )}
@@ -190,20 +245,51 @@ function Foot({ site, name }: { site: Site; name: string }) {
   const gold = "focus-visible:ring-3 focus-visible:ring-saffron focus-visible:outline-none";
   const link = `inline-flex min-h-9 items-center rounded-sm underline-offset-4 hover:underline ${gold}`;
   const today = todaysHours(site);
-  const links = [...pages().slice(1), ["/order-online", t("Order online")], ...(site.bookings ? [["/book", t("Book a table online")]] : []), ["/account", t("Your account")]] as [string, string][];
+  const links = [
+    ...pages().slice(1),
+    ["/order-online", t("Order online")],
+    ...(site.bookings ? [["/book", t("Book a table online")]] : []),
+    ["/account", t("Your account")],
+  ] as [string, string][];
   return (
     <footer className="bg-wine text-wine-foreground">
       <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:grid-cols-2 sm:px-8 lg:grid-cols-[1.6fr_1fr_1fr]">
         <div>
-          {site.logo ? <img src={site.logo} alt={name} className="h-20 w-auto max-w-48 rounded-md object-contain" /> : <p className="font-display text-3xl text-saffron">{name}</p>}
-          {site.address && <address className="mt-4 max-w-xs leading-relaxed not-italic opacity-85"><bdi>{site.address}</bdi></address>}
-          {site.phone && <p className="mt-2"><a href={phoneLink(site.phone)} className={link}><bdi dir="ltr">{site.phone}</bdi></a></p>}
-          {site.email && <p><a href={`mailto:${site.email}`} className={`${link} break-all`}>{site.email}</a></p>}
+          {site.logo ? (
+            <img src={site.logo} alt={name} className="h-20 w-auto max-w-48 rounded-md object-contain" />
+          ) : (
+            <p className="font-display text-3xl text-saffron">{name}</p>
+          )}
+          {site.address && (
+            <address className="mt-4 max-w-xs leading-relaxed not-italic opacity-85">
+              <bdi>{site.address}</bdi>
+            </address>
+          )}
+          {site.phone && (
+            <p className="mt-2">
+              <a href={phoneLink(site.phone)} className={link}>
+                <bdi dir="ltr">{site.phone}</bdi>
+              </a>
+            </p>
+          )}
+          {site.email && (
+            <p>
+              <a href={`mailto:${site.email}`} className={`${link} break-all`}>
+                {site.email}
+              </a>
+            </p>
+          )}
           {today && <p className="mt-4 tabular-nums opacity-85">{today}</p>}
         </div>
         <nav aria-label={t("More pages")} className="flex flex-col">
-          {links.map(([to, text]) => <Link key={to} to={to} className={link}>{text}</Link>)}
-          <a href="/staff" className={link}>{t("Staff login")}</a>
+          {links.map(([to, text]) => (
+            <Link key={to} to={to} className={link}>
+              {text}
+            </Link>
+          ))}
+          <a href="/staff" className={link}>
+            {t("Staff login")}
+          </a>
         </nav>
         {site.links.length > 0 && (
           <div className="flex flex-col">
@@ -212,7 +298,15 @@ function Foot({ site, name }: { site: Site; name: string }) {
               {site.links.map(({ name: network, url }) => {
                 const mark = network.toLowerCase();
                 return (
-                  <a key={url} href={url} target="_blank" rel="noopener noreferrer" aria-label={network} title={network} className={`inline-flex size-11 items-center justify-center rounded-md border border-current/25 transition-colors hover:border-saffron hover:text-saffron ${gold}`}>
+                  <a
+                    key={url}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={network}
+                    title={network}
+                    className={`inline-flex size-11 items-center justify-center rounded-md border border-current/25 transition-colors hover:border-saffron hover:text-saffron ${gold}`}
+                  >
                     {hasMark(mark) ? <BrandMark of={mark} /> : <Globe className="size-5" strokeWidth={1.75} aria-hidden />}
                   </a>
                 );
@@ -223,7 +317,12 @@ function Foot({ site, name }: { site: Site; name: string }) {
       </div>
       <div className="border-t border-white/15">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-5 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <span className="opacity-80">© {new Date().getFullYear()} {name} · <Link to="/terms" className="underline-offset-4 hover:underline">{t("Terms and privacy")}</Link></span>
+          <span className="opacity-80">
+            © {new Date().getFullYear()} {name} ·{" "}
+            <Link to="/terms" className="underline-offset-4 hover:underline">
+              {t("Terms and privacy")}
+            </Link>
+          </span>
           <span className="text-xs opacity-75">RestroFlow {t("by {name}", { name: "Harsh Pant" })}</span>
         </div>
       </div>
@@ -234,7 +333,9 @@ function Foot({ site, name }: { site: Site; name: string }) {
 function NotHere() {
   return (
     <PageHead title={t("This page does not exist")}>
-      <Link to="/" className="text-primary underline">{t("Go to the first page")}</Link>
+      <Link to="/" className="text-primary underline">
+        {t("Go to the first page")}
+      </Link>
     </PageHead>
   );
 }
@@ -247,7 +348,9 @@ export function Page({ title, children }: { title: string; children: ReactNode }
   return (
     <>
       <PageHead title={title} />
-      <div className={`${WIDE} pb-20`}><div className="max-w-2xl">{children}</div></div>
+      <div className={`${WIDE} pb-20`}>
+        <div className="max-w-2xl">{children}</div>
+      </div>
     </>
   );
 }

@@ -68,7 +68,9 @@ def is_the_demo():
     if Staff.objects.filter(username__in=people, is_active=True).count() < len(people):
         return False
     wanted = {row["order"]: sorted((line["dish"], line["quantity"]) for line in row["lines"]) for row in load("orders")["orders"][:10]}
-    found = {order.id: sorted((line.name, line.quantity) for line in order.lines.all()) for order in Order.objects.filter(pk__in=wanted).prefetch_related("lines")}
+    found = {
+        order.id: sorted((line.name, line.quantity) for line in order.lines.all()) for order in Order.objects.filter(pk__in=wanted).prefetch_related("lines")
+    }
     return found == wanted
 
 
@@ -151,7 +153,9 @@ class Today(Filling):
         """The smallest one that nobody sat at, and nobody booked, at that time."""
         free = Table.objects.filter(is_active=True, is_hidden=False, hold="", seats__gte=guests).filter(Q(waiter=None) | Q(waiter=self.staff["waiter"]))
         taken = Order.objects.filter(Q(status="open") | Q(opened_at__lt=end, closed_at__gt=came), table__isnull=False)
-        booked = Booking.objects.filter(status__in=["asked", "confirmed", "seated"], table__isnull=False, starts_at__gt=came - timedelta(minutes=90), starts_at__lt=end + timedelta(hours=1))
+        booked = Booking.objects.filter(
+            status__in=["asked", "confirmed", "seated"], table__isnull=False, starts_at__gt=came - timedelta(minutes=90), starts_at__lt=end + timedelta(hours=1)
+        )
         return free.exclude(id__in=taken.values("table")).exclude(id__in=booked.values("table")).order_by("seats", "id").first()
 
     def dishes(self, basket):
@@ -182,11 +186,20 @@ class Today(Filling):
         for method, amount in {
             "cash": [(cash, bill.total)], "card": [("card", bill.total)], "part paid": [("upi", half)], "two ways": [(cash, half), ("upi", bill.total - half)],
         }.get(how, [("upi", bill.total)]):  # fmt: skip
-            bills.pay(cashier, bill.id, key=key(self.day, place, method), method=method, amount=amount, tendered=-(-amount // 50000) * 50000 if method == "cash" else None)
+            bills.pay(
+                cashier,
+                bill.id,
+                key=key(self.day, place, method),
+                method=method,
+                amount=amount,
+                tendered=-(-amount // 50000) * 50000 if method == "cash" else None,
+            )
         if how == "refund":
             self.clock.at += timedelta(minutes=2)
             amount = order.lines.order_by("unit_price").first().unit_price
-            bills.refund(self.as_("manager"), bill.id, key=key(self.day, place, "refund"), method="upi", amount=amount, lowers_bill=True, reason="One dish came cold")
+            bills.refund(
+                self.as_("manager"), bill.id, key=key(self.day, place, "refund"), method="upi", amount=amount, lowers_bill=True, reason="One dish came cold"
+            )
 
     # ------------------------------------------------------------ what was left running on an earlier day
 

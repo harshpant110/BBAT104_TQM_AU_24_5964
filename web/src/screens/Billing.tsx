@@ -1,10 +1,10 @@
 import { Clock, Download, HandCoins, Plus, ReceiptText, ScanLine } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, type ApiError, call, type OrderRow } from "../api";
+import { type ApiError, api, call, type OrderRow } from "../api";
 import { useAct, useLive, useTick } from "../live";
 import { useMe } from "../session";
-import { asButton, Button, Card, dayTime, Loading, Mark, PageHead, rupees, Rows, shortAgo, Tabs } from "../ui";
+import { asButton, Button, Card, dayTime, Loading, Mark, PageHead, Rows, rupees, shortAgo, Tabs } from "../ui";
 import { many, said, t } from "../words";
 import { PayDialog } from "./Checkout";
 import { KIND_NAMES, SourceMark, useOrderWindow } from "./OrderDialog";
@@ -34,19 +34,31 @@ export function OrdersScreen() {
   const open = useLive<{ orders: OpenBill[] }>("billing", { every: 10 });
   const orders = open.data?.orders ?? [];
   const pending = orders.filter((order) => order.is_online && order.progress.waiting > 0);
-  const unpaid = orders.filter((order) => !order.is_paid && (order.total > 0 || order.bill) && !pending.includes(order)).sort((a, b) => b.opened_at.localeCompare(a.opened_at));
+  const unpaid = orders
+    .filter((order) => !order.is_paid && (order.total > 0 || order.bill) && !pending.includes(order))
+    .sort((a, b) => b.opened_at.localeCompare(a.opened_at));
   const collects = me.permissions.includes("take_payments");
-  const newBill = me.permissions.includes("take_orders") && <Link to="/pos" className={asButton("main")}><Plus aria-hidden /> {t("New Bill")}</Link>;
+  const newBill = me.permissions.includes("take_orders") && (
+    <Link to="/pos" className={asButton("main")}>
+      <Plus aria-hidden /> {t("New Bill")}
+    </Link>
+  );
   const table = <Unpaid orders={unpaid} asked={open} onPay={collects ? setPaying : undefined} />;
   return (
     <>
-      <PageHead title={t("Billing")} about={t("Create bills, collect unpaid payments and review completed order history.")}>{newBill}</PageHead>
+      <PageHead title={t("Billing")} about={t("Create bills, collect unpaid payments and review completed order history.")}>
+        {newBill}
+      </PageHead>
       <div className="flex flex-col gap-5">
         <Tabs
           label={t("Billing sections")}
           value={part}
           onChange={setPart}
-          options={[{ value: "billing", name: t("Billing") }, { value: "unpaid", name: t("Unpaid Bills"), count: unpaid.length }, { value: "history", name: t("Order History") }]}
+          options={[
+            { value: "billing", name: t("Billing") },
+            { value: "unpaid", name: t("Unpaid Bills"), count: unpaid.length },
+            { value: "history", name: t("Order History") },
+          ]}
         />
         {part === "billing" && (
           <>
@@ -64,7 +76,9 @@ export function OrdersScreen() {
                       </button>
                       <span className="flex items-center gap-2">
                         <span className="font-medium tabular-nums">{rupees(order.total)}</span>
-                        <Button size="small" onClick={() => seeOrder(order.id)}>{t("Review")}</Button>
+                        <Button size="small" onClick={() => seeOrder(order.id)}>
+                          {t("Review")}
+                        </Button>
                       </span>
                     </li>
                   ))}
@@ -74,7 +88,9 @@ export function OrdersScreen() {
             <div className="grid gap-4 lg:grid-cols-2">
               <Card className="justify-between px-5!">
                 <div>
-                  <h2 className="flex items-center gap-2 text-base"><ReceiptText className="size-4 text-primary" aria-hidden /> {t("New Bill")}</h2>
+                  <h2 className="flex items-center gap-2 text-base">
+                    <ReceiptText className="size-4 text-primary" aria-hidden /> {t("New Bill")}
+                  </h2>
                   <p className="mt-1 text-muted-foreground">{t("Start a counter, takeaway or dine-in order with live pricing and GST calculation.")}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -84,10 +100,16 @@ export function OrdersScreen() {
               </Card>
               <Card className="justify-between px-5!">
                 <div>
-                  <h2 className="flex items-center gap-2 text-base"><HandCoins className="size-4 text-warning" aria-hidden /> {t("Unpaid Bills")}</h2>
-                  <p className="mt-1 text-muted-foreground">{many(unpaid.length, "{n} unpaid bill ready for settlement.", "{n} unpaid bills ready for settlement.")}</p>
+                  <h2 className="flex items-center gap-2 text-base">
+                    <HandCoins className="size-4 text-warning" aria-hidden /> {t("Unpaid Bills")}
+                  </h2>
+                  <p className="mt-1 text-muted-foreground">
+                    {many(unpaid.length, "{n} unpaid bill ready for settlement.", "{n} unpaid bills ready for settlement.")}
+                  </p>
                 </div>
-                <Button className="self-start" onClick={() => setPart("unpaid")}>{t("View all unpaid bills")}</Button>
+                <Button className="self-start" onClick={() => setPart("unpaid")}>
+                  {t("View all unpaid bills")}
+                </Button>
               </Card>
             </div>
             {collects && <BillsFromWaiters />}
@@ -144,7 +166,9 @@ function FindOrder({ onFound }: { onFound: (id: number) => void }) {
           className="control ps-9"
         />
       </label>
-      <p role="status" className="min-h-4 text-xs text-muted-foreground">{failed?.message}</p>
+      <p role="status" className="min-h-4 text-xs text-muted-foreground">
+        {failed?.message}
+      </p>
     </form>
   );
 }
@@ -158,7 +182,12 @@ const Nothing = ({ title, about }: { title: string; about: string }) => (
 
 function Unpaid({ orders, asked, onPay }: { orders: OpenBill[]; asked: { data?: unknown; error: Error | null }; onPay?: (order: OrderRow) => void }) {
   const seeOrder = useOrderWindow();
-  if (!asked.data) return <Card><Loading error={asked.error} /></Card>;
+  if (!asked.data)
+    return (
+      <Card>
+        <Loading error={asked.error} />
+      </Card>
+    );
   if (!orders.length) return <Nothing title={t("No unpaid bills right now")} about={t("New bills and waiter bill requests appear here.")} />;
   return (
     <Rows
@@ -166,7 +195,9 @@ function Unpaid({ orders, asked, onPay }: { orders: OpenBill[]; asked: { data?: 
       right={[2, 3, 4, 5]}
       rows={orders.map((order) => [
         <>
-          <button type="button" className="font-semibold hover:underline" onClick={() => seeOrder(order.id)}>#{order.number}</button>
+          <button type="button" className="font-semibold hover:underline" onClick={() => seeOrder(order.id)}>
+            #{order.number}
+          </button>
           <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
             <Clock className="size-3" aria-hidden /> {shortAgo(order.opened_at)}
             {order.bill_taken ? <Mark tone="good">{t("Being processed")}</Mark> : order.bill_asked && <Mark tone="warn">{t("Sent to Cashier")}</Mark>}
@@ -182,7 +213,15 @@ function Unpaid({ orders, asked, onPay }: { orders: OpenBill[]; asked: { data?: 
         rupees(order.bill?.status === "issued" ? order.bill.total : order.total),
         <span className="text-muted-foreground">{rupees(order.bill?.received ?? 0)}</span>,
         <span className="font-semibold text-warning">{rupees(dueOf(order))}</span>,
-        onPay ? <Button size="small" kind="main" onClick={() => onPay(order)}>{t("Collect Payment")}</Button> : <Button size="small" onClick={() => seeOrder(order.id)}>{t("View")}</Button>,
+        onPay ? (
+          <Button size="small" kind="main" onClick={() => onPay(order)}>
+            {t("Collect Payment")}
+          </Button>
+        ) : (
+          <Button size="small" onClick={() => seeOrder(order.id)}>
+            {t("View")}
+          </Button>
+        ),
       ])}
     />
   );
@@ -199,19 +238,51 @@ function History() {
   const chosen = Boolean(days.since || days.until || days.text);
   return (
     <div className="flex flex-col gap-4">
-      <Tabs small label={t("Which orders")} value={of} options={OF} onChange={(value) => setAsked({ tab: "history", filter: OF.find((one) => one.value === value)!.asked })} />
+      <Tabs
+        small
+        label={t("Which orders")}
+        value={of}
+        options={OF}
+        onChange={(value) => setAsked({ tab: "history", filter: OF.find((one) => one.value === value)!.asked })}
+      />
       <div className="flex flex-wrap items-center gap-2">
-        <input type="date" aria-label={t("History from date")} className="control w-40" value={days.since} onChange={({ target }) => setDays({ ...days, since: target.value, until: days.until || target.value })} />
-        <input type="date" aria-label={t("History to date")} className="control w-40" value={days.until} onChange={({ target }) => setDays({ ...days, until: target.value, since: days.since || target.value })} />
-        <input type="search" aria-label={t("Search bills")} placeholder={t("Bill number or guest")} className="control w-56" maxLength={60} value={days.text} onChange={({ target }) => setDays({ ...days, text: target.value })} />
-        {chosen && <Button kind="ghost" size="small" onClick={() => setDays({ since: "", until: "", text: "" })}>{t("Last 7 days")}</Button>}
+        <input
+          type="date"
+          aria-label={t("History from date")}
+          className="control w-40"
+          value={days.since}
+          onChange={({ target }) => setDays({ ...days, since: target.value, until: days.until || target.value })}
+        />
+        <input
+          type="date"
+          aria-label={t("History to date")}
+          className="control w-40"
+          value={days.until}
+          onChange={({ target }) => setDays({ ...days, until: target.value, since: days.since || target.value })}
+        />
+        <input
+          type="search"
+          aria-label={t("Search bills")}
+          placeholder={t("Bill number or guest")}
+          className="control w-56"
+          maxLength={60}
+          value={days.text}
+          onChange={({ target }) => setDays({ ...days, text: target.value })}
+        />
+        {chosen && (
+          <Button kind="ghost" size="small" onClick={() => setDays({ since: "", until: "", text: "" })}>
+            {t("Last 7 days")}
+          </Button>
+        )}
         <span className="text-xs text-muted-foreground">
           {days.since ? many(data?.orders.length ?? 0, "{n} bill", "{n} bills") : t("Showing the last 7 days")}
           {data?.more && ` · ${t("Only the newest 500 are listed. Choose fewer days.")}`}
         </span>
       </div>
       {!data ? (
-        <Card><Loading error={error} /></Card>
+        <Card>
+          <Loading error={error} />
+        </Card>
       ) : !data.orders.length ? (
         <Nothing title={t("No historical orders found")} about={t("Try widening your date range or clearing search.")} />
       ) : (
@@ -227,18 +298,33 @@ function History() {
                 <span className="block font-semibold">#{order.number}</span>
                 <span className="block text-xs text-muted-foreground">{dayTime(order.opened_at)}</span>
               </button>,
-              <span className="flex flex-wrap items-center gap-1.5"><SourceMark online={order.is_online} /><Mark light>{KIND_NAMES[order.kind]}</Mark></span>,
+              <span className="flex flex-wrap items-center gap-1.5">
+                <SourceMark online={order.is_online} />
+                <Mark light>{KIND_NAMES[order.kind]}</Mark>
+              </span>,
               quiet(order.guest_name || t("Walk-in guest")),
               quiet(bill ? rupees(bill.subtotal) : rupees(order.total)),
               quiet(bill?.discount ? `−${rupees(bill.discount)}` : "—"),
               quiet(bill ? rupees(bill.gst) : "—"),
               <span className="font-semibold">{rupees(bill?.total ?? order.total)}</span>,
-              bill?.is_void ? <Mark tone="bad">{t("Voided")}</Mark> : order.status === "cancelled" ? <Mark>{t("Cancelled")}</Mark> : <Mark tone="good">{t("Paid")}</Mark>,
+              bill?.is_void ? (
+                <Mark tone="bad">{t("Voided")}</Mark>
+              ) : order.status === "cancelled" ? (
+                <Mark>{t("Cancelled")}</Mark>
+              ) : (
+                <Mark tone="good">{t("Paid")}</Mark>
+              ),
               bill && order.is_paid ? (
-                <a href={`${api}bills/${bill.id}/invoice.pdf?download=true`} aria-label={t("Download PDF for order #{number}", { number: order.number })} className={asButton("plain", "small")}>
+                <a
+                  href={`${api}bills/${bill.id}/invoice.pdf?download=true`}
+                  aria-label={t("Download PDF for order #{number}", { number: order.number })}
+                  className={asButton("plain", "small")}
+                >
                   <Download aria-hidden /> PDF
                 </a>
-              ) : quiet("—"),
+              ) : (
+                quiet("—")
+              ),
             ];
           })}
         />

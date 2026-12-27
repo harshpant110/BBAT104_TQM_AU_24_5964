@@ -5,7 +5,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("devices", "0007_ways_to_test"),
         ("service", "0013_booking_steps"),

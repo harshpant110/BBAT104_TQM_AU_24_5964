@@ -42,7 +42,15 @@ def prepared(request, order_id, wanted, only_looking=False, approver=None):
     bill = bills.start_bill(order_id, request.user)
     if bill.status != Status.DRAFT:
         money = bills.money_on(bill)
-        return {"figures": figures(bill), "due": money.due, "received": money.received, "needs_approval": False, "locked": True, "offer": "", "voucher_problem": ""}
+        return {
+            "figures": figures(bill),
+            "due": money.due,
+            "received": money.received,
+            "needs_approval": False,
+            "locked": True,
+            "offer": "",
+            "voucher_problem": "",
+        }
     if not only_looking:
         bills.bill_to_change(request.user, bill.id, Status.DRAFT)
     by_hand = given_by_hand(bill)

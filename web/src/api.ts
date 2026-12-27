@@ -160,7 +160,15 @@ export type Dish = {
   prep_minutes?: number | null;
   cost_price?: number | null;
 };
-export type Category = { id: number; name: string; gst_rate?: string | null; for_guests?: boolean; served_from?: string | null; served_until?: string | null; dishes: Dish[] };
+export type Category = {
+  id: number;
+  name: string;
+  gst_rate?: string | null;
+  for_guests?: boolean;
+  served_from?: string | null;
+  served_until?: string | null;
+  dishes: Dish[];
+};
 export type Named = { id: number; name: string };
 /** `no_kitchen`: nothing goes to a kitchen here, orders are only written down. */
 export type Menu = { categories: Category[]; courses: Named[]; no_kitchen?: boolean };
@@ -248,7 +256,16 @@ export type OrderLine = {
   /** The set meal it belongs to. */
   part_of: number | null;
 };
-export type Talk = { id: number; kind: "question" | "delay" | "change"; text: string; by: string; at: string; answer: string; answered_by: string; answered_at: string | null };
+export type Talk = {
+  id: number;
+  kind: "question" | "delay" | "change";
+  text: string;
+  by: string;
+  at: string;
+  answer: string;
+  answered_by: string;
+  answered_at: string | null;
+};
 export type OrderRow = {
   id: number;
   /** What people call it: 20261224-0003. */
@@ -341,7 +358,18 @@ export type KitchenTicket = {
   allergy: string;
   station_id: number | null;
   station: string;
-  lines: { id: number; name: string; food_type: FoodType; quantity: number; options: string[]; note: string; status: LineStatus; seat: number | null; allergy: string; meal: string }[];
+  lines: {
+    id: number;
+    name: string;
+    food_type: FoodType;
+    quantity: number;
+    options: string[];
+    note: string;
+    status: LineStatus;
+    seat: number | null;
+    allergy: string;
+    meal: string;
+  }[];
 };
 type Took = { tickets: number; minutes: number; late: number };
 export type Kitchen = {
@@ -354,7 +382,15 @@ export type Kitchen = {
   performance: { all: Took | null; stations: (Took & { name: string; target_minutes: number })[] };
   buzzers: { id: number; table_id: number; state: "ready" | "ringing" | "lost"; ticket_id: number | null }[];
   /** What guests ordered and nobody has accepted yet. */
-  to_answer: { id: number; order: string; where: string; guest: string; opened_at: string; note: string; dishes: { name: string; quantity: number; options: string[]; note: string }[] }[];
+  to_answer: {
+    id: number;
+    order: string;
+    where: string;
+    guest: string;
+    opened_at: string;
+    note: string;
+    dishes: { name: string; quantity: number; options: string[]; note: string }[];
+  }[];
 };
 
 export type Method = "cash" | "upi" | "card" | "bank" | "wallet" | "other" | "online" | "points" | "gift" | "credit" | "deposit";
@@ -394,7 +430,15 @@ export type RefundRow = {
   by: string;
   approved_by: string;
 };
-export type OnlineRefund = { id: number; amount: number; status: "asked" | "accepted" | "done" | "failed"; status_name: string; problem: string; reason: string; at: string };
+export type OnlineRefund = {
+  id: number;
+  amount: number;
+  status: "asked" | "accepted" | "done" | "failed";
+  status_name: string;
+  problem: string;
+  reason: string;
+  at: string;
+};
 export type Bill = {
   id: number;
   number: string;
@@ -438,7 +482,17 @@ export type Bill = {
   }[];
   figures: Record<"items_total" | "discount" | "gst_inside" | "taxable" | "service_charge" | "rounding" | "total", number>;
   taxes: { rate: string; taxable: number; cgst: number; sgst: number; igst: number }[];
-  discounts: { id: number; line_id: number | null; on: string; percent: string | null; amount: number; reason: string; by: string; approved_by: string; is_offer: boolean }[];
+  discounts: {
+    id: number;
+    line_id: number | null;
+    on: string;
+    percent: string | null;
+    amount: number;
+    reason: string;
+    by: string;
+    approved_by: string;
+    is_offer: boolean;
+  }[];
   approvals: Approval[];
   payments: { id: number; method: Method; amount: number; tip: number; tendered: number | null; reference: string; at: string; by: string }[];
   refunds: RefundRow[];
@@ -497,7 +551,12 @@ export type Shift = {
   cancelled: { count: number; amount: number };
   can_decide?: boolean;
 };
-export type Alert = { key: string; kind: "ready" | "ticket" | "bill" | "approval" | "till" | "decided" | "call" | "guest" | "booking" | "question" | "unusual"; text: string; to: string };
+export type Alert = {
+  key: string;
+  kind: "ready" | "ticket" | "bill" | "approval" | "till" | "decided" | "call" | "guest" | "booking" | "question" | "unusual";
+  text: string;
+  to: string;
+};
 
 export type Waiters = { waiters: (Person & { role: string })[] };
 
@@ -516,7 +575,9 @@ export class ApiError extends Error {
 
 /** A new random key. Browsers hide their own function for this from pages that come over plain http, such as inside the restaurant. */
 export const newKey = () =>
-  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) => (Number(digit) ^ (crypto.getRandomValues(new Uint8Array(1))[0]! & (15 >> (Number(digit) / 4)))).toString(16));
+  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) =>
+    (Number(digit) ^ (crypto.getRandomValues(new Uint8Array(1))[0]! & (15 >> (Number(digit) / 4)))).toString(16),
+  );
 
 let csrf = "";
 /** Where this page asks the server. The website uses it as it is; every tab of the staff app has an address of its own, see tab.ts. */
@@ -524,7 +585,13 @@ export let api = "/api/";
 export const setApi = (next: string) => void (api = next);
 export let lastCall = Date.now();
 
-export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown, background = false, more: Record<string, string> = {}): Promise<T> {
+export async function call<T>(
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  body?: unknown,
+  background = false,
+  more: Record<string, string> = {},
+): Promise<T> {
   const headers: Record<string, string> = { ...more };
   const file = body instanceof Blob;
   if (method !== "GET") Object.assign(headers, { "Content-Type": file ? "application/octet-stream" : "application/json", "X-CSRFToken": csrf });

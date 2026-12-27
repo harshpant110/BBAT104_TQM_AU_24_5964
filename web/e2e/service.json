@@ -1,9 +1,91 @@
 [
-{"model": "restaurant.restaurant", "pk": 1, "fields": {"name": "Neem & Clay", "legal_name": "Neem and Clay Foods LLP", "address": "12 Lake Road, Pune 411001", "phone": "020 5550 0142", "gst_status": "regular", "gstin": "27AAPFU0939F1ZV", "invoice_prefix": "NC", "invoice_footer": "Thank you, visit again.", "opening_hours": [[["11:00", "15:30"], ["18:30", "23:30"]], [["11:00", "15:30"], ["18:30", "23:30"]], [["11:00", "15:30"], ["18:30", "23:30"]], [["11:00", "15:30"], ["18:30", "23:30"]], [["11:00", "15:30"], ["18:30", "23:30"]], [["11:00", "15:30"], ["18:30", "23:30"]], [["11:00", "15:30"], ["18:30", "23:30"]]]}},
-{"model": "people.staff", "pk": 1, "fields": {"username": "asha", "full_name": "Asha Rao", "role": "owner", "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=", "created_at": "2026-01-01T00:00:00Z"}},
-{"model": "people.staff", "pk": 2, "fields": {"username": "vikram", "full_name": "Vikram Shah", "role": "manager", "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=", "created_at": "2026-01-01T00:00:00Z"}},
-{"model": "people.staff", "pk": 3, "fields": {"username": "meera", "full_name": "Meera Iyer", "role": "cashier", "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=", "created_at": "2026-01-01T00:00:00Z"}},
-{"model": "people.staff", "pk": 4, "fields": {"username": "ravi", "full_name": "Ravi Kumar", "role": "waiter", "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=", "created_at": "2026-01-01T00:00:00Z"}},
-{"model": "people.staff", "pk": 5, "fields": {"username": "sita", "full_name": "Sita Nair", "role": "waiter", "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=", "created_at": "2026-01-01T00:00:00Z"}},
-{"model": "people.staff", "pk": 6, "fields": {"username": "farah", "full_name": "Farah Khan", "role": "chef", "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=", "created_at": "2026-01-01T00:00:00Z"}}
+  {
+    "model": "restaurant.restaurant",
+    "pk": 1,
+    "fields": {
+      "name": "Neem & Clay",
+      "legal_name": "Neem and Clay Foods LLP",
+      "address": "12 Lake Road, Pune 411001",
+      "phone": "020 5550 0142",
+      "gst_status": "regular",
+      "gstin": "27AAPFU0939F1ZV",
+      "invoice_prefix": "NC",
+      "invoice_footer": "Thank you, visit again.",
+      "opening_hours": [
+        [["11:00", "15:30"], ["18:30", "23:30"]],
+        [["11:00", "15:30"], ["18:30", "23:30"]],
+        [["11:00", "15:30"], ["18:30", "23:30"]],
+        [["11:00", "15:30"], ["18:30", "23:30"]],
+        [["11:00", "15:30"], ["18:30", "23:30"]],
+        [["11:00", "15:30"], ["18:30", "23:30"]],
+        [["11:00", "15:30"], ["18:30", "23:30"]]
+      ]
+    }
+  },
+  {
+    "model": "people.staff",
+    "pk": 1,
+    "fields": {
+      "username": "asha",
+      "full_name": "Asha Rao",
+      "role": "owner",
+      "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=",
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "people.staff",
+    "pk": 2,
+    "fields": {
+      "username": "vikram",
+      "full_name": "Vikram Shah",
+      "role": "manager",
+      "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=",
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "people.staff",
+    "pk": 3,
+    "fields": {
+      "username": "meera",
+      "full_name": "Meera Iyer",
+      "role": "cashier",
+      "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=",
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "people.staff",
+    "pk": 4,
+    "fields": {
+      "username": "ravi",
+      "full_name": "Ravi Kumar",
+      "role": "waiter",
+      "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=",
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "people.staff",
+    "pk": 5,
+    "fields": {
+      "username": "sita",
+      "full_name": "Sita Nair",
+      "role": "waiter",
+      "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=",
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  },
+  {
+    "model": "people.staff",
+    "pk": 6,
+    "fields": {
+      "username": "farah",
+      "full_name": "Farah Khan",
+      "role": "chef",
+      "password": "pbkdf2_sha256$1000$onlyfortests$G6w2Dfnu7l58RtLlzwD0IjdoWJhshhRmeC1uTBaIDUs=",
+      "created_at": "2026-01-01T00:00:00Z"
+    }
+  }
 ]

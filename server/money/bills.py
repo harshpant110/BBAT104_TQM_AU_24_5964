@@ -49,9 +49,9 @@ def summed(model, **where):
 
 def with_due(bills):
     """Adds what each bill has received, what was credited back, and what is still due."""
-    return bills.annotate(
-        paid=summed(Payment), refunded=summed(Refund), credited=summed(Refund, lowers_bill=True)
-    ).annotate(received=F("paid") - F("refunded"), due=F("total") - F("credited") - (F("paid") - F("refunded")))
+    return bills.annotate(paid=summed(Payment), refunded=summed(Refund), credited=summed(Refund, lowers_bill=True)).annotate(
+        received=F("paid") - F("refunded"), due=F("total") - F("credited") - (F("paid") - F("refunded"))
+    )
 
 
 def money_on(bill):
@@ -172,7 +172,9 @@ def happy_now(order=None, at=None):
     if order and order.source in FIXED_PRICE:
         return []
     now = timezone.localtime(at)
-    return [Discount(happy_hour=h, percent=h.percent, amount=h.amount, reason=h.name) for h in HappyHour.objects.filter(is_on=True, removed_at=None) if runs(h, now)]
+    return [
+        Discount(happy_hour=h, percent=h.percent, amount=h.amount, reason=h.name) for h in HappyHour.objects.filter(is_on=True, removed_at=None) if runs(h, now)
+    ]
 
 
 def why_not(voucher, items_total):
@@ -424,9 +426,7 @@ def make_issued(request, bill, expected_total, person):
         )
         for line, item in zip(lines, result.items, strict=True)
     )  # fmt: skip
-    BillTax.objects.bulk_create(
-        BillTax(bill=bill, rate=t.rate, taxable=t.taxable, cgst=t.cgst, sgst=t.sgst, igst=t.igst) for t in result.taxes
-    )
+    BillTax.objects.bulk_create(BillTax(bill=bill, rate=t.rate, taxable=t.taxable, cgst=t.cgst, sgst=t.sgst, igst=t.igst) for t in result.taxes)
     for discount, off in came_to:
         discount.taken_off = off
         discount.save(update_fields=["taken_off"])
@@ -568,9 +568,7 @@ def refund_approved(request, approval):
     as_credit = wanted.get("as_credit", False)
     check_refund(bill, wanted["method"], approval.amount, wanted["lowers_bill"], as_credit)
     refuse_for_the_owner(approval, given_back(bill) + (0 if wanted["method"] == Method.POINTS else approval.amount))
-    make_refund(
-        request, bill, approval.asked_by, wanted["key"], wanted["method"], approval.amount, wanted["lowers_bill"], approval.reason, as_credit, approval
-    )
+    make_refund(request, bill, approval.asked_by, wanted["key"], wanted["method"], approval.amount, wanted["lowers_bill"], approval.reason, as_credit, approval)
 
 
 def make_refund(request, bill, person, key, method, amount, lowers_bill, reason, as_credit=False, approval=None):

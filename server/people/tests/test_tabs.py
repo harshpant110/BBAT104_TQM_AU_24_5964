@@ -30,7 +30,12 @@ class TabTests(ApiTestCase):
         client = Client(enforce_csrf_checks=True)
         client.cookies.load(self.cookies(tab) if cookies is None else cookies)
         headers = {} if token is None else {"X-CSRFToken": token}
-        response = getattr(client, method)(f"/api/t/{tab}/{path}" if tab else f"/api/{path}", *([data or {}] if method != "get" else []), **({"content_type": "application/json"} if method != "get" else {}), headers=headers)
+        response = getattr(client, method)(
+            f"/api/t/{tab}/{path}" if tab else f"/api/{path}",
+            *([data or {}] if method != "get" else []),
+            **({"content_type": "application/json"} if method != "get" else {}),
+            headers=headers,
+        )
         self.browser.cookies.update(response.cookies)
         return response
 

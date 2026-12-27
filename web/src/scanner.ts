@@ -10,7 +10,9 @@ export function useScanner(onScan: (text: string) => boolean) {
     latest.current = onScan;
   });
   useEffect(() => {
-    let typed = "", last = 0, before = "";
+    let typed = "",
+      last = 0,
+      before = "";
     const listen = (event: KeyboardEvent) => {
       const field = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement ? event.target : null;
       if (event.timeStamp - last > FAST) {
@@ -33,4 +35,3 @@ export function useScanner(onScan: (text: string) => boolean) {
     return () => removeEventListener("keydown", listen, true);
   }, []);
 }
-

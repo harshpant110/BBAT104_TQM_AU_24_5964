@@ -212,8 +212,9 @@ class TableOrderTests(GuestTestCase):
         # The website also shows what is served at another hour, but nothing out of its season.
         found = {d["name"]: d for c in self.ok(self.guest, "get", "site/menu?later=true")["categories"] for d in c["dishes"]}
         self.assertEqual(sorted(found), ["Dal", "Lassi"])
-        self.assertEqual((found["Dal"]["is_available"], found["Dal"]["served"]),
-                         (False, [f"{self.dal.served_from:%H:%M:%S}", f"{self.dal.served_until:%H:%M:%S}"]))
+        self.assertEqual(
+            (found["Dal"]["is_available"], found["Dal"]["served"]), (False, [f"{self.dal.served_from:%H:%M:%S}", f"{self.dal.served_until:%H:%M:%S}"])
+        )
         self.assertNotIn("served", found["Lassi"])
         self.send(order, (self.dal, 1))  # staff still can
         self.dal.category.for_guests = False
@@ -248,7 +249,17 @@ class TableOrderTests(GuestTestCase):
         self.assertFalse(self.ok(self.guest, "get", f"site/orders/{order['id']}")["waiter_called"])
 
     def test_allergens_reach_the_guest_and_only_the_kitchen_declares_them(self):
-        self.ok(self.manager, "put", "allergens/list", {"enabled": True, "allergens": [{"code": code, "name": code.title()} for code in ("milk", "nuts")], "source": "Our own list", "version": self.ok(self.manager, "get", "allergens")["settings"]["version"]})
+        self.ok(
+            self.manager,
+            "put",
+            "allergens/list",
+            {
+                "enabled": True,
+                "allergens": [{"code": code, "name": code.title()} for code in ("milk", "nuts")],
+                "source": "Our own list",
+                "version": self.ok(self.manager, "get", "allergens")["settings"]["version"],
+            },
+        )
         said = lambda **says: {"after": None, "scope": "The whole dish", "sources": [{"reference": "Recipe", "evidence_date": "2026-01-01", "says": says}]}  # noqa: E731
         milk = said(milk="contains")
         self.no("not_allowed", self.waiter, "post", f"allergens/dish/{self.lassi.id}", milk)

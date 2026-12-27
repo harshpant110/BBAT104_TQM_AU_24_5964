@@ -2,8 +2,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { call, newKey } from "../api";
 import { useAct, useLive } from "../live";
-import { iso } from "../period";
 import { useMay } from "../nav";
+import { iso } from "../period";
 import { sayWhy } from "../toast";
 import { Button, Card, dayName, exactly, Form, Loading, Mark, Note, PageHead, paise, post, rupees, Skeleton, Tabs } from "../ui";
 import { t } from "../words";
@@ -65,7 +65,11 @@ function useTold() {
   }, [told]);
   return [
     (text: string, bad = false) => setTold({ text, bad }),
-    told && <Note kind={told.bad ? "error" : "success"} onHide={() => setTold(null)}>{told.text}</Note>,
+    told && (
+      <Note kind={told.bad ? "error" : "success"} onHide={() => setTold(null)}>
+        {told.text}
+      </Note>
+    ),
   ] as const;
 }
 
@@ -74,7 +78,11 @@ const Waits = () => <Mark tone="edge">{t("Awaiting approval")}</Mark>;
 export const LIST = "gap-4 px-2! divide-y divide-border";
 const ROW = "flex items-center justify-between gap-3 px-4 py-2.5";
 const Nothing = ({ children }: { children: string }) => <p className="p-6 text-center text-muted-foreground">{children}</p>;
-const about = (parts: (string | false | null | undefined)[]) => parts.filter(Boolean).map((part) => ` · ${part}`).join("");
+const about = (parts: (string | false | null | undefined)[]) =>
+  parts
+    .filter(Boolean)
+    .map((part) => ` · ${part}`)
+    .join("");
 const receipt = (one: Expense) => one.receipt && t("receipt {number}", { number: one.receipt });
 
 /* ---------------------------------------------------------------- expenses */
@@ -103,8 +111,12 @@ function Expenses() {
               {what(one, [one.by, ...words(one)])}
               <span className="flex items-center gap-2">
                 <span className="tabular-nums">{rupees(one.amount)}</span>
-                <Button size="small" kind="main" disabled={approve.isPending} onClick={() => approve.mutate(one, { onError: sayWhy })}>{t("Approve")}</Button>
-                <Button size="small" onClick={() => setAsked({ act: "reject", one })}>{t("Reject")}</Button>
+                <Button size="small" kind="main" disabled={approve.isPending} onClick={() => approve.mutate(one, { onError: sayWhy })}>
+                  {t("Approve")}
+                </Button>
+                <Button size="small" onClick={() => setAsked({ act: "reject", one })}>
+                  {t("Reject")}
+                </Button>
               </span>
             </div>
           ))}
@@ -113,7 +125,13 @@ function Expenses() {
       <NewExpense decides={decides} />
       {decides && picker}
       <Card className={LIST}>
-        {!data ? (error ? <Loading error={error} /> : <Skeleton className="m-4 h-12" />) : !data.expenses.length ? (
+        {!data ? (
+          error ? (
+            <Loading error={error} />
+          ) : (
+            <Skeleton className="m-4 h-12" />
+          )
+        ) : !data.expenses.length ? (
           <Nothing>{decides ? t("No expenses in this range.") : t("You have not submitted any expenses.")}</Nothing>
         ) : (
           <>
@@ -123,7 +141,11 @@ function Expenses() {
                 <span className="flex shrink-0 items-center gap-3">
                   {one.status === "waiting" ? <Waits /> : one.status !== "approved" && <Mark>{one.status === "void" ? t("Voided") : t("Rejected")}</Mark>}
                   <span className="tabular-nums">{rupees(one.amount)}</span>
-                  {decides && one.status !== "void" && <Button size="small" onClick={() => setAsked({ act: "void", one })}>{t("Void")}</Button>}
+                  {decides && one.status !== "void" && (
+                    <Button size="small" onClick={() => setAsked({ act: "void", one })}>
+                      {t("Void")}
+                    </Button>
+                  )}
                 </span>
               </div>
             ))}
@@ -165,16 +187,31 @@ function NewExpense({ decides }: { decides: boolean }) {
   const [values, setValues] = useState(start);
   const [key, setKey] = useState(newKey);
   const [tell, told] = useTold();
-  const add = useAct((amount: number) => post<Expense>("expenses", { key, amount, day: values.day, category: values.category, note: values.note, paid_from: values.till ? "till" : "bank" }));
+  const add = useAct((amount: number) =>
+    post<Expense>("expenses", { key, amount, day: values.day, category: values.category, note: values.note, paid_from: values.till ? "till" : "bank" }),
+  );
   const text = (name: "category" | "amount" | "note", label: string, holder: string, maxLength: number) => (
-    <input aria-label={label} placeholder={holder} className="control" autoComplete="off" maxLength={maxLength} inputMode={name === "amount" ? "decimal" : undefined} value={values[name]} onChange={(event) => setValues({ ...values, [name]: event.target.value })} />
+    <input
+      aria-label={label}
+      placeholder={holder}
+      className="control"
+      autoComplete="off"
+      maxLength={maxLength}
+      inputMode={name === "amount" ? "decimal" : undefined}
+      value={values[name]}
+      onChange={(event) => setValues({ ...values, [name]: event.target.value })}
+    />
   );
   const send = () => {
     const amount = paise(values.amount);
     if (!values.category.trim() || !amount) return tell(t("Enter a category and an amount"), true);
     add.mutate(amount, {
       onSuccess: ({ status }) => {
-        tell(status === "waiting" ? t("Expense of {amount} sent for approval.", { amount: rupees(amount) }) : t("Expense of {amount} added.", { amount: rupees(amount) }));
+        tell(
+          status === "waiting"
+            ? t("Expense of {amount} sent for approval.", { amount: rupees(amount) })
+            : t("Expense of {amount} added.", { amount: rupees(amount) }),
+        );
         setValues({ ...start, day: values.day, till: values.till });
         setKey(newKey());
       },
@@ -183,7 +220,14 @@ function NewExpense({ decides }: { decides: boolean }) {
   };
   return (
     <Form onSubmit={send} className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10 sm:grid-cols-2 lg:grid-cols-5">
-      <input type="date" aria-label={t("Expense date")} className="control" required value={values.day} onChange={(event) => setValues({ ...values, day: event.target.value })} />
+      <input
+        type="date"
+        aria-label={t("Expense date")}
+        className="control"
+        required
+        value={values.day}
+        onChange={(event) => setValues({ ...values, day: event.target.value })}
+      />
       {text("category", t("Expense category"), t("Category (Rent, Supplies…)"), 60)}
       {text("amount", t("Expense amount"), t("Amount"), 14)}
       {text("note", t("Expense note"), t("Note"), 300)}
@@ -192,7 +236,9 @@ function NewExpense({ decides }: { decides: boolean }) {
         {t("Paid from till")}
       </label>
       <div className="col-span-full">
-        <Button type="submit" kind="main" disabled={add.isPending}>{decides ? t("Add expense") : t("Submit for approval")}</Button>
+        <Button type="submit" kind="main" disabled={add.isPending}>
+          {decides ? t("Add expense") : t("Submit for approval")}
+        </Button>
       </div>
       <div className="col-span-full">{told}</div>
     </Form>
@@ -203,7 +249,15 @@ function NewExpense({ decides }: { decides: boolean }) {
 export function useDays() {
   const now = new Date();
   const [days, setDays] = useState({ since: iso(new Date(now.getFullYear(), now.getMonth(), 1)), until: iso(now) });
-  const field = (name: keyof typeof days, label: string) => <input type="date" aria-label={label} className="control w-40" value={days[name]} onChange={(event) => event.target.value && setDays({ ...days, [name]: event.target.value })} />;
+  const field = (name: keyof typeof days, label: string) => (
+    <input
+      type="date"
+      aria-label={label}
+      className="control w-40"
+      value={days[name]}
+      onChange={(event) => event.target.value && setDays({ ...days, [name]: event.target.value })}
+    />
+  );
   return [
     new URLSearchParams(days).toString(),
     <div key="days" className="flex gap-2">
@@ -215,7 +269,16 @@ export function useDays() {
 
 /* ---------------------------------------------------------------- the petty cash box */
 
-type Entry = { id: number; kind: "put_in" | "expense" | "back" | "count"; amount: number; counted: number | null; at: string; by: string; note: string; expense: Expense | null };
+type Entry = {
+  id: number;
+  kind: "put_in" | "expense" | "back" | "count";
+  amount: number;
+  counted: number | null;
+  at: string;
+  by: string;
+  note: string;
+  expense: Expense | null;
+};
 type Box = { amount: number; entries: Entry[] };
 
 function PettyCash() {
@@ -230,15 +293,18 @@ function PettyCash() {
   /** One of the three forms. Its key stays until the server has it, so a second tap writes nothing twice. */
   const send = (which: number, path: string, body: object, text: (now: Box) => string) => {
     const form = document.activeElement?.closest("form");
-    act.mutate({ path, body: { key: keys[which], ...body } }, {
-      onSuccess: (now) => {
-        tell(text(now));
-        setKeys(keys.map((one, at) => (at === which ? newKey() : one)));
-        form?.reset();
-        if (which === 2) setCounted("");
+    act.mutate(
+      { path, body: { key: keys[which], ...body } },
+      {
+        onSuccess: (now) => {
+          tell(text(now));
+          setKeys(keys.map((one, at) => (at === which ? newKey() : one)));
+          form?.reset();
+          if (which === 2) setCounted("");
+        },
+        onError: (why) => tell(why.message, true),
       },
-      onError: (why) => tell(why.message, true),
-    });
+    );
   };
   return (
     <>
@@ -250,58 +316,103 @@ function PettyCash() {
         {told}
       </Card>
       <div className="grid gap-4 lg:grid-cols-3">
-        <BoxForm title={t("Top up")} onSend={({ amount: typed, note }) => {
-          const amount = paise(typed);
-          if (!amount) return tell(t("Enter an amount with at most two decimals"), true);
-          send(0, "petty-cash/put-in", { amount, note }, () => t("Added {amount} to the box.", { amount: rupees(amount) }));
-        }}>
+        <BoxForm
+          title={t("Top up")}
+          onSend={({ amount: typed, note }) => {
+            const amount = paise(typed);
+            if (!amount) return tell(t("Enter an amount with at most two decimals"), true);
+            send(0, "petty-cash/put-in", { amount, note }, () => t("Added {amount} to the box.", { amount: rupees(amount) }));
+          }}
+        >
           <Typed name="amount" label={t("Top-up amount")} holder={t("Amount")} money />
           <Typed name="note" label={t("Top-up note")} holder={t("Note (who gave it)")} />
-          <Button type="submit" kind="main" disabled={act.isPending}>{t("Add to box")}</Button>
+          <Button type="submit" kind="main" disabled={act.isPending}>
+            {t("Add to box")}
+          </Button>
         </BoxForm>
-        <BoxForm title={t("Pay out (voucher)")} onSend={({ amount: typed, category = "", payee, receipt }) => {
-          const amount = paise(typed);
-          if (!amount || !category.trim()) return tell(t("Enter an amount and a category"), true);
-          send(1, "expenses", { amount, category, payee, receipt, day: today(), paid_from: "box" }, () => t("Paid out {amount}.", { amount: rupees(amount) }));
-        }}>
+        <BoxForm
+          title={t("Pay out (voucher)")}
+          onSend={({ amount: typed, category = "", payee, receipt }) => {
+            const amount = paise(typed);
+            if (!amount || !category.trim()) return tell(t("Enter an amount and a category"), true);
+            send(1, "expenses", { amount, category, payee, receipt, day: today(), paid_from: "box" }, () =>
+              t("Paid out {amount}.", { amount: rupees(amount) }),
+            );
+          }}
+        >
           <Typed name="amount" label={t("Voucher amount")} holder={t("Amount")} money />
           <Typed name="category" label={t("Voucher category")} holder={t("Category (Milk, Cleaning…)")} maxLength={60} />
           <Typed name="payee" label={t("Paid to")} holder={t("Paid to")} maxLength={120} />
           <Typed name="receipt" label={t("Receipt number")} holder={t("Receipt no.")} maxLength={60} />
-          <Button type="submit" kind="main" disabled={act.isPending}>{t("Pay out")}</Button>
+          <Button type="submit" kind="main" disabled={act.isPending}>
+            {t("Pay out")}
+          </Button>
         </BoxForm>
-        <BoxForm title={t("Count the box")} onSend={({ note }) => {
-          if (real === null) return tell(t("Enter the cash you counted"), true);
-          // What the server found, because somebody may have paid out in the meantime.
-          send(2, "petty-cash/count", { counted: real, note }, ({ entries: [count] }) => (count?.amount ? t("Recorded a difference of {amount}.", { amount: rupees(count.amount) }) : t("The box matches the book.")));
-        }}>
-          <input name="counted" aria-label={t("Counted cash")} placeholder={t("Cash counted")} className="control" inputMode="decimal" autoComplete="off" value={counted} onChange={(event) => setCounted(event.target.value)} />
+        <BoxForm
+          title={t("Count the box")}
+          onSend={({ note }) => {
+            if (real === null) return tell(t("Enter the cash you counted"), true);
+            // What the server found, because somebody may have paid out in the meantime.
+            send(2, "petty-cash/count", { counted: real, note }, ({ entries: [count] }) =>
+              count?.amount ? t("Recorded a difference of {amount}.", { amount: rupees(count.amount) }) : t("The box matches the book."),
+            );
+          }}
+        >
+          <input
+            name="counted"
+            aria-label={t("Counted cash")}
+            placeholder={t("Cash counted")}
+            className="control"
+            inputMode="decimal"
+            autoComplete="off"
+            value={counted}
+            onChange={(event) => setCounted(event.target.value)}
+          />
           <Typed name="note" label={t("Count note")} holder={t("Note")} />
           {off !== null && (
-            <p aria-live="polite" className={`text-xs ${off ? "font-medium text-warning" : "text-muted-foreground"}`}>{off ? difference(off) : t("Matches the book")}</p>
+            <p aria-live="polite" className={`text-xs ${off ? "font-medium text-warning" : "text-muted-foreground"}`}>
+              {off ? difference(off) : t("Matches the book")}
+            </p>
           )}
-          <Button type="submit" disabled={act.isPending}>{t("Record count")}</Button>
+          <Button type="submit" disabled={act.isPending}>
+            {t("Record count")}
+          </Button>
         </BoxForm>
       </div>
       <Card className={LIST}>
-        {!data ? (error ? <Loading error={error} /> : <Skeleton className="m-4 h-12" />) : !data.entries.length ? (
+        {!data ? (
+          error ? (
+            <Loading error={error} />
+          ) : (
+            <Skeleton className="m-4 h-12" />
+          )
+        ) : !data.entries.length ? (
           <Nothing>{t("Nothing in the box yet. Add the opening float with a top-up.")}</Nothing>
         ) : (
           data.entries.map((one) => (
             <div key={one.id} className={ROW}>
               <span className="min-w-0">
-                <span className="font-medium">{one.kind === "put_in" ? t("Top-up") : one.kind === "count" ? t("Count") : one.expense ? one.expense.category : t("Adjustment")}</span>
+                <span className="font-medium">
+                  {one.kind === "put_in" ? t("Top-up") : one.kind === "count" ? t("Count") : one.expense ? one.expense.category : t("Adjustment")}
+                </span>
                 <span className="text-muted-foreground">
                   {about([
-                    exactly(one.at), one.by, one.expense?.payee, one.expense && receipt(one.expense),
-                    one.counted !== null && t("counted {counted}, book {book}", { counted: rupees(one.counted), book: rupees(one.counted - one.amount) }), one.note,
+                    exactly(one.at),
+                    one.by,
+                    one.expense?.payee,
+                    one.expense && receipt(one.expense),
+                    one.counted !== null && t("counted {counted}, book {book}", { counted: rupees(one.counted), book: rupees(one.counted - one.amount) }),
+                    one.note,
                   ])}
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-2 tabular-nums">
                 {one.expense?.status === "waiting" && <Waits />}
                 {one.expense?.status === "rejected" && <Mark>{t("Rejected")}</Mark>}
-                <span className={one.amount < 0 ? "" : "text-success"}>{one.amount > 0 && "+"}{rupees(one.amount)}</span>
+                <span className={one.amount < 0 ? "" : "text-success"}>
+                  {one.amount > 0 && "+"}
+                  {rupees(one.amount)}
+                </span>
               </span>
             </div>
           ))
@@ -323,7 +434,15 @@ function BoxForm({ title, onSend, children }: { title: string; onSend: (values: 
 }
 
 const Typed = ({ name, label, holder, money, maxLength = 300 }: { name: string; label: string; holder: string; money?: boolean; maxLength?: number }) => (
-  <input name={name} aria-label={label} placeholder={holder} className="control" autoComplete="off" maxLength={maxLength} inputMode={money ? "decimal" : undefined} />
+  <input
+    name={name}
+    aria-label={label}
+    placeholder={holder}
+    className="control"
+    autoComplete="off"
+    maxLength={maxLength}
+    inputMode={money ? "decimal" : undefined}
+  />
 );
 
 /* ---------------------------------------------------------------- counting the cash of a day */
@@ -346,8 +465,22 @@ function CashClose() {
     <>
       <Card className="gap-3">
         <div className="flex flex-wrap gap-3">
-          <input type="date" aria-label={t("Day")} className="control w-40" value={day} onChange={(event) => event.target.value && setDay(event.target.value)} />
-          <input aria-label={t("Opening float")} placeholder={t("Opening float")} className="control w-40" inputMode="decimal" autoComplete="off" value={float} onChange={(event) => setFloat(event.target.value)} />
+          <input
+            type="date"
+            aria-label={t("Day")}
+            className="control w-40"
+            value={day}
+            onChange={(event) => event.target.value && setDay(event.target.value)}
+          />
+          <input
+            aria-label={t("Opening float")}
+            placeholder={t("Opening float")}
+            className="control w-40"
+            inputMode="decimal"
+            autoComplete="off"
+            value={float}
+            onChange={(event) => setFloat(event.target.value)}
+          />
         </div>
         <div>
           <Row name={t("Opening float")} value={rupees(opening)} />
@@ -356,10 +489,30 @@ function CashClose() {
           <Row strong name={t("Expected in till")} value={rupees(expected)} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <input aria-label={t("Counted cash")} placeholder={t("Counted cash")} className="control w-40" inputMode="decimal" autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
-          {counted !== null && <span className={counted === expected ? "text-success" : "text-destructive"}>{counted === expected ? t("Balanced") : difference(counted - expected)}</span>}
+          <input
+            aria-label={t("Counted cash")}
+            placeholder={t("Counted cash")}
+            className="control w-40"
+            inputMode="decimal"
+            autoComplete="off"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+          {counted !== null && (
+            <span className={counted === expected ? "text-success" : "text-destructive"}>
+              {counted === expected ? t("Balanced") : difference(counted - expected)}
+            </span>
+          )}
         </div>
-        <input aria-label={t("Note (optional)")} placeholder={t("Note (optional)")} className="control" autoComplete="off" maxLength={300} value={note} onChange={(event) => setNote(event.target.value)} />
+        <input
+          aria-label={t("Note (optional)")}
+          placeholder={t("Note (optional)")}
+          className="control"
+          autoComplete="off"
+          maxLength={300}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
         <Button
           kind="main"
           className="self-start"
@@ -386,7 +539,11 @@ function CashClose() {
               <span>{dayName(one.day, {})}</span>
               {one.counted !== null && one.expected !== null && (
                 <span className="text-muted-foreground">
-                  {t("expected {expected} · counted {counted} · variance {variance}", { expected: rupees(one.expected), counted: rupees(one.counted), variance: rupees(one.counted - one.expected) })}
+                  {t("expected {expected} · counted {counted} · variance {variance}", {
+                    expected: rupees(one.expected),
+                    counted: rupees(one.counted),
+                    variance: rupees(one.counted - one.expected),
+                  })}
                 </span>
               )}
             </div>

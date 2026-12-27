@@ -166,7 +166,9 @@ def brought(customer_id, code):
     if customer.brought_by_id:
         raise Problem(409, "has_friend", "A friend's code was already used for this guest.", wrong)
     if len(customer.phone) < 10:
-        raise Problem(409, "needs_phone", "Write down their phone number first. A friend's code counts once for each number.", {"phone": "Needed for the code."})
+        raise Problem(
+            409, "needs_phone", "Write down their phone number first. A friend's code counts once for each number.", {"phone": "Needed for the code."}
+        )
     if friend == customer or friend.phone[-10:] == customer.phone[-10:]:
         raise Problem(409, "own_code", "Nobody can invite themselves.", wrong)
     if was_here(customer):
@@ -252,5 +254,3 @@ def delete_customer(request, customer_id):
         raise Problem(409, "order_open", "They have an open order. Finish it first.")
     erase(customer)
     record(request, "customer_deleted", subject=f"Customer {customer.id}")
-
-

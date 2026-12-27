@@ -279,7 +279,13 @@ class OfferIn(Schema):
 
 
 def offer_dict(o):
-    return {"id": o.id, "percent": o.percent and f"{o.percent:f}", "amount": o.amount, "is_on": o.is_on, "off": percent_text(o.percent) if o.percent else rupees(o.amount)}
+    return {
+        "id": o.id,
+        "percent": o.percent and f"{o.percent:f}",
+        "amount": o.amount,
+        "is_on": o.is_on,
+        "off": percent_text(o.percent) if o.percent else rupees(o.amount),
+    }
 
 
 def voucher_dict(v):
@@ -369,7 +375,11 @@ class HappyHourIn(OfferIn):
 
 
 def happy_hours():
-    return {"happy_hours": [{**offer_dict(h), "name": h.name, "days": h.days, "starts": h.starts, "ends": h.ends} for h in HappyHour.objects.filter(removed_at=None)]}
+    return {
+        "happy_hours": [
+            {**offer_dict(h), "name": h.name, "days": h.days, "starts": h.starts, "ends": h.ends} for h in HappyHour.objects.filter(removed_at=None)
+        ]
+    }
 
 
 @router.get("/happy-hours", auth=OFFERS)
@@ -495,7 +505,9 @@ class CampaignIn(Schema):
 
 def campaigns():
     unsent = Q(recipients__sent_at=None)
-    sent = Letter.objects.exclude(campaign=None).annotate(sent=Count("recipients", filter=~unsent), failed=Count("recipients", filter=unsent & Q(recipients__tries__gte=letters.MOST_TRIES)))
+    sent = Letter.objects.exclude(campaign=None).annotate(
+        sent=Count("recipients", filter=~unsent), failed=Count("recipients", filter=unsent & Q(recipients__tries__gte=letters.MOST_TRIES))
+    )
     last = {letter.campaign_id: {"at": letter.at, "sent": letter.sent, "failed": letter.failed} for letter in sent.order_by("id")}
     return {
         "campaigns": [
@@ -540,5 +552,8 @@ def take_audience(request, campaign_id: int):
         raise Problem(403, "not_allowed", "Only people who may download reports can get a list of customers.")
     by_email = campaign.way == Letter.Way.EMAIL
     record(request, "report_taken", subject=campaign, file="csv")
-    rows = [["Name", "Email" if by_email else "Phone", "Message"], *([c.name, c.email if by_email else c.phone, campaign.text] for c in letters.people_in(campaign.group, campaign.way))]
+    rows = [
+        ["Name", "Email" if by_email else "Phone", "Message"],
+        *([c.name, c.email if by_email else c.phone, campaign.text] for c in letters.people_in(campaign.group, campaign.way)),
+    ]
     return download("audience", {"People": rows}, "csv")

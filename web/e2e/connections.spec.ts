@@ -12,7 +12,13 @@ test("connections: other software orders, a delivery app sends orders, and syste
   await expect(m.getByRole("heading", { level: 1, name: "Manager workspace" })).toBeVisible();
   await ask(m, "PUT", "opening/week", { opening_hours: always });
   const { categories } = await ask<{ categories: { id: number }[] }>(m, "POST", "menu/categories", { name: "Mains" });
-  const dal = await ask<{ id: number }>(m, "POST", "menu/dishes", { category_id: categories[0]!.id, name: "Dal makhani", price: 24000, food_type: "veg", code: "D1" });
+  const dal = await ask<{ id: number }>(m, "POST", "menu/dishes", {
+    category_id: categories[0]!.id,
+    name: "Dal makhani",
+    price: 24000,
+    food_type: "veg",
+    code: "D1",
+  });
   const owner = await visit(browser);
   const o = owner.page;
   await signIn(o, "asha");
@@ -39,13 +45,19 @@ test("connections: other software orders, a delivery app sends orders, and syste
     expect(await made.json()).toMatchObject({ total: 50400, came_from: "Phone robot" });
     expect((await request.get("/api/connect/orders", { headers })).status()).toBe(403);
     o.on("dialog", (question) => question.accept());
-    await o.getByRole("row", { name: /Phone robot/ }).getByRole("button", { name: "Revoke" }).click();
+    await o
+      .getByRole("row", { name: /Phone robot/ })
+      .getByRole("button", { name: "Revoke" })
+      .click();
     await expect(o.getByText("Key revoked")).toBeVisible();
     expect((await request.get("/api/connect/menu", { headers })).status()).toBe(401);
   });
 
   await test.step("A key of a person lets an assistant read and act as that person", async () => {
-    await o.getByRole("button", { name: /New key/ }).first().click();
+    await o
+      .getByRole("button", { name: /New key/ })
+      .first()
+      .click();
     await dialog(o).getByLabel("Name", { exact: true }).fill("Claude Desktop");
     await dialog(o).getByRole("button", { name: "Create key" }).click();
     await expect(dialog(o).getByRole("heading", { name: "API key created" })).toBeVisible();
@@ -63,8 +75,13 @@ test("connections: other software orders, a delivery app sends orders, and syste
   const app = { secret, link: platforms[0]!.link };
   const brings = (order: object) => {
     const [data, at] = [JSON.stringify(order), String(Math.floor(Date.now() / 1000))];
-    const proof = createHmac("sha256", Buffer.from(app.secret.replace("whsec_", ""), "base64")).update(`m1.${at}.${data}`).digest("base64");
-    return request.post(new URL(app.link).pathname, { data, headers: { "content-type": "application/json", "webhook-id": "m1", "webhook-timestamp": at, "webhook-signature": `v1,${proof}` } });
+    const proof = createHmac("sha256", Buffer.from(app.secret.replace("whsec_", ""), "base64"))
+      .update(`m1.${at}.${data}`)
+      .digest("base64");
+    return request.post(new URL(app.link).pathname, {
+      data,
+      headers: { "content-type": "application/json", "webhook-id": "m1", "webhook-timestamp": at, "webhook-signature": `v1,${proof}` },
+    });
   };
 
   await test.step("Its orders wait for staff, and one with an unknown dish is not taken", async () => {
@@ -74,7 +91,10 @@ test("connections: other software orders, a delivery app sends orders, and syste
     const waits = m.getByRole("region", { name: "Incoming orders" });
     await expect(waits).toContainText("Dal makhani");
     await look(m, "guest-orders-apps");
-    await waits.getByRole("button", { name: /^Accept order/ }).last().click();
+    await waits
+      .getByRole("button", { name: /^Accept order/ })
+      .last()
+      .click();
     await expect(m.getByRole("article").filter({ hasText: "2×" }).first()).toBeVisible();
     await o.goto("/staff/settings/integrations");
     await o.getByRole("button", { name: "Activity" }).click();
@@ -88,7 +108,10 @@ test("connections: other software orders, a delivery app sends orders, and syste
     const c = cashier.page;
     await signIn(c, "meera");
     await go(c, "Orders", "Billing");
-    await c.getByRole("row", { name: /Farhan/ }).getByRole("button", { name: "Collect Payment" }).click();
+    await c
+      .getByRole("row", { name: /Farhan/ })
+      .getByRole("button", { name: "Collect Payment" })
+      .click();
     const sheet = c.getByRole("dialog", { name: /^Record a payment/ });
     await expect(sheet).toContainText("₹480.00");
     await expect(sheet).not.toContainText("CGST");

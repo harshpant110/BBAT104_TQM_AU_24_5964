@@ -86,7 +86,9 @@ class TagTests(GuestTestCase):
         proof = self.touch(5)
         address = f"https://example.com/tag/{self.tag.code}?e={proof['who']}&c={proof['proof']}"
         for _ in range(2):
-            self.assertEqual(self.ok(self.manager, "post", "table-tags/check", {"address": address}), {"table": "1", "problem": "", "number": "04A1B2C3D4E5F6", "count": 5})
+            self.assertEqual(
+                self.ok(self.manager, "post", "table-tags/check", {"address": address}), {"table": "1", "problem": "", "number": "04A1B2C3D4E5F6", "count": 5}
+            )
         self.ok(self.guest, "post", f"site/tags/{self.tag.code}/tap", proof)
         said = lambda address: self.ok(self.manager, "post", "table-tags/check", {"address": address})["problem"]  # noqa: E731
         self.assertEqual(said(address), "Used before, or a copied address")

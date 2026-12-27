@@ -47,7 +47,12 @@ def send(mail, since, until):
     name, content, content_type = file_of(found, since, until, mail.kind)
     restaurant = Restaurant.current()
     when = f"{since:%d %b %Y}" if since == until else f"{since:%d %b} to {until:%d %b %Y}"
-    message = EmailMessage(f"{found.name}, {when}, {restaurant.name}", f"{found.name} of {restaurant.name}, {when}, is attached.\n\n{mail.by} set up this email in RestroFlow.", None, mail.addresses)
+    message = EmailMessage(
+        f"{found.name}, {when}, {restaurant.name}",
+        f"{found.name} of {restaurant.name}, {when}, is attached.\n\n{mail.by} set up this email in RestroFlow.",
+        None,
+        mail.addresses,
+    )
     message.attach(name, content, content_type)
     message.send()
 
@@ -78,7 +83,9 @@ def send_due_reports():
             if isinstance(error, Problem):  # too long for a PDF: trying again changes nothing
                 ReportMail.objects.filter(pk=mail.pk).update(problem=str(error))
             else:
-                ReportMail.objects.filter(pk=mail.pk).update(sent_until=mail.sent_until, problem="The mail server did not take it. RestroFlow tries again every 15 minutes.")
+                ReportMail.objects.filter(pk=mail.pk).update(
+                    sent_until=mail.sent_until, problem="The mail server did not take it. RestroFlow tries again every 15 minutes."
+                )
             sent += 1
             continue
         ReportMail.objects.filter(pk=mail.pk).update(sent_at=timezone.now(), problem="")

@@ -14,7 +14,16 @@ const server = (name: string, port: number, data = name) => ({
   command: `${python} manage.py testserver ../web/e2e/${data}.json --noinput --addrport ${port}`,
   cwd: "../server",
   url: `http://localhost:${port}/health`,
-  env: { POSTGRES_DB: `walkthrough_${name}`, POSTGRES_KEEP_OPEN: "0", PUBLIC_URL: `http://localhost:${port}`, EMAIL_HOST: "localhost", EMAIL_PORT: "8098", EMAIL_TLS: "no", PRACTICE_PAYMENTS: "yes", BACKUP_FOLDER: copies },
+  env: {
+    POSTGRES_DB: `walkthrough_${name}`,
+    POSTGRES_KEEP_OPEN: "0",
+    PUBLIC_URL: `http://localhost:${port}`,
+    EMAIL_HOST: "localhost",
+    EMAIL_PORT: "8098",
+    EMAIL_TLS: "no",
+    PRACTICE_PAYMENTS: "yes",
+    BACKUP_FOLDER: copies,
+  },
 });
 
 // Each walkthrough has its own server and database, so they run side by side.
@@ -44,7 +53,26 @@ export default defineConfig({
     { name: "tabs", testMatch: "tabs.spec.ts", use: { baseURL: "http://localhost:8081" } },
     { name: "guests", testMatch: "guests.spec.ts", use: { baseURL: "http://localhost:8096" } },
   ],
-  webServer: [server("foundations", 8099), server("service", 8097), server("floor", 8095, "service"), server("stock", 8094, "service"), server("money", 8093, "service"), server("staff", 8092, "service"), server("customers", 8091, "service"), server("safety", 8090, "service"), server("paying", 8089, "service"), server("devices", 8088, "service"), server("kiosk", 8087, "service"), server("office", 8086, "service"), server("connections", 8085, "service"), server("languages", 8084, "service"), server("phones", 8083, "service"), server("offline", 8082, "service"), server("tabs", 8081, "service"), server("guests", 8096)].filter(
+  webServer: [
+    server("foundations", 8099),
+    server("service", 8097),
+    server("floor", 8095, "service"),
+    server("stock", 8094, "service"),
+    server("money", 8093, "service"),
+    server("staff", 8092, "service"),
+    server("customers", 8091, "service"),
+    server("safety", 8090, "service"),
+    server("paying", 8089, "service"),
+    server("devices", 8088, "service"),
+    server("kiosk", 8087, "service"),
+    server("office", 8086, "service"),
+    server("connections", 8085, "service"),
+    server("languages", 8084, "service"),
+    server("phones", 8083, "service"),
+    server("offline", 8082, "service"),
+    server("tabs", 8081, "service"),
+    server("guests", 8096),
+  ].filter(
     ({ env }) => !process.env.ONLY || process.env.ONLY.split(" ").includes(env.POSTGRES_DB.replace("walkthrough_", "")), // ONLY="money stock" starts just those servers
   ),
 });

@@ -27,7 +27,10 @@ test("staff: accounts, the plan, the clock, leave, wages, and the rights of one 
       await o.getByRole("button", { name: "Add", exact: true }).click();
       await expect(o.getByText(`${name} added`)).toBeVisible();
     }
-    for (const [name, email] of [["Kabir Lal", "kabir@example.com"], ["Imran Sheikh", "imran@example.com"]] as const) {
+    for (const [name, email] of [
+      ["Kabir Lal", "kabir@example.com"],
+      ["Imran Sheikh", "imran@example.com"],
+    ] as const) {
       await o.getByRole("button", { name: "Add staff" }).click();
       await dialog(o).getByLabel("Name", { exact: true }).fill(name);
       await dialog(o).getByLabel("Email").fill(email);
@@ -106,7 +109,12 @@ test("staff: accounts, the plan, the clock, leave, wages, and the rights of one 
     await m.getByLabel("From", { exact: true }).fill("12:00");
     await m.getByLabel("Until", { exact: true }).fill("20:00");
     await m.getByRole("button", { name: "Add shift" }).click();
-    await expect(m.getByRole("alert").or(m.getByText(/already|overlap/i)).first()).toBeVisible(); // nobody works twice at a time
+    await expect(
+      m
+        .getByRole("alert")
+        .or(m.getByText(/already|overlap/i))
+        .first(),
+    ).toBeVisible(); // nobody works twice at a time
     await look(m, "staff-plan");
   });
 
@@ -138,7 +146,12 @@ test("staff: accounts, the plan, the clock, leave, wages, and the rights of one 
     await dialog(m).getByLabel("Until", { exact: true }).fill("18:00");
     await dialog(m).getByLabel("Break (min)").fill("30");
     await dialog(m).getByRole("button", { name: "Save" }).click();
-    await expect(dialog(m).getByRole("alert").or(dialog(m).getByText(/reason|why/i)).first()).toBeVisible(); // not without a reason
+    await expect(
+      dialog(m)
+        .getByRole("alert")
+        .or(dialog(m).getByText(/reason|why/i))
+        .first(),
+    ).toBeVisible(); // not without a reason
     await dialog(m).getByLabel("Why").fill("Forgot to clock out");
     await look(m, "staff-correct");
     await dialog(m).getByRole("button", { name: "Save" }).click();

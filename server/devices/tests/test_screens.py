@@ -98,7 +98,11 @@ class CustomerScreenTests(ScreenCase):
         bill = self.issue(self.draft((self.dal, 1)))
         for seconds in (45, 600):  # a payment code stays three minutes at least, or as long as an order
             self.ok(self.manager, "put", f"customer-screens/{self.screen.id}", {"name": "Counter 1", "idle_seconds": seconds})
-            for what, stays in (({"items": self.items((self.dal, 1))}, seconds), ({"items": self.items((self.dal, 1)), "paying": True}, max(180, seconds)), ({"bill_id": bill["id"]}, max(180, seconds))):
+            for what, stays in (
+                ({"items": self.items((self.dal, 1))}, seconds),
+                ({"items": self.items((self.dal, 1)), "paying": True}, max(180, seconds)),
+                ({"bill_id": bill["id"]}, max(180, seconds)),
+            ):
                 self.show(**what)
                 self.later(seconds=stays - 2)
                 self.assertIsNotNone(self.see()["now"])
@@ -107,7 +111,12 @@ class CustomerScreenTests(ScreenCase):
 
     def test_nothing_about_the_guest_or_the_staff_is_shown(self):
         bill = self.draft((self.dal, 1))
-        bill = self.ok(self.cashier, "put", f"bills/{bill['id']}", {"customer_name": "Nila Bose", "customer_phone": "98765 43210", "customer_gstin": "", "with_service_charge": False})
+        bill = self.ok(
+            self.cashier,
+            "put",
+            f"bills/{bill['id']}",
+            {"customer_name": "Nila Bose", "customer_phone": "98765 43210", "customer_gstin": "", "with_service_charge": False},
+        )
         self.show(bill_id=self.issue(bill)["id"])
         page = self.guest.get(f"/api/site/screens/{self.screen.code}").content.decode()
         for secret in ("Nila", "98765", "Cashier", "Waiter", self.t3.name + '"'):
@@ -174,7 +183,11 @@ class AdvertTests(ScreenCase):
         self.assertEqual((advert["kind"], advert["url"][-4:]), ("video", ".mp4"))
         whole = self.guest.get(advert["url"])
         self.assertEqual((whole.status_code, whole.content, whole["Content-Type"], whole["Accept-Ranges"]), (200, MP4, "video/mp4", "bytes"))
-        for wanted, part, said in (("bytes=0-1", MP4[:2], "0-1"), ("bytes=100-", MP4[100:], f"100-{len(MP4) - 1}"), ("bytes=-5", MP4[-5:], f"{len(MP4) - 5}-{len(MP4) - 1}")):
+        for wanted, part, said in (
+            ("bytes=0-1", MP4[:2], "0-1"),
+            ("bytes=100-", MP4[100:], f"100-{len(MP4) - 1}"),
+            ("bytes=-5", MP4[-5:], f"{len(MP4) - 5}-{len(MP4) - 1}"),
+        ):
             piece = self.guest.get(advert["url"], headers={"Range": wanted})
             self.assertEqual((piece.status_code, piece.content, piece["Content-Range"]), (206, part, f"bytes {said}/{len(MP4)}"))
         self.assertEqual(self.guest.get(advert["url"], headers={"Range": "bytes=99999-"}).status_code, 416)

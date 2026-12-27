@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("restaurant", "0009_points_and_friends"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
@@ -71,11 +70,7 @@ class Migration(migrations.Migration):
                 ("problem", models.CharField(blank=True, max_length=300)),
             ],
             options={
-                "constraints": [
-                    models.CheckConstraint(
-                        condition=models.Q(("id", 1)), name="only_one_storage"
-                    )
-                ],
+                "constraints": [models.CheckConstraint(condition=models.Q(("id", 1)), name="only_one_storage")],
             },
         ),
         migrations.CreateModel(

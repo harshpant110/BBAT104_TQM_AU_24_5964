@@ -4,7 +4,12 @@ import { billSum } from "../src/sums.ts";
 
 const examples = JSON.parse(readFileSync(new URL("sums.json", import.meta.url), "utf8"));
 const wrong = examples.filter(({ lines, is_igst, round, inside, sums }) => {
-  const mine = billSum(lines.map(([amount, rate]) => ({ amount, rate })), is_igst, round, inside);
+  const mine = billSum(
+    lines.map(([amount, rate]) => ({ amount, rate })),
+    is_igst,
+    round,
+    inside,
+  );
   return String([mine.items_total, mine.gst, mine.rounding, mine.total]) !== String(sums);
 });
 if (wrong.length) {

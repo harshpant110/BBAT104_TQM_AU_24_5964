@@ -459,4 +459,3 @@ def sort_site_photos(request, data: OrderOfPhotosIn):
     for position, photo_id in enumerate(data.ids):
         SitePhoto.objects.filter(pk=photo_id).update(position=position)
     return site_photos()
-

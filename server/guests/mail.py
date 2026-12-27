@@ -28,8 +28,7 @@ def password_link(customer, link):
     name = Restaurant.current().name
     send_mail(
         f"Choose a new password for {name}",
-        f"Hello {customer.name},\n\nOpen this link within 30 minutes to choose a new password:\n{link}\n\n"
-        "If you did not ask for this, ignore this email.",
+        f"Hello {customer.name},\n\nOpen this link within 30 minutes to choose a new password:\n{link}\n\nIf you did not ask for this, ignore this email.",
         None,
         [customer.email],
     )
@@ -88,10 +87,12 @@ def send_booking_mails():
         return 0
     with_mail = Booking.objects.exclude(email="")
     if restaurant.booking_emails:
-        news = with_mail.filter(status__in=OPENING, starts_at__gt=now).filter(
-            Q(mailed_for=None) | ~Q(mailed_for=F("starts_at")) | ~Q(mailed_status=F("status"))
-        ).exclude(  # staff wrote it down, so the guest already read that the table is booked
-            status=Booking.Status.ASKED, made_by__isnull=False, mailed_for=F("starts_at"), mailed_status=Booking.Status.CONFIRMED
+        news = (
+            with_mail.filter(status__in=OPENING, starts_at__gt=now)
+            .filter(Q(mailed_for=None) | ~Q(mailed_for=F("starts_at")) | ~Q(mailed_status=F("status")))
+            .exclude(  # staff wrote it down, so the guest already read that the table is booked
+                status=Booking.Status.ASKED, made_by__isnull=False, mailed_for=F("starts_at"), mailed_status=Booking.Status.CONFIRMED
+            )
         )
         for booking in news:
             subject, opening = OPENING[booking.for_the_guest]
@@ -102,7 +103,11 @@ def send_booking_mails():
             letters.append((booking, f"{subject}, {restaurant.name}", booking_text(booking, restaurant, opening), "mailed_for"))
     if restaurant.booking_reminders:
         soon = now + timedelta(hours=restaurant.reminder_hours)
-        due = with_mail.filter(status__in=[Booking.Status.ASKED, Booking.Status.CONFIRMED], starts_at__range=(now, soon)).exclude(status=Booking.Status.ASKED, made_by=None).filter(Q(reminded_for=None) | ~Q(reminded_for=F("starts_at")))
+        due = (
+            with_mail.filter(status__in=[Booking.Status.ASKED, Booking.Status.CONFIRMED], starts_at__range=(now, soon))
+            .exclude(status=Booking.Status.ASKED, made_by=None)
+            .filter(Q(reminded_for=None) | ~Q(reminded_for=F("starts_at")))
+        )
         # Someone who booked shortly before the visit just had an email.
         for booking in due.exclude(made_at__gt=F("starts_at") - timedelta(hours=restaurant.reminder_hours)):
             text = booking_text(booking, restaurant, "We look forward to your visit. If you cannot come, please cancel, so someone else can have the table.")

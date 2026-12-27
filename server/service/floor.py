@@ -156,7 +156,10 @@ def add_floor(request, data: FloorIn):
 
 
 def refuse_same_floor(name, but=""):
-    used = Floor.objects.filter(name__iexact=name).exclude(name=but).exists() or Table.objects.filter(is_active=True, section__iexact=name).exclude(section=but).exists()
+    used = (
+        Floor.objects.filter(name__iexact=name).exclude(name=but).exists()
+        or Table.objects.filter(is_active=True, section__iexact=name).exclude(section=but).exists()
+    )
     if used:
         raise Problem(409, "name_taken", "There is already a floor with this name.", {"name": "Already used."})
 

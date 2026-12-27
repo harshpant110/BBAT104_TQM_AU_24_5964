@@ -238,7 +238,11 @@ def is_held(booking):
 
 
 def refuse_if_booked(table):
-    held = Booking.objects.filter(table=table, status__in=HOLDS, starts_at__gt=timezone.now() - STAY, starts_at__lte=timezone.now() + GAP).order_by("starts_at").first()
+    held = (
+        Booking.objects.filter(table=table, status__in=HOLDS, starts_at__gt=timezone.now() - STAY, starts_at__lte=timezone.now() + GAP)
+        .order_by("starts_at")
+        .first()
+    )
     if held:
         clock = f"{timezone.localtime(held.starts_at):%I:%M %p}".lstrip("0")
         raise Problem(409, "table_booked", f"{table} is booked for {clock}. Choose another table, or move that booking.")

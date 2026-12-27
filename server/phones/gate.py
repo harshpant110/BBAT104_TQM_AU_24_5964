@@ -65,7 +65,11 @@ class PhoneMiddleware:
             Phone.objects.filter(pk=phone.pk, person=who).update(endpoint="")  # another tab may have somebody else, who goes on
         elif phone and response.status_code < 400 and path == "/api/me/password":
             Phone.objects.filter(pk=phone.pk, person=who).update(proof=request.user.get_session_auth_hash())
-        elif request.user.is_authenticated and (phone is None or "phone" not in request.session) and path.startswith(("/api/session", "/api/sign-in", "/api/setup")):
+        elif (
+            request.user.is_authenticated
+            and (phone is None or "phone" not in request.session)
+            and path.startswith(("/api/session", "/api/sign-in", "/api/setup"))
+        ):
             self.remember(request, response, now)
         return response
 

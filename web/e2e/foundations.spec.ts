@@ -98,7 +98,11 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await addPerson(o, "Farah Khan", "farah@example.com", "Chef");
   await addPerson(o, "Joseph D'Souza", "joseph@example.com", "Kitchen staff");
   // Without a password the server makes one that lasts for one sign-in
-  const { temporary_password: temporary } = await ask<{ temporary_password: string }>(o, "POST", "team", { full_name: "Ravi Kumar", email: "ravi@example.com", role: "waiter" });
+  const { temporary_password: temporary } = await ask<{ temporary_password: string }>(o, "POST", "team", {
+    full_name: "Ravi Kumar",
+    email: "ravi@example.com",
+    role: "waiter",
+  });
   await o.reload();
   await expect(o.getByRole("row", { name: "Ravi Kumar" })).toContainText("Waiter");
   await look(o, "staff-accounts");
@@ -129,7 +133,16 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await chooseOwnPassword(w, temporary);
   await expect(w.getByRole("heading", { level: 1, name: "Waiter workspace" })).toBeVisible();
   await w.getByRole("button", { name: "More", exact: true }).click();
-  await expect(w.getByRole("dialog").getByRole("link")).toHaveText(["Home", "Point of Sale", "Dine-in Ordering", "Orders", "Tables", "Reservation calendar", "Menu", "Attendance"]);
+  await expect(w.getByRole("dialog").getByRole("link")).toHaveText([
+    "Home",
+    "Point of Sale",
+    "Dine-in Ordering",
+    "Orders",
+    "Tables",
+    "Reservation calendar",
+    "Menu",
+    "Attendance",
+  ]);
   await look(w, "phone-menu-waiter");
   await w.keyboard.press("Escape");
   await mine(w, "Ravi Kumar", "My profile");
@@ -169,7 +182,10 @@ test("a new restaurant, from first setup to a full team", async ({ browser }) =>
   await look(o, "audit");
   await o.getByRole("button", { name: "Staff", exact: true }).click();
   await expect(o.getByRole("row", { name: /Added a staff account/ })).toHaveCount(5);
-  await o.getByRole("row", { name: /Added a staff account.*Farah Khan/ }).getByRole("button", { name: "View" }).click();
+  await o
+    .getByRole("row", { name: /Added a staff account.*Farah Khan/ })
+    .getByRole("button", { name: "View" })
+    .click();
   await expect(o.getByRole("table")).toContainText("role: chef");
 
   // Every Owner screen on a phone, in both themes

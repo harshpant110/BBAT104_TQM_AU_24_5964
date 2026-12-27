@@ -194,9 +194,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="course",
-            constraint=models.UniqueConstraint(
-                django.db.models.functions.text.Lower("name"), condition=models.Q(("is_active", True)), name="course_name_once"
-            ),
+            constraint=models.UniqueConstraint(django.db.models.functions.text.Lower("name"), condition=models.Q(("is_active", True)), name="course_name_once"),
         ),
         migrations.AddField(
             model_name="dish",

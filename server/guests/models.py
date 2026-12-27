@@ -199,6 +199,4 @@ class SitePhoto(models.Model):
 
     class Meta:
         ordering = ["position", "id"]
-        constraints = [
-            models.UniqueConstraint(fields=["place"], condition=Q(place__in=["logo", "opening"]), name="one_logo_one_opening")
-        ]
+        constraints = [models.UniqueConstraint(fields=["place"], condition=Q(place__in=["logo", "opening"]), name="one_logo_one_opening")]

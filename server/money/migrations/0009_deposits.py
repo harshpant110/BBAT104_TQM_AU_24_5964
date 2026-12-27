@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("money", "0008_offers"),
         ("service", "0005_booking_deposit"),
@@ -207,9 +206,7 @@ class Migration(migrations.Migration):
                     models.CheckConstraint(
                         condition=models.Q(
                             models.Q(("change__gt", 0), ("why__in", ["in", "back"])),
-                            models.Q(
-                                ("change__lt", 0), ("why__in", ["used", "returned"])
-                            ),
+                            models.Q(("change__lt", 0), ("why__in", ["used", "returned"])),
                             _connector="OR",
                         ),
                         name="deposit_goes_one_way",

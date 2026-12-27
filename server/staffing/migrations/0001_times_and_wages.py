@@ -7,7 +7,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -176,9 +175,7 @@ class Migration(migrations.Migration):
                 ),
                 (
                     "kind",
-                    models.CharField(
-                        choices=[("month", "Monthly"), ("hour", "Hourly")], max_length=5
-                    ),
+                    models.CharField(choices=[("month", "Monthly"), ("hour", "Hourly")], max_length=5),
                 ),
                 ("amount", models.PositiveBigIntegerField()),
                 (
@@ -206,9 +203,7 @@ class Migration(migrations.Migration):
             options={
                 "constraints": [
                     models.CheckConstraint(
-                        condition=models.Q(
-                            ("overtime_factor__gte", 1), ("overtime_factor__lte", 5)
-                        ),
+                        condition=models.Q(("overtime_factor__gte", 1), ("overtime_factor__lte", 5)),
                         name="overtime_factor_1_to_5",
                     )
                 ],
@@ -255,9 +250,7 @@ class Migration(migrations.Migration):
             options={
                 "ordering": ["person__full_name", "person_id"],
                 "constraints": [
-                    models.UniqueConstraint(
-                        fields=("run", "person"), name="paid_once_a_run"
-                    ),
+                    models.UniqueConstraint(fields=("run", "person"), name="paid_once_a_run"),
                     models.CheckConstraint(
                         condition=models.Q(
                             (
@@ -363,9 +356,7 @@ class Migration(migrations.Migration):
             options={
                 "ordering": ["-started_at"],
                 "indexes": [
-                    models.Index(
-                        fields=["person", "day"], name="staffing_st_person__461f1b_idx"
-                    ),
+                    models.Index(fields=["person", "day"], name="staffing_st_person__461f1b_idx"),
                     models.Index(fields=["day"], name="staffing_st_day_f47e90_idx"),
                 ],
                 "constraints": [
@@ -383,9 +374,7 @@ class Migration(migrations.Migration):
                         name="stint_ends_later",
                     ),
                     models.CheckConstraint(
-                        condition=models.Q(
-                            ("ended_at", None), ("pause_since", None), _connector="OR"
-                        ),
+                        condition=models.Q(("ended_at", None), ("pause_since", None), _connector="OR"),
                         name="no_break_after_the_end",
                     ),
                 ],

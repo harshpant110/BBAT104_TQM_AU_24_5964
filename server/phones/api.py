@@ -66,7 +66,9 @@ def change_phone(request, phone_id: int, what: Literal["block", "allow"]):
     if not may_change(request, phone):
         raise Problem(403, "not_your_team", "You cannot change this device.")
     block = what == "block"
-    if Phone.objects.filter(pk=phone.pk, blocked_at__isnull=block).update(blocked_at=timezone.now() if block else None, blocked_by=request.user if block else None, endpoint=""):
+    if Phone.objects.filter(pk=phone.pk, blocked_at__isnull=block).update(
+        blocked_at=timezone.now() if block else None, blocked_by=request.user if block else None, endpoint=""
+    ):
         record(request, "phone_blocked" if block else "phone_allowed", subject=phone.person, device=phone.name)
     return phone_list(request)
 

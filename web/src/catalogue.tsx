@@ -10,7 +10,17 @@ const TABS = "shrink-0 rounded-full border px-4 font-medium whitespace-nowrap tr
 const FINGER = "min-h-[max(48px,3rem)]"; // on a touch screen that stands in the restaurant
 
 /** `inside`: it scrolls within its own box, otherwise with the page. `large`: for a touch screen. `top` stays above the categories. */
-export function Catalogue({ categories, inside, large, className = "", top, empty, grid = "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4", bar = "bg-background", card }: {
+export function Catalogue({
+  categories,
+  inside,
+  large,
+  className = "",
+  top,
+  empty,
+  grid = "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4",
+  bar = "bg-background",
+  card,
+}: {
   categories: Pick<Category, "id" | "name" | "dishes">[];
   inside?: boolean;
   large?: boolean;
@@ -41,14 +51,16 @@ export function Catalogue({ categories, inside, large, className = "", top, empt
     return () => scrolls.removeEventListener("scroll", look);
   });
   useEffect(() => {
-    const row = tabs.current, tab = row?.querySelector<HTMLElement>("[aria-current]");
+    const row = tabs.current,
+      tab = row?.querySelector<HTMLElement>("[aria-current]");
     if (row && tab) row.scrollTo({ left: tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
   }, [current]);
 
   const jump = (id: number) => {
     goingTo.current = Date.now() + 900;
     setHere(id);
-    const target = part(id)!, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const target = part(id)!,
+      calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const by = target.getBoundingClientRect().top - head.current!.getBoundingClientRect().bottom;
     (inside ? box.current! : window).scrollBy({ top: by + 1, behavior: calm ? "auto" : "smooth" });
     target.querySelector("h2")!.focus({ preventScroll: true });
@@ -58,7 +70,11 @@ export function Catalogue({ categories, inside, large, className = "", top, empt
       <div ref={head} className={`sticky top-0 z-20 flex flex-col gap-2 border-b border-border pb-2 ${bar}`}>
         {top}
         {categories.length > 0 && (
-          <nav ref={tabs} aria-label={t("Menu categories")} className="relative -mx-1 flex gap-2 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:none]">
+          <nav
+            ref={tabs}
+            aria-label={t("Menu categories")}
+            className="relative -mx-1 flex gap-2 overflow-x-auto overscroll-x-contain p-1 [scrollbar-width:none]"
+          >
             {categories.map((one) => (
               <button
                 key={one.id}
@@ -92,7 +108,23 @@ export function Catalogue({ categories, inside, large, className = "", top, empt
   );
 }
 
-export function SearchMenu({ value, onChange, onEnter, label, more = "", large, className = "" }: { more?: string; large?: boolean; value: string; onChange: (text: string) => void; onEnter?: () => void; label: string; className?: string }) {
+export function SearchMenu({
+  value,
+  onChange,
+  onEnter,
+  label,
+  more = "",
+  large,
+  className = "",
+}: {
+  more?: string;
+  large?: boolean;
+  value: string;
+  onChange: (text: string) => void;
+  onEnter?: () => void;
+  label: string;
+  className?: string;
+}) {
   const field = useRef<HTMLInputElement>(null);
   return (
     <div className={`relative ${className}`}>
@@ -108,7 +140,12 @@ export function SearchMenu({ value, onChange, onEnter, label, more = "", large, 
         className={`w-full rounded-xl border border-input bg-card ps-10 pe-11 outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden ${large ? `${FINGER} text-[1.15rem]` : "h-11 text-base md:text-sm"}`}
       />
       {value && (
-        <button type="button" aria-label={t("Clear search")} onClick={() => (onChange(""), field.current?.focus())} className="absolute end-0 top-0 flex h-full w-11 items-center justify-center text-muted-foreground hover:text-foreground">
+        <button
+          type="button"
+          aria-label={t("Clear search")}
+          onClick={() => (onChange(""), field.current?.focus())}
+          className="absolute end-0 top-0 flex h-full w-11 items-center justify-center text-muted-foreground hover:text-foreground"
+        >
           <X className="size-5" aria-hidden />
         </button>
       )}
@@ -120,9 +157,15 @@ export function NothingFound({ children, onClear }: { children: ReactNode; onCle
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-16 text-center text-muted-foreground">
       <SearchX className="size-8" aria-hidden />
-      <p role="status" className="text-base break-words">{children}</p>
+      <p role="status" className="text-base break-words">
+        {children}
+      </p>
       {onClear && (
-        <button type="button" onClick={onClear} className="min-h-11 rounded-full border border-border bg-card px-5 text-sm font-medium text-foreground hover:bg-muted">
+        <button
+          type="button"
+          onClick={onClear}
+          className="min-h-11 rounded-full border border-border bg-card px-5 text-sm font-medium text-foreground hover:bg-muted"
+        >
           {t("Clear search")}
         </button>
       )}
@@ -131,7 +174,8 @@ export function NothingFound({ children, onClear }: { children: ReactNode; onCle
 }
 
 /** A dish that is off the menu for now, and when it comes back. */
-export const pausedText = (dish: Pick<Dish, "is_available" | "returns_at"> | undefined) => (!dish || dish.is_available ? "" : dish.returns_at ? t("Paused until {time}", { time: when(dish.returns_at) }) : t("Sold out"));
+export const pausedText = (dish: Pick<Dish, "is_available" | "returns_at"> | undefined) =>
+  !dish || dish.is_available ? "" : dish.returns_at ? t("Paused until {time}", { time: when(dish.returns_at) }) : t("Sold out");
 
 export const Paused = ({ text }: { text: string }) =>
   text ? (
@@ -142,13 +186,34 @@ export const Paused = ({ text }: { text: string }) =>
   ) : null;
 
 /** The photo of a dish, or a fork and knife. */
-export function DishPicture({ src, thumb, sizes, className = "", icon = "size-6" }: { src: string | null; thumb?: string | null; sizes?: string; className?: string; icon?: string }) {
+export function DishPicture({
+  src,
+  thumb,
+  sizes,
+  className = "",
+  icon = "size-6",
+}: {
+  src: string | null;
+  thumb?: string | null;
+  sizes?: string;
+  className?: string;
+  icon?: string;
+}) {
   const [broken, setBroken] = useState<string | null>(null);
   const srcSet = thumb && src && thumb !== src ? `${thumb} 320w, ${src} 800w` : undefined;
   return (
     <span className={`flex shrink-0 items-center justify-center overflow-hidden bg-muted/60 text-muted-foreground/60 ${className}`}>
       {src && src !== broken ? (
-        <img src={src} srcSet={srcSet} sizes={srcSet ? sizes : undefined} alt="" loading="lazy" decoding="async" onError={() => setBroken(src)} className="size-full object-cover" />
+        <img
+          src={src}
+          srcSet={srcSet}
+          sizes={srcSet ? sizes : undefined}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setBroken(src)}
+          className="size-full object-cover"
+        />
       ) : (
         <UtensilsCrossed className={icon} aria-hidden />
       )}
@@ -170,7 +235,13 @@ export function DishTile({ dish, price, note, children, onPick }: { dish: Dish; 
       className={`${CARD} shadow-xs transition enabled:hover:-translate-y-0.5 enabled:hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:active:scale-[0.99] disabled:cursor-not-allowed`}
     >
       <span className="relative block aspect-square w-full">
-        <DishPicture src={dish.photo} thumb={dish.photo_thumb} sizes="(max-width: 640px) 45vw, 220px" icon="size-8" className={`absolute inset-0 ${paused ? "opacity-50 grayscale" : ""}`} />
+        <DishPicture
+          src={dish.photo}
+          thumb={dish.photo_thumb}
+          sizes="(max-width: 640px) 45vw, 220px"
+          icon="size-8"
+          className={`absolute inset-0 ${paused ? "opacity-50 grayscale" : ""}`}
+        />
         <FoodMark type={dish.food_type} className="absolute start-2 top-2" />
         {paused && (
           <span className="absolute inset-x-2 bottom-2 flex rounded-md bg-card">

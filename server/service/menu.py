@@ -353,9 +353,7 @@ class DishIn(Schema):
 
 
 def options_as_text(dish):
-    return "; ".join(
-        f"{g.name} ({g.pick_min}-{g.pick_max}): " + ", ".join(f"{o.name} +{o.price / 100:g}" for o in g.options.all()) for g in dish.groups
-    )
+    return "; ".join(f"{g.name} ({g.pick_min}-{g.pick_max}): " + ", ".join(f"{o.name} +{o.price / 100:g}" for o in g.options.all()) for g in dish.groups)
 
 
 PLAIN_FIELDS = (
@@ -465,9 +463,7 @@ def save_parts(meal, parts):
         if not dish or dish.is_meal or dish.per_kilo or dish.id == meal.id:
             raise Problem(422, "bad_part", f"{dish or 'This dish'} cannot be part of a set meal.", {"parts": "Choose another dish."})
         if any(group.pick_min for group in dish.groups):
-            raise Problem(
-                422, "bad_part", f"{dish} asks the guest a question, so it cannot be part of a set meal.", {"parts": "Choose another dish."}
-            )
+            raise Problem(422, "bad_part", f"{dish} asks the guest a question, so it cannot be part of a set meal.", {"parts": "Choose another dish."})
     meal.parts.exclude(dish__in=dishes).delete()
     for part in parts:
         MealPart.objects.update_or_create(meal=meal, dish=dishes[part.dish_id], defaults={"quantity": part.quantity})
@@ -507,9 +503,7 @@ def price_text(dish, new):
 def ask_prices(request, prices, summary, reason):
     from money.approvals import Kind, ask
 
-    ask(
-        request, Kind.PRICE_CHANGE, summary=summary[:300], reason=reason, needs_owner=True, details={"prices": {str(k): v for k, v in prices.items()}}
-    )
+    ask(request, Kind.PRICE_CHANGE, summary=summary[:300], reason=reason, needs_owner=True, details={"prices": {str(k): v for k, v in prices.items()}})
     return summary
 
 
@@ -550,9 +544,7 @@ def change_prices(request, data: PriceChangeIn):
         if data.seen != {dish.id: price for dish, price, _ in rows}:
             raise Problem(409, "menu_changed", "The menu changed while you looked at it. Check the new prices again.")
         prices = {dish.id: {"price": price, "half_price": half} for dish, price, half in rows}
-        what = (
-            f"{'All prices' if not data.category_id else 'Prices of ' + str(get_object_or_404(Category, pk=data.category_id))} by {data.percent:+f}%"
-        )
+        what = f"{'All prices' if not data.category_id else 'Prices of ' + str(get_object_or_404(Category, pk=data.category_id))} by {data.percent:+f}%"
         if needs_owner(request.user):
             asked = ask_prices(request, prices, f"{what}, {len(rows)} dishes", "Price change")
         else:
@@ -819,5 +811,10 @@ def mark_availability(request, dish_id: int, data: AvailabilityIn):
     if dish.is_available != data.is_available or dish.returns_at != returns_at:
         dish.is_available, dish.returns_at, dish.paused_by = data.is_available, returns_at, None if data.is_available else request.user
         dish.save(update_fields=["is_available", "returns_at", "paused_by"])
-        record(request, "dish_available" if data.is_available else "dish_sold_out", subject=dish, **({"until": f"{timezone.localtime(returns_at):%H:%M}"} if returns_at else {}))
+        record(
+            request,
+            "dish_available" if data.is_available else "dish_sold_out",
+            subject=dish,
+            **({"until": f"{timezone.localtime(returns_at):%H:%M}"} if returns_at else {}),
+        )
     return {"id": dish.id, "is_available": dish.is_available, "returns_at": dish.returns_at}

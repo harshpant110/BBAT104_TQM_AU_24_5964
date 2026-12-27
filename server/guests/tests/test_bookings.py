@@ -13,8 +13,8 @@ from guests.management.commands.housekeeping import run_once
 from people.models import AuditEntry
 from restaurant.hours import at
 from restaurant.models import Closure
-from service.bookings import STAY, end_missed, end_one
 from service import bookings
+from service.bookings import STAY, end_missed, end_one
 from service.models import Booking, Order, Table
 
 from .base import ALWAYS, GuestTestCase, key
@@ -242,7 +242,10 @@ class StaffBookingTests(GuestTestCase):
         seen = lambda client: self.ok(client, "get", "bookings")["bookings"]  # noqa: E731
         self.assertEqual(len(seen(self.cashier)), 2)
         for client in (self.waiter, self.owner):  # who comes and when, but not how to reach them
-            self.assertEqual([(b["table"]["name"], b["name"], b["phone"], b["email"], b["deposit"]) for b in seen(client)], [("1", "Ravi", "", "", None), ("2", "Ravi", "", "", None)])
+            self.assertEqual(
+                [(b["table"]["name"], b["name"], b["phone"], b["email"], b["deposit"]) for b in seen(client)],
+                [("1", "Ravi", "", "", None), ("2", "Ravi", "", "", None)],
+            )
         self.assertEqual(self.call(self.chef, "get", "bookings").status_code, 403)
         self.no("not_allowed", self.waiter, "post", "bookings", self.body())
         # The kitchen and the Owner read how many come, never who.

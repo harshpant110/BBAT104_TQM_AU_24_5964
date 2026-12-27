@@ -3,10 +3,10 @@ import { CircleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { type ApiError, call, type Session } from "../api";
-import { chooseForDevice } from "../language";
 import { forgetPacks } from "../kept";
-import { endedByItself, setSession, useSession } from "../session";
+import { chooseForDevice } from "../language";
 import { LanguagePicker } from "../Shell";
+import { endedByItself, setSession, useSession } from "../session";
 import { Actions, Button, Field, Form, PasswordField, Skeleton } from "../ui";
 import { language, said, t } from "../words";
 import { PasswordForm } from "./Mine";
@@ -19,10 +19,16 @@ const boxes = "flex flex-col gap-5 [&_.control]:h-11";
 function Door({ title = "RestroFlow", lead, wide, children }: { title?: string; lead?: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
     <main className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-4 py-10">
-      <div className="absolute end-4 top-4"><LanguagePicker value={language} onPick={chooseForDevice} /></div>
-      <div className={`w-full transition duration-350 ease-out motion-reduce:transition-none starting:translate-y-3.5 starting:opacity-0 ${wide ? "max-w-lg" : "max-w-sm"}`}>
+      <div className="absolute end-4 top-4">
+        <LanguagePicker value={language} onPick={chooseForDevice} />
+      </div>
+      <div
+        className={`w-full transition duration-350 ease-out motion-reduce:transition-none starting:translate-y-3.5 starting:opacity-0 ${wide ? "max-w-lg" : "max-w-sm"}`}
+      >
         <header className={`flex flex-col items-center gap-2 text-center ${wide ? "mb-6" : "mb-10"}`}>
-          <a href="/" aria-label={t("Restaurant website")}><img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="size-11 rounded-lg" /></a>
+          <a href="/" aria-label={t("Restaurant website")}>
+            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="size-11 rounded-lg" />
+          </a>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           {lead && <p className="text-sm text-muted-foreground">{lead}</p>}
         </header>
@@ -33,13 +39,19 @@ function Door({ title = "RestroFlow", lead, wide, children }: { title?: string; 
 }
 
 /** What went wrong with the whole form. What is wrong with one field stands under it. */
-const Wrong = ({ error }: { error: ApiError | null }) => error && !Object.keys(error.fields).length && (
-  <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
-    <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {error.message}
-  </p>
-);
+const Wrong = ({ error }: { error: ApiError | null }) =>
+  error &&
+  !Object.keys(error.fields).length && (
+    <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+      <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {error.message}
+    </p>
+  );
 
-const Go = ({ busy, children }: { busy: boolean; children: ReactNode }) => <Button kind="main" type="submit" className="mt-2 h-12! text-base!" disabled={busy}>{children}</Button>;
+const Go = ({ busy, children }: { busy: boolean; children: ReactNode }) => (
+  <Button kind="main" type="submit" className="mt-2 h-12! text-base!" disabled={busy}>
+    {children}
+  </Button>
+);
 
 function useEntry<T>(path: string, onSuccess: (result: T) => void) {
   return useMutation<T, ApiError, Record<string, string>>({ mutationFn: (values) => call<T>("POST", path, values), onSuccess });
@@ -54,7 +66,13 @@ export function SetUp() {
         <Field label={t("Your name")} name="full_name" autoComplete="name" error={error} />
         <Field label={t("Email")} name="email" type="email" autoComplete="username" placeholder={t("you@restaurant.com")} error={error} />
         <PasswordField label={t("Password")} name="password" autoComplete="new-password" placeholder={t("At least 10 characters")} error={error} />
-        <PasswordField label={t("Setup token")} name="code" autoComplete="off" hint={t("Shown in the server's log when it starts. Only whoever runs the server can see it.")} error={error} />
+        <PasswordField
+          label={t("Setup token")}
+          name="code"
+          autoComplete="off"
+          hint={t("Shown in the server's log when it starts. Only whoever runs the server can see it.")}
+          error={error}
+        />
         <Wrong error={error} />
         <Go busy={isPending}>{isPending ? t("Creating your account…") : t("Create account")}</Go>
       </Form>
@@ -83,18 +101,59 @@ export function SignIn() {
   return (
     <Door lead={t("Sign in to manage your restaurant")}>
       <Form method="post" className={boxes} onSubmit={(values) => mutate(values, { onError: ({ code }) => code === "code_needed" && setNeedsCode(true) })}>
-        {endedByItself && !problem && <p role="status" className="rounded-lg border border-border bg-muted px-3 py-2.5 text-sm">{t("Your session has ended. Please sign in again.")}</p>}
-        <Field label={t("Email or phone number")} name="username" autoComplete="username" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" autoFocus readOnly={needsCode} placeholder={t("Email, phone number or username")} error={problem} />
-        <PasswordField label={t("Password")} name="password" autoComplete="current-password" enterKeyHint="go" readOnly={needsCode} placeholder={t("Your password")} error={problem} />
-        {needsCode && <Field label={t("Verification code")} name="code" autoComplete="one-time-code" autoCapitalize="none" maxLength={12} autoFocus placeholder={t("6-digit code or recovery code")} hint={t("Open your authenticator app, or use one of your recovery codes.")} error={problem} />}
+        {endedByItself && !problem && (
+          <p role="status" className="rounded-lg border border-border bg-muted px-3 py-2.5 text-sm">
+            {t("Your session has ended. Please sign in again.")}
+          </p>
+        )}
+        <Field
+          label={t("Email or phone number")}
+          name="username"
+          autoComplete="username"
+          inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="next"
+          autoFocus
+          readOnly={needsCode}
+          placeholder={t("Email, phone number or username")}
+          error={problem}
+        />
+        <PasswordField
+          label={t("Password")}
+          name="password"
+          autoComplete="current-password"
+          enterKeyHint="go"
+          readOnly={needsCode}
+          placeholder={t("Your password")}
+          error={problem}
+        />
+        {needsCode && (
+          <Field
+            label={t("Verification code")}
+            name="code"
+            autoComplete="one-time-code"
+            autoCapitalize="none"
+            maxLength={12}
+            autoFocus
+            placeholder={t("6-digit code or recovery code")}
+            hint={t("Open your authenticator app, or use one of your recovery codes.")}
+            error={problem}
+          />
+        )}
         <Wrong error={problem} />
         <Go busy={isPending}>{isPending ? t("Signing in…") : t("Sign in")}</Go>
       </Form>
       <p className={`mt-6 [@media(min-height:44rem)]:absolute [@media(min-height:44rem)]:inset-x-4 [@media(min-height:44rem)]:bottom-6 ${small}`}>
         {needsCode ? (
-          <button type="button" className={link} onClick={() => (setNeedsCode(false), reset())}>{t("Somebody else")}</button>
+          <button type="button" className={link} onClick={() => (setNeedsCode(false), reset())}>
+            {t("Somebody else")}
+          </button>
         ) : session?.email_reset ? (
-          <Link to="/forgot" className={link}>{t("Forgot your password?")}</Link>
+          <Link to="/forgot" className={link}>
+            {t("Forgot your password?")}
+          </Link>
         ) : (
           t("Forgot your password? Ask your Manager, or the Owner if you are a Manager.")
         )}
@@ -119,7 +178,11 @@ function PinDoor({ device, onPassword }: { device: NonNullable<Session["shared_d
             </li>
           ))}
         </ul>
-        <p className={`mt-8 ${small}`}><button type="button" className={link} onClick={onPassword}>{t("Sign in with a password")}</button></p>
+        <p className={`mt-8 ${small}`}>
+          <button type="button" className={link} onClick={onPassword}>
+            {t("Sign in with a password")}
+          </button>
+        </p>
       </Door>
     );
   }
@@ -130,19 +193,31 @@ function PinDoor({ device, onPassword }: { device: NonNullable<Session["shared_d
         <Wrong error={enter.error} />
         <Go busy={enter.isPending}>{enter.isPending ? t("Signing in…") : t("Sign in")}</Go>
       </Form>
-      <p className={`mt-8 ${small}`}><button type="button" className={link} onClick={() => (enter.reset(), setWho(null))}>{t("Not {name}", { name: who.name })}</button></p>
+      <p className={`mt-8 ${small}`}>
+        <button type="button" className={link} onClick={() => (enter.reset(), setWho(null))}>
+          {t("Not {name}", { name: who.name })}
+        </button>
+      </p>
     </Door>
   );
 }
 
-const back = () => <p className={`mt-8 ${small}`}><Link to="/" className={link}>{t("Back to sign-in")}</Link></p>;
+const back = () => (
+  <p className={`mt-8 ${small}`}>
+    <Link to="/" className={link}>
+      {t("Back to sign-in")}
+    </Link>
+  </p>
+);
 
 export function ForgotPassword() {
   const forgot = useEntry("password/forgot", () => {});
   return (
     <Door lead={t("Reset your password")}>
       {forgot.isSuccess ? (
-        <p role="status" className="text-center text-sm">{t("If that account has an email address, a link is on its way. It works for one hour.")}</p>
+        <p role="status" className="text-center text-sm">
+          {t("If that account has an email address, a link is on its way. It works for one hour.")}
+        </p>
       ) : (
         <Form className={boxes} onSubmit={(values) => forgot.mutate(values)}>
           <Field label={t("Email or phone number")} name="username" autoComplete="username" autoCapitalize="none" error={forgot.error} />
@@ -176,9 +251,15 @@ export function ChoosePassword() {
   const leave = useEntry<Session>("sign-out", setSession);
   return (
     <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-background p-4">
-      <div aria-hidden className="absolute inset-0 grid content-start gap-4 p-8 opacity-50 blur-xs"><Skeleton className="h-9 w-56" /><Skeleton className="h-40" /><Skeleton className="h-64" /></div>
+      <div aria-hidden className="absolute inset-0 grid content-start gap-4 p-8 opacity-50 blur-xs">
+        <Skeleton className="h-9 w-56" />
+        <Skeleton className="h-40" />
+        <Skeleton className="h-64" />
+      </div>
       <section aria-labelledby="choose" className="relative flex w-full max-w-md flex-col gap-4 rounded-xl bg-popover p-4 text-sm ring-1 ring-foreground/10">
-        <h1 id="choose" className="text-base leading-none font-medium">{t("Change password")}</h1>
+        <h1 id="choose" className="text-base leading-none font-medium">
+          {t("Change password")}
+        </h1>
         <p className="text-muted-foreground">{t("You signed in with a temporary password. Choose your own password to start using RestroFlow.")}</p>
         <PasswordForm>{(busy) => <Actions onClose={() => leave.mutate({})} back={t("Sign out")} busy={busy} label={t("Change password")} />}</PasswordForm>
       </section>

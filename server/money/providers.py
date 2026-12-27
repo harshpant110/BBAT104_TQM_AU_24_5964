@@ -153,7 +153,10 @@ class Cashfree(Provider):
 
     name, label = "cashfree", "Cashfree Payments"
     fields = {"key_id": "App ID (client ID)", "key_secret": "Secret key"}
-    hints = {"key_id": "Cashfree dashboard, Developers, API keys. Use the Test (sandbox) keys in Test mode.", "key_secret": "Also used to verify webhook signatures."}
+    hints = {
+        "key_id": "Cashfree dashboard, Developers, API keys. Use the Test (sandbox) keys in Test mode.",
+        "key_secret": "Also used to verify webhook signatures.",
+    }
     limits = ("Cashfree requires the payer phone number to create a link.",)
     docs = "https://www.cashfree.com/docs/payments/payment-links"
 
@@ -217,7 +220,10 @@ class Stripe(Provider):
 
     name, label = "stripe", "Stripe"
     fields = {"key_secret": "Secret key", "hook_secret": "Webhook signing secret"}
-    hints = {"key_secret": "Stripe dashboard, Developers, API keys.", "hook_secret": "Stripe dashboard, Developers, Webhooks, after you added the webhook URL below."}
+    hints = {
+        "key_secret": "Stripe dashboard, Developers, API keys.",
+        "hook_secret": "Stripe dashboard, Developers, Webhooks, after you added the webhook URL below.",
+    }
     how = "Hosted checkout"
     limits = ("New accounts in India are by invitation only.",)
     docs = "https://docs.stripe.com/payments/checkout"

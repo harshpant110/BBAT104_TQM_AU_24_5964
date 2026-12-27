@@ -94,7 +94,10 @@ class PackTests(Kept):
     def test_what_can_go_back(self):
         Restaurant.objects.update(refund_limit=15000)
         bill = self.paid((self.dal, 1))
-        self.assertEqual(self.pack()["refund"], {"limit": 15000, "bills": [{"bill_id": bill["id"], "bill": bill["number"], "place": "Table 3", "refunded": 0, "left": {"upi": 21000}}]})
+        self.assertEqual(
+            self.pack()["refund"],
+            {"limit": 15000, "bills": [{"bill_id": bill["id"], "bill": bill["number"], "place": "Table 3", "refunded": 0, "left": {"upi": 21000}}]},
+        )
         self.came(f"bills/{bill['id']}/refunds", self.refund_body(5000))
         [row] = self.pack()["refund"]["bills"]
         self.assertEqual((row["refunded"], row["left"]), (5000, {"upi": 16000}))
@@ -135,7 +138,9 @@ class SaleTests(Kept):
         self.assertEqual((Bill.objects.get().items_total, Bill.objects.get().total), (29000, 30500))
 
     def test_no_happy_hour(self):
-        HappyHour.objects.create(name="Lunch", percent=50, days=list(range(7)), starts="00:00", ends="23:59:59.999999", made_by=Staff.objects.get(role="manager"))
+        HappyHour.objects.create(
+            name="Lunch", percent=50, days=list(range(7)), starts="00:00", ends="23:59:59.999999", made_by=Staff.objects.get(role="manager")
+        )
         self.came("offline/sales", self.sale((self.dal, 1), total=21000))
 
     def test_what_does_not_fit_leaves_nothing_and_can_be_sent_again(self):
@@ -251,9 +256,14 @@ class OtherTests(Kept):
         self.refused("ticket_changed", path, {"to": "cooking", "was": {next(iter(seen)): "ready"}}, client=self.chef)  # a dish it does not know
 
     def test_setting_aside_tells_the_managers(self):
-        self.came("offline/set-aside", {"kind": "payment", "amount": 21000, "about": "Table 3", "refused": "This bill is already paid.", "reason": "Paid at the till"})
+        self.came(
+            "offline/set-aside", {"kind": "payment", "amount": 21000, "about": "Table 3", "refused": "This bill is already paid.", "reason": "Paid at the till"}
+        )
         entry = AuditEntry.objects.get(action="offline_set_aside")
-        self.assertEqual((entry.subject, entry.reason, entry.details["refused"]), ("Payment without a connection, Table 3, ₹210", "Paid at the till", "This bill is already paid."))
+        self.assertEqual(
+            (entry.subject, entry.reason, entry.details["refused"]),
+            ("Payment without a connection, Table 3, ₹210", "Paid at the till", "This bill is already paid."),
+        )
         self.assertEqual(set(Note.objects.values_list("person__role", flat=True)), {Role.MANAGER, Role.OWNER})
         self.refused("check_fields", "offline/set-aside", {"kind": "sale", "amount": 21000, "reason": ""})
 
@@ -294,7 +304,9 @@ class SumTests(SimpleTestCase):
         path = Path(__file__).resolve().parents[3] / "web/scripts/sums.json"
         for row in json.loads(path.read_text()):
             split = "igst" if row["is_igst"] else "cgst_sgst"
-            sums = work_out([Item(amount, Decimal(rate)) for amount, rate in row["lines"]], split=split, round_to_rupee=row["round"], inside=row.get("inside", False))
+            sums = work_out(
+                [Item(amount, Decimal(rate)) for amount, rate in row["lines"]], split=split, round_to_rupee=row["round"], inside=row.get("inside", False)
+            )
             self.assertEqual((sums.items_total, sum(t.cgst + t.sgst + t.igst for t in sums.taxes), sums.rounding, sums.total), tuple(row["sums"]), row)
 
 

@@ -1,26 +1,85 @@
 import { useQuery } from "@tanstack/react-query";
-import { Ban, Check as Tick, ChefHat, Download, HandCoins, Minus, Pencil, Phone, Plus, RotateCcw, Send, ShieldCheck, ShoppingBag, Trash2, X } from "lucide-react";
+import {
+  Ban,
+  ChefHat,
+  Download,
+  HandCoins,
+  Minus,
+  Pencil,
+  Phone,
+  Plus,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  ShoppingBag,
+  Check as Tick,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { api, type Approval, type ApiError, type Bill, type Order, type OrderLine, type OrderRow, type Table, type Waiters, call, type Method, newKey } from "../api";
+import {
+  type ApiError,
+  type Approval,
+  api,
+  type Bill,
+  call,
+  type Method,
+  newKey,
+  type Order,
+  type OrderLine,
+  type OrderRow,
+  type Table,
+  type Waiters,
+} from "../api";
 import { BrandMark } from "../brand";
 import { DishPicture } from "../catalogue";
 import { useAct, useLive } from "../live";
 import { useMe } from "../session";
-import { asButton, Button, Check, Choice, Dialog, Field, Foot, Form, inRupees, Labelled, Loading, Mark, MoneyField, Note, paise, PasswordField, post, Problem, rupees } from "../ui";
 import { say } from "../toast";
+import {
+  asButton,
+  Button,
+  Check,
+  Choice,
+  Dialog,
+  Field,
+  Foot,
+  Form,
+  inRupees,
+  Labelled,
+  Loading,
+  Mark,
+  MoneyField,
+  Note,
+  PasswordField,
+  Problem,
+  paise,
+  post,
+  rupees,
+} from "../ui";
 import { said, t } from "../words";
 import { PayDialog, PayWith } from "./Checkout";
 
 export const KIND_NAMES = { dine_in: t("Dine-in"), takeaway: t("Takeaway") };
-export const orderLines = (order: Order) => order.tickets.flatMap((ticket) => ticket.lines.map((line) => ({ ...line, waits: ticket.waits_for }))).filter((line) => (line.status !== "cancelled" || order.status === "cancelled") && !line.part_of);
+export const orderLines = (order: Order) =>
+  order.tickets
+    .flatMap((ticket) => ticket.lines.map((line) => ({ ...line, waits: ticket.waits_for })))
+    .filter((line) => (line.status !== "cancelled" || order.status === "cancelled") && !line.part_of);
 const STARTED = ["cooking", "ready", "served"];
 
 export const SourceMark = ({ online }: { online: boolean }) => (
-  <span className={`rounded-full px-2 py-0.5 text-xs font-normal ${online ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground"}`}>{online ? t("Online") : t("Offline")}</span>
+  <span className={`rounded-full px-2 py-0.5 text-xs font-normal ${online ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground"}`}>
+    {online ? t("Online") : t("Offline")}
+  </span>
 );
-export const KindMark = ({ order }: { order: Pick<OrderRow, "kind"> }) => <Mark light tone={order.kind === "dine_in" ? "plain" : "quiet"}>{KIND_NAMES[order.kind]}</Mark>;
-export const stateOf = (order: OrderRow, waits = false) => (waits ? t("Awaiting acceptance") : order.status === "cancelled" ? t("Cancelled") : order.is_paid ? t("Paid") : t("Open"));
+export const KindMark = ({ order }: { order: Pick<OrderRow, "kind"> }) => (
+  <Mark light tone={order.kind === "dine_in" ? "plain" : "quiet"}>
+    {KIND_NAMES[order.kind]}
+  </Mark>
+);
+export const stateOf = (order: OrderRow, waits = false) =>
+  waits ? t("Awaiting acceptance") : order.status === "cancelled" ? t("Cancelled") : order.is_paid ? t("Paid") : t("Open");
 
 /* ---------------------------------------------------------------- somebody else has to agree */
 
@@ -37,10 +96,14 @@ export function ApprovalHere({ error }: { error?: ApiError | null }) {
         {t("Approval needed")}
       </legend>
       {data && !data.approvers.length ? (
-        <p role="alert" className="text-destructive">{t("Nobody else can approve this. Ask the Owner to change the limit or your permissions.")}</p>
+        <p role="alert" className="text-destructive">
+          {t("Nobody else can approve this. Ask the Owner to change the limit or your permissions.")}
+        </p>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">{t("This is above your limit. Ask a manager to approve it here with their PIN or password, or send it to them.")}</p>
+          <p className="text-xs text-muted-foreground">
+            {t("This is above your limit. Ask a manager to approve it here with their PIN or password, or send it to them.")}
+          </p>
           <Choice label={t("Approved by")} name="approver_id" value={who} onChange={(event) => setWho(event.target.value)} error={error}>
             <option value="">{t("Nobody here: send it to a manager")}</option>
             {data?.approvers.map((one) => (
@@ -49,7 +112,12 @@ export function ApprovalHere({ error }: { error?: ApiError | null }) {
               </option>
             ))}
           </Choice>
-          {chosen && (chosen.has_pin ? <Field label={t("Approver's PIN")} name="pin" type="password" inputMode="numeric" autoComplete="off" maxLength={8} error={error} /> : <PasswordField label={t("Approver's password")} name="pin" autoComplete="off" error={error} />)}
+          {chosen &&
+            (chosen.has_pin ? (
+              <Field label={t("Approver's PIN")} name="pin" type="password" inputMode="numeric" autoComplete="off" maxLength={8} error={error} />
+            ) : (
+              <PasswordField label={t("Approver's password")} name="pin" autoComplete="off" error={error} />
+            ))}
         </>
       )}
     </fieldset>
@@ -59,16 +127,37 @@ export function ApprovalHere({ error }: { error?: ApiError | null }) {
 /** What became of a request to a Manager. */
 export function RequestNote({ request }: { request?: Approval }) {
   if (!request || request.status === "withdrawn") return null;
-  const tone = request.status === "rejected" ? "bg-destructive/10 text-destructive" : request.status === "approved" ? "bg-success/10 text-success" : "bg-warning/10 text-warning";
+  const tone =
+    request.status === "rejected"
+      ? "bg-destructive/10 text-destructive"
+      : request.status === "approved"
+        ? "bg-success/10 text-success"
+        : "bg-warning/10 text-warning";
   return (
     <p role="status" className={`rounded-lg px-3 py-2 text-xs ${tone}`}>
-      {request.status === "waiting" ? t("Waiting for a manager to decide.") : request.status === "approved" ? t("Approved by {name}.", { name: request.decided_by?.name ?? "" }) : t("Rejected by {name}: {reason}", { name: request.decided_by?.name ?? "", reason: request.note })}
+      {request.status === "waiting"
+        ? t("Waiting for a manager to decide.")
+        : request.status === "approved"
+          ? t("Approved by {name}.", { name: request.decided_by?.name ?? "" })
+          : t("Rejected by {name}: {reason}", { name: request.decided_by?.name ?? "", reason: request.note })}
     </p>
   );
 }
 
 /** A reason with quick answers, and what it does. Used wherever something is refused or taken back. */
-export function ReasonDialog({ title, about, warning, usual = [], label, keep = t("Go back"), hint = t("Why?"), needsApproval, children, onSend, onClose }: {
+export function ReasonDialog({
+  title,
+  about,
+  warning,
+  usual = [],
+  label,
+  keep = t("Go back"),
+  hint = t("Why?"),
+  needsApproval,
+  children,
+  onSend,
+  onClose,
+}: {
   title: ReactNode;
   about: string;
   warning?: string;
@@ -88,7 +177,17 @@ export function ReasonDialog({ title, about, warning, usual = [], label, keep = 
       <Form className="flex flex-col gap-4" onSubmit={(values) => send.mutate(values)}>
         {warning && <Note kind="warning">{warning}</Note>}
         <div className="flex flex-col gap-2">
-          <Field label={t("Reason")} name="reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} placeholder={hint} autoComplete="off" autoFocus error={send.error} />
+          <Field
+            label={t("Reason")}
+            name="reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            maxLength={300}
+            placeholder={hint}
+            autoComplete="off"
+            autoFocus
+            error={send.error}
+          />
           {usual.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {usual.map((one) => (
@@ -103,7 +202,9 @@ export function ReasonDialog({ title, about, warning, usual = [], label, keep = 
         {needsApproval && <ApprovalHere error={send.error} />}
         <Problem error={send.error} />
         <Foot>
-          <Button size="tall" onClick={onClose}>{keep}</Button>
+          <Button size="tall" onClick={onClose}>
+            {keep}
+          </Button>
           <Button type="submit" size="tall" kind="danger" disabled={send.isPending || reason.trim().length < 3}>
             {send.isPending ? t("Working…") : label}
           </Button>
@@ -125,7 +226,9 @@ export function CancelOrder({ order, onClose, onDone }: { order: Order; onClose:
   return (
     <ReasonDialog
       title={t("Cancel order #{number}?", { number: order.number })}
-      about={t("The kitchen tickets are withdrawn and the table is freed. Nothing has been paid or taken from stock yet. The order stays in History with your reason and name.")}
+      about={t(
+        "The kitchen tickets are withdrawn and the table is freed. Nothing has been paid or taken from stock yet. The order stays in History with your reason and name.",
+      )}
       warning={started.length ? t("The kitchen has already started: {dishes}.", { dishes: started.map((line) => line.name).join(", ") }) : undefined}
       usual={LEFT}
       hint={t("Why is this order cancelled?")}
@@ -136,7 +239,13 @@ export function CancelOrder({ order, onClose, onDone }: { order: Order; onClose:
       onSend={async (values) => {
         const reason = values.by_guest ? t("Asked by the guest: {reason}", { reason: values.reason }) : values.reason;
         if (direct) await post(`orders/${order.id}/cancel`, { reason });
-        else await post(`orders/${order.id}/ask-to-cancel`, { whole: true, items: lines.map((line) => ({ line_id: line.id, quantity: line.quantity })), reason, ...approvedBy(values) });
+        else
+          await post(`orders/${order.id}/ask-to-cancel`, {
+            whole: true,
+            items: lines.map((line) => ({ line_id: line.id, quantity: line.quantity })),
+            reason,
+            ...approvedBy(values),
+          });
         onDone?.();
       }}
     >
@@ -152,20 +261,37 @@ export function EditBill({ orderId, onClose, onAdd }: { orderId: number; onClose
   const [removing, setRemoving] = useState<number | null>(null);
   const me = useMe();
   const direct = me.permissions.includes("manage_orders");
-  const cut = useAct(({ line, quantity, reason }: { line: OrderLine; quantity: number; reason: string }) => post(`orders/${orderId}/${direct ? "cancel-dishes" : "ask-to-cancel"}`, { items: [{ line_id: line.id, quantity }], reason }), (_, { line, quantity }) => {
-    setRemoving(null);
-    if (direct && quantity === line.quantity) say(t("{name} removed from the bill", { name: line.name }));
-  });
-  const move = useAct((table_id: number) => post(`orders/${orderId}/table`, { table_id }), () => say(t("Bill moved. Both tables are updated.")));
-  const details = useAct((values: Record<string, string>) => call("PUT", `orders/${orderId}/details`, values), () => say(t("Bill details saved")));
+  const cut = useAct(
+    ({ line, quantity, reason }: { line: OrderLine; quantity: number; reason: string }) =>
+      post(`orders/${orderId}/${direct ? "cancel-dishes" : "ask-to-cancel"}`, { items: [{ line_id: line.id, quantity }], reason }),
+    (_, { line, quantity }) => {
+      setRemoving(null);
+      if (direct && quantity === line.quantity) say(t("{name} removed from the bill", { name: line.name }));
+    },
+  );
+  const move = useAct(
+    (table_id: number) => post(`orders/${orderId}/table`, { table_id }),
+    () => say(t("Bill moved. Both tables are updated.")),
+  );
+  const details = useAct(
+    (values: Record<string, string>) => call("PUT", `orders/${orderId}/details`, values),
+    () => say(t("Bill details saved")),
+  );
   const lines = order ? orderLines(order) : [];
   const free = tables.data?.tables.filter((table) => table.state === "free") ?? [];
   return (
-    <Dialog size="large" title={`${t("Edit bill")}${order ? ` #${order.number}` : ""}`} about={t("Totals and tax update automatically. Every change is recorded in the audit log.")} onClose={onClose}>
+    <Dialog
+      size="large"
+      title={`${t("Edit bill")}${order ? ` #${order.number}` : ""}`}
+      about={t("Totals and tax update automatically. Every change is recorded in the audit log.")}
+      onClose={onClose}
+    >
       {!order ? (
         <Loading error={error} />
       ) : order.status !== "open" || order.is_billed ? (
-        <p className="rounded-lg bg-secondary/60 px-3 py-2 text-muted-foreground">{order.is_paid ? t("This bill is paid, so it can't be edited. Use Refund to correct it.") : t("Only open bills can be edited.")}</p>
+        <p className="rounded-lg bg-secondary/60 px-3 py-2 text-muted-foreground">
+          {order.is_paid ? t("This bill is paid, so it can't be edited. Use Refund to correct it.") : t("Only open bills can be edited.")}
+        </p>
       ) : (
         <div className="flex min-w-0 flex-col gap-5">
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
@@ -177,28 +303,60 @@ export function EditBill({ orderId, onClose, onAdd }: { orderId: number; onClose
                     <div className="flex min-w-0 items-center gap-2.5">
                       <DishPicture src={line.photo ?? null} icon="size-4" className="size-9 rounded-lg border border-border/40" />
                       <div className="min-w-0">
-                        <p className="truncate font-medium">{line.quantity}× {line.name}</p>
+                        <p className="truncate font-medium">
+                          {line.quantity}× {line.name}
+                        </p>
                         {line.options.length > 0 && <p className="truncate text-xs text-muted-foreground">{line.options.map((one) => one.name).join(", ")}</p>}
-                        {STARTED.includes(line.status) && <p className="text-xs text-warning">{locked ? t("Kitchen has started this and can't change it") : t("The kitchen has started this")}</p>}
+                        {STARTED.includes(line.status) && (
+                          <p className="text-xs text-warning">
+                            {locked ? t("Kitchen has started this and can't change it") : t("The kitchen has started this")}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       <span className="mr-2 tabular-nums">{rupees(line.amount)}</span>
-                      <Button size="icon" aria-label={t("One fewer {name}", { name: line.name })} disabled={locked || line.quantity < 2 || cut.isPending} onClick={() => cut.mutate({ line, quantity: 1, reason: t("One fewer on the bill") })}>
+                      <Button
+                        size="icon"
+                        aria-label={t("One fewer {name}", { name: line.name })}
+                        disabled={locked || line.quantity < 2 || cut.isPending}
+                        onClick={() => cut.mutate({ line, quantity: 1, reason: t("One fewer on the bill") })}
+                      >
                         <Minus className="size-3.5" />
                       </Button>
-                      <Button size="icon" className="text-destructive" aria-label={t("Remove {name}", { name: line.name })} disabled={locked || lines.length < 2} onClick={() => setRemoving(line.id)}>
+                      <Button
+                        size="icon"
+                        className="text-destructive"
+                        aria-label={t("Remove {name}", { name: line.name })}
+                        disabled={locked || lines.length < 2}
+                        onClick={() => setRemoving(line.id)}
+                      >
                         <Trash2 className="size-3.5" />
                       </Button>
                     </div>
                   </div>
                   {removing === line.id && (
-                    <Form className="flex flex-col gap-2 rounded-lg bg-destructive/5 p-2" onSubmit={(values) => cut.mutate({ line, quantity: line.quantity, reason: values.reason ?? "" })}>
-                      <Field label={t("Remove {quantity}× {name}? Reason", { quantity: line.quantity, name: line.name })} name="reason" maxLength={200} autoFocus autoComplete="off" placeholder={t("e.g. guest changed their mind")} error={cut.error} />
+                    <Form
+                      className="flex flex-col gap-2 rounded-lg bg-destructive/5 p-2"
+                      onSubmit={(values) => cut.mutate({ line, quantity: line.quantity, reason: values.reason ?? "" })}
+                    >
+                      <Field
+                        label={t("Remove {quantity}× {name}? Reason", { quantity: line.quantity, name: line.name })}
+                        name="reason"
+                        maxLength={200}
+                        autoFocus
+                        autoComplete="off"
+                        placeholder={t("e.g. guest changed their mind")}
+                        error={cut.error}
+                      />
                       {cut.error && !cut.error.fields.reason && <Problem error={cut.error} />}
                       <div className="flex justify-end gap-2">
-                        <Button size="small" onClick={() => setRemoving(null)}>{t("Keep")}</Button>
-                        <Button size="small" kind="danger" type="submit" disabled={cut.isPending}>{cut.isPending ? t("Removing…") : t("Remove item")}</Button>
+                        <Button size="small" onClick={() => setRemoving(null)}>
+                          {t("Keep")}
+                        </Button>
+                        <Button size="small" kind="danger" type="submit" disabled={cut.isPending}>
+                          {cut.isPending ? t("Removing…") : t("Remove item")}
+                        </Button>
                       </div>
                     </Form>
                   )}
@@ -219,10 +377,20 @@ export function EditBill({ orderId, onClose, onAdd }: { orderId: number; onClose
           {order.kind === "dine_in" && (
             <Labelled label={t("Move to another table")} name="table">
               {(ids) => (
-                <select className="control" value="" disabled={move.isPending || !free.length} onChange={(event) => event.target.value && move.mutate(Number(event.target.value))} {...ids}>
-                  <option value="">{free.length ? t("Currently {table}. Choose a free table", { table: said(order.place) }) : t("No free table available")}</option>
+                <select
+                  className="control"
+                  value=""
+                  disabled={move.isPending || !free.length}
+                  onChange={(event) => event.target.value && move.mutate(Number(event.target.value))}
+                  {...ids}
+                >
+                  <option value="">
+                    {free.length ? t("Currently {table}. Choose a free table", { table: said(order.place) }) : t("No free table available")}
+                  </option>
                   {free.map((table) => (
-                    <option key={table.id} value={table.id}>{t("Table {name}", { name: table.name })}</option>
+                    <option key={table.id} value={table.id}>
+                      {t("Table {name}", { name: table.name })}
+                    </option>
                   ))}
                 </select>
               )}
@@ -231,10 +399,14 @@ export function EditBill({ orderId, onClose, onAdd }: { orderId: number; onClose
           <Form className="flex flex-col gap-3" onSubmit={(values) => details.mutate(values)}>
             <Field label={t("Guest name")} name="guest_name" defaultValue={order.guest_name} maxLength={80} autoComplete="off" error={details.error} />
             <Field label={t("Note")} name="note" defaultValue={order.note} maxLength={300} autoComplete="off" error={details.error} />
-            <Button type="submit" disabled={details.isPending}>{details.isPending ? t("Saving…") : t("Save details")}</Button>
+            <Button type="submit" disabled={details.isPending}>
+              {details.isPending ? t("Saving…") : t("Save details")}
+            </Button>
           </Form>
           <Problem error={cut.error && removing === null ? cut.error : (move.error ?? details.error)} />
-          {cut.data !== undefined && !direct && (cut.data as Approval | null)?.status === "waiting" && <Note>{t("Sent to a manager. The dish stays on the bill until they agree.")}</Note>}
+          {cut.data !== undefined && !direct && (cut.data as Approval | null)?.status === "waiting" && (
+            <Note>{t("Sent to a manager. The dish stays on the bill until they agree.")}</Note>
+          )}
         </div>
       )}
     </Dialog>
@@ -250,12 +422,18 @@ function Picked({ lines, counts, setCounts }: { lines: OrderLine[]; counts: Reco
         <li key={line.id} className="flex items-center justify-between gap-2 px-3 py-2">
           <span className="min-w-0">
             <span className="font-medium">{line.name}</span>
-            <span className="block text-xs text-muted-foreground">{t("{quantity} on this bill · {amount}", { quantity: line.quantity, amount: rupees(line.amount) })}</span>
+            <span className="block text-xs text-muted-foreground">
+              {t("{quantity} on this bill · {amount}", { quantity: line.quantity, amount: rupees(line.amount) })}
+            </span>
           </span>
           <span className="flex items-center gap-1">
-            <Button size="icon" aria-label={t("Move one fewer {name}", { name: line.name })} onClick={() => step(line, -1)}><Minus /></Button>
+            <Button size="icon" aria-label={t("Move one fewer {name}", { name: line.name })} onClick={() => step(line, -1)}>
+              <Minus />
+            </Button>
             <output className="w-6 text-center tabular-nums">{counts[line.id] ?? 0}</output>
-            <Button size="icon" aria-label={t("Move one more {name}", { name: line.name })} onClick={() => step(line, 1)}><Plus /></Button>
+            <Button size="icon" aria-label={t("Move one more {name}", { name: line.name })} onClick={() => step(line, 1)}>
+              <Plus />
+            </Button>
           </span>
         </li>
       ))}
@@ -274,11 +452,22 @@ export function SplitOrMove({ order, move, onClose, onDone }: { order: Order; mo
   const all = lines.reduce((sum, line) => sum + line.quantity, 0);
   const others = data?.orders.filter((one) => one.id !== order.id && !one.is_billed) ?? [];
   const target = others.find((one) => String(one.id) === to);
-  const act = useAct(() => post<Order>(`orders/${order.id}/${move ? "move-dishes" : "split"}`, { ...(move ? { to: Number(to) } : { key }), items: picked.map((line) => ({ line_id: line.id, quantity: counts[line.id] })) }), (result) => onDone(result.id));
+  const act = useAct(
+    () =>
+      post<Order>(`orders/${order.id}/${move ? "move-dishes" : "split"}`, {
+        ...(move ? { to: Number(to) } : { key }),
+        items: picked.map((line) => ({ line_id: line.id, quantity: counts[line.id] })),
+      }),
+    (result) => onDone(result.id),
+  );
   return (
     <Dialog
       title={move ? t("Transfer items") : t("Split this bill")}
-      about={move ? t("Choose what moves and which bill receives it. Both bills stay open and are paid on their own.") : t("Choose what goes on the new bill. Each bill is paid on its own, with any payment method.")}
+      about={
+        move
+          ? t("Choose what moves and which bill receives it. Both bills stay open and are paid on their own.")
+          : t("Choose what goes on the new bill. Each bill is paid on its own, with any payment method.")
+      }
       onClose={onClose}
     >
       <div className="flex flex-col gap-4">
@@ -286,14 +475,24 @@ export function SplitOrMove({ order, move, onClose, onDone }: { order: Order; mo
           <Choice label={t("Destination bill")} name="to" value={to} onChange={(event) => setTo(event.target.value)}>
             <option value="">{t("Destination bill")}</option>
             {others.map((one) => (
-              <option key={one.id} value={one.id}>#{one.number} · {said(one.place)} · {rupees(one.total)}</option>
+              <option key={one.id} value={one.id}>
+                #{one.number} · {said(one.place)} · {rupees(one.total)}
+              </option>
             ))}
           </Choice>
         )}
         <Picked lines={lines} counts={counts} setCounts={setCounts} />
         <Problem error={act.error} />
         <Button kind="main" disabled={act.isPending || !moving || moving >= all || (move && !target)} onClick={() => act.mutate()}>
-          {!moving ? t("Choose items to move") : moving >= all ? t("Leave at least one item") : !move ? t("Move {moving} to a new bill", { moving }) : target ? t("Move {moving} to bill #{number}", { moving, number: target.number }) : t("Transfer items")}
+          {!moving
+            ? t("Choose items to move")
+            : moving >= all
+              ? t("Leave at least one item")
+              : !move
+                ? t("Move {moving} to a new bill", { moving })
+                : target
+                  ? t("Move {moving} to bill #{number}", { moving, number: target.number })
+                  : t("Transfer items")}
         </Button>
       </div>
     </Dialog>
@@ -303,21 +502,33 @@ export function SplitOrMove({ order, move, onClose, onDone }: { order: Order; mo
 export function ChangeWaiter({ order, onClose }: { order: Order; onClose: () => void }) {
   const { data } = useLive<Waiters>("waiters");
   const direct = useMe().permissions.includes("manage_orders");
-  const give = useAct((values: Record<string, string>) => post(`orders/${order.id}/${direct ? "waiter" : "ask-to-hand-over"}`, { waiter_id: Number(values.waiter_id), reason: values.reason }), onClose);
+  const give = useAct(
+    (values: Record<string, string>) =>
+      post(`orders/${order.id}/${direct ? "waiter" : "ask-to-hand-over"}`, { waiter_id: Number(values.waiter_id), reason: values.reason }),
+    onClose,
+  );
   return (
     <Dialog title={t("Change waiter")} about={t("The new waiter sees and serves this order. Who took it stays on record.")} onClose={onClose}>
       <Form className="flex flex-col gap-4" onSubmit={(values) => give.mutate(values)}>
         <Choice label={t("New waiter")} name="waiter_id" error={give.error}>
           <option value="">{t("Choose a waiter")}</option>
-          {data?.waiters.filter((one) => one.id !== order.waiter.id).map((one) => (
-            <option key={one.id} value={one.id}>{one.name}</option>
-          ))}
+          {data?.waiters
+            .filter((one) => one.id !== order.waiter.id)
+            .map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
+            ))}
         </Choice>
         <Field label={t("Reason")} name="reason" maxLength={300} autoComplete="off" error={give.error} />
         <Problem error={give.error} />
         <Foot>
-          <Button size="tall" onClick={onClose}>{t("Close")}</Button>
-          <Button size="tall" kind="main" type="submit" disabled={give.isPending}>{t("Save")}</Button>
+          <Button size="tall" onClick={onClose}>
+            {t("Close")}
+          </Button>
+          <Button size="tall" kind="main" type="submit" disabled={give.isPending}>
+            {t("Save")}
+          </Button>
         </Foot>
       </Form>
     </Dialog>
@@ -333,13 +544,23 @@ export function RefundDialog({ billId, onClose }: { billId: number; onClose: () 
   const [picked, setMethod] = useState<Method | null>(null);
   const [typed, setAmount] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const refund = useAct((body: Record<string, unknown>) => post<{ asked: Approval | null }>(`bills/${billId}/refunds`, body), ({ asked }, { amount }) => {
-    if (asked?.status === "waiting") return;
-    say(t("Refunded {amount} on order #{number}", { amount: rupees(Number(amount)), number: bill!.order.number }));
-    onClose();
-  });
-  if (!bill) return <Dialog title={t("Refund")} onClose={onClose}><Loading error={error} /></Dialog>;
-  const left = (method: Method) => bill.payments.filter((p) => p.method === method).reduce((sum, p) => sum + p.amount, 0) - bill.refunds.filter((r) => (r.instead_of || r.method) === method).reduce((sum, r) => sum + r.amount, 0);
+  const refund = useAct(
+    (body: Record<string, unknown>) => post<{ asked: Approval | null }>(`bills/${billId}/refunds`, body),
+    ({ asked }, { amount }) => {
+      if (asked?.status === "waiting") return;
+      say(t("Refunded {amount} on order #{number}", { amount: rupees(Number(amount)), number: bill!.order.number }));
+      onClose();
+    },
+  );
+  if (!bill)
+    return (
+      <Dialog title={t("Refund")} onClose={onClose}>
+        <Loading error={error} />
+      </Dialog>
+    );
+  const left = (method: Method) =>
+    bill.payments.filter((p) => p.method === method).reduce((sum, p) => sum + p.amount, 0) -
+    bill.refunds.filter((r) => (r.instead_of || r.method) === method).reduce((sum, r) => sum + r.amount, 0);
   const paid = (Object.keys(PayWith) as Method[]).filter((method) => left(method) > 0);
   const method = picked ?? paid[0] ?? "cash";
   // Store credit takes the place of whatever was paid with money.
@@ -347,20 +568,41 @@ export function RefundDialog({ billId, onClose }: { billId: number; onClose: () 
   const most = from ? left(from) : 0;
   const amount = typed ?? inRupees(most);
   const settled = bill.due <= 0;
-  const above = me.role !== "owner" && !me.permissions.includes("approve_requests") && (paise(amount) ?? 0) + bill.refunds.reduce((sum, r) => sum + r.amount, 0) > (limits?.refund ?? 0);
+  const above =
+    me.role !== "owner" &&
+    !me.permissions.includes("approve_requests") &&
+    (paise(amount) ?? 0) + bill.refunds.reduce((sum, r) => sum + r.amount, 0) > (limits?.refund ?? 0);
   return (
     <Dialog title={t("Refund order #{number}", { number: bill.order.number })} onClose={onClose}>
       {refund.data?.asked?.status === "waiting" ? (
         <div className="flex flex-col gap-4">
           <RequestNote request={refund.data.asked} />
-          <Button kind="main" size="tall" onClick={onClose}>{t("Close")}</Button>
+          <Button kind="main" size="tall" onClick={onClose}>
+            {t("Close")}
+          </Button>
         </div>
       ) : (
         <Form
           className="flex flex-col gap-4"
-          onSubmit={(values) => refund.mutate({ key, method: from, amount: paise(amount), lowers_bill: settled, as_credit: method === "credit" && from !== "credit", reason, ...approvedBy(values) })}
+          onSubmit={(values) =>
+            refund.mutate({
+              key,
+              method: from,
+              amount: paise(amount),
+              lowers_bill: settled,
+              as_credit: method === "credit" && from !== "credit",
+              reason,
+              ...approvedBy(values),
+            })
+          }
         >
-          <MoneyField label={t("Amount (max {most})", { most: rupees(most) })} name="amount" value={amount} onChange={(event) => setAmount(event.target.value)} error={refund.error} />
+          <MoneyField
+            label={t("Amount (max {most})", { most: rupees(most) })}
+            name="amount"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            error={refund.error}
+          />
           <div className="flex flex-col gap-2">
             <span className="font-medium">{t("Refund method")}</span>
             <PayButtons
@@ -371,8 +613,21 @@ export function RefundDialog({ billId, onClose }: { billId: number; onClose: () 
             />
             <p className="text-xs text-muted-foreground">{t("Money goes back the way it came in. For a known guest it can stay here as store credit.")}</p>
           </div>
-          <Field label={t("Reason")} name="reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} autoComplete="off" placeholder={t("Why is this refund given?")} error={refund.error} />
-          <p className="text-xs text-muted-foreground">{settled ? t("The bill gets smaller and a credit note is made. A refund alone does not change stock.") : t("The money is put back on the balance due of this bill.")}</p>
+          <Field
+            label={t("Reason")}
+            name="reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            maxLength={300}
+            autoComplete="off"
+            placeholder={t("Why is this refund given?")}
+            error={refund.error}
+          />
+          <p className="text-xs text-muted-foreground">
+            {settled
+              ? t("The bill gets smaller and a credit note is made. A refund alone does not change stock.")
+              : t("The money is put back on the balance due of this bill.")}
+          </p>
           {above && <ApprovalHere error={refund.error} />}
           <Problem error={refund.error} />
           <Foot>
@@ -386,7 +641,17 @@ export function RefundDialog({ billId, onClose }: { billId: number; onClose: () 
   );
 }
 
-export function PayButtons({ methods, value, onChange, label = t("Payment method") }: { methods: Method[]; value: Method; onChange: (method: Method) => void; label?: string }) {
+export function PayButtons({
+  methods,
+  value,
+  onChange,
+  label = t("Payment method"),
+}: {
+  methods: Method[];
+  value: Method;
+  onChange: (method: Method) => void;
+  label?: string;
+}) {
   return (
     <div role="group" aria-label={label} className={`grid gap-2 ${methods.length > 4 ? "grid-cols-3" : "grid-cols-4"}`}>
       {methods.map((method) => {
@@ -412,14 +677,20 @@ export function VoidBill({ billId, number, onClose, onDone }: { billId: number; 
   const direct = useMe().permissions.includes("cancel_bills");
   return (
     <ReasonDialog
-      title={<span className="flex items-center gap-2"><Ban className="size-5 text-destructive" aria-hidden /> {t("Void bill #{number}?", { number })}</span>}
+      title={
+        <span className="flex items-center gap-2">
+          <Ban className="size-5 text-destructive" aria-hidden /> {t("Void bill #{number}?", { number })}
+        </span>
+      }
       about={t("The bill stays on record, marked as void, with your reason and name. A paid bill must be fully refunded first. This cannot be undone.")}
       hint={t("Why is this bill voided?")}
       keep={t("Keep bill")}
       label={t("Void bill")}
       needsApproval={!direct}
       onClose={onClose}
-      onSend={(values) => post(`bills/${billId}/cancel`, { reason: values.reason, ...approvedBy(values) }).then(() => (say(t("Bill #{number} voided", { number })), onDone?.()))}
+      onSend={(values) =>
+        post(`bills/${billId}/cancel`, { reason: values.reason, ...approvedBy(values) }).then(() => (say(t("Bill #{number} voided", { number })), onDone?.()))
+      }
     />
   );
 }
@@ -447,20 +718,36 @@ export function OrderDialog({ orderId, onClose, onOpen }: { orderId: number; onC
   const me = useMe();
   const can = (what: string) => me.permissions.includes(what);
   const { data: order, error } = useLive<Order>(`orders/${orderId}`);
-  const bill = useQuery<{ bill: Bill | null }, ApiError>({ queryKey: ["live", `orders/${orderId}/bill`], queryFn: () => call("GET", `orders/${orderId}/bill`), enabled: Boolean(order?.is_billed) && (can("take_payments") || can("see_sales")) }).data?.bill;
-  const mine = useLive<{ approvals: Approval[] }>("approvals/mine", { on: can("take_orders") && !can("manage_orders") }).data?.approvals.find((one) => one.order_id === orderId && one.kind.startsWith("cancel"));
+  const bill = useQuery<{ bill: Bill | null }, ApiError>({
+    queryKey: ["live", `orders/${orderId}/bill`],
+    queryFn: () => call("GET", `orders/${orderId}/bill`),
+    enabled: Boolean(order?.is_billed) && (can("take_payments") || can("see_sales")),
+  }).data?.bill;
+  const mine = useLive<{ approvals: Approval[] }>("approvals/mine", { on: can("take_orders") && !can("manage_orders") }).data?.approvals.find(
+    (one) => one.order_id === orderId && one.kind.startsWith("cancel"),
+  );
   const [open, setOpen] = useState<"" | "cancel" | "edit" | "split" | "move" | "pay" | "refund" | "void" | "waiter" | "refuse">("");
   const [sending, setSending] = useState(false);
-  const ask = useAct(() => post(`orders/${orderId}/ask-bill`), () => {
-    setSending(false);
-    say(t("Bill #{number} sent to the cashier.", { number: order!.number }));
-  });
+  const ask = useAct(
+    () => post(`orders/${orderId}/ask-bill`),
+    () => {
+      setSending(false);
+      say(t("Bill #{number} sent to the cashier.", { number: order!.number }));
+    },
+  );
   const withdraw = useAct((id: number) => post(`approvals/${id}/withdraw`));
   const waits = order?.tickets.find((ticket) => ticket.waits_for === "staff" || ticket.waits_for === "payment");
   const pending = Boolean(waits && order?.status === "open");
   const answer = useAct(
     (body: { accept: boolean; without_payment?: boolean }) => post<Order>(`tickets/${waits!.id}/answer`, body),
-    ({ tickets }) => (say(tickets.some((ticket) => ticket.waits_for === "payment") ? t("Order accepted. It goes to the kitchen when the guest has paid.") : t("Order accepted and sent to the kitchen")), onClose()),
+    ({ tickets }) => (
+      say(
+        tickets.some((ticket) => ticket.waits_for === "payment")
+          ? t("Order accepted. It goes to the kitchen when the guest has paid.")
+          : t("Order accepted and sent to the kitchen"),
+      ),
+      onClose()
+    ),
   );
   const lines = order ? orderLines(order) : [];
   const close = () => setOpen("");
@@ -496,7 +783,9 @@ export function OrderDialog({ orderId, onClose, onOpen }: { orderId: number; onC
                     <span className="flex min-w-0 items-center gap-2.5">
                       <DishPicture src={line.photo ?? null} icon="size-4" className="size-10 rounded-lg border border-border/40" />
                       <span className="flex min-w-0 flex-col">
-                        <span className="font-medium">{line.quantity}× {line.name}</span>
+                        <span className="font-medium">
+                          {line.quantity}× {line.name}
+                        </span>
                         {line.options.length > 0 && <span className="text-xs text-muted-foreground">{line.options.map((one) => one.name).join(", ")}</span>}
                       </span>
                     </span>
@@ -511,10 +800,16 @@ export function OrderDialog({ orderId, onClose, onOpen }: { orderId: number; onC
               <span className="font-medium">{order.guest_name || t("Walk-in guest")}</span>
               {order.guest_phone ? (
                 <>
-                  <span className="flex items-center gap-2 text-muted-foreground"><Phone className="size-4" aria-hidden /> {order.guest_phone}</span>
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <Phone className="size-4" aria-hidden /> {order.guest_phone}
+                  </span>
                   <span className="flex gap-2">
-                    <a href={`tel:${order.guest_phone}`} className={`${asButton("main", "small")} flex-1`}><Phone aria-hidden /> {t("Call")}</a>
-                    <a href={order.whatsapp} target="_blank" rel="noreferrer" className={`${asButton("plain", "small")} flex-1`}><BrandMark of="whatsapp" className="size-4" /> {t("WhatsApp")}</a>
+                    <a href={`tel:${order.guest_phone}`} className={`${asButton("main", "small")} flex-1`}>
+                      <Phone aria-hidden /> {t("Call")}
+                    </a>
+                    <a href={order.whatsapp} target="_blank" rel="noreferrer" className={`${asButton("plain", "small")} flex-1`}>
+                      <BrandMark of="whatsapp" className="size-4" /> {t("WhatsApp")}
+                    </a>
                   </span>
                 </>
               ) : (
@@ -522,29 +817,68 @@ export function OrderDialog({ orderId, onClose, onOpen }: { orderId: number; onC
               )}
             </section>
             {order.note && <p className={grey}>{t("Note: {note}", { note: order.note })}</p>}
-            {pending && (order.can_change || can("handle_guest_orders") ? (
-              <div className="flex gap-2">
-                <Button kind="main" size="tall" className="flex-1" disabled={answer.isPending} onClick={() => answer.mutate({ accept: true, without_payment: waits!.waits_for === "payment" })}><Tick aria-hidden /> {t("Accept order")}</Button>
-                <Button kind="danger" size="tall" className="flex-1" onClick={() => setOpen("refuse")}><X aria-hidden /> {t("Decline")}</Button>
-              </div>
-            ) : (
-              <p className={grey}>{t("Waiting for someone with permission to accept or decline orders.")}</p>
-            ))}
-            {order.status === "cancelled" && <p className={grey}>{order.cancel_reason ? t("Cancelled: {reason}", { reason: said(order.cancel_reason) }) : t("Cancelled")}</p>}
-            {bill?.is_void && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{t("Voided: {reason}", { reason: said(bill.cancel_reason) })}</p>}
-            {order.is_paid && !bill?.is_void && <p className={grey}>{t("A paid bill is never edited or deleted. Correct it with a refund (each refund is recorded with its reason); a fully refunded bill can then be voided.")}</p>}
-            {bill && <a className={`${asButton("plain", "large")} w-full`} href={`${api}bills/${bill.id}/invoice.pdf`} target="_blank" rel="noreferrer"><Download aria-hidden /> {t("Download PDF")}</a>}
+            {pending &&
+              (order.can_change || can("handle_guest_orders") ? (
+                <div className="flex gap-2">
+                  <Button
+                    kind="main"
+                    size="tall"
+                    className="flex-1"
+                    disabled={answer.isPending}
+                    onClick={() => answer.mutate({ accept: true, without_payment: waits!.waits_for === "payment" })}
+                  >
+                    <Tick aria-hidden /> {t("Accept order")}
+                  </Button>
+                  <Button kind="danger" size="tall" className="flex-1" onClick={() => setOpen("refuse")}>
+                    <X aria-hidden /> {t("Decline")}
+                  </Button>
+                </div>
+              ) : (
+                <p className={grey}>{t("Waiting for someone with permission to accept or decline orders.")}</p>
+              ))}
+            {order.status === "cancelled" && (
+              <p className={grey}>{order.cancel_reason ? t("Cancelled: {reason}", { reason: said(order.cancel_reason) }) : t("Cancelled")}</p>
+            )}
+            {bill?.is_void && (
+              <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{t("Voided: {reason}", { reason: said(bill.cancel_reason) })}</p>
+            )}
+            {order.is_paid && !bill?.is_void && (
+              <p className={grey}>
+                {t(
+                  "A paid bill is never edited or deleted. Correct it with a refund (each refund is recorded with its reason); a fully refunded bill can then be voided.",
+                )}
+              </p>
+            )}
+            {bill && (
+              <a className={`${asButton("plain", "large")} w-full`} href={`${api}bills/${bill.id}/invoice.pdf`} target="_blank" rel="noreferrer">
+                <Download aria-hidden /> {t("Download PDF")}
+              </a>
+            )}
             {isOpen && !pending && (
               <section className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/30 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className={cap}>{t("Cashier bill request")}</h3>
-                  <Mark tone={billState === "sent" ? "warn" : billState === "taken" ? "good" : "plain"}>{billState === "taken" ? t("Being processed") : billState === "sent" ? t("Sent to Cashier") : t("Not sent")}</Mark>
+                  <Mark tone={billState === "sent" ? "warn" : billState === "taken" ? "good" : "plain"}>
+                    {billState === "taken" ? t("Being processed") : billState === "sent" ? t("Sent to Cashier") : t("Not sent")}
+                  </Mark>
                 </div>
-                {billState === "sent" && <p className="text-xs text-muted-foreground">{t("Requested by {name}. Waiting for a cashier to process it.", { name: said(order.waiter.name) })}</p>}
+                {billState === "sent" && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("Requested by {name}. Waiting for a cashier to process it.", { name: said(order.waiter.name) })}
+                  </p>
+                )}
                 {billState === "taken" && <p className="text-xs text-muted-foreground">{t("Taken by {name}.", { name: bill!.cashier!.name })}</p>}
                 {billState === "not" && order.can_change && !sending && (
                   <>
-                    <Button kind={can("take_payments") ? "plain" : "main"} size="large" className="w-full" disabled={!lines.length} onClick={() => setSending(true)}><Send aria-hidden /> {t("Send Bill to Cashier")}</Button>
+                    <Button
+                      kind={can("take_payments") ? "plain" : "main"}
+                      size="large"
+                      className="w-full"
+                      disabled={!lines.length}
+                      onClick={() => setSending(true)}
+                    >
+                      <Send aria-hidden /> {t("Send Bill to Cashier")}
+                    </Button>
                     {!lines.length && <p className="text-xs text-muted-foreground">{t("Add items before sending this bill to the cashier.")}</p>}
                   </>
                 )}
@@ -552,35 +886,73 @@ export function OrderDialog({ orderId, onClose, onOpen }: { orderId: number; onC
                   <div className="flex flex-col gap-2 rounded-md border border-border bg-background p-2.5">
                     <p className="text-xs">{t("Send Order #{number} to the Cashier for billing?", { number: order.number })}</p>
                     <div className="flex gap-2">
-                      <Button size="small" kind="main" className="flex-1" disabled={ask.isPending} onClick={() => ask.mutate()}>{ask.isPending ? t("Sending…") : t("Confirm & send")}</Button>
-                      <Button size="small" onClick={() => setSending(false)}>{t("Cancel")}</Button>
+                      <Button size="small" kind="main" className="flex-1" disabled={ask.isPending} onClick={() => ask.mutate()}>
+                        {ask.isPending ? t("Sending…") : t("Confirm & send")}
+                      </Button>
+                      <Button size="small" onClick={() => setSending(false)}>
+                        {t("Cancel")}
+                      </Button>
                     </div>
                   </div>
                 )}
               </section>
             )}
-            {received > 0 && <p className={grey}>{t("Part-paid: {amount} received so far. A refund gives back money actually received and puts it back on the balance due.", { amount: rupees(received) })}</p>}
+            {received > 0 && (
+              <p className={grey}>
+                {t("Part-paid: {amount} received so far. A refund gives back money actually received and puts it back on the balance due.", {
+                  amount: rupees(received),
+                })}
+              </p>
+            )}
             {bill && bill.status === "issued" && !bill.is_void && (can("give_refunds") || can("cancel_bills")) && (
               <div className="flex flex-wrap gap-2">
-                {can("give_refunds") && bill.received > 0 && <Button size="tall" onClick={() => setOpen("refund")}><RotateCcw aria-hidden /> {bill.due > 0 ? t("Refund part payment") : t("Refund")}</Button>}
-                {can("cancel_bills") && <Button size="tall" className="border-destructive/40 text-destructive" onClick={() => setOpen("void")}>{t("Void bill")}</Button>}
+                {can("give_refunds") && bill.received > 0 && (
+                  <Button size="tall" onClick={() => setOpen("refund")}>
+                    <RotateCcw aria-hidden /> {bill.due > 0 ? t("Refund part payment") : t("Refund")}
+                  </Button>
+                )}
+                {can("cancel_bills") && (
+                  <Button size="tall" className="border-destructive/40 text-destructive" onClick={() => setOpen("void")}>
+                    {t("Void bill")}
+                  </Button>
+                )}
               </div>
             )}
-            {can("take_payments") && isOpen && !pending && <Button kind="main" size="tall" className="w-full" onClick={() => setOpen("pay")}><HandCoins aria-hidden /> {t("Bill & take payment")}</Button>}
+            {can("take_payments") && isOpen && !pending && (
+              <Button kind="main" size="tall" className="w-full" onClick={() => setOpen("pay")}>
+                <HandCoins aria-hidden /> {t("Bill & take payment")}
+              </Button>
+            )}
             {isOpen && !pending && !order.is_billed && order.can_change && (
               <div className="flex flex-wrap gap-2">
-                <Button className="flex-1" onClick={() => setOpen("edit")}><Pencil aria-hidden /> {t("Edit bill")}</Button>
-                {lines.length > 0 && <Button className="flex-1" onClick={() => setOpen("split")}>{t("Split bill")}</Button>}
-                {lines.reduce((sum, line) => sum + line.quantity, 0) > 1 && <Button className="flex-1" onClick={() => setOpen("move")}>{t("Transfer items")}</Button>}
+                <Button className="flex-1" onClick={() => setOpen("edit")}>
+                  <Pencil aria-hidden /> {t("Edit bill")}
+                </Button>
+                {lines.length > 0 && (
+                  <Button className="flex-1" onClick={() => setOpen("split")}>
+                    {t("Split bill")}
+                  </Button>
+                )}
+                {lines.reduce((sum, line) => sum + line.quantity, 0) > 1 && (
+                  <Button className="flex-1" onClick={() => setOpen("move")}>
+                    {t("Transfer items")}
+                  </Button>
+                )}
                 {can("manage_orders") ? (
-                  <Button kind="danger" className="flex-1" onClick={() => setOpen("cancel")}><X aria-hidden /> {t("Cancel order")}</Button>
+                  <Button kind="danger" className="flex-1" onClick={() => setOpen("cancel")}>
+                    <X aria-hidden /> {t("Cancel order")}
+                  </Button>
                 ) : (
                   <span className="flex flex-1 flex-col gap-2">
                     <RequestNote request={mine} />
                     {mine?.status === "waiting" ? (
-                      <Button disabled={withdraw.isPending} onClick={() => withdraw.mutate(mine.id)}>{t("Withdraw cancel request")}</Button>
+                      <Button disabled={withdraw.isPending} onClick={() => withdraw.mutate(mine.id)}>
+                        {t("Withdraw cancel request")}
+                      </Button>
                     ) : (
-                      <Button className="border-destructive/40 text-destructive" onClick={() => setOpen("cancel")}>{t("Ask a manager to cancel")}</Button>
+                      <Button className="border-destructive/40 text-destructive" onClick={() => setOpen("cancel")}>
+                        {t("Ask a manager to cancel")}
+                      </Button>
                     )}
                   </span>
                 )}
@@ -592,7 +964,9 @@ export function OrderDialog({ orderId, onClose, onOpen }: { orderId: number; onC
       </Dialog>
       {order && open === "cancel" && <CancelOrder order={order} onClose={close} />}
       {order && open === "edit" && <EditBill orderId={order.id} onClose={close} />}
-      {order && (open === "split" || open === "move") && <SplitOrMove order={order} move={open === "move"} onClose={close} onDone={(id) => (close(), onOpen ? onOpen(id) : onClose())} />}
+      {order && (open === "split" || open === "move") && (
+        <SplitOrMove order={order} move={open === "move"} onClose={close} onDone={(id) => (close(), onOpen ? onOpen(id) : onClose())} />
+      )}
       {order && open === "waiter" && <ChangeWaiter order={order} onClose={close} />}
       {order && open === "pay" && <PayDialog orderId={order.id} number={order.number} onClose={close} />}
       {bill && open === "refund" && <RefundDialog billId={bill.id} onClose={close} />}
@@ -639,7 +1013,17 @@ function OrderSums({ order, bill, received }: { order: Order; bill?: Bill | null
 
 export const Cooking = ({ order }: { order: Order }) => {
   const { kitchen, ready, served, waiting } = order.progress;
-  const text = order.tickets.some((ticket) => ticket.lines.some((line) => line.status === "cooking" || line.status === "accepted")) ? t("Being prepared") : kitchen ? t("Waiting for the kitchen") : ready ? t("Ready to serve") : served ? t("Served") : waiting ? t("Waiting") : "";
+  const text = order.tickets.some((ticket) => ticket.lines.some((line) => line.status === "cooking" || line.status === "accepted"))
+    ? t("Being prepared")
+    : kitchen
+      ? t("Waiting for the kitchen")
+      : ready
+        ? t("Ready to serve")
+        : served
+          ? t("Served")
+          : waiting
+            ? t("Waiting")
+            : "";
   return text ? (
     <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium">
       <ChefHat className="size-3.5 text-muted-foreground" aria-hidden />

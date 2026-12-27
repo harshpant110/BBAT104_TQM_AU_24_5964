@@ -7,10 +7,17 @@ type Goal = { to: string; who?: number };
 type Asked = { request: Request; respondWith(answer: Promise<Response>): void };
 type Worker = {
   addEventListener(name: "fetch", then: (event: Asked) => void): void;
-  addEventListener(name: "install" | "activate" | "push" | "notificationclick", then: (event: { waitUntil(work: Promise<unknown>): void; data?: { json(): Sent } | null; notification: { data: Goal; close(): void } }) => void): void;
+  addEventListener(
+    name: "install" | "activate" | "push" | "notificationclick",
+    then: (event: { waitUntil(work: Promise<unknown>): void; data?: { json(): Sent } | null; notification: { data: Goal; close(): void } }) => void,
+  ): void;
   skipWaiting(): Promise<void>;
   registration: { showNotification(title: string, options: object): Promise<void> };
-  clients: { claim(): Promise<void>; openWindow(url: string): Promise<unknown>; matchAll(what: object): Promise<{ url: string; focus(): Promise<unknown>; postMessage(what: object, ports: MessagePort[]): void }[]> };
+  clients: {
+    claim(): Promise<void>;
+    openWindow(url: string): Promise<unknown>;
+    matchAll(what: object): Promise<{ url: string; focus(): Promise<unknown>; postMessage(what: object, ports: MessagePort[]): void }[]>;
+  };
 };
 const phone = self as unknown as Worker;
 
@@ -54,11 +61,16 @@ phone.addEventListener("notificationclick", (event) => {
 /** In the tab of the person it is for. When they are in none of them, a new one asks them to sign in. */
 async function open({ to, who }: Goal) {
   const pages = await phone.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const answers = pages.filter(({ url }) => new URL(url).pathname.startsWith("/staff")).map((page) => new Promise<typeof page>((mine) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => mine(page);
-    page.postMessage({ open: to, who }, [port2]);
-  }));
+  const answers = pages
+    .filter(({ url }) => new URL(url).pathname.startsWith("/staff"))
+    .map(
+      (page) =>
+        new Promise<typeof page>((mine) => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = () => mine(page);
+          page.postMessage({ open: to, who }, [port2]);
+        }),
+    );
   const page = await Promise.race([...answers, new Promise<null>((none) => setTimeout(none, 500, null))]);
   return page ? page.focus() : phone.clients.openWindow(`/staff${to}`);
 }

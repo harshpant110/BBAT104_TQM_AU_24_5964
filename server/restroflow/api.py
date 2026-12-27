@@ -19,13 +19,13 @@ from guests.staff import router as guest_work_router
 from guests.tags import router as tags_router
 from guests.visitors import remember_device
 from money.api import router as money_router
-from people.access import Problem, SignedIn
 from office.notes import router as notes_router
 from office.papers import router as papers_router
+from offline.api import router as offline_router
+from people.access import Problem, SignedIn
 from people.api import router as people_router
 from people.doors import router as doors_router
 from people.tabs import router as tabs_router
-from offline.api import router as offline_router
 from phones.api import router as phones_router
 from regulars.api import router as regulars_router
 from reports.api import router as reports_router

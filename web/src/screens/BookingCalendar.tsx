@@ -45,15 +45,23 @@ export function BookingCalendar() {
           <p className="text-sm text-muted-foreground">{t("Monthly overview of bookings using restaurant time zone ({zone}).", { zone })}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="small" onClick={again}><RefreshCw aria-hidden className="mr-1.5" /> {t("Refresh")}</Button>
-          {data?.access === "full" && <Link to="/reservations" className={asButton("main", "small")}><ExternalLink aria-hidden className="mr-1.5" /> {t("Manage reservations")}</Link>}
+          <Button size="small" onClick={again}>
+            <RefreshCw aria-hidden className="mr-1.5" /> {t("Refresh")}
+          </Button>
+          {data?.access === "full" && (
+            <Link to="/reservations" className={asButton("main", "small")}>
+              <ExternalLink aria-hidden className="mr-1.5" /> {t("Manage reservations")}
+            </Link>
+          )}
         </div>
       </header>
       {data && LIMITS[data.access] && <p className={notice}>{LIMITS[data.access]}</p>}
       {error && !data && (
         <Card role="alert" className="items-start gap-3 border-destructive/40 bg-destructive/5 p-5!">
           <p className="text-sm font-medium text-destructive">{t("Could not load reservation calendar. Try again.")}</p>
-          <Button size="small" onClick={again}>{t("Retry")}</Button>
+          <Button size="small" onClick={again}>
+            {t("Retry")}
+          </Button>
         </Card>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -65,23 +73,51 @@ export function BookingCalendar() {
               {data && <Mark>{t("{count} bookings", { count: data.days.reduce((sum, one) => sum + one.count, 0) })}</Mark>}
             </h2>
             <div className="flex items-center gap-1.5">
-              <Button size="small-icon" aria-label={t("Previous month")} onClick={() => setDay(nextMonth(first, -1))}><ChevronLeft aria-hidden /></Button>
-              <Button size="small" onClick={() => setDay(today)}>{t("Today")}</Button>
-              <Button size="small-icon" aria-label={t("Next month")} onClick={() => setDay(nextMonth(first, 1))}><ChevronRight aria-hidden /></Button>
+              <Button size="small-icon" aria-label={t("Previous month")} onClick={() => setDay(nextMonth(first, -1))}>
+                <ChevronLeft aria-hidden />
+              </Button>
+              <Button size="small" onClick={() => setDay(today)}>
+                {t("Today")}
+              </Button>
+              <Button size="small-icon" aria-label={t("Next month")} onClick={() => setDay(nextMonth(first, 1))}>
+                <ChevronRight aria-hidden />
+              </Button>
             </div>
           </div>
           <div aria-hidden className="grid grid-cols-7 gap-1 pb-2 text-center text-xs font-medium text-muted-foreground">
-            {cells.slice(0, 7).map((one) => <span key={one} className="py-1">{dayName(one, { weekday: "short" })}</span>)}
+            {cells.slice(0, 7).map((one) => (
+              <span key={one} className="py-1">
+                {dayName(one, { weekday: "short" })}
+              </span>
+            ))}
           </div>
           <div className="grid grid-cols-7 gap-1.5" aria-busy={!data}>
-            {cells.map((one) => data ? <DayTile key={one} day={one} count={counts.get(one)} here={one.startsWith(first.slice(0, 7))} today={one === today} chosen={one === day} onPick={setDay} /> : <Skeleton key={one} className="h-16 rounded-xl! sm:h-20" />)}
+            {cells.map((one) =>
+              data ? (
+                <DayTile
+                  key={one}
+                  day={one}
+                  count={counts.get(one)}
+                  here={one.startsWith(first.slice(0, 7))}
+                  today={one === today}
+                  chosen={one === day}
+                  onPick={setDay}
+                />
+              ) : (
+                <Skeleton key={one} className="h-16 rounded-xl! sm:h-20" />
+              ),
+            )}
           </div>
         </Card>
         <Card className="gap-4 px-5!">
           <div>
             <p className={small}>{t("Selected date")}</p>
             <h3 className="mt-1 text-lg font-semibold">{dayName(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</h3>
-            {chosen && <p className="mt-1 text-xs text-muted-foreground tabular-nums">{t("{count} reservations · {guests} active guests", { count: chosen.count, guests: chosen.guests })}</p>}
+            {chosen && (
+              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                {t("{count} reservations · {guests} active guests", { count: chosen.count, guests: chosen.guests })}
+              </p>
+            )}
           </div>
           {!data ? (
             [1, 2].map((n) => <Skeleton key={n} className="h-16 rounded-xl!" />)
@@ -94,7 +130,9 @@ export function BookingCalendar() {
             </div>
           ) : (
             <ul className="flex flex-col gap-3">
-              {there.map((one) => <Visit key={one.id} booking={one} onOpen={data.access === "full" ? () => open(one.id) : undefined} />)}
+              {there.map((one) => (
+                <Visit key={one.id} booking={one} onOpen={data.access === "full" ? () => open(one.id) : undefined} />
+              ))}
             </ul>
           )}
         </Card>
@@ -103,8 +141,24 @@ export function BookingCalendar() {
   );
 }
 
-function DayTile({ day, count, here, today, chosen, onPick }: { day: string; count?: Day; here: boolean; today: boolean; chosen: boolean; onPick: (day: string) => void }) {
-  const look = !here ? "border-transparent bg-muted/30 text-muted-foreground/40" : `bg-background hover:border-primary/40 hover:bg-secondary/40 ${chosen ? "border-primary! bg-primary/5! ring-1 ring-primary" : today ? "border-primary/60" : "border-border"}`;
+function DayTile({
+  day,
+  count,
+  here,
+  today,
+  chosen,
+  onPick,
+}: {
+  day: string;
+  count?: Day;
+  here: boolean;
+  today: boolean;
+  chosen: boolean;
+  onPick: (day: string) => void;
+}) {
+  const look = !here
+    ? "border-transparent bg-muted/30 text-muted-foreground/40"
+    : `bg-background hover:border-primary/40 hover:bg-secondary/40 ${chosen ? "border-primary! bg-primary/5! ring-1 ring-primary" : today ? "border-primary/60" : "border-border"}`;
   return (
     <button
       type="button"
@@ -114,7 +168,11 @@ function DayTile({ day, count, here, today, chosen, onPick }: { day: string; cou
       onClick={() => onPick(day)}
       className={`flex h-16 flex-col items-start justify-between rounded-xl border p-1.5 text-left transition-colors sm:h-20 sm:p-2 ${look}`}
     >
-      <span className={`grid size-6 place-items-center rounded-full text-xs font-medium tabular-nums ${today && here ? "bg-primary text-primary-foreground" : ""}`}>{Number(day.slice(8))}</span>
+      <span
+        className={`grid size-6 place-items-center rounded-full text-xs font-medium tabular-nums ${today && here ? "bg-primary text-primary-foreground" : ""}`}
+      >
+        {Number(day.slice(8))}
+      </span>
       {here && count && (
         <span className="flex w-full items-center justify-between gap-1 text-[10px] tabular-nums">
           <span className="rounded-md bg-primary/15 px-1.5 py-0.5 font-semibold text-primary sm:text-[11px]">{count.count}</span>
@@ -131,18 +189,30 @@ function Visit({ booking, onOpen }: { booking: Booking; onOpen?: () => void }) {
     <li className="flex flex-col gap-2 rounded-xl border border-border bg-background p-3.5 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-1.5 font-semibold">{guestName(booking)} <Way booking={booking} /></p>
+          <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+            {guestName(booking)} <Way booking={booking} />
+          </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums [&_svg]:size-3">
-            <span className="flex items-center gap-1"><Clock aria-hidden /> {clock(booking.starts_at)}</span>
-            <span className="flex items-center gap-1"><Users aria-hidden /> {t("{guestCount} guests", { guestCount: booking.guests })}</span>
+            <span className="flex items-center gap-1">
+              <Clock aria-hidden /> {clock(booking.starts_at)}
+            </span>
+            <span className="flex items-center gap-1">
+              <Users aria-hidden /> {t("{guestCount} guests", { guestCount: booking.guests })}
+            </span>
             {booking.table && <span>{tableOf(booking.table)}</span>}
           </p>
         </div>
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${state.look}`}>{state.name}</span>
       </div>
       {booking.note && <p className="rounded-lg bg-secondary/40 px-2.5 py-1.5 text-xs text-muted-foreground">{booking.note}</p>}
-      {(booking.phone || booking.email) && <p className="text-xs break-all text-muted-foreground">{[booking.phone, booking.email].filter(Boolean).join(" · ")}</p>}
-      {onOpen && <Button size="small" className="self-start" onClick={onOpen}>{t("Open details")}</Button>}
+      {(booking.phone || booking.email) && (
+        <p className="text-xs break-all text-muted-foreground">{[booking.phone, booking.email].filter(Boolean).join(" · ")}</p>
+      )}
+      {onOpen && (
+        <Button size="small" className="self-start" onClick={onOpen}>
+          {t("Open details")}
+        </Button>
+      )}
     </li>
   );
 }

@@ -6,7 +6,19 @@ import { Button, Card, Form, Mark, post, Skeleton } from "../ui";
 import { t } from "../words";
 
 type Way = "asks" | "station";
-type Buzzer = { id: number; table_id: number | null; table: string; name: string; number: string; way: Way; address: string; code: string; is_on: boolean; state: "ringing" | "ready" | "lost"; link: string };
+type Buzzer = {
+  id: number;
+  table_id: number | null;
+  table: string;
+  name: string;
+  number: string;
+  way: Way;
+  address: string;
+  code: string;
+  is_on: boolean;
+  state: "ringing" | "ready" | "lost";
+  link: string;
+};
 type Setup = { buzzers: Buzzer[]; tables: { id: number; name: string }[] };
 
 const choice = "control h-9! px-2! text-base not-dark:bg-transparent md:text-sm";
@@ -35,18 +47,38 @@ export function BuzzersScreen() {
         </p>
         <ul className="flex list-disc flex-col gap-1 ps-5">
           <li>
-            <b>{t("Simulated / polling device:")}</b> {t("the buzzer (or an old phone with the page of the buzzer open) asks the server “is there a page for me?” with its own token every few seconds and acknowledges it. Needs a device that can make HTTP requests.")}
+            <b>{t("Simulated / polling device:")}</b>{" "}
+            {t(
+              "the buzzer (or an old phone with the page of the buzzer open) asks the server “is there a page for me?” with its own token every few seconds and acknowledges it. Needs a device that can make HTTP requests.",
+            )}
           </li>
           <li>
-            <b>{t("Webhook base station:")}</b> {t("the server POSTs a JSON call to an address you give it, signed with a secret (HMAC-SHA256 in the")} <code>X-Signature</code> {t("header). For a base station or small gateway that then drives the buzzers by radio.")}
+            <b>{t("Webhook base station:")}</b> {t("the server POSTs a JSON call to an address you give it, signed with a secret (HMAC-SHA256 in the")}{" "}
+            <code>X-Signature</code> {t("header). For a base station or small gateway that then drives the buzzers by radio.")}
           </li>
         </ul>
         <p>{t("Nothing here claims to work with a particular buzzer product until it has been tested on the real devices.")}</p>
       </Card>
       <Card>
         <Form key={turn} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(values) => add.mutate(values)}>
-          <input name="name" className="control" aria-label={t("Name")} placeholder={t("Name, e.g. Buzzer 7")} maxLength={60} autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} />
-          <input name="number" className="control" aria-label={t("Printed number")} placeholder={t("Number printed on it (optional)")} maxLength={20} autoComplete="off" />
+          <input
+            name="name"
+            className="control"
+            aria-label={t("Name")}
+            placeholder={t("Name, e.g. Buzzer 7")}
+            maxLength={60}
+            autoComplete="off"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <input
+            name="number"
+            className="control"
+            aria-label={t("Printed number")}
+            placeholder={t("Number printed on it (optional)")}
+            maxLength={20}
+            autoComplete="off"
+          />
           <select name="table_id" className={choice} aria-label={t("Table")}>
             <option value="">{t("Table: choose later")}</option>
             {free.map((table) => (
@@ -61,8 +93,22 @@ export function BuzzersScreen() {
           </select>
           {way === "station" && (
             <>
-              <input name="address" className="control" aria-label={t("Base station URL")} placeholder="http://192.168.1.50/page" maxLength={130} autoComplete="off" />
-              <input name="secret" className="control" aria-label={t("Signing secret")} placeholder={t("Secret (optional)")} maxLength={32} autoComplete="off" />
+              <input
+                name="address"
+                className="control"
+                aria-label={t("Base station URL")}
+                placeholder="http://192.168.1.50/page"
+                maxLength={130}
+                autoComplete="off"
+              />
+              <input
+                name="secret"
+                className="control"
+                aria-label={t("Signing secret")}
+                placeholder={t("Secret (optional)")}
+                maxLength={32}
+                autoComplete="off"
+              />
             </>
           )}
           <Button type="submit" kind="main" className="justify-self-start" disabled={!name.trim() || add.isPending}>
@@ -94,7 +140,10 @@ function OneBuzzer({ buzzer, tables }: { buzzer: Buzzer; tables: Setup["tables"]
   const { id, name, number, table_id, way, address, is_on, state } = buzzer;
   const path = `buzzers/${id}`;
   const change = useAct((some: Partial<Buzzer>) => call("PUT", path, { name, number, table_id, way, address, is_on, ...some }));
-  const test = useAct(() => post(`${path}/test`), () => say(t("Test call sent")));
+  const test = useAct(
+    () => post(`${path}/test`),
+    () => say(t("Test call sent")),
+  );
   const remove = useAct(() => call("DELETE", path));
   return (
     <Card className="gap-2!">
@@ -109,7 +158,13 @@ function OneBuzzer({ buzzer, tables }: { buzzer: Buzzer; tables: Setup["tables"]
         {!is_on && <Mark tone="quiet">{t("Switched off")}</Mark>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <select className={`${choice} max-w-56`} aria-label={t("Table for {name}", { name })} value={table_id ?? ""} disabled={change.isPending} onChange={(event) => change.mutate({ table_id: Number(event.target.value) || null }, { onError: sayWhy })}>
+        <select
+          className={`${choice} max-w-56`}
+          aria-label={t("Table for {name}", { name })}
+          value={table_id ?? ""}
+          disabled={change.isPending}
+          onChange={(event) => change.mutate({ table_id: Number(event.target.value) || null }, { onError: sayWhy })}
+        >
           <option value="">{t("No table")}</option>
           {tables.map((table) => (
             <option key={table.id} value={table.id}>
@@ -123,7 +178,12 @@ function OneBuzzer({ buzzer, tables }: { buzzer: Buzzer; tables: Setup["tables"]
         <Button size="small" disabled={change.isPending} onClick={() => change.mutate({ is_on: !is_on }, { onError: sayWhy })}>
           {is_on ? t("Switch off") : t("Switch on")}
         </Button>
-        <Button size="small" kind="danger" disabled={remove.isPending} onClick={() => confirm(t("Delete {name}?", { name })) && remove.mutate(undefined, { onError: sayWhy })}>
+        <Button
+          size="small"
+          kind="danger"
+          disabled={remove.isPending}
+          onClick={() => confirm(t("Delete {name}?", { name })) && remove.mutate(undefined, { onError: sayWhy })}
+        >
           {t("Delete")}
         </Button>
       </div>

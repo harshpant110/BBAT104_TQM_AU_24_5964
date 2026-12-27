@@ -17,8 +17,8 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.utils.encoding import force_bytes
-from django.utils.text import slugify
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from django.utils.text import slugify
 from ninja import Router, Schema
 from pydantic import Field
 
@@ -267,9 +267,7 @@ def forgot_password(request, data: ForgotIn):
     limits.count(key)
     user = Staff.objects.known_as(data.username)
     if user and user.is_active and user.email:
-        link = "{}/staff/reset/{}/{}".format(
-            settings.PUBLIC_URL, urlsafe_base64_encode(force_bytes(user.pk)), default_token_generator.make_token(user)
-        )
+        link = f"{settings.PUBLIC_URL}/staff/reset/{urlsafe_base64_encode(force_bytes(user.pk))}/{default_token_generator.make_token(user)}"
         record(request, "password_reset_asked", subject=user)
         # In the background, so the reply takes the same time whether or not the account exists.
         threading.Thread(
@@ -401,7 +399,12 @@ def add_member(request, data: NewMemberIn):
         raise Problem(422, "no_name", "Enter an email address or a phone number. They sign in with it.", {"email": "Or a phone number."})
     password = temporary_password() if data.password is None else ""
     department = department_of(data)
-    person = Staff(**data.dict(exclude={"department", "username", "password"}), username=data.username or free_username(data), department=department, must_change_password=bool(password))
+    person = Staff(
+        **data.dict(exclude={"department", "username", "password"}),
+        username=data.username or free_username(data),
+        department=department,
+        must_change_password=bool(password),
+    )
     if data.password is not None:
         check_password_strength(data.password, person, "password")
     person.set_password(password or data.password)
@@ -564,7 +567,11 @@ def change_rights(request, member_id: int, data: RightsIn):
         raise Problem(422, "wrong_day", "A last day is in the past.")
 
     def said(rows):
-        named = ((f"with: {PERMISSIONS[code].label}" if gives else f"without: {PERMISSIONS[code].label}", until) for code, gives, until in rows if code in PERMISSIONS)
+        named = (
+            (f"with: {PERMISSIONS[code].label}" if gives else f"without: {PERMISSIONS[code].label}", until)
+            for code, gives, until in rows
+            if code in PERMISSIONS
+        )
         return ", ".join(f"{right} until {last_day(until):%d %b %Y}" if until else right for right, until in named)
 
     before = said(person.own_rights.values_list("permission", "gives", "until"))
@@ -591,7 +598,14 @@ def roles_state():
         held[grant.role].add(grant.permission)
     return {
         "permissions": [
-            {"code": code, "group": group, "label": PERMISSIONS[code].label, "help": PERMISSIONS[code].help, "allowed": sorted(PERMISSIONS[code].allowed), "locked": sorted(PERMISSIONS[code].locked)}
+            {
+                "code": code,
+                "group": group,
+                "label": PERMISSIONS[code].label,
+                "help": PERMISSIONS[code].help,
+                "allowed": sorted(PERMISSIONS[code].allowed),
+                "locked": sorted(PERMISSIONS[code].locked),
+            }
             for code, group in GROUP_OF.items()
         ],
         "roles": [
@@ -631,7 +645,13 @@ def change_role(request, role: Role, data: RoleIn):
     if added or removed:
         RoleGrant.objects.filter(role=role, permission__in=removed).delete()
         RoleGrant.objects.bulk_create([RoleGrant(role=role, permission=c) for c in added], ignore_conflicts=True)
-        record(request, "role_changed", subject=role.label, added=sorted(PERMISSIONS[c].label for c in added), removed=sorted(PERMISSIONS[c].label for c in removed))
+        record(
+            request,
+            "role_changed",
+            subject=role.label,
+            added=sorted(PERMISSIONS[c].label for c in added),
+            removed=sorted(PERMISSIONS[c].label for c in removed),
+        )
     return roles_state()
 
 
@@ -642,8 +662,7 @@ def emergency_state(request):
     active = EmergencyAccess.active().filter(owner=request.user).first()
     return {
         "can_borrow": [{"code": code, "label": PERMISSIONS[code].label, "help": PERMISSIONS[code].help} for code in LENDABLE],
-        "active": active
-        and {"permissions": active.permissions, "reason": active.reason, "starts_at": active.starts_at, "ends_at": active.ends_at},
+        "active": active and {"permissions": active.permissions, "reason": active.reason, "starts_at": active.starts_at, "ends_at": active.ends_at},
     }
 
 
@@ -735,7 +754,10 @@ def take_audit(request, kind: Literal["csv", "xlsx", "pdf"], entity: str = "", s
     name = f"audit-log-{timezone.localdate()}"
     if kind == "pdf":
         lines = [[f"{timezone.localtime(at):%d %b %Y %H:%M}", *rest] for at, *rest in rows]
-        file = HttpResponse(as_pdf("Audit log", f"{since or 'From the start'} to {until or 'today'}", Restaurant.current(), Table([(one, "text") for one in head], lines)), content_type="application/pdf")
+        file = HttpResponse(
+            as_pdf("Audit log", f"{since or 'From the start'} to {until or 'today'}", Restaurant.current(), Table([(one, "text") for one in head], lines)),
+            content_type="application/pdf",
+        )
         file["Content-Disposition"], file["Cache-Control"] = f'attachment; filename="{name}.pdf"', "private, no-store"
     else:
         file = download(name, {"Audit log": [head, *rows]}, kind)

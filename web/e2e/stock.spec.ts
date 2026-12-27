@@ -2,7 +2,8 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { ask, go, look, signIn, visit } from "./people";
 
 const dialog = (page: Page): Locator => page.getByRole("dialog").last();
-const part = (page: Page, name: string): Promise<void> => page.getByRole("navigation", { name: "Inventory sections" }).getByRole("link", { name, exact: true }).click();
+const part = (page: Page, name: string): Promise<void> =>
+  page.getByRole("navigation", { name: "Inventory sections" }).getByRole("link", { name, exact: true }).click();
 
 /** Picks something from a search box, as staff do with the keyboard. */
 async function find(box: Locator, name: string) {
@@ -36,9 +37,13 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
       "Bottled water 1 l,piece,Drinks,12,48,case = 12,24,14",
       "Mystery,stone,,,,,,",
     ].join("\n");
-    await dialog(m).getByLabel("CSV file").setInputFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
+    await dialog(m)
+      .getByLabel("CSV file")
+      .setInputFiles({ name: "items.csv", mimeType: "text/csv", buffer: Buffer.from(file) });
     await expect(dialog(m)).toContainText("Line 5 · Mystery: “stone” is not a unit");
-    await dialog(m).getByLabel(/^Import the 3 good rows/).check();
+    await dialog(m)
+      .getByLabel(/^Import the 3 good rows/)
+      .check();
     await look(m, "stock-file");
     await dialog(m).getByRole("button", { name: "Import 3 ingredients" }).click();
     await expect(dialog(m).getByText("Import finished.")).toBeVisible();
@@ -99,7 +104,12 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
     await go(m, "Recipes", "Dish recipes");
     await m.getByRole("button", { name: /^Butter paneer/ }).click();
     await dialog(m).getByRole("button", { name: "Edit recipe" }).click();
-    for (const [i, [name, much]] of ([["Paneer (kg)", "0.15"], ["Makhani gravy (kg)", "0.2"]] as const).entries()) {
+    for (const [i, [name, much]] of (
+      [
+        ["Paneer (kg)", "0.15"],
+        ["Makhani gravy (kg)", "0.2"],
+      ] as const
+    ).entries()) {
       if (i) await dialog(m).getByRole("button", { name: "Add ingredient" }).click();
       await dialog(m).getByRole("combobox", { name: "Ingredient" }).nth(i).selectOption(name);
       await dialog(m).getByLabel("Quantity").nth(i).fill(much);
@@ -119,7 +129,11 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
     await expect(m.getByRole("dialog")).toHaveCount(0);
   });
 
-  const lines = [["Paneer (kg)", "10", "360"], ["Tomato (kg)", "30", "40"], ["Butter (kg)", "2", "520"]] as const;
+  const lines = [
+    ["Paneer (kg)", "10", "360"],
+    ["Tomato (kg)", "30", "40"],
+    ["Butter (kg)", "2", "520"],
+  ] as const;
   await test.step("A request, an order, and the goods come in with their invoice", async () => {
     await go(m, "Inventory");
     await m.getByRole("button", { name: "Advanced inventory tools" }).click();
@@ -131,7 +145,10 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
       await dialog(m).getByLabel("Qty").nth(i).fill(much);
     }
     await dialog(m).getByRole("button", { name: "Create request" }).click();
-    await m.getByRole("row", { name: /^PR-0001/ }).getByRole("button", { name: "More options" }).click();
+    await m
+      .getByRole("row", { name: /^PR-0001/ })
+      .getByRole("button", { name: "More options" })
+      .click();
     await m.getByRole("menuitem", { name: "Move to Approved" }).click();
     await expect(m.getByRole("row", { name: /^PR-0001/ })).toContainText("Approved");
 
@@ -162,7 +179,9 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
     await m.getByRole("link", { name: "Purchase orders" }).click();
     await part(m, "Procurement");
     await m.getByRole("button", { name: "New invoice" }).click();
-    await dialog(m).getByRole("textbox", { name: /^Paste invoice text/ }).fill("Invoice No: INV-901\nDate: 24/12/2026\nGrand Total: Rs 5,760.00");
+    await dialog(m)
+      .getByRole("textbox", { name: /^Paste invoice text/ })
+      .fill("Invoice No: INV-901\nDate: 24/12/2026\nGrand Total: Rs 5,760.00");
     await dialog(m).getByRole("button", { name: "Read invoice" }).click();
     await expect(dialog(m).getByLabel("Invoice number")).toHaveValue("INV-901");
     await expect(dialog(m).getByLabel("Total amount")).toHaveValue("5760");
@@ -208,7 +227,17 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
     const { page: k } = await visit(browser);
     await signIn(k, "meera");
     await expect(k.getByRole("heading", { level: 1, name: "Cashier workspace" })).toBeVisible();
-    await ask(k, "POST", "quick-orders", { key: crypto.randomUUID(), kind: "takeaway", guest_name: "Lata", items: [{ dish_id: paneer.id, quantity: 2 }, { dish_id: water.id, quantity: 3 }], method: "upi", total: 79800 });
+    await ask(k, "POST", "quick-orders", {
+      key: crypto.randomUUID(),
+      kind: "takeaway",
+      guest_name: "Lata",
+      items: [
+        { dish_id: paneer.id, quantity: 2 },
+        { dish_id: water.id, quantity: 3 },
+      ],
+      method: "upi",
+      total: 79800,
+    });
     await go(m, "Inventory");
     await expect(stockRow("Paneer")).toContainText("9.7");
     await expect(stockRow("Makhani gravy")).toContainText("9.1");
@@ -271,7 +300,23 @@ test("goods are bought, cooked, sold, thrown away and counted", async ({ browser
 
   await test.step("The stock pages fit a phone", async () => {
     await m.setViewportSize({ width: 390, height: 844 });
-    for (const path of ["", "/areas", "/stock-take", "/shopping-list", "/journal", "/stock-report", "/recipes", "/yield-analysis", "/suppliers", "/purchase-orders", "/purchase-orders/1", "/procurement", "/purchase-returns", "/transfers", "/waste"]) {
+    for (const path of [
+      "",
+      "/areas",
+      "/stock-take",
+      "/shopping-list",
+      "/journal",
+      "/stock-report",
+      "/recipes",
+      "/yield-analysis",
+      "/suppliers",
+      "/purchase-orders",
+      "/purchase-orders/1",
+      "/procurement",
+      "/purchase-returns",
+      "/transfers",
+      "/waste",
+    ]) {
       await m.goto(`/staff/inventory${path}`);
       await look(m, `phone-stock${path.replaceAll("/", "-")}`);
     }

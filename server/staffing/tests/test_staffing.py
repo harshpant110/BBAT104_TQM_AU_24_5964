@@ -199,7 +199,6 @@ class PlanTests(StaffingCase):
         mine = self.ok(self.waiter, "get", "my-work")["attendance"]
         self.assertEqual((mine["planned"], mine["late"], mine["on_time"], mine["is_in"]), (1, 1, 0, True))
 
-
     def test_sick_leave_that_is_told_afterwards_is_no_missed_shift(self):
         self.planned(self.me, 5, 10, 18)
         self.planned(self.me, 8, 10, 18)
@@ -242,7 +241,9 @@ class WagesTests(StaffingCase):
         self.assertEqual((mine["base"], mine["unpaid"], mine["late"], mine["overtime"]), (3000000, 200000, 6250, 50000))
         self.assertEqual(mine["total"], 3000000 - 200000 - 6250 + 50000)
         facts = mine["facts"]
-        self.assertEqual((facts["worked_days"], facts["unpaid_days"], facts["missed_days"], facts["late"], facts["late_minutes"], facts["leave_days"]), (4, 1, 1, 1, 30, 2))
+        self.assertEqual(
+            (facts["worked_days"], facts["unpaid_days"], facts["missed_days"], facts["late"], facts["late_minutes"], facts["leave_days"]), (4, 1, 1, 1, 30, 2)
+        )
         self.assertEqual((theirs["base"], theirs["overtime"], theirs["total"]), (135000, 15000, 150000))
         self.assertEqual((run["people"], run["total"], run["worries"]), (2, mine["total"] + 150000, []))
 
@@ -261,7 +262,10 @@ class WagesTests(StaffingCase):
 
     def test_a_month_in_two_halves_is_one_month(self):
         self.agree(self.me, "month", 3100001)
-        halves = [self.ok(self.owner, "post", "wages/runs", {"since": a, "until": b})["total"] for a, b in (("2026-07-01", "2026-07-15"), ("2026-07-16", "2026-07-31"))]
+        halves = [
+            self.ok(self.owner, "post", "wages/runs", {"since": a, "until": b})["total"]
+            for a, b in (("2026-07-01", "2026-07-15"), ("2026-07-16", "2026-07-31"))
+        ]
         self.assertAlmostEqual(sum(halves), 3100001, delta=1)
         both = self.ok(self.owner, "post", "wages/runs", {"since": "2026-02-01", "until": "2026-03-31"})
         self.assertEqual(both["total"], 2 * 3100001)
@@ -283,7 +287,14 @@ class WagesTests(StaffingCase):
         extra = lambda kind, amount, note="": {"kind": kind, "amount": amount, "note": note}  # noqa: E731
         self.no("check_fields", self.owner, "put", path, {"extras": [extra("bonus", -5000)]})
         self.no("check_fields", self.owner, "put", path, {"extras": [extra("gift", 5000)]})
-        found = self.lines(self.ok(self.owner, "put", path, {"extras": [extra("bonus", 5000, "Festival"), extra("allowance", 2000), extra("advance", 3000), extra("less", 500, "Broken cup")]}))[self.other.id]
+        found = self.lines(
+            self.ok(
+                self.owner,
+                "put",
+                path,
+                {"extras": [extra("bonus", 5000, "Festival"), extra("allowance", 2000), extra("advance", 3000), extra("less", 500, "Broken cup")]},
+            )
+        )[self.other.id]
         self.assertEqual((found["total"], found["correction"], len(found["facts"]["extras"])), (153500, 3500, 4))
         found = self.ok(self.owner, "put", path, {"extras": [extra("advance", 200000)]})
         self.assertIn("less than nothing", " ".join(found["worries"]))
@@ -307,7 +318,12 @@ class WagesTests(StaffingCase):
         self.no("wages_done", self.manager, "post", f"staff-times/{stint.id}/remove", {"reason": "Wrong"})
         self.no("wages_done", self.manager, "post", "staff-times", {"person": self.me.id, **body})
         self.no("wages_done", self.manager, "post", "shifts", {"person": self.me.id, "starts_at": at(12, 10).isoformat(), "ends_at": at(12, 12).isoformat()})
-        for change in (lambda: Stint.objects.filter(pk=stint.pk).update(paused=60), stint.delete, lambda: self.worked(self.me, 25, 10, 12), lambda: Planned.objects.all().delete()):
+        for change in (
+            lambda: Stint.objects.filter(pk=stint.pk).update(paused=60),
+            stint.delete,
+            lambda: self.worked(self.me, 25, 10, 12),
+            lambda: Planned.objects.all().delete(),
+        ):
             with self.assertRaises(DatabaseError), transaction.atomic():
                 change()
         # A change of what was agreed does not reach finished wages.
@@ -345,7 +361,12 @@ class WagesTests(StaffingCase):
     def test_only_the_owner(self):
         run = self.june()
         for client in (self.manager, self.cashier, self.waiter):
-            for method, path in (("get", "wages"), ("get", f"wages/runs/{run['id']}"), ("post", f"wages/runs/{run['id']}/finish"), ("get", f"wages/runs/{run['id']}/file.csv")):
+            for method, path in (
+                ("get", "wages"),
+                ("get", f"wages/runs/{run['id']}"),
+                ("post", f"wages/runs/{run['id']}/finish"),
+                ("get", f"wages/runs/{run['id']}/file.csv"),
+            ):
                 self.no("not_allowed", client, method, path)
             self.assertEqual(self.call(client, "get", "reports/view/invoices").status_code, 404 if client is self.manager else 403)
         # Nor do amounts leak through the audit log.
@@ -418,7 +439,13 @@ class RightsTests(StaffingCase):
 
     def test_until_a_day(self):
         today = timezone.localdate()
-        self.no("wrong_day", self.owner, "put", f"team/{self.me.id}/rights", {"rights": [{"code": "manage_bookings", "gives": True, "until": str(today - timedelta(days=1))}]})
+        self.no(
+            "wrong_day",
+            self.owner,
+            "put",
+            f"team/{self.me.id}/rights",
+            {"rights": [{"code": "manage_bookings", "gives": True, "until": str(today - timedelta(days=1))}]},
+        )
         shown = self.rights(self.me, {"code": "manage_bookings", "gives": True, "until": str(today)})["rights"]
         self.assertEqual({right["code"]: right["until"] for right in shown}["manage_bookings"], str(today))
         self.assertIn("manage_bookings", self.ok(self.waiter, "get", "session")["me"]["permissions"])

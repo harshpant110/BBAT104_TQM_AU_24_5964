@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ExternalLink, Globe, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes, useId, useState } from "react";
-import { BrandMark, hasMark } from "../brand";
 import { call } from "../api";
+import { BrandMark, hasMark } from "../brand";
 import { useAct, useLive } from "../live";
 import { may } from "../nav";
 import { keepSignedIn, useMe } from "../session";
@@ -75,7 +75,17 @@ function Lines({ label, ...props }: { label: string } & TextareaHTMLAttributes<H
 
 type Address = { line1: string; line2: string; city: string; region: string; postal_code: string; country: string };
 type Link = { name: string; url: string };
-type Who = { name: string; phone: string; email: string; site_address: Partial<Address>; latitude: string | null; longitude: string | null; directions: string; map_link: string; links: Link[] };
+type Who = {
+  name: string;
+  phone: string;
+  email: string;
+  site_address: Partial<Address>;
+  latitude: string | null;
+  longitude: string | null;
+  directions: string;
+  map_link: string;
+  links: Link[];
+};
 type Site = { tagline: string; story: string; booking_note: string; takeaway_note: string; identity: Who };
 
 const NETWORKS = ["Website", "Instagram", "Facebook", "X", "YouTube", "TikTok", "Tripadvisor", "Google Business"];
@@ -84,19 +94,40 @@ const PICTURES = "image/jpeg,image/png,image/webp,image/gif";
 
 function Identity({ data, photos }: { data: Who; photos: Photo[] }) {
   const mine = may(useMe(), "edit_restaurant");
-  const save = useAct((body: Who) => call("PUT", "website/identity", body), () => (saved(), void keepSignedIn()));
+  const save = useAct(
+    (body: Who) => call("PUT", "website/identity", body),
+    () => (saved(), void keepSignedIn()),
+  );
   // Links under other names stay; they came from an older version of this page.
   const others = data.links.filter((link) => !NETWORKS.includes(link.name));
   const send = ({ name = "", phone = "", email = "", latitude, longitude, directions = "", map_link = "", ...rest }: Record<string, string>) => {
     if (Boolean(latitude?.trim()) !== Boolean(longitude?.trim())) return say(t("Give both latitude and longitude, or neither."), true);
     const links = NETWORKS.map((network) => ({ name: network, url: rest[network]?.trim() ?? "" })).filter((link) => link.url);
     const { line1 = "", line2 = "", city = "", region = "", postal_code = "", country = "" } = rest;
-    save.mutate({ name, phone, email, latitude: latitude?.trim() || null, longitude: longitude?.trim() || null, directions, map_link, links: [...links, ...others], site_address: { line1, line2, city, region, postal_code, country } }, { onError: sayWhy });
+    save.mutate(
+      {
+        name,
+        phone,
+        email,
+        latitude: latitude?.trim() || null,
+        longitude: longitude?.trim() || null,
+        directions,
+        map_link,
+        links: [...links, ...others],
+        site_address: { line1, line2, city, region, postal_code, country },
+      },
+      { onError: sayWhy },
+    );
   };
-  const field = (label: ReactNode, name: string, value: string | null | undefined, more: InputHTMLAttributes<HTMLInputElement> = {}) => <Field label={label} name={name} defaultValue={value ?? ""} autoComplete="off" error={save.error} {...more} />;
+  const field = (label: ReactNode, name: string, value: string | null | undefined, more: InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <Field label={label} name={name} defaultValue={value ?? ""} autoComplete="off" error={save.error} {...more} />
+  );
   const where = (label: string, name: keyof Address, maxLength = 120) => field(label, name, data.site_address[name], { maxLength });
   return (
-    <Part title={t("Restaurant identity")} hint={mine ? t("Name, logo, address and contact details. Only the Owner can change these.") : t("Only the Owner can change these details.")}>
+    <Part
+      title={t("Restaurant identity")}
+      hint={mine ? t("Name, logo, address and contact details. Only the Owner can change these.") : t("Only the Owner can change these details.")}
+    >
       <div className="grid gap-4 sm:grid-cols-2">
         <OnePicture place="logo" photos={photos} mine={mine} none={t("No logo")} label={t("Upload logo")} look="w-16 object-contain" />
         <OnePicture place="opening" photos={photos} mine={mine} none={t("No hero photo")} label={t("Upload hero photo")} look="w-28 object-cover" />
@@ -136,7 +167,14 @@ function Identity({ data, photos }: { data: Who; photos: Photo[] }) {
           <details className="sm:col-span-2" open={Boolean(data.map_link) && !data.latitude}>
             <summary className="cursor-pointer text-xs text-muted-foreground">{t("More details")}</summary>
             <div className="mt-3">
-              <Field label={t("Map link, when there is no latitude and longitude")} name="map_link" defaultValue={data.map_link} placeholder="https://" error={save.error} hint={t("In your map app, open your restaurant, choose Share, and copy the link.")} />
+              <Field
+                label={t("Map link, when there is no latitude and longitude")}
+                name="map_link"
+                defaultValue={data.map_link}
+                placeholder="https://"
+                error={save.error}
+                hint={t("In your map app, open your restaurant, choose Share, and copy the link.")}
+              />
             </div>
           </details>
         </fieldset>
@@ -150,14 +188,32 @@ function Identity({ data, photos }: { data: Who; photos: Photo[] }) {
   );
 }
 
-function OnePicture({ place, photos, mine, none, label, look }: { place: "logo" | "opening"; photos: Photo[]; mine: boolean; none: string; label: string; look: string }) {
+function OnePicture({
+  place,
+  photos,
+  mine,
+  none,
+  label,
+  look,
+}: {
+  place: "logo" | "opening";
+  photos: Photo[];
+  mine: boolean;
+  none: string;
+  label: string;
+  look: string;
+}) {
   const photo = photos.find((one) => one.place === place);
   return (
     <div className="flex items-center gap-3">
       {photo ? (
         <img src={photo.url} alt="" className={`h-16 rounded-lg ${look}`} />
       ) : (
-        <div className={`flex h-16 items-center justify-center rounded-lg border border-dashed border-border text-center text-xs text-muted-foreground ${look}`}>{none}</div>
+        <div
+          className={`flex h-16 items-center justify-center rounded-lg border border-dashed border-border text-center text-xs text-muted-foreground ${look}`}
+        >
+          {none}
+        </div>
       )}
       {mine && <Upload place={place} label={label} done={() => (saved(), void keepSignedIn())} />}
     </div>
@@ -222,7 +278,13 @@ function Week({ hours }: { hours: Slots[] }) {
   const save = useAct(() => call("PUT", "opening/week", { opening_hours: week }), saved);
   const change = (day: number, slots: Slots) => setWeek(week.map((old, i) => (i === day ? slots : old)));
   return (
-    <Part title={t("Opening hours")} hint={t("Add one or more periods per day (for example lunch and dinner). A day with no periods is shown as closed. Times use 24-hour format in the restaurant's time zone ({zone}).", { zone: "Asia/Kolkata" })}>
+    <Part
+      title={t("Opening hours")}
+      hint={t(
+        "Add one or more periods per day (for example lunch and dinner). A day with no periods is shown as closed. Times use 24-hour format in the restaurant's time zone ({zone}).",
+        { zone: "Asia/Kolkata" },
+      )}
+    >
       <div className="flex flex-col gap-3">
         {week.map((slots, day) => (
           <div key={day} role="group" aria-label={DAYS[day]} className="flex flex-col gap-2 border-b border-border pb-3 sm:flex-row sm:items-start">
@@ -235,7 +297,12 @@ function Week({ hours }: { hours: Slots[] }) {
                     aria-label={label}
                     className="control w-32!"
                     value={slot[at]}
-                    onChange={(event) => change(day, slots.map((old, j) => (j !== i ? old : at ? [old[0], event.target.value] : [event.target.value, old[1]])))}
+                    onChange={(event) =>
+                      change(
+                        day,
+                        slots.map((old, j) => (j !== i ? old : at ? [old[0], event.target.value] : [event.target.value, old[1]])),
+                      )
+                    }
                   />
                 );
                 return (
@@ -243,7 +310,15 @@ function Week({ hours }: { hours: Slots[] }) {
                     {time(0, t("Opens at"))}
                     <span className="text-muted-foreground">–</span>
                     {time(1, t("Closes at"))}
-                    <Bin label={t("Remove period")} onClick={() => change(day, slots.filter((_, j) => j !== i))} />
+                    <Bin
+                      label={t("Remove period")}
+                      onClick={() =>
+                        change(
+                          day,
+                          slots.filter((_, j) => j !== i),
+                        )
+                      }
+                    />
                   </div>
                 );
               })}
@@ -269,7 +344,17 @@ const Bin = ({ label, ...props }: { label: string; disabled?: boolean; onClick: 
 );
 
 /** Dates with something about each, and a bin. */
-function Dates({ rows, none, bin, onRemove }: { rows: { id: number; day: string; about: string }[]; none: string; bin: string; onRemove: (id: number) => void }) {
+function Dates({
+  rows,
+  none,
+  bin,
+  onRemove,
+}: {
+  rows: { id: number; day: string; about: string }[];
+  none: string;
+  bin: string;
+  onRemove: (id: number) => void;
+}) {
   if (!rows.length) return <p className="text-muted-foreground">{none}</p>;
   return (
     <ul className="flex flex-col gap-2">
@@ -288,7 +373,10 @@ function Dates({ rows, none, bin, onRemove }: { rows: { id: number; day: string;
 function SpecialDays({ days }: { days: Opening["special_days"] }) {
   const [closed, setClosed] = useState(true);
   const [turn, setTurn] = useState(0);
-  const add = useAct(({ day, note, opens, closes }: Record<string, string>) => post("opening/days", { day, note, hours: closed ? [] : [[opens, closes]] }), () => (saved(), setTurn(turn + 1)));
+  const add = useAct(
+    ({ day, note, opens, closes }: Record<string, string>) => post("opening/days", { day, note, hours: closed ? [] : [[opens, closes]] }),
+    () => (saved(), setTurn(turn + 1)),
+  );
   const remove = useAct((id: number) => call("DELETE", `opening/days/${id}`));
   return (
     <Part title={t("Holidays and special hours")} hint={t("Closures and changed hours for a single date. They replace the weekly hours on that day.")}>
@@ -296,9 +384,17 @@ function SpecialDays({ days }: { days: Opening["special_days"] }) {
         none={t("No special dates.")}
         bin={t("Remove date")}
         onRemove={(id) => remove.mutate(id, { onError: sayWhy })}
-        rows={days.map(({ id, day, hours, note }) => ({ id, day, about: [hours.map((slot) => slot.join("–")).join(", ") || t("Closed"), note].filter(Boolean).join(" · ") }))}
+        rows={days.map(({ id, day, hours, note }) => ({
+          id,
+          day,
+          about: [hours.map((slot) => slot.join("–")).join(", ") || t("Closed"), note].filter(Boolean).join(" · "),
+        }))}
       />
-      <Form key={turn} className="flex flex-col gap-4" onSubmit={(values) => (values.day ? add.mutate(values, { onError: sayWhy }) : say(t("Choose a date."), true))}>
+      <Form
+        key={turn}
+        className="flex flex-col gap-4"
+        onSubmit={(values) => (values.day ? add.mutate(values, { onError: sayWhy }) : say(t("Choose a date."), true))}
+      >
         <div className="grid gap-3 sm:grid-cols-5 sm:items-end">
           <Field label={t("Date")} name="day" type="date" />
           <div className="flex items-center gap-2 pb-2">
@@ -324,7 +420,10 @@ function SpecialDays({ days }: { days: Opening["special_days"] }) {
 function Closures({ closures }: { closures: Opening["closures"] }) {
   const [first, setFirst] = useState("");
   const [turn, setTurn] = useState(0);
-  const add = useAct((values: Record<string, string>) => post("opening/closures", values), () => (saved(), setFirst(""), setTurn(turn + 1)));
+  const add = useAct(
+    (values: Record<string, string>) => post("opening/closures", values),
+    () => (saved(), setFirst(""), setTurn(turn + 1)),
+  );
   const remove = useAct((id: number) => call("DELETE", `opening/closures/${id}`));
   const send = (values: Record<string, string>) => {
     if (!values.first || !values.last) return say(t("Choose the first and last day."), true);
@@ -332,7 +431,10 @@ function Closures({ closures }: { closures: Opening["closures"] }) {
     add.mutate(values, { onError: sayWhy });
   };
   return (
-    <Part title={t("Temporary closures")} hint={t("Close for several days in a row, for example for renovation or a staff holiday. The website shows the restaurant as closed on those days.")}>
+    <Part
+      title={t("Temporary closures")}
+      hint={t("Close for several days in a row, for example for renovation or a staff holiday. The website shows the restaurant as closed on those days.")}
+    >
       <Dates
         none={t("No temporary closures.")}
         bin={t("Remove closure")}
@@ -369,7 +471,12 @@ function Photos({ place, title, photos }: { place: Place; title: string; photos:
     sort.mutate(ids, { onError: sayWhy });
   };
   return (
-    <Part title={title} hint={t("JPEG, PNG, WebP or GIF, up to 12 MB and at least 200 × 200 pixels. Photos are resized and camera details such as location are removed. Hidden photos stay here but are not shown on the website.")}>
+    <Part
+      title={title}
+      hint={t(
+        "JPEG, PNG, WebP or GIF, up to 12 MB and at least 200 × 200 pixels. Photos are resized and camera details such as location are removed. Hidden photos stay here but are not shown on the website.",
+      )}
+    >
       {mine.length === 0 ? (
         <p className="text-muted-foreground">{t("No photos yet.")}</p>
       ) : (
@@ -387,7 +494,11 @@ function Photos({ place, title, photos }: { place: Place; title: string; photos:
               />
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2">
-                  <Switch label={t("Shown on website")} on={photo.is_shown} onChange={(is_shown) => change.mutate({ ...photo, is_shown }, { onError: sayWhy })} />
+                  <Switch
+                    label={t("Shown on website")}
+                    on={photo.is_shown}
+                    onChange={(is_shown) => change.mutate({ ...photo, is_shown }, { onError: sayWhy })}
+                  />
                   {t("Shown on website")}
                 </span>
                 <span className="flex gap-1">

@@ -5,19 +5,31 @@ import { api, call } from "../api";
 import { useAct, useLive } from "../live";
 import { iso } from "../period";
 import { say, sayWhy } from "../toast";
-import { Actions, Button, Card, dayName, Dialog, Field, Form, Mark, MoneyField, PageHead, paise, post, Problem, rupees, Skeleton, Tabs, TextArea } from "../ui";
+import { Actions, Button, Card, Dialog, dayName, Field, Form, Mark, MoneyField, PageHead, Problem, paise, post, rupees, Skeleton, Tabs, TextArea } from "../ui";
 import { said, t } from "../words";
 import { ReasonDialog } from "./OrderDialog";
 
 type Service = { id: number; day: string; cost: number; remark: string; by: string };
-type Machine = { id: number; name: string; place: string; service_days: number | null; notes: string; typed_service: string | null; last_service: string | null; next_service: string | null; state: "late" | "soon" | "fine"; services: Service[] };
+type Machine = {
+  id: number;
+  name: string;
+  place: string;
+  service_days: number | null;
+  notes: string;
+  typed_service: string | null;
+  last_service: string | null;
+  next_service: string | null;
+  state: "late" | "soon" | "fine";
+  services: Service[];
+};
 type StoredFile = { id: number; name: string; size: number };
 type Paper = { id: number; title: string; kind: string; kind_name: string; text: string; at: string; files: StoredFile[] };
 type Papers = { kinds: { code: string; name: string }[]; documents: Pick<Paper, "id" | "title" | "kind_name">[] };
 
 const day = (value: string) => dayName(value, {});
 const wrong = { onError: sayWhy };
-const kilobytes = (size: number) => (size < 1024 * 1024 ? t("{count} KB", { count: Math.max(1, Math.round(size / 1024)) }) : t("{count} MB", { count: (size / 1024 / 1024).toFixed(1) }));
+const kilobytes = (size: number) =>
+  size < 1024 * 1024 ? t("{count} KB", { count: Math.max(1, Math.round(size / 1024)) }) : t("{count} MB", { count: (size / 1024 / 1024).toFixed(1) });
 
 export function OperationsScreen() {
   const [asked, setAsked] = useSearchParams();
@@ -26,7 +38,16 @@ export function OperationsScreen() {
     <>
       <PageHead title={t("Operations")} about={t("Equipment servicing and your digital documents")} />
       <div className="flex flex-col gap-6">
-        <Tabs small label={t("Operations")} value={part} options={[{ value: "equipment", name: t("Equipment") }, { value: "documents", name: t("Documents") }]} onChange={(tab) => setAsked({ tab })} />
+        <Tabs
+          small
+          label={t("Operations")}
+          value={part}
+          options={[
+            { value: "equipment", name: t("Equipment") },
+            { value: "documents", name: t("Documents") },
+          ]}
+          onChange={(tab) => setAsked({ tab })}
+        />
         {part === "equipment" ? <Equipment /> : <Documents />}
       </div>
     </>
@@ -44,10 +65,23 @@ function Equipment() {
       setForm({ name: "", place: "", service_days: "", last_service: "" });
     },
   );
-  const serviced = useAct((id: number) => post(`equipment/${id}/services`, { day: data!.today }), () => say(t("Service logged")));
-  const retire = useAct(({ id, name, place, service_days, notes, typed_service }: Machine) => call("PUT", `equipment/${id}`, { name, place, service_days, notes, last_service: typed_service, is_active: false }));
+  const serviced = useAct(
+    (id: number) => post(`equipment/${id}/services`, { day: data!.today }),
+    () => say(t("Service logged")),
+  );
+  const retire = useAct(({ id, name, place, service_days, notes, typed_service }: Machine) =>
+    call("PUT", `equipment/${id}`, { name, place, service_days, notes, last_service: typed_service, is_active: false }),
+  );
   const box = (name: keyof typeof form, label: string, more: { type?: string; inputMode?: "numeric" } = {}) => (
-    <input className="control" aria-label={label} placeholder={label} autoComplete="off" value={form[name]} onChange={(event) => setForm({ ...form, [name]: event.target.value })} {...more} />
+    <input
+      className="control"
+      aria-label={label}
+      placeholder={label}
+      autoComplete="off"
+      value={form[name]}
+      onChange={(event) => setForm({ ...form, [name]: event.target.value })}
+      {...more}
+    />
   );
   const machine = data?.machines.find((one) => one.id === open);
   return (
@@ -79,12 +113,22 @@ function Equipment() {
                     {one.state === "soon" && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{t("Due soon")}</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {[said(one.place), one.next_service ? t("next service {day}", { day: day(one.next_service) }) : t("no schedule"), one.last_service && t("last {day}", { day: day(one.last_service) })].filter(Boolean).join(" · ")}
+                    {[
+                      said(one.place),
+                      one.next_service ? t("next service {day}", { day: day(one.next_service) }) : t("no schedule"),
+                      one.last_service && t("last {day}", { day: day(one.last_service) }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
                 </div>
                 <div className="flex gap-2">
-                  <Button kind="main" size="small" disabled={serviced.isPending} onClick={() => serviced.mutate(one.id, wrong)}>{t("Serviced today")}</Button>
-                  <Button size="small" onClick={() => confirm(t("Retire {name}?", { name: one.name })) && retire.mutate(one, wrong)}>{t("Retire")}</Button>
+                  <Button kind="main" size="small" disabled={serviced.isPending} onClick={() => serviced.mutate(one.id, wrong)}>
+                    {t("Serviced today")}
+                  </Button>
+                  <Button size="small" onClick={() => confirm(t("Retire {name}?", { name: one.name })) && retire.mutate(one, wrong)}>
+                    {t("Retire")}
+                  </Button>
                 </div>
               </li>
             ))}
@@ -100,13 +144,26 @@ function Equipment() {
 
 /** What the list has no room for: notes, and every service with its cost. */
 function MachineDialog({ machine, today, onClose }: { machine: Machine; today: string; onClose: () => void }) {
-  const save = useAct((values: Record<string, string>) => call("PUT", `equipment/${machine.id}`, { ...values, service_days: values.service_days || null, last_service: values.last_service || null }), onClose);
+  const save = useAct(
+    (values: Record<string, string>) =>
+      call("PUT", `equipment/${machine.id}`, { ...values, service_days: values.service_days || null, last_service: values.last_service || null }),
+    onClose,
+  );
   const log = useAct(
     ({ day, cost, remark }: Record<string, string>) => post(`equipment/${machine.id}/services`, { day, cost: paise(cost ?? "") ?? 0, remark }),
     () => say(t("Service logged")),
   );
   const [gone, setGone] = useState<Service | null>(null);
-  if (gone) return <ReasonDialog title={machine.name} about={t("Remove the service of {day}", { day: day(gone.day) })} label={t("Remove")} onSend={({ reason }) => post(`equipment/services/${gone.id}/remove`, { reason })} onClose={() => setGone(null)} />;
+  if (gone)
+    return (
+      <ReasonDialog
+        title={machine.name}
+        about={t("Remove the service of {day}", { day: day(gone.day) })}
+        label={t("Remove")}
+        onSend={({ reason }) => post(`equipment/services/${gone.id}/remove`, { reason })}
+        onClose={() => setGone(null)}
+      />
+    );
   return (
     <Dialog title={machine.name} onClose={onClose}>
       <Form className="grid gap-4" onSubmit={(values) => save.mutate(values)}>
@@ -133,7 +190,12 @@ function MachineDialog({ machine, today, onClose }: { machine: Machine; today: s
         {machine.services.map((one) => (
           <li key={one.id} className="flex items-center justify-between gap-3 py-2">
             <span>{[day(one.day), one.cost > 0 && rupees(one.cost), one.remark, one.by].filter(Boolean).join(" · ")}</span>
-            <button type="button" aria-label={t("Remove the service of {day}", { day: day(one.day) })} className="hover:text-destructive" onClick={() => setGone(one)}>
+            <button
+              type="button"
+              aria-label={t("Remove the service of {day}", { day: day(one.day) })}
+              className="hover:text-destructive"
+              onClick={() => setGone(one)}
+            >
               <X aria-hidden className="size-3.5" />
             </button>
           </li>
@@ -155,7 +217,10 @@ function Documents() {
       setDraft(null);
     },
   );
-  const remove = useAct((id: number) => call("DELETE", `documents/${id}`), () => setOpen(null));
+  const remove = useAct(
+    (id: number) => call("DELETE", `documents/${id}`),
+    () => setOpen(null),
+  );
   const pick = (id: number | null, fresh: typeof draft = null) => {
     setOpen(id);
     setDraft(fresh);
@@ -163,10 +228,18 @@ function Documents() {
   return (
     <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
       <Card className="gap-1! px-2!">
-        <Button kind="main" size="small" className="m-2" onClick={() => pick(null, { title: "", kind: "instructions", text: "" })}>{t("New document")}</Button>
+        <Button kind="main" size="small" className="m-2" onClick={() => pick(null, { title: "", kind: "instructions", text: "" })}>
+          {t("New document")}
+        </Button>
         {!data && <Skeleton className="m-2 h-10" />}
         {data?.documents.map((one) => (
-          <button key={one.id} type="button" aria-current={one.id === open} className="rounded-lg px-3 py-2 text-left hover:bg-secondary aria-[current=true]:bg-secondary" onClick={() => pick(one.id)}>
+          <button
+            key={one.id}
+            type="button"
+            aria-current={one.id === open}
+            className="rounded-lg px-3 py-2 text-left hover:bg-secondary aria-[current=true]:bg-secondary"
+            onClick={() => pick(one.id)}
+          >
             <span className="block font-medium">{one.title}</span>
             <span className="text-xs text-muted-foreground">{said(one.kind_name)}</span>
           </button>
@@ -176,15 +249,34 @@ function Documents() {
       <Card className="min-h-64 gap-3">
         {draft ? (
           <Form className="flex flex-col gap-3" onSubmit={() => save.mutate(undefined, wrong)}>
-            <input className="control" aria-label={t("Title")} placeholder={t("Title")} maxLength={160} autoComplete="off" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
-            <select aria-label={t("Category")} className="w-fit rounded-lg border border-border bg-background p-2 text-sm" value={draft.kind} onChange={(event) => setDraft({ ...draft, kind: event.target.value })}>
+            <input
+              className="control"
+              aria-label={t("Title")}
+              placeholder={t("Title")}
+              maxLength={160}
+              autoComplete="off"
+              value={draft.title}
+              onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+            />
+            <select
+              aria-label={t("Category")}
+              className="w-fit rounded-lg border border-border bg-background p-2 text-sm"
+              value={draft.kind}
+              onChange={(event) => setDraft({ ...draft, kind: event.target.value })}
+            >
               {data?.kinds.map((one) => (
                 <option key={one.code} value={one.code}>
                   {said(one.name)}
                 </option>
               ))}
             </select>
-            <textarea aria-label={t("Text")} maxLength={50000} className="min-h-56 rounded-lg border border-border bg-background px-3 py-2 text-sm" value={draft.text} onChange={(event) => setDraft({ ...draft, text: event.target.value })} />
+            <textarea
+              aria-label={t("Text")}
+              maxLength={50000}
+              className="min-h-56 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+              value={draft.text}
+              onChange={(event) => setDraft({ ...draft, text: event.target.value })}
+            />
             <div className="flex gap-2">
               <Button type="submit" kind="main" disabled={save.isPending || !draft.title.trim() || !draft.text.trim()}>
                 {t("Save")}
@@ -197,11 +289,17 @@ function Documents() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold">{paper.title}</h2>
-                <p className="text-xs text-muted-foreground">{t("{kind} · updated {day}", { kind: said(paper.kind_name), day: day(iso(new Date(paper.at))) })}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t("{kind} · updated {day}", { kind: said(paper.kind_name), day: day(iso(new Date(paper.at))) })}
+                </p>
               </div>
               <div className="flex gap-2">
-                <Button size="small" onClick={() => setDraft({ title: paper.title, kind: paper.kind, text: paper.text })}>{t("Edit")}</Button>
-                <Button size="small" onClick={() => confirm(t("Delete “{title}”?", { title: paper.title })) && remove.mutate(open, wrong)}>{t("Delete")}</Button>
+                <Button size="small" onClick={() => setDraft({ title: paper.title, kind: paper.kind, text: paper.text })}>
+                  {t("Edit")}
+                </Button>
+                <Button size="small" onClick={() => confirm(t("Delete “{title}”?", { title: paper.title })) && remove.mutate(open, wrong)}>
+                  {t("Delete")}
+                </Button>
               </div>
             </div>
             <p className="whitespace-pre-wrap">{paper.text}</p>
@@ -217,7 +315,10 @@ function Documents() {
 
 function Files({ paper }: { paper: Paper }) {
   const chooser = useRef<HTMLInputElement>(null);
-  const attach = useAct((file: File) => call("POST", `documents/${paper.id}/files?name=${encodeURIComponent(file.name)}`, file), () => say(t("File attached")));
+  const attach = useAct(
+    (file: File) => call("POST", `documents/${paper.id}/files?name=${encodeURIComponent(file.name)}`, file),
+    () => say(t("File attached")),
+  );
   const remove = useAct((id: number) => call("DELETE", `documents/files/${id}`));
   return (
     <section className="flex flex-col gap-2 border-t border-border pt-3">
@@ -252,7 +353,12 @@ function Files({ paper }: { paper: Paper }) {
               </a>
               <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                 {kilobytes(file.size)}
-                <button type="button" aria-label={t("Remove {name}", { name: file.name })} className="hover:text-destructive" onClick={() => remove.mutate(file.id, wrong)}>
+                <button
+                  type="button"
+                  aria-label={t("Remove {name}", { name: file.name })}
+                  className="hover:text-destructive"
+                  onClick={() => remove.mutate(file.id, wrong)}
+                >
                   <X aria-hidden className="size-3.5" />
                 </button>
               </span>

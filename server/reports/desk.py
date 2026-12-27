@@ -60,7 +60,13 @@ def tables_now():
     for order in Order.objects.filter(status="open", table__isnull=False).order_by("id"):
         busy[order.table_id].append(order)
     states = Counter(table_state(table, busy[table.id], booked.get(table.id))[0] for table in Table.objects.filter(is_active=True, is_hidden=False))
-    return {"free": states["free"], "busy": states["busy"], "reserved": states["reserved"] + states["booked"], "cleaning": states["cleaning"], "closed": states["blocked"]}
+    return {
+        "free": states["free"],
+        "busy": states["busy"],
+        "reserved": states["reserved"] + states["booked"],
+        "cleaning": states["cleaning"],
+        "closed": states["blocked"],
+    }
 
 
 def part_paid():
@@ -84,11 +90,17 @@ def summary(user):
         "orders": orders.count(),
         "online": orders.filter(Order.ONLINE).count(),
         "tables": tables_now(),
-        "kitchen": {**kitchen_now(), "accepted": kitchen.filter(status="accepted").distinct().count(), "cooking": kitchen.filter(status="cooking").distinct().count()},
+        "kitchen": {
+            **kitchen_now(),
+            "accepted": kitchen.filter(status="accepted").distinct().count(),
+            "cooking": kitchen.filter(status="cooking").distinct().count(),
+        },
         "part_paid": part_paid(),
         "recent": [
             {"id": order.id, "number": order.number, "kind": order.kind, "total": order.sum, "bill_id": order.bill}
-            for order in Order.objects.filter(is_paid=True, bills__status="issued").annotate(sum=Max("bills__total"), bill=Max("bills__id")).order_by("-bills__issued_at")[:10]
+            for order in Order.objects.filter(is_paid=True, bills__status="issued")
+            .annotate(sum=Max("bills__total"), bill=Max("bills__id"))
+            .order_by("-bills__issued_at")[:10]
         ],
         "low_stock": Item.objects.filter(is_active=True, low_since__isnull=False).count() if user.can("see_stock") else None,
         "customers": Customer.objects.filter(erased_at=None).count() if user.can("see_customers") else None,
@@ -115,7 +127,9 @@ def waiter_figures(since, until, waiter=None):
     )  # fmt: skip
     lines = OrderLine.objects.filter(order__in=mine, part_of=None).order_by().values("order__waiter")
     sold = dict(lines.exclude(status="cancelled").annotate(sum=Sum(F("unit_price") * F("quantity"))).values_list("order__waiter", "sum"))
-    served = lines.exclude(served_at=None).exclude(ticket__number=None).values("order__waiter", "ticket").annotate(took=Max("served_at") - Min("ticket__sent_at"))
+    served = (
+        lines.exclude(served_at=None).exclude(ticket__number=None).values("order__waiter", "ticket").annotate(took=Max("served_at") - Min("ticket__sent_at"))
+    )
     took, stars = defaultdict(list), {}
     for row in served:
         took[row["order__waiter"]].append(row["took"].total_seconds() / 60)

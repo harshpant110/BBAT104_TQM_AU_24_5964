@@ -6,7 +6,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     initial = True
 
     dependencies = [
@@ -237,9 +236,7 @@ class Migration(migrations.Migration):
             options={
                 "ordering": ["-id"],
                 "constraints": [
-                    models.UniqueConstraint(
-                        fields=("order",), name="one_rating_per_order"
-                    ),
+                    models.UniqueConstraint(fields=("order",), name="one_rating_per_order"),
                     models.CheckConstraint(
                         condition=models.Q(("stars__range", (1, 5))),
                         name="one_to_five_stars",
@@ -291,11 +288,7 @@ class Migration(migrations.Migration):
                 ),
             ],
             options={
-                "constraints": [
-                    models.UniqueConstraint(
-                        fields=("order", "device"), name="seat_once"
-                    )
-                ],
+                "constraints": [models.UniqueConstraint(fields=("order", "device"), name="seat_once")],
             },
         ),
         migrations.CreateModel(

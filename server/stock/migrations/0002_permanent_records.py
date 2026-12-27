@@ -50,11 +50,14 @@ CREATE TRIGGER entryline_is_permanent BEFORE INSERT OR UPDATE OR DELETE ON stock
     for t, fields in MAY_CHANGE.items()
 )  # fmt: skip
 
-BACK = "".join(f"DROP TRIGGER {t}_is_permanent ON stock_{t};" for t in ["entry", "entryline", *PERMANENT, *MAY_CHANGE]) + """
+BACK = (
+    "".join(f"DROP TRIGGER {t}_is_permanent ON stock_{t};" for t in ["entry", "entryline", *PERMANENT, *MAY_CHANGE])
+    + """
 DROP FUNCTION only_these_change();
 DROP FUNCTION guard_stock_entry();
 DROP FUNCTION guard_stock_entry_line();
 """
+)
 
 
 class Migration(migrations.Migration):

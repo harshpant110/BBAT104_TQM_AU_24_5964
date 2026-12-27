@@ -28,7 +28,13 @@ from .times import facts, lock_wages
 
 LONGEST_RUN = 62  # days
 # What the Owner may add to a line by hand: its name and whether it is more or less.
-EXTRAS = {"allowance": ("Allowance", 1), "bonus": ("Bonus", 1), "more": ("Other pay", 1), "advance": ("Advance paid before", -1), "less": ("Other deduction", -1)}
+EXTRAS = {
+    "allowance": ("Allowance", 1),
+    "bonus": ("Bonus", 1),
+    "more": ("Other pay", 1),
+    "advance": ("Advance paid before", -1),
+    "less": ("Other deduction", -1),
+}
 
 
 def extras_of(kept):
@@ -142,7 +148,9 @@ def run_to_change(run_id, *states):
     lock_wages(alone=True)
     run = get_object_or_404(PayRun.objects.select_for_update(), pk=run_id)
     if run.status not in states:
-        raise Problem(409, "wrong_state", f"These wages are {run.get_status_display().lower()}." + (" Correct them in the next ones." if run.status == "paid" else ""))
+        raise Problem(
+            409, "wrong_state", f"These wages are {run.get_status_display().lower()}." + (" Correct them in the next ones." if run.status == "paid" else "")
+        )
     return run
 
 
@@ -168,8 +176,14 @@ def correct(request, run_id, person_id, extras):
     if extras:
         run.corrections[str(person_id)] = {"amount": amount, "extras": extras}
     run.save(update_fields=["corrections"])
-    record(request, "wages_corrected", subject=person, wages=str(run), amount=[rupees(before), rupees(amount)],
-           reason=", ".join(EXTRAS[one["kind"]][0] + (f" ({one['note']})" if one["note"] else "") for one in extras))
+    record(
+        request,
+        "wages_corrected",
+        subject=person,
+        wages=str(run),
+        amount=[rupees(before), rupees(amount)],
+        reason=", ".join(EXTRAS[one["kind"]][0] + (f" ({one['note']})" if one["note"] else "") for one in extras),
+    )
     return run
 
 

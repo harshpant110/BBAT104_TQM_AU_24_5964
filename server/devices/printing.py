@@ -34,7 +34,15 @@ Way, Kind, Status = Printer.Way, PrintJob.Kind, PrintJob.Status
 BY_SERVER = [Way.NETWORK, Way.USB]
 IN_KITCHEN = ["new", "accepted", "cooking"]
 # Nobody waits longer than this for the paper. A drawer that opens late would stand open alone.
-PATIENCE = {Kind.BILL: timedelta(minutes=10), Kind.SO_FAR: timedelta(minutes=10), Kind.GONE: timedelta(minutes=10), Kind.NUMBER: timedelta(minutes=2), Kind.TEST: timedelta(minutes=2), Kind.SAMPLE: timedelta(minutes=2), Kind.DRAWER: timedelta(seconds=30)}
+PATIENCE = {
+    Kind.BILL: timedelta(minutes=10),
+    Kind.SO_FAR: timedelta(minutes=10),
+    Kind.GONE: timedelta(minutes=10),
+    Kind.NUMBER: timedelta(minutes=2),
+    Kind.TEST: timedelta(minutes=2),
+    Kind.SAMPLE: timedelta(minutes=2),
+    Kind.DRAWER: timedelta(seconds=30),
+}
 HANDED_OUT = timedelta(minutes=1)  # no word after this long: nobody knows if it was printed
 PORTS = range(9100, 9110)  # where receipt printers listen
 
@@ -136,7 +144,9 @@ def unsure(job, why):
 def end(job, status, fault):
     printer = Printer.objects.select_for_update().get(pk=job.printer_id)
     # A second word about the same job changes nothing.
-    changed = PrintJob.objects.filter(pk=job.pk, status=Status.SENDING, tries=job.tries).update(status=status, next_try_at=job.next_try_at, missing=job.missing[:100])
+    changed = PrintJob.objects.filter(pk=job.pk, status=Status.SENDING, tries=job.tries).update(
+        status=status, next_try_at=job.next_try_at, missing=job.missing[:100]
+    )
     if changed and fault != printer.fault:
         printer.fault = fault[:200]
         printer.fault_at = timezone.now() if fault else None
@@ -229,7 +239,10 @@ def check_address(way, address):
 
 def trouble(printer):
     """Asks the printer how it is. Many do not answer, and that is no trouble."""
-    for question, signs in ((b"\x10\x04\x02", {0x04: "The cover is open.", 0x20: "The paper is out.", 0x40: "The printer reports a fault."}), (b"\x10\x04\x04", {0x60: "The paper is out."})):
+    for question, signs in (
+        (b"\x10\x04\x02", {0x04: "The cover is open.", 0x20: "The paper is out.", 0x40: "The printer reports a fault."}),
+        (b"\x10\x04\x04", {0x60: "The paper is out."}),
+    ):
         printer.sendall(question)
         if not select.select([printer], [], [], 1)[0]:
             return ""
@@ -315,7 +328,10 @@ def printing_alerts(user):
     printers = Printer.objects.filter(is_on=True)
     if not user.can("manage_devices"):
         printers = printers.filter(reduce(or_, uses)) if uses else printers.none()
-    alerts = [{"key": f"printer-{p.id}-{p.fault_at:%d%H%M%S}", "kind": "printer", "text": f"Printer {p.name}: {p.fault}", "to": "/printers"} for p in printers.exclude(fault="")]
+    alerts = [
+        {"key": f"printer-{p.id}-{p.fault_at:%d%H%M%S}", "kind": "printer", "text": f"Printer {p.name}: {p.fault}", "to": "/printers"}
+        for p in printers.exclude(fault="")
+    ]
     lost = PrintJob.objects.filter(status=Status.UNSURE, printer__in=printers).select_related("ticket", "bill")
     return alerts + [{"key": f"print-{job.id}", "kind": "printer", "text": f"{title(job)} may not have been printed", "to": "/printers"} for job in lost]
 

@@ -37,16 +37,42 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
 
     const { categories } = await ask<{ categories: { id: number; name: string }[] }>(m, "PUT", "menu/order", { ids: [1] });
     const rest: [string, [string, number, string, string, string, string][]][] = [
-      ["Starters", [["Chicken 65", 320, "non_veg", "Fried with curry leaves", "#a8321f", "#e9b949"], ["Hara bhara kebab", 240, "veg", "Spinach and peas", "#4c7a34", "#83a95c"]]],
-      ["Main courses", [["Dal makhani", 260, "veg", "Black lentils, cooked overnight", "#6b3a24", "#e8c9a0"], ["Butter chicken", 380, "non_veg", "Tomato, butter and fenugreek", "#d1622b", "#f1b36a"], ["Egg curry", 250, "egg", "Kerala style, with coconut", "#c98a2b", "#fff6e0"]]],
-      ["Breads and rice", [["Tandoori roti", 30, "veg", "", "#c9a26a", "#8a5a33"], ["Jeera rice", 160, "veg", "", "#f4ecd8", "#a88752"]]],
-      ["Drinks", [["Masala chaas", 70, "veg", "Spiced buttermilk", "#f2efe4", "#b9cf9a"], ["Fresh lime soda", 90, "veg", "", "#dfe8a8", "#9ec04a"]]],
+      [
+        "Starters",
+        [
+          ["Chicken 65", 320, "non_veg", "Fried with curry leaves", "#a8321f", "#e9b949"],
+          ["Hara bhara kebab", 240, "veg", "Spinach and peas", "#4c7a34", "#83a95c"],
+        ],
+      ],
+      [
+        "Main courses",
+        [
+          ["Dal makhani", 260, "veg", "Black lentils, cooked overnight", "#6b3a24", "#e8c9a0"],
+          ["Butter chicken", 380, "non_veg", "Tomato, butter and fenugreek", "#d1622b", "#f1b36a"],
+          ["Egg curry", 250, "egg", "Kerala style, with coconut", "#c98a2b", "#fff6e0"],
+        ],
+      ],
+      [
+        "Breads and rice",
+        [
+          ["Tandoori roti", 30, "veg", "", "#c9a26a", "#8a5a33"],
+          ["Jeera rice", 160, "veg", "", "#f4ecd8", "#a88752"],
+        ],
+      ],
+      [
+        "Drinks",
+        [
+          ["Masala chaas", 70, "veg", "Spiced buttermilk", "#f2efe4", "#b9cf9a"],
+          ["Fresh lime soda", 90, "veg", "", "#dfe8a8", "#9ec04a"],
+        ],
+      ],
     ];
     for (const [name, dishes] of rest) {
       const old = categories.find((one) => one.name === name);
       const all = old ? null : await ask<{ categories: { id: number; name: string }[] }>(m, "POST", "menu/categories", { name });
       const category = old ?? all!.categories.find((one) => one.name === name)!;
-      for (const [dish, price, food_type, description] of dishes) await ask(m, "POST", "menu/dishes", { category_id: category.id, name: dish, price: price * 100, food_type, description });
+      for (const [dish, price, food_type, description] of dishes)
+        await ask(m, "POST", "menu/dishes", { category_id: category.id, name: dish, price: price * 100, food_type, description });
     }
     // Photos: one by one, and many at once by the names of their files
     const plates = rest.flatMap(([, dishes]) => dishes.map((dish) => [dish[0], dish[4], dish[5]] as const));
@@ -58,7 +84,9 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
       await expect(dialog(m)).toHaveCount(0);
     }
     await m.goto("/staff/menu/photos");
-    await m.getByLabel("Choose photos").setInputFiles(await Promise.all(plates.slice(2, 5).map(async ([name, food, second]) => ({ ...(await plate(m, food, second)), name: `${name} 1.png` }))));
+    await m
+      .getByLabel("Choose photos")
+      .setInputFiles(await Promise.all(plates.slice(2, 5).map(async ([name, food, second]) => ({ ...(await plate(m, food, second)), name: `${name} 1.png` }))));
     await look(m, "menu-photos");
     await m.getByRole("button", { name: "Save 3 photos" }).click();
     await expect(m.getByText("Photos saved: 3")).toBeVisible();
@@ -69,7 +97,12 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await dialog(m).getByRole("button", { name: "Move Drinks up" }).click();
     await dialog(m).getByRole("button", { name: "Save order" }).click();
     await expect(dialog(m)).toHaveCount(0);
-    await expect(m.getByRole("button", { name: /^(Starters|Main courses|Breads and rice|Drinks)$/ })).toHaveText([/Starters/, /Main courses/, /Drinks/, /Breads and rice/]);
+    await expect(m.getByRole("button", { name: /^(Starters|Main courses|Breads and rice|Drinks)$/ })).toHaveText([
+      /Starters/,
+      /Main courses/,
+      /Drinks/,
+      /Breads and rice/,
+    ]);
     await look(m, "menu");
   });
 
@@ -84,7 +117,14 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await dialog(m).getByRole("button", { name: "Add table" }).click();
     await expect(dialog(m)).toHaveCount(0);
     await ask(m, "POST", "floors", { name: "Garden" });
-    for (const [name, seats, section] of [["2", 4, "Hall"], ["3", 2, "Hall"], ["4", 6, "Hall"], ["G1", 4, "Garden"], ["G2", 8, "Garden"]]) await ask(m, "POST", "tables", { name, seats, section });
+    for (const [name, seats, section] of [
+      ["2", 4, "Hall"],
+      ["3", 2, "Hall"],
+      ["4", 6, "Hall"],
+      ["G1", 4, "Garden"],
+      ["G2", 8, "Garden"],
+    ])
+      await ask(m, "POST", "tables", { name, seats, section });
     await m.reload();
     await m.getByRole("button", { name: "Table 4, Available" }).click();
     await m.getByRole("menuitem", { name: "Out of service" }).click();
@@ -231,17 +271,26 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await second.getByRole("button", { name: "Start preparing" }).click();
     await go(w, "Orders", "Billing");
     await look(w, "phone-orders");
-    await w.getByRole("button", { name: /^#\d+-0001/ }).first().click();
+    await w
+      .getByRole("button", { name: /^#\d+-0001/ })
+      .first()
+      .click();
     await look(w, "phone-order-details");
     await dialog(w).getByRole("button", { name: "Edit bill" }).click();
     await expect(dialog(w).last().getByRole("button", { name: "Remove Fresh lime soda" })).toBeDisabled();
     await w.keyboard.press("Escape");
     await go(m, "Orders", "Billing");
-    await m.getByRole("button", { name: /^#\d+-0001/ }).first().click();
+    await m
+      .getByRole("button", { name: /^#\d+-0001/ })
+      .first()
+      .click();
     await look(m, "order-manager");
     await dialog(m).getByRole("button", { name: "Edit bill" }).click();
     await dialog(m).last().getByRole("button", { name: "Remove Fresh lime soda" }).click();
-    await dialog(m).last().getByLabel(/^Remove 1× Fresh lime soda/).fill("Guest changed their mind");
+    await dialog(m)
+      .last()
+      .getByLabel(/^Remove 1× Fresh lime soda/)
+      .fill("Guest changed their mind");
     await dialog(m).last().getByRole("button", { name: "Remove item" }).click();
     await expect(dialog(m).last()).toContainText("₹892.00");
     await expect(second).toHaveCount(0, LIVE);
@@ -259,7 +308,10 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
   const sheet = dialog(k).last();
   const settle = async (number: string) => {
     await go(k, "Orders", "Billing");
-    await k.getByRole("row", { name: new RegExp(`^#\\d+-${number}`) }).getByRole("button", { name: "Collect Payment" }).click();
+    await k
+      .getByRole("row", { name: new RegExp(`^#\\d+-${number}`) })
+      .getByRole("button", { name: "Collect Payment" })
+      .click();
     await expect(sheet.getByText("Total due")).toBeVisible();
   };
   await test.step("The cashier bills the table", async () => {
@@ -363,14 +415,20 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     const ticket = c.getByRole("article", { name: /-0002/ });
     await expect(ticket).toContainText("Egg curry", LIVE);
     await go(k, "Orders", "Billing");
-    await k.getByRole("button", { name: /^#\d+-0002/ }).first().click();
+    await k
+      .getByRole("button", { name: /^#\d+-0002/ })
+      .first()
+      .click();
     await sheet.getByRole("button", { name: "Ask a manager to cancel" }).click();
     await sheet.getByRole("button", { name: "Wrong order" }).click();
     await sheet.getByRole("button", { name: "Cancel order", exact: true }).click();
     await expect(sheet.getByText("Waiting for a manager to decide.")).toBeVisible();
     await go(m, "Home", "Manager workspace");
     await look(m, "workspace-manager");
-    await m.getByRole("region", { name: "Requests to approve" }).getByRole("button", { name: /^Approve: / }).click();
+    await m
+      .getByRole("region", { name: "Requests to approve" })
+      .getByRole("button", { name: /^Approve: / })
+      .click();
     await expect(sheet.getByText("Cancelled: Wrong order")).toBeVisible({ timeout: 6000 });
     await expect(sheet).toContainText("₹451.00"); // what it would have come to can still be read
     await expect(ticket).toHaveCount(0, LIVE);
@@ -476,44 +534,55 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
   });
 
   await test.step("Every page a role sees has its own address and opens by itself, in a second tab and after Back", async () => {
-    const pages: [Page, string][] = [ // what docs/design/roles-and-permissions.md promises each role
-      [o, "Home, Dashboard, Tables, Reservation calendar, Allergen management, Menu, Recipes, Team, Accounting, Reports, Attendance, Restaurant website, Settings"],
-      [m, "Home, Dashboard, Point of Sale, Dine-in Ordering, Orders, Tables, Reservations, Reservation calendar, Allergen management, Menu, Kitchen Display, Customers, Inventory, Recipes, Team, Accounting, Reports, Marketing, Operations, Attendance, Restaurant website"],
+    const pages: [Page, string][] = [
+      // what docs/design/roles-and-permissions.md promises each role
+      [
+        o,
+        "Home, Dashboard, Tables, Reservation calendar, Allergen management, Menu, Recipes, Team, Accounting, Reports, Attendance, Restaurant website, Settings",
+      ],
+      [
+        m,
+        "Home, Dashboard, Point of Sale, Dine-in Ordering, Orders, Tables, Reservations, Reservation calendar, Allergen management, Menu, Kitchen Display, Customers, Inventory, Recipes, Team, Accounting, Reports, Marketing, Operations, Attendance, Restaurant website",
+      ],
       [k, "Home, Point of Sale, Dine-in Ordering, Orders, Tables, Reservation calendar, Menu, Customers, Accounting, Attendance"],
       [w, "Home, Point of Sale, Dine-in Ordering, Orders, Tables, Reservation calendar, Menu, Attendance"],
       [c, "Home, Reservation calendar, Allergen management, Kitchen Display, Recipes, Attendance"],
     ];
-    await Promise.all(pages.map(async ([page, wanted]) => {
-      // Opened out of the first one, so it goes on as the same person. The walkthrough "tabs" shows one that somebody opens anew.
-      const [tab] = await Promise.all([page.context().waitForEvent("page"), page.evaluate(() => void window.open("/staff/workspace"))]);
-      await tab.setViewportSize({ width: 1280, height: 800 });
-      const links = tab.locator("aside nav a");
-      await expect(links.first()).toBeVisible();
-      expect((await links.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label") ?? (one as HTMLElement).innerText.trim()))).join(", ")).toBe(wanted); // only icons while it is folded
-      const paths = await links.evaluateAll((all) => all.map((one) => (one as HTMLAnchorElement).pathname.replace("/staff/", "")));
-      expect(new Set(paths).size).toBe(paths.length);
-      const titles: string[] = [];
-      for (const [i, path] of paths.entries()) {
-        await links.nth(i).click();
-        await expect(tab).toHaveURL(new RegExp(`/staff/${path}$`));
-        await tab.reload(); // the address alone is enough
-        await expect(tab).toHaveURL(new RegExp(`/staff/${path}$`));
-        await expect(tab.locator("h1").first()).toBeVisible();
-        titles.push(await tab.locator("h1").first().innerText());
-      }
-      expect(new Set(titles).size, titles.join()).toBe(titles.length);
-      if (paths.length > 1) {
-        await tab.goBack();
-        await expect(tab).toHaveURL(new RegExp(`/staff/${paths.at(-2)}$`));
-        await tab.goForward();
-        await expect(tab).toHaveURL(new RegExp(`/staff/${paths.at(-1)}$`));
-      }
-      for (const path of ["dashboard", "settings", "team", "inventory", "accounting", "marketing", "kds"].filter((one) => !paths.includes(one))) {
-        await tab.goto(`/staff/${path}`);
-        await expect(tab, path).toHaveURL(/\/staff\/workspace$/);
-      }
-      await tab.close();
-    }));
+    await Promise.all(
+      pages.map(async ([page, wanted]) => {
+        // Opened out of the first one, so it goes on as the same person. The walkthrough "tabs" shows one that somebody opens anew.
+        const [tab] = await Promise.all([page.context().waitForEvent("page"), page.evaluate(() => void window.open("/staff/workspace"))]);
+        await tab.setViewportSize({ width: 1280, height: 800 });
+        const links = tab.locator("aside nav a");
+        await expect(links.first()).toBeVisible();
+        expect((await links.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label") ?? (one as HTMLElement).innerText.trim()))).join(", ")).toBe(
+          wanted,
+        ); // only icons while it is folded
+        const paths = await links.evaluateAll((all) => all.map((one) => (one as HTMLAnchorElement).pathname.replace("/staff/", "")));
+        expect(new Set(paths).size).toBe(paths.length);
+        const titles: string[] = [];
+        for (const [i, path] of paths.entries()) {
+          await links.nth(i).click();
+          await expect(tab).toHaveURL(new RegExp(`/staff/${path}$`));
+          await tab.reload(); // the address alone is enough
+          await expect(tab).toHaveURL(new RegExp(`/staff/${path}$`));
+          await expect(tab.locator("h1").first()).toBeVisible();
+          titles.push(await tab.locator("h1").first().innerText());
+        }
+        expect(new Set(titles).size, titles.join()).toBe(titles.length);
+        if (paths.length > 1) {
+          await tab.goBack();
+          await expect(tab).toHaveURL(new RegExp(`/staff/${paths.at(-2)}$`));
+          await tab.goForward();
+          await expect(tab).toHaveURL(new RegExp(`/staff/${paths.at(-1)}$`));
+        }
+        for (const path of ["dashboard", "settings", "team", "inventory", "accounting", "marketing", "kds"].filter((one) => !paths.includes(one))) {
+          await tab.goto(`/staff/${path}`);
+          await expect(tab, path).toHaveURL(/\/staff\/workspace$/);
+        }
+        await tab.close();
+      }),
+    );
   });
 
   await test.step("A guest reads the menu, and everyone’s screens fit a phone", async () => {
@@ -522,7 +591,31 @@ test("a full service: menu, order, kitchen, bill, till and the end of the day", 
     await expect(guest.page.getByText("Ravi")).toHaveCount(0);
     await look(guest.page, "phone-public-menu");
     const phones: [Page, string, string[]][] = [
-      [m, "manager", ["", "dashboard", "pos", "dine-in", "orders?tab=history", "tables", "tables/live", "reservations", "reservations/calendar", "kds", "menu", "customers", "inventory", "recipes", "team", "accounting", "reports", "marketing", "operations"]],
+      [
+        m,
+        "manager",
+        [
+          "",
+          "dashboard",
+          "pos",
+          "dine-in",
+          "orders?tab=history",
+          "tables",
+          "tables/live",
+          "reservations",
+          "reservations/calendar",
+          "kds",
+          "menu",
+          "customers",
+          "inventory",
+          "recipes",
+          "team",
+          "accounting",
+          "reports",
+          "marketing",
+          "operations",
+        ],
+      ],
       [k, "cashier", ["", "pos", "orders", "attendance"]],
       [c, "chef", ["", "kds", "allergens", "recipes"]],
       [o, "owner", ["", "dashboard", "reports", "settings", "settings/finance", "settings/roles", "website"]],

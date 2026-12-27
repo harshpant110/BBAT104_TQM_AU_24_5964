@@ -33,7 +33,9 @@ def section(name):
 def made(cards, *ranked, line=None, days=None, since=None, until=None):
     """`cards` are (name, kind, value, how it is worked out), `ranked` (title, kind, [(name, value)]), `line` is (title, kind) of `days`."""
     found = {"cards": [dict(zip(("name", "kind", "value", "hint"), card, strict=True)) for card in cards]}
-    found["ranked"] = [{"title": title, "kind": kind, "rows": [{"name": name, "value": value} for name, value in rows[:TOP]]} for title, kind, rows in ranked if rows]
+    found["ranked"] = [
+        {"title": title, "kind": kind, "rows": [{"name": name, "value": value} for name, value in rows[:TOP]]} for title, kind, rows in ranked if rows
+    ]
     found["line"] = line and {
         "title": line[0], "kind": line[1],
         "days": [{"day": day, "value": days.get(day, 0)} for day in (since + timedelta(days=n) for n in range((until - since).days + 1))],
@@ -51,11 +53,16 @@ def overview(user, since, until):
     days, count = settled_by_day(since, until), bills.count()
     gross, refunded, revenue = sums(bills, "total")["total"], sums(back, "amount")["amount"], sum(days.values())
     kinds = Counter()
-    for rows, kind, sign in ((bills.values_list("order__kind", "total"), "total", 1), (back.values_list("bill__order__kind", "amount"), "amount", -1)):
+    for rows, sign in ((bills.values_list("order__kind", "total"), 1), (back.values_list("bill__order__kind", "amount"), -1)):
         for name, value in rows:
             kinds[Order.Kind(name).label] += sign * value
     cards = [
-        ("Total revenue", "money", revenue, "Paid bills in the period after discounts, minus refunds. Tax included, tips excluded. The dashboard shows the same figure."),
+        (
+            "Total revenue",
+            "money",
+            revenue,
+            "Paid bills in the period after discounts, minus refunds. Tax included, tips excluded. The dashboard shows the same figure.",
+        ),
         ("Paid orders", "number", count, "Bills settled in the period."),
         ("Average order value", "money", round(gross / count) if count else 0, "What a paid bill came to on average, before refunds and without tips."),
         ("Refunds", "money", refunded, "Given back on paid bills in the period. Already taken off the total revenue."),

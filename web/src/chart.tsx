@@ -34,7 +34,19 @@ function curve(points: [number, number][]) {
 }
 
 /** One figure per day as a line. Pointing at it, or the arrow keys, tell the figure of a day. Amounts are in rupees. `framed`: with both axes drawn. */
-export function DayLine({ label, days, colour, tell, framed }: { label: string; days: { day: string; value: number }[]; colour: string; tell: (value: number) => string; framed?: boolean }) {
+export function DayLine({
+  label,
+  days,
+  colour,
+  tell,
+  framed,
+}: {
+  label: string;
+  days: { day: string; value: number }[];
+  colour: string;
+  tell: (value: number) => string;
+  framed?: boolean;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   const [at, setAt] = useState<number | null>(null);
@@ -81,18 +93,34 @@ export function DayLine({ label, days, colour, tell, framed }: { label: string; 
         ))}
         {days.map((one, i) =>
           i % every === 0 ? (
-            <text key={one.day} x={x(i)} y={framed ? low + 16 : HIGH - 8} textAnchor={i === 0 && !framed ? "start" : i === days.length - 1 ? "end" : "middle"} className="fill-muted-foreground text-[11px]">
+            <text
+              key={one.day}
+              x={x(i)}
+              y={framed ? low + 16 : HIGH - 8}
+              textAnchor={i === 0 && !framed ? "start" : i === days.length - 1 ? "end" : "middle"}
+              className="fill-muted-foreground text-[11px]"
+            >
               {dayName(one.day, { day: "numeric", month: "short" })}
             </text>
           ) : null,
         )}
-        {framed && <path d={`M${edge.left},${edge.top}V${low}H${width - edge.right}${marks.map((mark) => `M${edge.left},${y(mark)}h-6`).join("")}${days.map((_, i) => (i % every ? "" : `M${x(i)},${low}v6`)).join("")}`} fill="none" stroke="var(--muted-foreground)" />}
+        {framed && (
+          <path
+            d={`M${edge.left},${edge.top}V${low}H${width - edge.right}${marks.map((mark) => `M${edge.left},${y(mark)}h-6`).join("")}${days.map((_, i) => (i % every ? "" : `M${x(i)},${low}v6`)).join("")}`}
+            fill="none"
+            stroke="var(--muted-foreground)"
+          />
+        )}
         {shown && <line x1={x(at!)} x2={x(at!)} y1={edge.top} y2={low} stroke="var(--muted-foreground)" strokeOpacity="0.4" />}
         <path d={curve(days.map((one, i) => [x(i), y(one.value)]))} fill="none" stroke={colour} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
         {(shown || days.length === 1) && <circle cx={x(at ?? 0)} cy={y((shown ?? days[0]!).value)} r="4" fill={colour} stroke="var(--card)" strokeWidth="2" />}
       </svg>
       {shown && (
-        <div role="status" className="pointer-events-none absolute top-2 z-10 rounded-lg bg-popover px-3 py-2 text-xs whitespace-nowrap shadow-md ring-1 ring-foreground/10" style={x(at!) > width / 2 ? { right: width - x(at!) + 12 } : { left: x(at!) + 12 }}>
+        <div
+          role="status"
+          className="pointer-events-none absolute top-2 z-10 rounded-lg bg-popover px-3 py-2 text-xs whitespace-nowrap shadow-md ring-1 ring-foreground/10"
+          style={x(at!) > width / 2 ? { right: width - x(at!) + 12 } : { left: x(at!) + 12 }}
+        >
           <span className="block text-muted-foreground">{dayName(shown.day, { weekday: "short", day: "numeric", month: "short" })}</span>
           <span className="font-semibold tabular-nums">{tell(shown.value)}</span>
         </div>
@@ -132,7 +160,9 @@ export function LyingBars({ label, rows, tell }: { label: string; rows: { name: 
           <span className="flex min-w-0 flex-1 items-center border-l border-muted-foreground">
             <span aria-hidden className="h-4/5 rounded-r bg-primary" style={{ width: `${(Math.max(row.value, 0) / top) * 100}%` }} />
           </span>
-          <span className="sr-only group-hover:not-sr-only group-hover:pointer-events-none group-hover:absolute! group-hover:top-1/2 group-hover:right-6 group-hover:z-10 group-hover:-translate-y-1/2 group-hover:rounded-lg group-hover:bg-popover group-hover:px-3! group-hover:py-2! group-hover:text-xs group-hover:font-semibold group-hover:whitespace-nowrap group-hover:tabular-nums group-hover:shadow-md group-hover:ring-1 group-hover:ring-foreground/10">{tell(row.value)}</span>
+          <span className="sr-only group-hover:not-sr-only group-hover:pointer-events-none group-hover:absolute! group-hover:top-1/2 group-hover:right-6 group-hover:z-10 group-hover:-translate-y-1/2 group-hover:rounded-lg group-hover:bg-popover group-hover:px-3! group-hover:py-2! group-hover:text-xs group-hover:font-semibold group-hover:whitespace-nowrap group-hover:tabular-nums group-hover:shadow-md group-hover:ring-1 group-hover:ring-foreground/10">
+            {tell(row.value)}
+          </span>
         </li>
       ))}
     </ul>

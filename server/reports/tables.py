@@ -113,7 +113,10 @@ def as_pdf(title, under, restaurant, *tables, note=""):
     def lay(rows, kinds, foot=False):
         wide = widths(rows, kinds, room)
         body = [
-            [paragraph(text, CELL) if (i and kind == "text" and pdfmetrics.stringWidth(text, "Regular", 8) > w - 4 * mm) or pdf.fitting(text, "") else text for text, kind, w in zip(row, kinds, wide, strict=True)]
+            [
+                paragraph(text, CELL) if (i and kind == "text" and pdfmetrics.stringWidth(text, "Regular", 8) > w - 4 * mm) or pdf.fitting(text, "") else text
+                for text, kind, w in zip(row, kinds, wide, strict=True)
+            ]
             for i, row in enumerate(rows)
         ]
         style = [
@@ -129,7 +132,9 @@ def as_pdf(title, under, restaurant, *tables, note=""):
     for table in tables:
         kinds = [kind for _, kind in table.head]
         rows = [[written(kind, one) for kind, one in zip(kinds, row, strict=True)] for row in [*table.rows, *([table.foot] if table.foot else [])]]
-        story.append(lay([[name for name, _ in table.head], *rows], kinds, foot=bool(table.foot)) if table.rows else Paragraph("Nothing in this period.", QUIET))
+        story.append(
+            lay([[name for name, _ in table.head], *rows], kinds, foot=bool(table.foot)) if table.rows else Paragraph("Nothing in this period.", QUIET)
+        )
         story.append(Spacer(1, 6 * mm))
     if note:
         story.append(paragraph(note, QUIET))
@@ -140,5 +145,7 @@ def as_pdf(title, under, restaurant, *tables, note=""):
         canvas.drawString(edge, 8 * mm, pdf.joined(f"{restaurant.name}, made {timezone.localtime():%d %b %Y %H:%M}", font, 8))
         canvas.drawRightString(page[0] - edge, 8 * mm, f"Page {doc.page}")
 
-    SimpleDocTemplate(out, pagesize=page, leftMargin=edge, rightMargin=edge, topMargin=edge, bottomMargin=16 * mm, title=title).build(story, onFirstPage=foot, onLaterPages=foot)
+    SimpleDocTemplate(out, pagesize=page, leftMargin=edge, rightMargin=edge, topMargin=edge, bottomMargin=16 * mm, title=title).build(
+        story, onFirstPage=foot, onLaterPages=foot
+    )
     return out.getvalue()

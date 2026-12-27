@@ -19,8 +19,9 @@ from .base import MoneyTestCase
 def words(slip):
     """What stands on the paper."""
     said = []
-    with mock.patch.object(pdf.Slip, "text", lambda self, text, **_: said.append(text)), mock.patch.object(
-        pdf.Slip, "pair", lambda self, a, b, **_: said.append(f"{a}: {b}")
+    with (
+        mock.patch.object(pdf.Slip, "text", lambda self, text, **_: said.append(text)),
+        mock.patch.object(pdf.Slip, "pair", lambda self, a, b, **_: said.append(f"{a}: {b}")),
     ):
         slip()
     return said
@@ -63,7 +64,12 @@ class BeforeTheBill(MoneyTestCase):
 
     def test_the_legal_name_and_state_of_a_firm_stand_on_the_bill(self):
         bill = self.draft()
-        self.ok(self.cashier, "put", f"bills/{bill['id']}", {"customer_name": "Asha", "customer_gstin": "29AAPFU0939F1ZR", "customer_firm": "Lakeview Foods Pvt Ltd"})
+        self.ok(
+            self.cashier,
+            "put",
+            f"bills/{bill['id']}",
+            {"customer_name": "Asha", "customer_gstin": "29AAPFU0939F1ZR", "customer_firm": "Lakeview Foods Pvt Ltd"},
+        )
         issued = self.issue(self.ok(self.cashier, "get", f"bills/{bill['id']}"))
         self.assertEqual((issued["customer_firm"], issued["customer_state"]), ("Lakeview Foods Pvt Ltd", "Karnataka"))
         paper = words(lambda: pdf.invoice(Bill.objects.get()))
@@ -111,7 +117,12 @@ class ListsAndApprovals(MoneyTestCase):
         self.send(away, (self.roti, 1))
         gone = self.issue(self.ok(self.cashier, "post", f"orders/{away['id']}/bill"))
         web = Order.objects.create(key=uuid.uuid4(), kind="takeaway", source="website", day=self.day())
-        for of, orders, bills in (("dine_in", [here["order"]["id"]], [here["id"]]), ("takeaway", [web.id, away["id"]], [gone["id"]]), ("online", [web.id], []), ("staff", [away["id"], here["order"]["id"]], [gone["id"], here["id"]])):
+        for of, orders, bills in (
+            ("dine_in", [here["order"]["id"]], [here["id"]]),
+            ("takeaway", [web.id, away["id"]], [gone["id"]]),
+            ("online", [web.id], []),
+            ("staff", [away["id"], here["order"]["id"]], [gone["id"], here["id"]]),
+        ):
             with self.subTest(of=of):
                 self.assertEqual([o["id"] for o in self.ok(self.manager, "get", f"orders?of={of}")["orders"]], orders)
                 self.assertEqual([b["id"] for b in self.ok(self.cashier, "get", f"bills?of={of}")["bills"]], bills)

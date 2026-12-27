@@ -30,8 +30,13 @@ class Migration(migrations.Migration):
             "status",
             models.CharField(
                 choices=[
-                    ("asked", "Reserved"), ("confirmed", "Confirmed"), ("seated", "Arrived"), ("completed", "Completed"), ("no_show", "No show"),
-                    ("cancelled", "Cancelled"), ("declined", "Cancelled"),
+                    ("asked", "Reserved"),
+                    ("confirmed", "Confirmed"),
+                    ("seated", "Arrived"),
+                    ("completed", "Completed"),
+                    ("no_show", "No show"),
+                    ("cancelled", "Cancelled"),
+                    ("declined", "Cancelled"),
                 ],
                 max_length=10,
             ),  # fmt: skip

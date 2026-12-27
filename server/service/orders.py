@@ -282,11 +282,7 @@ def priced_lines(items, by_guest=False, price=None, prices=None):
         if not dish or not can_have(dish, by_guest, now):
             raise Problem(409, "dish_gone", "A dish in this order is no longer on the menu. Remove it and try again.")
         inside = meal_parts(dish, item.picks) if dish.is_meal else []
-        off = [
-            one.name
-            for one in (dish, *(dishes[part.id] for part, _ in inside))
-            if not (one.is_available if one is not dish else is_on(one, by_guest, now))
-        ]
+        off = [one.name for one in (dish, *(dishes[part.id] for part, _ in inside)) if not (one.is_available if one is not dish else is_on(one, by_guest, now))]
         if off:
             sold_out += off
             continue

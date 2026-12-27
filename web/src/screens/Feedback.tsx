@@ -1,10 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { useAct, useLive } from "../live";
-import { Actions, Button, Card, Choice, Dialog, Field, Form, Loading, PageHead, post, Problem, Segments, when } from "../ui";
+import { Actions, Button, Card, Choice, Dialog, Field, Form, Loading, PageHead, Problem, post, Segments, when } from "../ui";
 import { many, said, t, workingDay } from "../words";
 
-type Ratings = { count: number; average: number | null; spread: { stars: number; count: number }[]; ratings: { id: number; number: string; guest: string; stars: number; text: string; at: string }[] };
+type Ratings = {
+  count: number;
+  average: number | null;
+  spread: { stars: number; count: number }[];
+  ratings: { id: number; number: string; guest: string; stars: number; text: string; at: string }[];
+};
 type Issue = {
   id: number;
   kind_name: string;
@@ -30,7 +35,11 @@ export function RatingsScreen() {
       <header>
         <h1 className="text-[32px] leading-normal">{t("Customer ratings")}</h1>
         <p className="text-sm text-muted-foreground">{t("Left by guests after a paid table order. One rating per order.")}</p>
-        {told && told.issues.length > 0 && <Link to="/customers/complaints" className="text-sm underline underline-offset-4">{many(told.issues.length, "{n} open complaint", "{n} open complaints")}</Link>}
+        {told && told.issues.length > 0 && (
+          <Link to="/customers/complaints" className="text-sm underline underline-offset-4">
+            {many(told.issues.length, "{n} open complaint", "{n} open complaints")}
+          </Link>
+        )}
       </header>
       <Card className="grid! grid-cols-2 sm:max-w-md">
         <Field label={t("From")} name="since" type="date" value={days.since} onChange={(event) => setDays({ ...days, since: event.target.value })} />
@@ -51,7 +60,10 @@ export function RatingsScreen() {
               {data.spread.map((row) => (
                 <li key={row.stars} className="grid grid-cols-[3rem_1fr_2rem] items-center gap-2">
                   <span>{row.stars} ★</span>
-                  <span className="h-2 rounded-full" style={{ background: `linear-gradient(to right, var(--color-primary) ${(row.count / most) * 100}%, var(--color-muted) 0)` }} />
+                  <span
+                    className="h-2 rounded-full"
+                    style={{ background: `linear-gradient(to right, var(--color-primary) ${(row.count / most) * 100}%, var(--color-muted) 0)` }}
+                  />
                   <span className="text-right tabular-nums">{row.count}</span>
                 </li>
               ))}
@@ -119,7 +131,11 @@ function Issues({ solved }: { solved: boolean }) {
         {data.issues.map((issue) => (
           <li key={issue.id} className="rounded-lg border border-border bg-card p-4">
             <p className="text-muted-foreground">
-              {t("{kind_name}, {at}, from {from}", { kind_name: said(issue.kind_name), at: when(issue.at), from: [issue.name, issue.contact].filter(Boolean).join(", ") || issue.from })}
+              {t("{kind_name}, {at}, from {from}", {
+                kind_name: said(issue.kind_name),
+                at: when(issue.at),
+                from: [issue.name, issue.contact].filter(Boolean).join(", ") || issue.from,
+              })}
               {issue.order_id && (
                 <>
                   ,{" "}
@@ -132,7 +148,10 @@ function Issues({ solved }: { solved: boolean }) {
             <p className="mt-1 text-base whitespace-pre-line">{issue.text}</p>
             {issue.solved_at ? (
               <p className="mt-3">
-                {issue.answer} <span className="text-muted-foreground">{issue.solved_by}, {when(issue.solved_at)}</span>
+                {issue.answer}{" "}
+                <span className="text-muted-foreground">
+                  {issue.solved_by}, {when(issue.solved_at)}
+                </span>
               </p>
             ) : (
               <Button className="mt-3" onClick={() => setSolving(issue)}>
@@ -178,7 +197,6 @@ export function NoteIssue({ orderId, onClose }: { orderId?: number; onClose: () 
     </Dialog>
   );
 }
-
 
 function Pages({ page, more, onChange }: { page: number; more: boolean; onChange: (page: number) => void }) {
   return (

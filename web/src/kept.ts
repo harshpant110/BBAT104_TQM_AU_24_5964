@@ -68,7 +68,12 @@ export function readPack() {
 }
 export const usePack = () => useSyncExternalStore(watch, readPack);
 /** A device that was blocked keeps those of nobody. */
-export const forgetPacks = () => (Object.keys(localStorage).filter((name) => name.startsWith("offline-pack")).forEach((name) => localStorage.removeItem(name)), changed());
+export const forgetPacks = () => (
+  Object.keys(localStorage)
+    .filter((name) => name.startsWith("offline-pack"))
+    .forEach((name) => localStorage.removeItem(name)),
+  changed()
+);
 export function forgetPack() {
   localStorage.removeItem(packName());
   changed();
@@ -76,9 +81,18 @@ export function forgetPack() {
 
 let entries: { raw: string; read: Kept[] } = { raw: "", read: [] };
 export function readKept() {
-  const found = Object.keys(localStorage).filter((name) => name.startsWith(ENTRY)).map((name) => localStorage.getItem(name) ?? "null");
+  const found = Object.keys(localStorage)
+    .filter((name) => name.startsWith(ENTRY))
+    .map((name) => localStorage.getItem(name) ?? "null");
   const raw = found.join();
-  if (raw !== entries.raw) entries = { raw, read: found.map((one) => JSON.parse(one) as Kept | null).filter((one) => one !== null).sort((a, b) => a.made_at.localeCompare(b.made_at)) };
+  if (raw !== entries.raw)
+    entries = {
+      raw,
+      read: found
+        .map((one) => JSON.parse(one) as Kept | null)
+        .filter((one) => one !== null)
+        .sort((a, b) => a.made_at.localeCompare(b.made_at)),
+    };
   return entries.read;
 }
 export const useKept = () => useSyncExternalStore(watch, readKept);
@@ -151,7 +165,10 @@ export async function tellKept() {
   const body = JSON.stringify({ waits: entries.length, trouble: trouble ? [trouble.about, trouble.refused].filter(Boolean).join(": ").slice(0, 300) : "" });
   const before = localStorage.getItem("told-kept") ?? '{"waits":0,"trouble":""}';
   if (body === before) return;
-  await call("POST", "me/phone/kept", JSON.parse(body), true).then(() => localStorage.setItem("told-kept", body), () => {});
+  await call("POST", "me/phone/kept", JSON.parse(body), true).then(
+    () => localStorage.setItem("told-kept", body),
+    () => {},
+  );
 }
 
 const NEEDS = ["take_payments", "give_refunds", "record_expenses", "work_kitchen"];
@@ -171,7 +188,9 @@ export async function keepPack({ me, zone, day_starts_at }: Session, version: nu
   // The photos of the dishes stay on the server.
   found.sell?.menu.categories.forEach((category) => category.dishes.forEach((dish) => ((dish.photo = null), (dish.photo_thumb = null))));
   // Of whoever was here before. The pack of somebody in another tab is never this old: it is renewed every ten minutes.
-  for (const name of Object.keys(localStorage)) if (name.startsWith("offline-pack") && name !== packName() && Date.now() - (JSON.parse(localStorage.getItem(name)!).kept_at ?? 0) > 30 * 60_000) localStorage.removeItem(name);
+  for (const name of Object.keys(localStorage))
+    if (name.startsWith("offline-pack") && name !== packName() && Date.now() - (JSON.parse(localStorage.getItem(name)!).kept_at ?? 0) > 30 * 60_000)
+      localStorage.removeItem(name);
   try {
     localStorage.setItem(WHOSE, String(me.id));
     localStorage.setItem(packName(), JSON.stringify({ ...found, zone, day_starts_at, ahead: Date.parse(found.now) - Date.now(), kept_at: Date.now() }));

@@ -28,7 +28,7 @@ class ItemTests(StockTestCase):
         self.no("check_fields", self.manager, "post", "stock/items", self.body(name="Other", packs=[{"name": "kg", "amount": 2}]))
         self.no("check_fields", self.manager, "post", "stock/items", self.body(name="Other", lowest=5, fill_to=2))
         self.ok(self.manager, "put", f"stock/items/{paneer['id']}", self.body(unit="g"))
-        self.goods(({"item_id": paneer["id"], "amount": 100}))
+        self.goods({"item_id": paneer["id"], "amount": 100})
         self.no("check_fields", self.manager, "put", f"stock/items/{paneer['id']}", self.body(unit="kg"))
         # Switched off, not deleted: its history stays
         self.assertFalse(self.ok(self.manager, "put", f"stock/items/{paneer['id']}", self.body(unit="g", is_active=False))["is_active"])
@@ -119,7 +119,9 @@ class MoveTests(StockTestCase):
         self.assertEqual([row["kind"] for row in found], ["move", "move"])
 
     def test_waste_leaves_what_has_no_place_first_then_the_usual_place(self):
-        self.goods({"item_id": self.cream.id, "amount": 2, "place_id": self.bar.id}, {"item_id": self.cream.id, "amount": 2, "place_id": self.cold.id}, (self.cream, 1))
+        self.goods(
+            {"item_id": self.cream.id, "amount": 2, "place_id": self.bar.id}, {"item_id": self.cream.id, "amount": 2, "place_id": self.cold.id}, (self.cream, 1)
+        )
         self.entry("waste", [(self.cream, 2)], why="spoiled")
         self.assertEqual((self.left_of(self.cream, self.cold), self.left_of(self.cream, self.bar)), (1, 2))
 
@@ -131,7 +133,10 @@ class MoveTests(StockTestCase):
 
     def test_nothing_typed_goes_below_zero(self):
         self.goods((self.rice, 2, 100))
-        self.assertIn("Only 2 kg of Rice", self.no("not_enough", self.manager, "post", "stock/entries", self.entry_body("waste", [(self.rice, 3)], why="spoiled"))["message"])
+        self.assertIn(
+            "Only 2 kg of Rice",
+            self.no("not_enough", self.manager, "post", "stock/entries", self.entry_body("waste", [(self.rice, 3)], why="spoiled"))["message"],
+        )
         self.no("not_enough", self.manager, "post", "stock/entries", self.entry_body("correction", [(self.rice, -3)], note="Spilled"))
         self.assertFalse(Entry.objects.exists())  # all or nothing: not even the draft is there
 
@@ -177,17 +182,31 @@ class StockRaceTests(RaceCase):
 
     def test_the_last_of_an_item_can_be_wasted_only_once(self):
         self.stock.goods((self.stock.rice, 3, 100))
-        waste = [lambda body=self.stock.entry_body("waste", [(self.stock.rice, 2)], why="spoiled"): self.stock.call(self.stock.manager, "post", "stock/entries", body) for _ in range(2)]
+        waste = [
+            lambda body=self.stock.entry_body("waste", [(self.stock.rice, 2)], why="spoiled"): self.stock.call(
+                self.stock.manager, "post", "stock/entries", body
+            )
+            for _ in range(2)
+        ]
         self.assertEqual(self.together(*waste), [200, 409])
         self.assertEqual(self.stock.on_hand(self.stock.rice), 1)
 
 
 class OtherUnitTests(StockTestCase):
     def test_a_kilo_can_be_so_many_pieces(self):
-        body = {"name": "Lemon", "unit": "kg", "lowest": "2", "place_name": "Walk-in fridge", "packs": [{"name": "piece", "per": "3"}, {"name": "crate", "amount": "10"}]}
+        body = {
+            "name": "Lemon",
+            "unit": "kg",
+            "lowest": "2",
+            "place_name": "Walk-in fridge",
+            "packs": [{"name": "piece", "per": "3"}, {"name": "crate", "amount": "10"}],
+        }
         lemon = self.ok(self.manager, "post", "stock/items", body)
         self.assertEqual(Place.objects.get(pk=lemon["place_id"]).name, "Walk-in fridge")
-        self.goods({"item_id": lemon["id"], "amount": "3", "unit": "piece", "price": 1000}, {"item_id": lemon["id"], "amount": "1", "unit": "crate", "price": 9000, "batch_number": "B"})
+        self.goods(
+            {"item_id": lemon["id"], "amount": "3", "unit": "piece", "price": 1000},
+            {"item_id": lemon["id"], "amount": "1", "unit": "crate", "price": 9000, "batch_number": "B"},
+        )
         self.assertEqual(Item.objects.get(pk=lemon["id"]).on_hand, 11)
         self.ok(self.manager, "post", "stock/items", body | {"name": "Lime", "place_name": "walk-in fridge"})
         self.assertEqual(Place.objects.filter(name__iexact="walk-in fridge").count(), 1)

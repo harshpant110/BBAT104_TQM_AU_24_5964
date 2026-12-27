@@ -7,7 +7,6 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
         ("people", "0008_staff_home"),
     ]
@@ -67,11 +66,7 @@ class Migration(migrations.Migration):
             ],
             options={
                 "ordering": ["permission"],
-                "constraints": [
-                    models.UniqueConstraint(
-                        fields=("person", "permission"), name="person_grant_once"
-                    )
-                ],
+                "constraints": [models.UniqueConstraint(fields=("person", "permission"), name="person_grant_once")],
             },
         ),
     ]
