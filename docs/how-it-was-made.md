@@ -13,7 +13,8 @@ RestroFlow, by Harsh Pant. The code on this branch was started from an empty fol
 
 - Look at the other branch to see what a screen shows and does, then write it here with this project's own parts. Do not copy code from it.
 - Before a push, compare what is new here with the code it was modelled on, and rewrite what came out too close.
-- Never merge this branch with the others in either direction.
+- On 27 December 2026 Harsh had the history of `feature/restroflow-development` joined to this branch and to `main`. Only its commits came along: none of its files are part of this app, and what is here was not made from them by that merge. The older commits stay under the licence that stands in them (AGPL-3.0), which also counts for whoever gets a copy of this repository with its history.
+- Do not merge its files or code, in either direction.
 - Add a dependency only if `scripts/check_licences.py` accepts it. The check also runs on every push.
 
 ## What must be said openly
