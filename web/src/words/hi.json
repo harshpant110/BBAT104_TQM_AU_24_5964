@@ -4029,7 +4029,15 @@
   "\"{name}\" added": "\"{name}\" जुड़ गया",
   "Delete the \"{name}\" course? This cannot be undone.": "\"{name}\" कोर्स हटाएँ? इसे वापस नहीं लाया जा सकता।",
   "\"{name}\" deleted": "\"{name}\" हटा दिया गया",
-  "Delete the \"{name}\" category? This cannot be undone.": "\"{name}\" श्रेणी हटाएँ? इसे वापस नहीं लाया जा सकता।"
+  "Delete the \"{name}\" category? This cannot be undone.": "\"{name}\" श्रेणी हटाएँ? इसे वापस नहीं लाया जा सकता।",
+  "Earlier reservations": "पिछली बुकिंग",
+  "Upcoming reservations": "आने वाली बुकिंग",
+  "Data from before a restore": "रीस्टोर से पहले का डेटा",
+  "Each restore keeps the data it replaced on the server. Delete it once you are sure that nothing from it is missing.": "हर रीस्टोर, बदला गया डेटा सर्वर पर रखता है। जब पक्का हो जाए कि उसमें से कुछ छूटा नहीं है, तब उसे हटाएँ।",
+  "Replaced on": "बदलने की तारीख",
+  "Delete the data from before {at}": "{at} से पहले का डेटा हटाएँ",
+  "Delete this old data?": "यह पुराना डेटा हटाएँ?",
+  "The data that was replaced on {at} is deleted for good. The running data and your backups stay.": "{at} को बदला गया डेटा हमेशा के लिए हट जाएगा। चल रहा डेटा और आपके बैकअप बने रहेंगे।"
  },
  "server": {
   "12 Lake Road, Pune": "12 Lake Road, Pune",
@@ -4133,7 +4141,6 @@
   "Android phone": "Android फ़ोन",
   "Android tablet": "Android टैबलेट",
   "Another booking belongs to that bill. Apply this deposit to its own bill.": "उस बिल से दूसरी बुकिंग जुड़ी है। यह एडवांस उसके अपने बिल में लगाएँ।",
-  "Another copy is being put back right now.": "इस समय दूसरी कॉपी वापस लाई जा रही है।",
   "Another dish has this code or barcode.": "यह कोड या बारकोड किसी और डिश का है।",
   "Another item already has this {field}.": "यह {field} किसी और आइटम का है।",
   "Another printer has this name.": "इस नाम का दूसरा प्रिंटर है।",
@@ -5793,6 +5800,10 @@
   "“{text}” is not a unit: use {units}": "“{text}” इकाई नहीं है: {units} इस्तेमाल करें",
   "“{text}” is not an HSN or SAC code: 4, 6 or 8 digits": "“{text}” HSN या SAC कोड नहीं है: 4, 6 या 8 अंक",
   "“{text}” is not veg, egg or non-veg": "“{text}” veg, egg या non-veg नहीं है",
-  "“{text}” is not yes or no": "“{text}” yes या no नहीं है"
+  "“{text}” is not yes or no": "“{text}” yes या no नहीं है",
+  "Asked to delete the data from before a restore": "रीस्टोर से पहले का डेटा हटाने को कहा",
+  "The backup service is still busy with another one. Try again in a minute.": "बैकअप सेवा अभी दूसरे काम में लगी है। एक मिनट बाद फिर कोशिश करें।",
+  "Delete data from before": "पहले का डेटा हटाएँ",
+  "Something broke on the server: {kind}. Its log has the details.": "सर्वर पर कुछ गड़बड़ हुई: {kind}। पूरी जानकारी उसके लॉग में है।"
  }
 }

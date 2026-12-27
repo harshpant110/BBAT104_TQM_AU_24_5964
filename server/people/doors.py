@@ -33,12 +33,12 @@ Pin = Annotated[str, StringConstraints(pattern=r"^[0-9]{4,8}$")]
 
 
 def check_own_password(request, password):
-    key = f"password:{request.user.id}"
-    if limits.too_many(key, 5):
+    tries = limits.take((f"password:{request.user.id}", 5))
+    if not tries:
         raise too_many_tries()
     if not request.user.check_password(password):
-        limits.count(key)
         raise Problem(400, "wrong_password", "Your password is not right.", {"password": "Not right."})
+    limits.give_back(tries)
 
 
 # ---------------------------------------------------------------- the second step

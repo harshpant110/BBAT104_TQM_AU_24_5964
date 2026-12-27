@@ -48,18 +48,19 @@ def link(restaurant, person, secret):
 def require(request, person, code):
     """Call it outside any transaction: a wrong code must stay counted."""
     key = f"code:{person.id}"
-    if limits.too_many(key, 5):
+    tries = limits.take((key, 5))
+    if not tries:
         raise Problem(429, "too_many_tries", "Too many wrong codes. Wait 15 minutes, then try again.")
     code = re.sub(r"[\s-]", "", code).lower()
     if len(code) == RECOVERY and use_recovery(request, person, code):
         return limits.forget(key)
     secret = opened(LOCK, person.two_step)
     if secret is None:
+        limits.give_back(tries)
         raise Problem(409, "two_step_lost", "Your code app no longer fits this server. Ask your Manager or the Owner to reset it.")
     step = step_of(secret, code, after=person.two_step_used)
     # The database settles it when the same code arrives twice at once.
     if not step or not Staff.objects.filter(pk=person.pk, two_step_used__lt=step).update(two_step_used=step):
-        limits.count(key)
         record(request, "wrong_code", subject=person)
         raise Problem(400, "wrong_code", "This code is not right. Wait for the next one and try again.", {"code": "Not right."})
     limits.forget(key)

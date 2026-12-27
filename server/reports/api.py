@@ -11,7 +11,7 @@ from money.models import Bill
 from people.access import Problem, SignedIn, needs
 from people.audit import record
 from people.fields import Day, Email, Paise, Percent
-from people.limits import count, too_many
+from people.limits import take
 from restaurant.api import read, save
 from restaurant.models import Restaurant
 from service.models import Order
@@ -164,9 +164,8 @@ def send_now(request, mail_id: int):
     mail, key = mail_of(request.user, mail_id), f"report-mail:{request.user.id}"
     if not settings.EMAIL_HOST:
         raise Problem(409, "no_mail_server", "No mail server is set up yet, so nothing can be sent.")
-    if too_many(key, 10):
+    if not take((key, 10)):
         raise Problem(429, "too_many", "That were many emails in a short time. Try again in 15 minutes.")
-    count(key)
     since, until = last_period(mail.every, Restaurant.current().day_of())
     try:
         send(mail, since, until)

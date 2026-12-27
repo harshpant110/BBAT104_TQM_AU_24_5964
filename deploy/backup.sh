@@ -99,6 +99,9 @@ work() {
         if [ "$what" = restore ]; then
             restore "$file" "$who" && return # the job is gone together with the data from before
             dropdb --if-exists "$NEW"
+        elif [ "$what" = forget ]; then
+            # Only ever a database that a restore set aside, whatever stands in the job.
+            [[ "$file" =~ ^${PGDATABASE}_before_[0-9]{8}_[0-9]{6}$ ]] && dropdb --if-exists "$file" || problem="The data from before could not be deleted."
         else
             once true || problem="The copy could not be made. The older ones are kept."
         fi

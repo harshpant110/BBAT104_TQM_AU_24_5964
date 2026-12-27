@@ -61,6 +61,16 @@ def copies():
     return sorted(rows, key=lambda row: row["at"], reverse=True)
 
 
+def from_before():
+    """What each copy that was put back had replaced, newest first. It stays on the server until the Owner deletes it."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT datname, pg_database_size(oid) FROM pg_database WHERE starts_with(datname, current_database() || '_before_') ORDER BY datname DESC"
+        )
+        found = [(name, size, re.search(r"_before_(\d{8}_\d{6})$", name)) for name, size in cursor.fetchall()]
+    return [{"file": name, "size": size, "at": timezone.make_aware(datetime.strptime(at[1], "%Y%m%d_%H%M%S"))} for name, size, at in found if at]
+
+
 def last_good():
     return Backup.objects.filter(is_good=True).order_by("-at").values_list("at", flat=True).first()
 
@@ -113,6 +123,7 @@ def state():
     return {
         "rules": read(RulesIn),
         "copies": copies(),
+        "from_before": from_before(),
         "last_good": last_good(),
         "next_at": next_run(),
         "last_failed": last.at if last and not last.is_good else None,
@@ -144,7 +155,7 @@ def ask_for(request, what, file=""):
     """At most one of each kind waits, and another tap adds nothing."""
     job, is_new = BackupJob.objects.get_or_create(what=what, done_at=None, defaults={"file": file, "asked_by": request.user})
     if job.file != file:
-        raise Problem(409, "busy", "Another copy is being put back right now.")
+        raise Problem(409, "busy", "The backup service is still busy with another one. Try again in a minute.")
     return is_new
 
 
@@ -164,21 +175,21 @@ class CopyIn(Schema):
     password: Password
 
 
-def check(request, data):
+def check(request, data, known):
     """The password again: whoever holds a copy holds everything."""
-    key = f"password:{request.user.id}"
-    if limits.too_many(key, 5):
+    tries = limits.take((f"password:{request.user.id}", 5))
+    if not tries:
         raise Problem(429, "too_many_tries", "Too many tries. Wait 15 minutes, then try again.")
     if not request.user.check_password(data.password):
-        limits.count(key)
         raise Problem(400, "wrong_password", "Your password is not right.", {"password": "Not right."})
-    if data.file not in {one["file"] for one in copies()}:
+    limits.give_back(tries)
+    if data.file not in {one["file"] for one in known}:
         raise Problem(404, "no_such_copy", "This copy is not there any more.")
 
 
 @router.post("/backups/link", auth=OWNER)
 def link_to_copy(request, data: CopyIn):
-    check(request, data)
+    check(request, data, copies())
     record(request, "backup_taken", subject=data.file)
     return {"link": f"/api/backups/file?ticket={signing.dumps([request.user.id, data.file], salt=LOCK)}"}
 
@@ -206,10 +217,19 @@ class RestoreIn(CopyIn):
 def restore_copy(request, data: RestoreIn):
     if data.word.strip().upper() != "RESTORE":
         raise Problem(422, "not_sure", "Check the marked fields.", {"word": "Type RESTORE."})
-    check(request, data)
+    check(request, data, copies())
     with transaction.atomic():
         if ask_for(request, "restore", data.file):
             record(request, "backup_restore_asked", subject=data.file)
+    return state()
+
+
+@router.post("/backups/forget", auth=OWNER)
+def forget_from_before(request, data: CopyIn):
+    check(request, data, from_before())
+    with transaction.atomic():
+        if ask_for(request, "forget", data.file):
+            record(request, "backup_forget_asked", subject=data.file)
     return state()
 
 

@@ -163,6 +163,6 @@ def WHITENOISE_IMMUTABLE_FILE_TEST(path, url):
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "root": {"handlers": ["console"], "level": "INFO"},
+    "handlers": {"console": {"class": "logging.StreamHandler"}, "owner": {"class": "restroflow.faults.TellOwner", "level": "ERROR"}},
+    "root": {"handlers": ["console"] if "test" in sys.argv else ["console", "owner"], "level": "INFO"},
 }

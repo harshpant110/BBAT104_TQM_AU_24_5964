@@ -74,17 +74,25 @@ def first_seat(order):
 
 def join(table, device, name, *, code="", key=""):
     """Lets a phone into the order of its table, once staff have opened the table for its guests."""
+    # Counted here and before the code is looked at: a refusal undoes everything else, and many at once could pass the limit together.
+    visit = TableVisit.objects.filter(order=open_order(table))
+    tries = limits.take((f"tablecode:{device.id}", 8), window=timedelta(minutes=10)) if code else None
+    is_open = bool(tries and visit.filter(wrong_tries__lt=MOST_TRIES).update(wrong_tries=F("wrong_tries") + 1))
+    is_wrong = False
     try:
-        return let_in(table, device, name, code, key)
+        return let_in(table, device, name, code, key, has_tries=bool(tries), is_open=is_open)
     except Problem as problem:
-        if problem.code == "wrong_code":  # counted here, because the refusal undid everything else
-            limits.count(f"tablecode:{device.id}")
-            TableVisit.objects.filter(order=open_order(table)).update(wrong_tries=F("wrong_tries") + 1)
+        is_wrong = problem.code == "wrong_code"
         raise
+    finally:
+        if not is_wrong:
+            limits.give_back(tries)
+            if is_open:
+                visit.filter(wrong_tries__gt=0).update(wrong_tries=F("wrong_tries") - 1)
 
 
 @transaction.atomic
-def let_in(table, device, name, code, key):
+def let_in(table, device, name, code, key, *, has_tries, is_open):
     from . import tags
 
     if not Restaurant.current().table_ordering:
@@ -111,9 +119,9 @@ def let_in(table, device, name, code, key):
         raise Problem(409, "needs_code", "Another guest is already ordering for this table. Please ask our staff for the table code.")
     else:
         way = Seat.Way.CODE
-        if limits.too_many(f"tablecode:{device.id}", 8, timedelta(minutes=10)):
+        if not has_tries:
             raise Problem(429, "slow_down", "Too many wrong codes. Please wait 10 minutes, or ask your waiter.")
-        if visit.wrong_tries >= MOST_TRIES:
+        if not is_open:
             raise Problem(409, "code_locked", "This code no longer works. Please ask your waiter for a new one.")
         if not constant_time_compare(code.upper().replace(" ", ""), visit.code):
             raise Problem(400, "wrong_code", "That code is not right.", {"code": "Not right."})

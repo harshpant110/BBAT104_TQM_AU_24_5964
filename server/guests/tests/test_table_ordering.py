@@ -8,8 +8,7 @@ from django.utils import timezone
 
 from guests.models import Seat, TableVisit
 from guests.orders import screen_key
-from people import limits
-from people.models import AuditEntry
+from people.models import Attempt, AuditEntry
 from service.models import Order, OrderLine, Table, Ticket
 
 from .base import GuestTestCase, key
@@ -290,6 +289,6 @@ class TableOrderTests(GuestTestCase):
     def test_too_much_at_once(self):
         order = self.at_table()
         for _ in range(200):
-            limits.count("guest:send:127.0.0.1")
+            Attempt.objects.create(key="guest:send:127.0.0.1")
         self.assertEqual(self.more(order, (self.dal, 1)).status_code, 429)
         self.assertEqual(Seat.objects.count(), 1)

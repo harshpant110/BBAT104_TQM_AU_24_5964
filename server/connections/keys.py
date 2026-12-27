@@ -54,9 +54,8 @@ class ByKey:
             raise Problem(401, "wrong_key", "This key is wrong, switched off or has ended.")
         if self.right not in key.rights:
             raise Problem(403, "not_allowed", f"This key may not do that. It needs: {RIGHTS[self.right]}.")
-        if limits.too_many(f"key:{key.id}", A_MINUTE, timedelta(minutes=1)):
+        if not limits.take((f"key:{key.id}", A_MINUTE), window=timedelta(minutes=1)):
             raise Problem(429, "slow_down", f"At most {A_MINUTE} calls a minute.")
-        limits.count(f"key:{key.id}")
         if not key.used_at or key.used_at < now - timedelta(minutes=1):
             Key.objects.filter(pk=key.pk).update(used_at=now)
         request.key = key

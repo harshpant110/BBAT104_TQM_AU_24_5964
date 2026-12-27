@@ -97,7 +97,7 @@ GUARDED = {
     "edit_restaurant": ["GET /guest-setup", "PUT /website/identity", "GET /connections", "POST /connections/personal", "POST /connections/personal/{int:key_id}/revoke", "POST /connections/messages/{int:message_id}/again", "POST /connections/addresses/{int:address_id}/test",
         *(f"{call.replace('*', kind)}" for kind, one in (("keys", "key_id"), ("addresses", "address_id"), ("platforms", "platform_id")) for call in (
             "POST /connections/*", f"PUT /connections/*/{{int:{one}}}", f"POST /connections/*/{{int:{one}}}/new", f"DELETE /connections/*/{{int:{one}}}")),
-        "GET /kiosk", "PUT /kiosk", "POST /kiosk/new-address", "GET /restaurant", "PUT /restaurant", "GET /backups", "PUT /backups", "POST /backups/now", "POST /backups/link", "GET /backups/file", "POST /backups/restore", "PUT /backups/outside", "DELETE /backups/outside",
+        "GET /kiosk", "PUT /kiosk", "POST /kiosk/new-address", "GET /restaurant", "PUT /restaurant", "GET /backups", "PUT /backups", "POST /backups/now", "POST /backups/link", "GET /backups/file", "POST /backups/restore", "POST /backups/forget", "PUT /backups/outside", "DELETE /backups/outside",
         "GET /guest-rules", "PUT /guest-rules", "GET /gst-certificate", "POST /gst-certificate", "DELETE /gst-certificate", "GET /gst-certificate/file"],
     "edit_website": [
         "GET /website", "PUT /website", "GET /opening", "PUT /opening/week", "POST /opening/days", "DELETE /opening/days/{int:day_id}",

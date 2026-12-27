@@ -102,13 +102,14 @@ class SetupIn(Schema):
 @router.post("/setup", auth=None)
 def set_up(request, data: SetupIn):
     key = f"setup:{audit.client_address(request)}"
-    if limits.too_many(key, 10):
+    tries = limits.take((key, 10))
+    if not tries:
         raise too_many_tries()
     if is_set_up():
         raise Problem(409, "already_set_up", "This restaurant is already set up. Sign in instead.")
     if not constant_time_compare(data.code.lower(), setup_code()):
-        limits.count(key)
         raise Problem(400, "wrong_code", "That setup token is not right.", {"code": "Check the token on the server."})
+    limits.give_back(tries)
     if not data.username and not data.email:
         raise Problem(422, "no_name", "Enter your email address. You sign in with it.", {"email": "Enter an email address."})
     owner = Staff(username=data.username or free_username(data), full_name=data.full_name, email=data.email, role=Role.OWNER)
@@ -137,14 +138,15 @@ def sign_in(request, data: SignInIn):
     known = Staff.objects.known_as(data.username)
     name = known.username if known else data.username  # one count, whichever of their names somebody tries
     pair, whole_address = f"signin:{name}|{address}", f"signin:{address}"
-    if limits.too_many(pair, 5) or limits.too_many(whole_address, 30):
+    tries = limits.take((pair, 5), (whole_address, 30))
+    if not tries:
         raise too_many_tries()
     user = authenticate(request, username=name, password=data.password)
     if user is None:
-        limits.count(pair, whole_address)
         # Only name accounts that exist: people sometimes type their password in the username box.
         record(request, "sign_in_failed", subject=known.full_name if known else "Unknown username")
         raise Problem(400, "wrong_sign_in", "That username and password do not match.")
+    limits.give_back(tries)
     if user.two_step:
         if not data.code:
             raise Problem(400, "code_needed", "Enter the code from your app.")
@@ -191,11 +193,12 @@ class PasswordIn(Schema):
 def change_my_password(request, data: PasswordIn):
     user = request.user
     key = f"password:{user.id}"
-    if limits.too_many(key, 5):
+    tries = limits.take((key, 5))
+    if not tries:
         raise too_many_tries()
     if not user.check_password(data.current):
-        limits.count(key)
         raise Problem(400, "wrong_password", "Your current password is not right.", {"current": "Not right."})
+    limits.give_back(tries)
     if data.new == data.current:
         raise Problem(422, "same_password", "Choose a different password.", {"new": "This is your current password."})
     check_password_strength(data.new, user, field="new")
@@ -262,9 +265,8 @@ def forgot_password(request, data: ForgotIn):
     if not data.username:
         raise Problem(422, "no_username", "Check the marked fields.", {"username": "Enter your username."})
     key = f"forgot:{audit.client_address(request)}"
-    if limits.too_many(key, 5):
+    if not limits.take((key, 5)):
         raise too_many_tries()
-    limits.count(key)
     user = Staff.objects.known_as(data.username)
     if user and user.is_active and user.email:
         link = f"{settings.PUBLIC_URL}/staff/reset/{urlsafe_base64_encode(force_bytes(user.pk))}/{default_token_generator.make_token(user)}"
@@ -291,16 +293,16 @@ class ResetIn(Schema):
 
 @router.post("/password/reset", auth=None)
 def reset_password(request, data: ResetIn):
-    key = f"reset:{audit.client_address(request)}"
-    if limits.too_many(key, 10):
+    tries = limits.take((f"reset:{audit.client_address(request)}", 10))
+    if not tries:
         raise too_many_tries()
     try:
         user = Staff.objects.get(pk=int(urlsafe_base64_decode(data.who)), is_active=True)
     except (ValueError, OverflowError, Staff.DoesNotExist):
         user = None
     if user is None or not default_token_generator.check_token(user, data.token):
-        limits.count(key)
         raise Problem(400, "bad_link", "This link has expired or was already used. Ask for a new one.")
+    limits.give_back(tries)
     check_password_strength(data.new, user, field="new")
     user.set_password(data.new)
     user.must_change_password = False

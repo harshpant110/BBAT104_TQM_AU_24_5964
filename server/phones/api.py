@@ -144,9 +144,8 @@ def try_messages(request):
     phone, key = this_phone(request), f"phone-test:{request.user.pk}"
     if not has_messages(request):
         raise Problem(409, "messages_off", "Messages are off on this device.")
-    if limits.too_many(key, 10):
+    if not limits.take((key, 10)):
         raise too_many_tries()
-    limits.count(key)
     if not push.deliver([(phone, Restaurant.current().name, "This is a test. Messages arrive here.", "/me", "test")]):
         raise Problem(409, "not_sent", "The message did not get out. Try again in a minute.")
     return {}

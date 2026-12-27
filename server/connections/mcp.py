@@ -183,9 +183,8 @@ def by_key(request):
     key = PersonalKey.objects.select_related("person").filter(secret_hash=hashed(secret), revoked_at=None).first()
     if not key or not key.person.is_active or key.person.must_change_password:
         raise Refused(401, -32000, "This key is wrong or was revoked.")
-    if limits.too_many(f"personal:{key.id}", A_MINUTE, timedelta(minutes=1)):
+    if not limits.take((f"personal:{key.id}", A_MINUTE), window=timedelta(minutes=1)):
         raise Refused(429, -32000, f"At most {A_MINUTE} calls a minute.")
-    limits.count(f"personal:{key.id}")
     if not key.used_at or key.used_at < now - timedelta(minutes=1):
         PersonalKey.objects.filter(pk=key.pk).update(used_at=now)
     return key

@@ -1,5 +1,11 @@
 # The name keeps these containers and this database apart from any other restaurant system on the same computer.
-name: restroflow-scratch
+# It is part of the name of the database's volume: an installation from before 28 December 2026 has to move, see docs/guides/operations.md.
+name: restroflow
+
+# Docker keeps every word of a log for ever unless it is told how much.
+x-log: &log
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
 
 services:
   db:
@@ -15,6 +21,7 @@ services:
       interval: 5s
       retries: 12
     restart: unless-stopped
+    logging: *log
 
   app:
     build: .
@@ -31,6 +38,7 @@ services:
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
     restart: unless-stopped
+    logging: *log
 
   # What happens by the clock: asking the payment provider, unpaid orders, booking reminders, copies that go outside.
   clock:
@@ -49,6 +57,7 @@ services:
       app:
         condition: service_healthy
     restart: unless-stopped
+    logging: *log
 
   # Sends kitchen tickets and bills to the receipt printers. For one on a USB port of this computer, see deploy/usb-printer.yaml.
   printing:
@@ -65,6 +74,7 @@ services:
       app:
         condition: service_healthy
     restart: unless-stopped
+    logging: *log
 
   # Messages on the phones of the staff who switched them on.
   phones:
@@ -81,6 +91,7 @@ services:
       app:
         condition: service_healthy
     restart: unless-stopped
+    logging: *log
 
   # Copies of the database in ./backups, each one restored into a spare database and compared to prove that it works.
   backup:
@@ -100,6 +111,7 @@ services:
       app:
         condition: service_healthy
     restart: unless-stopped
+    logging: *log
 
   # Only with COMPOSE_PROFILES=https in .env: gets and renews the certificate by itself.
   https:
@@ -111,6 +123,7 @@ services:
       - certificates:/data
     depends_on: [app]
     restart: unless-stopped
+    logging: *log
 
 volumes:
   database:

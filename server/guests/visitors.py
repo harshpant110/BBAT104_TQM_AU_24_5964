@@ -93,6 +93,5 @@ def tidy_phone(phone):
 def slow_down(request, what, limit, minutes=15):
     """Counts something a guest does. Too much of it from one address has to wait."""
     key = f"guest:{what}:{client_address(request)}"
-    if limits.too_many(key, limit, timedelta(minutes=minutes)):
+    if not limits.take((key, limit), window=timedelta(minutes=minutes)):
         raise Problem(429, "slow_down", "That is a lot at once. Please wait a few minutes.")
-    limits.count(key)

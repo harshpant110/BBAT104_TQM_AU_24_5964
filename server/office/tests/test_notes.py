@@ -1,6 +1,9 @@
+import logging
+import sys
 from datetime import timedelta
 from unittest import mock
 
+from django.db import OperationalError
 from django.utils import timezone
 
 from guests.management.commands.housekeeping import run_once
@@ -8,6 +11,7 @@ from money.alerts import alerts_for
 from office.models import Note
 from office.notes import write_notes
 from people.permissions import Role
+from restroflow.faults import TellOwner, tell_owner
 from service.tests.base import ServiceTestCase
 
 
@@ -19,6 +23,28 @@ class NoteTests(ServiceTestCase):
         order = self.send(self.open(), (self.dal, 2))
         self.kitchen("ready")
         return order
+
+    def test_the_owner_hears_of_a_fault_once_a_day(self):
+        for number in (17, 18):
+            tell_owner(f"Internal Server Error: /api/orders/{number}")
+        note = self.notes(self.owner)["notes"][0]
+        self.assertEqual((len(self.notes(self.owner)["notes"]), note["kind"]), (1, "unusual"))
+        self.assertIn("/api/orders/#", note["text"])
+        self.assertFalse(Note.objects.exclude(person__role=Role.OWNER).exists())
+        for number in range(30):
+            tell_owner("x" * (number + 1))
+        self.assertEqual(Note.objects.count(), 20)
+
+    def test_only_real_faults_are_told(self):
+        def told(error):
+            with mock.patch("restroflow.faults.threading.Thread") as thread:
+                try:
+                    raise error
+                except Exception:
+                    TellOwner().emit(logging.LogRecord("x", logging.ERROR, "", 0, "It broke", (), sys.exc_info()))
+            return thread.called
+
+        self.assertEqual((told(ValueError()), told(OperationalError())), (True, False))
 
     def test_food_is_ready_for_the_waiter_of_the_table_only(self):
         order = self.ready()

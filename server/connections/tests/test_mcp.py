@@ -9,7 +9,7 @@ from django.utils import timezone
 from connections.mcp import TOOLS, operation, tool
 from connections.models import PersonalKey
 from connections.tests.test_connections import Software
-from people.models import AuditEntry, Staff
+from people.models import Attempt, AuditEntry, Staff
 from people.permissions import Role
 from service.models import Dish, Order
 
@@ -100,10 +100,9 @@ class McpTests(Software):
 
     def test_a_key_is_slowed_down(self):
         secret = self.personal()
-        from people import limits
 
         for _ in range(120):
-            limits.count(f"personal:{PersonalKey.objects.get().id}")
+            Attempt.objects.create(key=f"personal:{PersonalKey.objects.get().id}")
         self.send(secret, "tools/list", status=429)
         self.assertGreater(PersonalKey.objects.get().made_at, timezone.now() - timedelta(minutes=5))
 

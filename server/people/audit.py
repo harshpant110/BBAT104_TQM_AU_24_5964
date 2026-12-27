@@ -36,6 +36,7 @@ ACTIONS = {
     "backup_asked": "Asked for a copy of all data",
     "backup_taken": "Downloaded a copy of all data",
     "backup_restore_asked": "Asked to put a copy back",
+    "backup_forget_asked": "Asked to delete the data from before a restore",
     "backup_restored": "A copy of all data was put back",
     "backup_rules_changed": "Changed when copies are made",
     "backup_storage_changed": "Changed where copies go",

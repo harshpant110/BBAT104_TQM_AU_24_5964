@@ -111,6 +111,16 @@ class ScreenTests(BackupCase):
         (self.folder / FILE).write_bytes(b"changed since")
         self.assertFalse(self.ok("get", "backups")["copies"][2]["is_checked"])
 
+    def test_the_data_from_before_a_restore_can_be_deleted(self):
+        name = "restroflow_before_20261220_101500"
+        real = {"file": name, "size": 9, "at": timezone.now()}
+        with patch("restaurant.backups.from_before", return_value=[real]):
+            self.no("wrong_password", "post", "backups/forget", {"file": name, "password": "nope"})
+            self.no("no_such_copy", "post", "backups/forget", {"file": "restroflow", "password": PASSWORD})
+            self.assertEqual(self.ok("post", "backups/forget", {"file": name, "password": PASSWORD})["job"]["what"], "forget")
+        self.assertEqual(BackupJob.objects.get().file, name)
+        self.assertTrue(AuditEntry.objects.filter(action="backup_forget_asked", subject=name).exists())
+
     def test_no_folder_is_no_copies(self):
         with override_settings(BACKUP_FOLDER="/nowhere"):
             self.assertEqual(self.ok("get", "backups")["copies"], [])

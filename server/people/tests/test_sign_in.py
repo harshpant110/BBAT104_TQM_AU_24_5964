@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from guests.management.commands.housekeeping import tidy_up
 from people import limits
-from people.models import AuditEntry, Staff
+from people.models import Attempt, AuditEntry, Staff
 from people.permissions import Role
 from people.setup import setup_code
 from restaurant.models import Restaurant
@@ -104,6 +104,22 @@ class SetupRaceTests(TransactionTestCase):
         self.assertEqual(Staff.objects.count(), 1)
 
 
+class LimitRaceTests(TransactionTestCase):
+    def test_many_wrong_passwords_at_once_get_no_more_than_five_tries(self):
+        make_staff(Role.WAITER)
+        start, results = threading.Barrier(20), []
+
+        def attempt():
+            start.wait()
+            results.append(post(Client(), "sign-in", {"username": "waiter", "password": "nope"}).status_code)
+            connection.close()
+
+        threads = [threading.Thread(target=attempt) for _ in range(20)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual((results.count(400), results.count(429)), (5, 15))
+
+
 class SignInTests(ApiTestCase):
     def sign_in(self, client=None, username="waiter", password=PASSWORD):
         return post(client or Client(), "sign-in", {"username": username, "password": password})
@@ -136,6 +152,11 @@ class SignInTests(ApiTestCase):
             self.sign_in(password="nope")
         self.assertEqual(self.sign_in().status_code, 429)
         self.assertEqual(self.sign_in(username="cashier").status_code, 200)
+
+    def test_the_right_password_costs_no_try(self):
+        for _ in range(7):
+            self.assertEqual(self.sign_in().status_code, 200)
+        self.assertFalse(Attempt.objects.exists())
 
     def test_failed_sign_ins_are_logged_without_what_was_typed(self):
         self.sign_in(username="my-secret-password", password="x")

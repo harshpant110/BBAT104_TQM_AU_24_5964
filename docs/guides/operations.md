@@ -16,7 +16,7 @@ How to keep RestroFlow running, connect devices and keep the data safe.
 | `backup` | Copies of the database |
 | `https` | Certificate and encryption, with an own domain |
 
-Every service starts again by itself. `docker compose ps` shows their state, and `docker compose logs clock` tells what one of them did.
+Every service starts again by itself. `docker compose ps` shows their state, and `docker compose logs clock` tells what one of them did. Each log keeps its last 50 MB. When something breaks on the server, the Owner gets a message about it, once a day for each kind of fault.
 
 ## Backup
 
@@ -34,7 +34,7 @@ docker compose run --rm --no-deps --entrypoint bash backup /backup.sh restore TH
 docker compose up --detach --wait
 ```
 
-The database that a copy replaces stays on the server as `restroflow_before_` with the date. A copy from another computer goes into the folder `backups` and then shows up on the screen.
+The database that a copy replaces stays on the server as `restroflow_before_` with the date, until the Owner deletes it on the same page. A copy from another computer goes into the folder `backups` and then shows up on the screen.
 
 ## Printers
 

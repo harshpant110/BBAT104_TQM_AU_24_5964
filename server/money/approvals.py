@@ -48,11 +48,10 @@ def person_with_pin(request, approver_id, pin):
     if approver_id is None:
         return None
     key = f"pin:{approver_id}"
-    if limits.too_many(key, 5):
+    if not limits.take((key, 5)):
         raise Problem(429, "too_many_tries", "Too many wrong tries. Wait 15 minutes, or send the request instead.")
     person = Staff.objects.filter(pk=approver_id, is_active=True, must_change_password=False).first()
     if not person or not person.can("approve_requests") or not (check_password(pin, person.pin) if person.pin else person.check_password(pin)):
-        limits.count(key)
         record(request, "wrong_pin", subject=person or "Unknown")
         raise Problem(400, "wrong_pin", "That is not right.", {"pin": "Not right."})
     limits.forget(key)

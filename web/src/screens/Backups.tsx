@@ -8,16 +8,19 @@ import { locale, many, said, t, zone } from "../words";
 import { Box } from "./Settings";
 
 type Copy = { file: string; at: string; size: number; is_checked: boolean; by_hand: boolean; outside_at: string | null };
+type Before = { file: string; at: string; size: number };
 type Outside = { address: string; region: string; bucket: string; folder: string; key_id: string; is_on: boolean; tried_at: string | null; problem: string };
 type Rules = { backup_every: number; backup_weekday: number | null; backup_monthday: number | null; backup_hour: number; backup_keep: number };
 type State = {
   rules: Rules;
   copies: Copy[];
+  /** What was there before a copy was put back. */
+  from_before: Before[];
   last_good: string | null;
   next_at: string | null;
   last_failed: string | null;
   is_late: boolean;
-  job: { what: "make" | "restore"; file: string; is_running: boolean; is_stuck: boolean } | null;
+  job: { what: "make" | "restore" | "forget"; file: string; is_running: boolean; is_stuck: boolean } | null;
   problem: string;
   restored: { file: string; at: string; by: string } | null;
   outside: Outside | null;
@@ -37,6 +40,7 @@ export function BackupsScreen() {
   const [open, setOpen] = useState<{ what: "take" | "restore"; copy: Copy } | null>(null);
   /** The newest copy when "Download backup now" was pressed: the next one is the one to download. */
   const [before, setBefore] = useState<string | null | undefined>();
+  const [old, setOld] = useState<Before | null>(null);
   const [forCloud, setForCloud] = useState(false);
   const make = useAct(() => post("backups/now"));
   const fresh = before !== undefined && data && data.last_good !== before ? data.copies.find((copy) => copy.is_checked) : undefined;
@@ -217,6 +221,37 @@ export function BackupsScreen() {
           {t("Also keep a copy of the file .env somewhere safe. Without the SECRET_KEY in it, payment keys and code apps have to be set up again.")}
         </p>
       </Box>
+      {data.from_before.length > 0 && (
+        <Box
+          title={t("Data from before a restore")}
+          about={t("Each restore keeps the data it replaced on the server. Delete it once you are sure that nothing from it is missing.")}
+        >
+          <Rows
+            bare
+            head={[t("Replaced on"), t("Size"), t("Actions")]}
+            right={[2]}
+            rows={data.from_before.map((one) => [
+              <span key="at" className="font-medium" title={one.file}>
+                {exactly(one.at)}
+              </span>,
+              <span key="size" className="text-muted-foreground">
+                {large(one.size)}
+              </span>,
+              <Button
+                key="do"
+                size="small"
+                kind="danger"
+                disabled={job !== null}
+                onClick={() => setOld(one)}
+                aria-label={t("Delete the data from before {at}", { at: exactly(one.at) })}
+              >
+                {t("Delete")}
+              </Button>,
+            ])}
+          />
+        </Box>
+      )}
+      {old && <ForgetForm old={old} onClose={() => setOld(null)} />}
       {open?.what === "take" && <TakeForm copy={open.copy} onClose={() => setOpen(null)} />}
       {open?.what === "restore" && <RestoreForm copy={open.copy} onClose={() => setOpen(null)} />}
     </>
@@ -457,6 +492,20 @@ function TakeForm({ copy, onClose }: { copy: Copy; onClose: () => void }) {
         <PasswordField label={t("Your password")} name="password" autoComplete="current-password" error={take.error} />
         <Problem error={take.error} />
         <Actions onClose={onClose} busy={take.isPending} label={t("Download")} />
+      </Form>
+    </Dialog>
+  );
+}
+
+function ForgetForm({ old, onClose }: { old: Before; onClose: () => void }) {
+  const forget = useAct((values: Record<string, string>) => post("backups/forget", { file: old.file, ...values }), onClose);
+  return (
+    <Dialog title={t("Delete this old data?")} onClose={onClose}>
+      <Form className="flex flex-col gap-4" onSubmit={(values) => forget.mutate(values)}>
+        <p>{t("The data that was replaced on {at} is deleted for good. The running data and your backups stay.", { at: exactly(old.at) })}</p>
+        <PasswordField label={t("Your password")} name="password" autoFocus autoComplete="current-password" error={forget.error} />
+        <Problem error={forget.error} />
+        <Actions onClose={onClose} busy={forget.isPending} label={t("Delete")} kind="danger" />
       </Form>
     </Dialog>
   );

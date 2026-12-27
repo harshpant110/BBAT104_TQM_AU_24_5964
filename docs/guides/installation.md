@@ -79,7 +79,15 @@ git pull
 docker compose up --build --detach --wait
 ```
 
-The database brings itself up to date. Never run `docker compose down --volumes`: it deletes the database.
+The database brings itself up to date.
+
+An installation from before 28 December 2026 has its data under the older project name. Before its first start with the new version, add this line to `.env`, and everything stays where it is:
+
+```
+COMPOSE_PROJECT_NAME=restroflow-scratch
+```
+
+Never run `docker compose down --volumes`: it deletes the database.
 
 ## 7. Work on the code
 

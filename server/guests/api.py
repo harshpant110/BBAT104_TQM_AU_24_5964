@@ -660,13 +660,14 @@ def customer_sign_in(request, response: HttpResponse, data: SignInIn):
     address = client_address(request)
     login = data.login.lower() if "@" in data.login else tidy_phone(data.login)
     name, place = f"customer:{hashed(login)[:40]}|{address}", f"customer:{address}"
-    if limits.too_many(name, 10) or limits.too_many(place, 60):
+    tries = limits.take((name, 10), (place, 60))
+    if not tries:
         raise Problem(429, "slow_down", "Too many tries. Please wait 15 minutes.")
     customer = by_login(data.login)
     # The same work and the same answer, whether the account exists or not.
     if not check_password(data.password, customer.password if customer else DUMMY) or not customer:
-        limits.count(name, place)
         raise Problem(400, "wrong_sign_in", "That number or address and password do not match.")
+    limits.give_back(tries)
     limits.forget(name)
     sign_in(request, response, customer, data.keep)
     adopt(request)
@@ -714,12 +715,12 @@ class AccountIn(Schema):
 
 
 def confirm(request, password, field):
-    key = f"customer-password:{request.customer.id}"
-    if limits.too_many(key, 10):
+    tries = limits.take((f"customer-password:{request.customer.id}", 10))
+    if not tries:
         raise Problem(429, "slow_down", "Too many tries. Please wait 15 minutes.")
     if not check_password(password, request.customer.password):
-        limits.count(key)
         raise Problem(400, "wrong_password", "Your password is not right.", {field: "Not right."})
+    limits.give_back(tries)
 
 
 @router.put("/site/account", auth=customer_only)
