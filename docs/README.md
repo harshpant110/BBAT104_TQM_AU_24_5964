@@ -19,7 +19,7 @@ Everything about the project, from the first requirement to the daily work in th
 | [System architecture](design/system-architecture.md) | Modules, technology, deployment, security |
 | [Process flowcharts](design/process-flowcharts.md) | Twelve processes from the order to the backup |
 | [Data flow diagrams](design/data-flow.md) | Context, main processes and billing in detail |
-| [Database design](design/database-design.md) | ER diagrams, all 125 tables, protected records |
+| [Database design](design/database-design.md) | ER diagrams, all 126 tables, protected records |
 | [User interface and Q03](design/user-interface.md) | Dark mode, themes, dashboard, search, calendar |
 | [Roles and permissions](design/roles-and-permissions.md) | Six roles, 39 permissions, menu of each role |
 | [Business rules](design/business-rules.md) | 108 rules behind orders, bills, stock and staff |
@@ -41,7 +41,7 @@ Everything about the project, from the first requirement to the daily work in th
 
 | Document | What is in it |
 | --- | --- |
-| [Test report](testing/test-report.md) | 864 server tests, 18 walkthroughs, speed, contrast, security |
+| [Test report](testing/test-report.md) | 871 server tests, 18 walkthroughs, speed, contrast, security |
 
 ## Guides
 

@@ -272,9 +272,9 @@ The House of Quality (Quality Function Deployment) connects each need with the t
 | Rank | Technical answer | Points | Target | Result |
 | :---: | --- | ---: | --- | --- |
 | 1 | **Steps to finish a common task** | 304 | 5 taps or fewer | 4 taps to send a simple order |
-| 2 | **Input checks on the server** | 297 | Every call | 566 of 566 calls check their input; prices and totals come from the server only |
+| 2 | **Input checks on the server** | 297 | Every call | 567 of 567 calls check their input; prices and totals come from the server only |
 | 3 | **Approvals and audit log** | 225 | Every sensitive action | Recorded, and locked in the database |
-| 4 | **Role-based screens and permission checks** | 221 | Every call | 566 of 566 calls on the permission list |
+| 4 | **Role-based screens and permission checks** | 221 | Every call | 567 of 567 calls on the permission list |
 | 5 | **Dashboards and month calendar** | 209 | One page for each role | 6 start pages, 1 dashboard, 1 calendar |
 | 6 | **Live order and kitchen updates** | 201 | 2 seconds or less | 0.6 seconds to the kitchen screen |
 

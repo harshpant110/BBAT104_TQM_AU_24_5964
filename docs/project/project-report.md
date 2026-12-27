@@ -14,7 +14,7 @@
 
 ## Abstract
 
-Restaurants lose time and money through slow orders, wrong bills and records that nobody can check. This project applies Total Quality Management to that work and to the software that supports it. The needs of 18 groups of people were collected in 54 statements and turned into measurable requirements with a CTQ tree and a House of Quality. The process from the order to the payment was described with SIPOC and flowcharts. An FMEA rated 54 risks, and controls in the software lowered the total risk priority number from 8,577 to 1,896, or 77.9 %. A review of the code and the screens found 34 defects; Pareto and fishbone analysis led to their causes, and all were corrected with a test for each. The result, RestroFlow, serves six staff roles and the guests of a restaurant. A waiter sends an order in four taps, main screens open in half a second or less, and all 864 server tests pass.
+Restaurants lose time and money through slow orders, wrong bills and records that nobody can check. This project applies Total Quality Management to that work and to the software that supports it. The needs of 18 groups of people were collected in 54 statements and turned into measurable requirements with a CTQ tree and a House of Quality. The process from the order to the payment was described with SIPOC and flowcharts. An FMEA rated 54 risks, and controls in the software lowered the total risk priority number from 8,577 to 1,896, or 77.9 %. A review of the code and the screens found 34 defects; Pareto and fishbone analysis led to their causes, and all were corrected with a test for each. The result, RestroFlow, serves six staff roles and the guests of a restaurant. A waiter sends an order in four taps, main screens open in half a second or less, and all 871 server tests pass.
 
 **Keywords:** Total Quality Management, restaurant billing, usability, FMEA, Pareto, fishbone, PDCA
 
@@ -108,7 +108,7 @@ flowchart TB
 
 ### 4.1 The application
 
-RestroFlow has 15 modules, 125 database tables and 566 calls of the server, each with its permission. It covers ordering, kitchen, tables, bookings, billing, stock, staff, customers, accounting and reports.
+RestroFlow has 15 modules, 126 database tables and 567 calls of the server, each with its permission. It covers ordering, kitchen, tables, bookings, billing, stock, staff, customers, accounting and reports.
 
 ![Dashboard](../assets/screenshots/dashboard.webp)
 
@@ -138,8 +138,8 @@ Three of seven causes carry 80 % of the impact: simultaneous actions, rules of c
 | Time to open a main screen | 2 s or less | **0.5 s at most** |
 | Time until the kitchen sees an order | 2 s or less | **0.6 s** |
 | Contrast of text and buttons | 4.5 : 1 | **5.2 : 1 or better** |
-| Calls with a permission | All | **566 of 566** |
-| Server tests passed | All | **864 of 864** |
+| Calls with a permission | All | **567 of 567** |
+| Server tests passed | All | **871 of 871** |
 | Defects corrected | All | **34 of 34** |
 
 ### 4.5 Before and after

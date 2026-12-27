@@ -6,9 +6,9 @@ RestroFlow is tested on two levels. **Server tests** check rules, permissions, m
 
 | Check | Result on 27 December 2026 |
 | --- | --- |
-| **Server tests** | **864 of 864 passed** |
+| **Server tests** | **871 of 871 passed** |
 | **Browser walkthroughs** | **18 of 18 passed** |
-| **Permission list** | 566 of 566 calls covered |
+| **Permission list** | 567 of 567 calls covered |
 | **Translations** | 20 languages for guests and 2 for staff complete |
 | **Build** | The web app builds without errors |
 
@@ -38,21 +38,21 @@ Every push to `restroflow` starts all of these checks in `.github/workflows/chec
 | `guests` | 155 | Website, bookings, table visits, accounts, tags |
 | `money` | 140 | GST, discounts, refunds, approvals, tills, online payment |
 | `stock` | 111 | Recipes, moves, batches, buying, allergens |
-| `people` | 73 | Sign-in, roles, permissions, tabs, audit log |
+| `people` | 75 | Sign-in, roles, permissions, tabs, audit log |
 | `devices` | 61 | Printers, customer screens, buzzers |
 | `regulars` | 48 | Points, coupons, gift cards, campaigns |
-| `service` | 47 | Menu, orders, tickets, tables |
+| `service` | 49 | Menu, orders, tickets, tables |
 | `staffing` | 32 | Working times, shifts, leave, wages |
 | `connections` | 31 | Keys, webhooks, delivery apps, MCP |
 | `offline` | 30 | Work without a connection |
 | `demo` | 28 | The example restaurant |
 | `reports` | 27 | Every report and its files |
-| `restaurant` | 26 | Settings, opening hours, backups |
+| `restaurant` | 27 | Settings, opening hours, backups |
 | `phones` | 24 | App, messages, blocking |
 | `books` | 17 | Expenses, petty cash, profit, bank |
-| `office` | 11 | Equipment, documents, notes |
+| `office` | 13 | Equipment, documents, notes |
 | `restroflow` | 3 | Settings of the server |
-| **Total** | **864** | |
+| **Total** | **871** | |
 
 ## Browser walkthroughs
 
@@ -115,7 +115,7 @@ All eight looks meet WCAG AA for text and buttons. The figures of each look are 
 
 | Question | Answer |
 | --- | --- |
-| Can a call be forgotten? | No. The test `test_gates.py` compares all 566 calls of the server with the permission lists |
+| Can a call be forgotten? | No. The test `test_gates.py` compares all 567 calls of the server with the permission lists |
 | Does the server refuse without the right? | Yes. Each call is tried by people without the right |
 | Can a second tap pay twice? | No. The same key counts once |
 | Can an issued bill be changed? | No. The database refuses it |

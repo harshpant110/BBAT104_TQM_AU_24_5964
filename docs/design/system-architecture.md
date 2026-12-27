@@ -98,7 +98,7 @@ Every container has one task and starts again by itself. The app starts after th
 
 | Protection | How it works |
 | --- | --- |
-| **Permission on every call** | 39 permissions; each of the 566 calls is on exactly one list, and a test fails when one is missing |
+| **Permission on every call** | 39 permissions; each of the 567 calls is on exactly one list, and a test fails when one is missing |
 | **Session for each tab** | An Owner, a Manager and a Cashier can work side by side in one browser |
 | **Two-step sign-in** | Any code app, with ten recovery codes |
 | **Guessing is stopped** | Passwords, PINs and codes are limited; waits grow after wrong tries |

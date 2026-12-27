@@ -30,8 +30,8 @@ It was built for the course **BBAT104, Fundamentals of Total Quality Management*
 | | | |
 | :---: | :---: | :---: |
 | **4 taps**<br>to send an order | **0.6 s**<br>until the kitchen sees it | **0.5 s**<br>at most to open a main screen |
-| **864 of 864**<br>server tests passed | **34 of 34**<br>defects corrected | **-77.9 %**<br>risk in the FMEA |
-| **566 of 566**<br>calls with a permission | **8 looks**<br>all with WCAG AA contrast | **20 languages**<br>for guests |
+| **871 of 871**<br>server tests passed | **34 of 34**<br>defects corrected | **-77.9 %**<br>risk in the FMEA |
+| **567 of 567**<br>calls with a permission | **8 looks**<br>all with WCAG AA contrast | **20 languages**<br>for guests |
 
 How they were measured: [test report](docs/testing/test-report.md#measured-quality) and [FMEA](docs/tqm/fmea.md).
 
@@ -156,7 +156,7 @@ Users, use cases, requirements with their priority, interfaces and acceptance. E
 | --- | --- | --- |
 | FR-13 | Send each dish to the ticket of its kitchen station, once, also after a double tap | `service` |
 | FR-28 | Issue GST invoices with numbers that have no gaps | `money` |
-| NFR-06 | Every call of the server is on the permission list | 566 of 566 |
+| NFR-06 | Every call of the server is on the permission list | 567 of 567 |
 
 **[Open: Software Requirements Specification](docs/project/srs.md)**
 
@@ -200,7 +200,7 @@ The system in its surroundings, its six main processes, and billing in detail, w
 </details>
 
 <details>
-<summary><b>Database design</b>: ER diagrams and all 125 tables</summary>
+<summary><b>Database design</b>: ER diagrams and all 126 tables</summary>
 <br>
 
 Orders, bills, stock and people as ER diagrams, the principles behind them, and the 31 tables whose records the database itself protects.
@@ -362,7 +362,7 @@ What was planned, done, checked and kept in each round, twelve mistakes that the
 ### Testing
 
 <details>
-<summary><b>Test report</b>: 864 server tests and 18 browser walkthroughs</summary>
+<summary><b>Test report</b>: 871 server tests and 18 browser walkthroughs</summary>
 <br>
 
 Strategy, results by module, what each walkthrough does, and the measured speed, steps, contrast and security.
@@ -441,7 +441,7 @@ Every part that was made by somebody else, with its licence.
 
 | Check | Result on 27 December 2026 |
 | --- | --- |
-| **Server tests** | 864 of 864 passed |
+| **Server tests** | 871 of 871 passed |
 | **Browser walkthroughs** | 18 of 18 passed |
 
 ```sh

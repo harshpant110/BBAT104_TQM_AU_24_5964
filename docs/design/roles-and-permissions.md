@@ -65,7 +65,7 @@ RestroFlow has six staff roles and 39 permissions. A person sees only the menus 
 
 ## Rules around the rights
 
-- **Only what is allowed.** Each of the 566 calls of the server is on one list with its permission. A test fails when a call is missing there.
+- **Only what is allowed.** Each of the 567 calls of the server is on one list with its permission. A test fails when a call is missing there.
 - **Nobody approves for themselves.** Requests, till counts, leave and expenses are decided by somebody else.
 - **Nobody changes their own rights.** The Owner looks after everybody; the Manager looks after the people below.
 - **Emergency access.** The Owner can switch on named operational permissions for up to four hours, with a reason. It ends by itself and is in the audit log.

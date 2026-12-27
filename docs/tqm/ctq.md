@@ -17,7 +17,7 @@ A CTQ tree turns a general wish into requirements that can be measured. The wish
 | | The kitchen sees orders at once | 2 seconds or less | **0.6 seconds** | From the waiter's tap to the ticket on the kitchen screen |
 | **Accurate** | Bills add up to the paisa | 0 differences | **0 differences** | Billing and GST tests |
 | | A payment counts once | 0 duplicates | **0 duplicates** | Tests that send the same payment twice |
-| **Safe** | Only permitted access | Every call | **566 of 566** | Test that compares the server with the permission list |
+| **Safe** | Only permitted access | Every call | **567 of 567** | Test that compares the server with the permission list |
 | | No lost records | Every copy proven | **Every copy** | Each backup is restored and compared |
 
 ![Time to open each screen](../assets/diagrams/page-times.svg)

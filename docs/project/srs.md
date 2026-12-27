@@ -177,10 +177,10 @@ Priority: **M** must, **S** should. "Verified by" names the server test folder a
 | NFR-03 | **Performance** | A main screen opens in 2 seconds or less | 0.5 seconds at most |
 | NFR-04 | **Live data** | A new ticket is on the kitchen screen within 2 seconds | 0.6 seconds |
 | NFR-05 | **Correctness** | Money is kept in whole paise; the parts of a bill always add up | All billing tests pass |
-| NFR-06 | **Security** | Every call of the server is on the permission list | 566 of 566 calls |
+| NFR-06 | **Security** | Every call of the server is on the permission list | 567 of 567 calls |
 | NFR-07 | **Integrity** | Issued bills, payments, counts and the audit log cannot be changed | 33 database triggers |
 | NFR-08 | **Reliability** | Each backup is restored and compared before it counts | Built into every backup |
-| NFR-09 | **Maintainability** | Separate modules, automatic checks on every push | 15 modules, 864 server tests |
+| NFR-09 | **Maintainability** | Separate modules, automatic checks on every push | 15 modules, 871 server tests |
 | NFR-10 | **Portability** | Starts with one command on any computer with Docker | Docker Compose |
 
 How the figures were measured: [test report](../testing/test-report.md#measured-quality).

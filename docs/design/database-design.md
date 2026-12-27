@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) / Design
 
-RestroFlow keeps everything in one PostgreSQL database with **125 tables in 15 modules**. The diagrams show the main tables of each area and how they belong together.
+RestroFlow keeps everything in one PostgreSQL database with **126 tables in 15 modules**. The diagrams show the main tables of each area and how they belong together.
 
 ## Principles
 
