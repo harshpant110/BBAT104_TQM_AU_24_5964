@@ -25,7 +25,7 @@ RestroFlow was built from Harsh's requirement tracker, decisions and approvals. 
 
 ## Photos
 
-All food photos come from Wikimedia Commons. They were cropped, made smaller and saved as WebP. The licence of each photo holds for that photo only.
+Most food photos come from Wikimedia Commons (`Mineral Water (1 L)` is an original unbranded square project photo). They were cropped, made smaller and saved as WebP. The licence of each photo holds for that photo only.
 
 | Place | Photo | By | Licence |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@ All food photos come from Wikimedia Commons. They were cropped, made smaller and
 | Mango Lassi | [Tasty Mango lassi picture.JPG](https://commons.wikimedia.org/wiki/File:Tasty_Mango_lassi_picture.JPG) | Nithyasrm | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |  |
 | Fresh Lime Soda | [Fresh Lime.JPG](https://commons.wikimedia.org/wiki/File:Fresh_Lime.JPG) | Siddhantsahni28 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |  |
 | Masala Chaas | [Masala chaas.JPG](https://commons.wikimedia.org/wiki/File:Masala_chaas.JPG) | Nithyasrm | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |  |
-| Mineral Water (1 L) | [Acqua Panna mineral water in a glass bottle - 20140408.jpg](https://commons.wikimedia.org/wiki/File:Acqua_Panna_mineral_water_in_a_glass_bottle_-_20140408.jpg) | Smuconlaw. | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |  |
+| Mineral Water (1 L) | Unbranded 1 L glass mineral water bottle and tumbler (original project asset) | RestroFlow | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Unbranded full-bottle 1:1 square photo |
 | Cold Coffee with Ice Cream | [Cold coffee with chocolate stick.jpg](https://commons.wikimedia.org/wiki/File:Cold_coffee_with_chocolate_stick.jpg) | Shreya13jain | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |  |
 
 </details>
