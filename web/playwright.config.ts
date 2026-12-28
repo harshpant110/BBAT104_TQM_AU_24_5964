@@ -31,6 +31,7 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 300_000, // a whole day in one test; each single step still has 8 seconds
   reporter: "list",
+  expect: { timeout: 8000 },
   use: { locale: "en-IN", timezoneId: "Asia/Kolkata", screenshot: "only-on-failure", actionTimeout: 8000 },
   projects: [
     { name: "foundations", testMatch: "foundations.spec.ts", use: { baseURL: "http://localhost:8099" } },
